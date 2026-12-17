@@ -766,6 +766,12 @@ def main(argv=None):
         help="Check that a built composition publication may be released externally",
     )
     release_gate.add_argument("site", type=Path, help="Built publication directory")
+    citations = commands.add_parser(
+        "review-regulation-citations", help="Check local planning citations against a pinned PDF",
+    )
+    citations.add_argument("pdf", type=Path)
+    citations.add_argument("adapter", type=Path, help="JSON with the PDF pin and proposed citations")
+    citations.add_argument("--out", type=Path, required=True, help="Local CSV review table")
     review = commands.add_parser("audit-extract")
     review.add_argument("pdf", type=Path)
     review.add_argument("--document-id", required=True)
@@ -1087,6 +1093,13 @@ def main(argv=None):
         ))
         if problems:
             return 1
+    elif args.command == "review-regulation-citations":
+        from municipal_framework.regulation_review import review_regulations
+
+        try:
+            review_regulations(args.pdf, args.adapter, args.out)
+        except ValueError as error:
+            citations.error(str(error))
     elif args.command == "audit-extract":
         audit(args.pdf, args.document_id, args.sha256, args.out)
     else:

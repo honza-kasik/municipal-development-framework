@@ -9,12 +9,15 @@ import pytest
 from shapely.geometry import box
 
 from municipal_framework import (
+    composition,
     dependencies,
     housing_demand,
     spatial_capacity,
     spatial_capacity_workflow,
+    spatial_planning,
 )
 from tests import test_spatial_planning as spf
+from tests.test_regulation_review import _write_text_pdf
 
 CODE = "503444"
 NAME = "Litovel"
@@ -118,6 +121,136 @@ def _capacity_run(case, *, demand_run=None, assumptions=None, out=None):
         assumptions=assumptions,
         offline=True,
     )
+
+
+def test_citation_review_gates_only_affected_capacity_and_replays_decisions(tmp_path, monkeypatch):
+    pdf = tmp_path / "plan.pdf"
+    _write_text_pdf(pdf)
+    pin = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    url = "https://example.test/plan.pdf"
+    area_ids = ("A1", "A2", "A3")
+    plans = [
+        _plan_row(
+            area_id, geometry=_box(index * 130, 0, index * 130 + 100, 100),
+            regulation_pdf_sha256=pin, regulation_pdf_url=url,
+        )
+        for index, area_id in enumerate(area_ids)
+    ]
+    assertions = [
+        {
+            "area_id": area_id, "regulation_id": "R1", "claim": "maximum_coverage",
+            "value": "30", "unit": "%", "page_reference": 1, "citation": "Area A: 30 %",
+            "capacity_dependency": dependency, "question": "How does the rule affect the estimate?",
+        }
+        for area_id, dependency in zip(
+            area_ids, ("required", "conditional_without_input", "context_only"), strict=True
+        )
+    ]
+    config = {
+        "regulations": [_regulation("P1", area_id) for area_id in area_ids],
+        "citation_review": {
+            "plan_id": "P1", "effective_date": "2024-01-01", "pdf": pdf.name,
+            "pdf_sha256": pin, "source_url": url, "decisions": "decisions.json",
+            "assertions": assertions,
+        },
+    }
+
+    def run():
+        planning = _run_planning(tmp_path, monkeypatch, plans, config)
+        checkpoint, reused = _capacity_run(tmp_path)
+        assert not reused
+        directory = tmp_path / "capacity" / checkpoint["result_directory"]
+        rows = {
+            row["area_id"]: row for row in _read_csv(directory / "area_capacity.csv")
+            if row["capacity_scenario_id"] == "central"
+        }
+        validation = json.loads((directory / "validation.json").read_text())
+        return planning, checkpoint, rows, validation["regulation_review"]
+
+    planning, capacity, rows, review = run()
+    assert rows["A1"]["capacity_status"] == "unavailable_required_regulation_review"
+    assert rows["A1"]["conditional_gross_capacity_dwellings"] == ""
+    assert "without_unresolved_regulation_input" in rows["A2"]["capacity_status"]
+    assert float(rows["A2"]["conditional_gross_capacity_dwellings"]) > 0
+    assert "without_unresolved_regulation_input" not in rows["A3"]["capacity_status"]
+    assert {item["area_id"] for item in review["expert_review_queue"]} == {"A1", "A2"}
+    assert all(item["page_url"] == "https://example.test/plan.pdf#page=1"
+               for item in review["expert_review_queue"])
+    assert _capacity_run(tmp_path)[1]
+    original_inputs = composition._normalize_requested_local_inputs(
+        None, tmp_path / "custom_regulations.json", None
+    )
+    first = next(item for item in review["expert_review_queue"] if item["area_id"] == "A1")
+    (tmp_path / "decisions.json").write_text(json.dumps({"decisions": [{
+        "review_id": first["review_id"],
+        "disposition": "context_only",
+        "reviewer": "Planning specialist",
+        "reviewed_on": "2026-12-16",
+        "reason": "The requirement is contextual for this model.",
+    }]}))
+    changed_inputs = composition._normalize_requested_local_inputs(
+        None, tmp_path / "custom_regulations.json", None
+    )
+    assert not composition._local_inputs_exact_match(original_inputs, changed_inputs)
+    assert not composition._local_inputs_exact_match(changed_inputs, original_inputs)
+    new_planning, new_capacity, rows, review = run()
+    assert new_planning["analytical_fingerprint"] != planning["analytical_fingerprint"]
+    assert new_capacity["analytical_fingerprint"] != capacity["analytical_fingerprint"]
+    assert float(rows["A1"]["conditional_gross_capacity_dwellings"]) > 0
+    assert [item["area_id"] for item in review["expert_review_queue"]] == ["A2"]
+
+    pdf.write_bytes(pdf.read_bytes() + b"\n% altered\n")
+    _, _, rows, review = run()
+    assert rows["A1"]["capacity_status"] == "unavailable_required_regulation_review"
+    assert all(item["decision"] is None for item in review["assertions"])
+    assert all(item["citation_status"] == "pdf_checksum_mismatch" for item in review["assertions"])
+    assert not review["expert_review_queue"]
+    assert {item["area_id"] for item in review["source_input_queue"]} == {"A1", "A2"}
+    # Even a correct self-declared hash of these foreign bytes is insufficient.
+    config["citation_review"]["pdf_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    _, _, rows, review = run()
+    assert rows["A1"]["conditional_gross_capacity_dwellings"] == ""
+    assert {item["citation_status"] for item in review["assertions"]} == {"unverified_plan_document"}
+    config["citation_review"]["effective_date"] = "2023-01-01"
+    _, _, rows, review = run()
+    assert rows["A1"]["conditional_gross_capacity_dwellings"] == ""
+    assert {item["scope_status"] for item in review["source_input_queue"]} == {"plan_version_mismatch"}
+    assert float(rows["A3"]["conditional_gross_capacity_dwellings"]) > 0
+
+    config["citation_review"]["effective_date"] = "2024-01-01"
+    config["citation_review"]["assertions"][0]["capacity_dependency"] = "typo"
+    _, _, rows, review = run()
+    assert rows["A1"]["conditional_gross_capacity_dwellings"] == ""
+    assert float(rows["A3"]["conditional_gross_capacity_dwellings"]) > 0
+    a1, = [item for item in review["source_input_queue"] if item["area_id"] == "A1"]
+    assert a1["citation_status"] == "invalid_review_configuration"
+
+
+def test_planning_uses_one_regulations_adapter_snapshot(tmp_path, monkeypatch):
+    plan = _plan_row("A1")
+    initial = {
+        "regulations": [_regulation("P1", "A1", residential_eligible="yes")],
+        "citation_review": {"pdf": "not-downloaded.pdf"},
+    }
+    original = spatial_planning.load_review_inputs
+    expected_hash = None
+
+    def replace_adapter(path, payload):
+        nonlocal expected_hash
+        expected_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        path.write_text(json.dumps({
+            "regulations": [_regulation("P1", "A1", residential_eligible="no")],
+        }))
+        return original(path, payload)
+
+    monkeypatch.setattr(spatial_planning, "load_review_inputs", replace_adapter)
+    planning = _run_planning(tmp_path, monkeypatch, [plan], initial)
+    result = tmp_path / "custom-planning" / planning["result_directory"]
+    params = json.loads((result / "parameters.json").read_text())
+    assert next(item["sha256"] for item in params["local_inputs"] if item["role"] == "regulations") == expected_hash
+    assert _read_csv(result / "plan_regulations.csv")[0]["residential_eligible"] == "yes"
+    validation = json.loads((result / "validation.json").read_text())
+    assert "invalid_assertions" in validation["regulation_citation_review"]["configuration_issues"]
 
 
 def _horizon_rows():

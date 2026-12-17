@@ -136,6 +136,13 @@ a complete plan. Original properties are preserved in `source_properties_json`.
 
 ### Regulations (`--regulations`, JSON or CSV)
 
+For PDF-backed assertions, configure `citation_review` in the same JSON adapter
+using [the shared citation review procedure](../../../shared/regulation-citation-review.md). Run planning normally from the municipality
+workspace. Check `validation.json` for the pinned PDF, exact effective plan/area
+linkage and quotation status. Use municipal-evidence-review for questions of scope
+or meaning. Keep reviewer decisions separate and continue the autonomous run when
+an assessment is missing. Citation verification never establishes residential eligibility.
+
 A JSON list/object (`{"regulations": [...]}`) or CSV with canonical fields `plan_id`,
 optional `area_id` (blank = plan-level), `regulation_id`, `regulation_text`,
 `regulation_name`, `regulation_type`, `residential_eligible`,

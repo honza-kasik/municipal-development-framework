@@ -20,6 +20,13 @@ municipality, adopted strategy, or publication is required.
   conditional housing demand, existing spatial structure and composed cross-domain analyses.
 - Extract atomic claims with exact quotes and page locations. Keep inventory coverage distinct
   from verification. Apply identical standards to the municipality's and the project's proposals.
+- For planning citation review, inspect `validation.json` before using any finding.
+  Verify the quote, page, pinned document, exact area, unit and scope independently.
+  Route invalid or missing citations to source repair. For material matched assertions,
+  explain the issue in plain language and record open questions without blocking the run.
+  A human decision belongs in the municipality's separate review file and must match
+  the exact review ID. Leave absent or inconclusive decisions unresolved. Follow
+  [the shared citation review procedure](../../shared/regulation-citation-review.md) for the decision and capacity contracts.
 - Keep descriptive truth, contextual adequacy and causal validity separate. No support,
   unresolved evidence, and contradictory evidence require different conclusions.
 - Only publish material findings with the required human approval. A similarity score or

@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import re
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
+from importlib.metadata import version
 from pathlib import Path
 
 import geopandas as gpd
@@ -32,6 +34,11 @@ from shapely.geometry import shape
 from municipal_framework.cz import spatial_planning_sources as planning_sources
 from municipal_framework.dependencies import artifact_fingerprint, municipality_matches
 from municipal_framework.ingest import checksum
+from municipal_framework.regulation_review import (
+    load_review_inputs,
+    review_input_identity,
+    review_planning_assertions,
+)
 from municipal_framework.spatial import (
     _canonical_geojson,
     _json_ready,
@@ -1822,15 +1829,10 @@ def _regulation_applicability(item, as_of):
     return date_status or "unknown_date_missing"
 
 
-def _read_regulations_adapter(path, issues, municipality_code, municipality_name, as_of):
-    path = Path(path)
-    if not path.is_file():
-        raise ValueError(f"Regulations adapter file not found: {path}")
-    digest = checksum(path)
+def _read_regulations_adapter(path, content, payload, digest, issues, municipality_code, municipality_name, as_of):
     source_id = _local_source_id("local_regulations", digest)
     suffix = path.suffix.casefold()
     if suffix == ".json":
-        payload = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(payload, dict):
             records = payload.get("regulations") or payload.get("items") or []
         elif isinstance(payload, list):
@@ -1840,7 +1842,7 @@ def _read_regulations_adapter(path, issues, municipality_code, municipality_name
         if not all(isinstance(item, dict) for item in records):
             raise ValueError("Regulations JSON records must be objects")
     elif suffix == ".csv":
-        records = _read_csv_rows(path)
+        records = list(csv.DictReader(io.StringIO(content.decode("utf-8"), newline="")))
     else:
         raise ValueError(
             f"Unsupported regulations adapter format {suffix!r}; use JSON or CSV"
@@ -4104,6 +4106,34 @@ def _apply_plan_resolution(accepted, rejected_rows, plan_documents, as_of):
     return accepted, rejected_rows
 
 
+def _citation_plan_areas(accepted, plan_documents):
+    """Resolve the PDF pin from the plan inventory independently of the citation adapter."""
+    documents = {row["plan_document_id"]: row for row in plan_documents}
+    pins = defaultdict(set)
+    areas = {}
+    for _, row in accepted.iterrows():
+        if not row["analysis_included"]:
+            continue
+        doc_id = row["plan_document_id"]
+        document = documents[doc_id]
+        props = json.loads(row["source_properties_json"] or "{}")
+        pin = props.get("regulation_pdf_sha256")
+        url = props.get("regulation_pdf_url")
+        pins[doc_id].add((
+            pin if isinstance(pin, str) else "",
+            url if isinstance(url, str) else "",
+        ))
+        areas[(str(row["plan_id"]), str(row["area_id"]))] = {
+            "plan_document_id": doc_id,
+            "effective_date": _parse_date(document["effective_date"]),
+        }
+    for area in areas.values():
+        candidates = pins[area["plan_document_id"]]
+        if len(candidates) == 1:
+            area["pdf_sha256"], area["source_url"] = next(iter(candidates))
+    return areas
+
+
 def _external_regulations_rows(
     regulation_records,
     source_record,
@@ -5942,6 +5972,7 @@ def _code_hashes():
     package = Path(__file__).parent
     files = [
         package / "spatial_planning.py",
+        package / "regulation_review.py",
         package / "cz/spatial_planning_sources.py",
         package / "spatial_layers.py",
         package / "spatial.py",
@@ -8071,22 +8102,29 @@ def run(
             }
     external_regulation_records = []
     regulations_source = None
+    citation_config, citation_inputs, citation_issues = None, {}, []
     if regulations is not None:
-        add_local_input("regulations", regulations)
+        p = Path(regulations)
+        digest = None
         try:
+            if not p.is_file():
+                raise ValueError("Regulations adapter must be a readable file")
+            content = p.read_bytes()
+            identity = review_input_identity("regulations", p, content)
+            digest = identity["sha256"]
+            payload = json.loads(content.decode("utf-8")) if p.suffix.casefold() == ".json" else None
+            citation_config, citation_inputs, citation_issues = load_review_inputs(p, payload)
             (
                 external_regulation_records,
                 regulations_source,
                 _reg_raw,
             ) = _read_regulations_adapter(
-                Path(regulations), issues, code, municipality_name, as_of_date
+                p, content, payload, digest, issues, code, municipality_name, as_of_date
             )
             sources[regulations_source["source_id"]] = _normalise_source_entry(
                 regulations_source
             )
-        except (ValueError, OSError, KeyError, json.JSONDecodeError) as error:
-            p = Path(regulations)
-            digest = checksum(p) if p.is_file() else None
+        except (ValueError, OSError, KeyError) as error:
             source_id = _local_source_id(
                 "local_regulations",
                 digest or hashlib.sha256(b"regulations-failure").hexdigest(),
@@ -8127,6 +8165,13 @@ def run(
                 "reason_class": "source_invalid",
                 "message": str(error),
             }
+        identity = {"role": "regulations", "sha256": digest, "suffix": p.suffix.casefold() if digest else None}
+        local_inputs.append(identity)
+        local_paths.append({**identity, "path": str(p)})
+        for role, (path, content) in citation_inputs.items():
+            identity = review_input_identity(role, path, content)
+            local_inputs.append(identity)
+            local_paths.append({**identity, "path": str(path)})
     local_plan_documents = (
         _local_plan_document_rows(
             local_plan_raw_normalized,
@@ -8151,6 +8196,18 @@ def run(
     accepted_plan, rejected_plan_rows = _apply_plan_resolution(
         accepted_plan, rejected_plan_rows, plan_documents, as_of_date
     )
+    citation_review = None
+    if citation_config is not None:
+        effective_areas = _citation_plan_areas(accepted_plan, plan_documents)
+        citation_review = review_planning_assertions(
+            citation_config, citation_inputs, citation_issues, effective_areas, code
+        )
+        for issue in citation_review["configuration_issues"]:
+            _issue(
+                code, issues, "citation_review_configuration_invalid",
+                layer="local_regulations_adapter", source_id="plan_regulations",
+                status=STATUS_LIMITED, detail=issue,
+            )
     external_regulation_rows = (
         _external_regulations_rows(
             external_regulation_records,
@@ -8727,7 +8784,9 @@ def run(
     identity_inputs = {
         "parameters": parameters_identity,
         "code": _code_hashes(),
-        "runtime": _runtime_versions(),
+        "runtime": _runtime_versions() | (
+            {"pypdf": version("pypdf")} if citation_review is not None else {}
+        ),
         "contract": {
             "analytical_contract_version": ANALYTICAL_CONTRACT_VERSION,
             "planning_output_contract_version": OUTPUT_CONTRACT_VERSION,
@@ -8890,6 +8949,10 @@ def run(
         "publication_approval": "pending",
         "web_publication": "not_implemented",
     }
+    if citation_review is not None:
+        validation["regulation_citation_review"] = {
+            **citation_review, "consumable": validation_status != "validation_failed",
+        }
     destination.mkdir(parents=True, exist_ok=True)
     for name, rows in tables.items():
         _write_csv(destination / name, rows, CSV_FIELDS[name])

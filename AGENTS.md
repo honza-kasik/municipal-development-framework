@@ -306,6 +306,8 @@ publication from a spatial-planning run. Report the workflows and checks actuall
 executed and keep municipality-specific findings and narratives in the municipality
 workspace.
 
+For PDF-backed planning assertions, follow the shared [regulation citation review procedure](.agents/shared/regulation-citation-review.md). Continue the autonomous workflow and report affected capacity and open questions.
+
 When a user asks about residential development capacity or a comparison with
 conditional housing demand, read municipal-analysis and carry the analysis through to a
 local, source-linked result in the current turn. Run

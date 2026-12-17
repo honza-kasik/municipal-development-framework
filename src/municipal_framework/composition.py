@@ -17,6 +17,7 @@ import platform
 import re
 from collections import defaultdict
 from datetime import date
+from html import escape
 from importlib.metadata import version
 from math import isclose, isfinite
 from pathlib import Path
@@ -24,6 +25,11 @@ from pathlib import Path
 from municipal_framework import dependencies
 from municipal_framework.dependencies import read_csv, read_json
 from municipal_framework.profile import sha256
+from municipal_framework.regulation_review import (
+    REVIEW_INPUT_ROLES,
+    load_review_inputs,
+    review_input_identity,
+)
 
 
 def _read_csv_optional(path):
@@ -437,6 +443,20 @@ def _normalize_requested_local_inputs(plan_data, regulations, constraint_data):
                 f"Explicit planning adapter input for role {role!r} is not a readable file: {raw}"
             )
         try:
+            if role == "regulations":
+                content = path.read_bytes()
+                entries.append(review_input_identity(role, path, content))
+                if path.suffix.casefold() == ".json":
+                    try:
+                        payload = json.loads(content.decode("utf-8"))
+                    except ValueError:
+                        payload = None
+                    _, inputs, _ = load_review_inputs(path, payload)
+                    entries.extend(
+                        review_input_identity(input_role, input_path, data)
+                        for input_role, (input_path, data) in inputs.items()
+                    )
+                continue
             digest = sha256(path)
         except OSError as error:
             raise ValueError(
@@ -791,11 +811,17 @@ def _local_input_role_inventory(entries):
             continue
         role = str(item.get("role") or "").strip()
         digest = item.get("sha256")
-        if not role or not digest:
+        if not role or (not digest and role not in REVIEW_INPUT_ROLES):
             continue
-        key = (role, str(digest), item.get("suffix"))
+        key = (role, str(digest or ""), item.get("suffix"))
         counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def _valid_requested_local_input(item):
+    return isinstance(item, dict) and (
+        bool(item.get("sha256")) or item.get("role") in REVIEW_INPUT_ROLES
+    )
 
 
 def _local_inputs_exact_match(requested_entries, actual_entries):
@@ -833,7 +859,7 @@ def _planning_local_inputs_match(candidate, options):
     ]
     if not requested:
         return True
-    if any(not item.get("sha256") for item in requested):
+    if not all(map(_valid_requested_local_input, requested)):
         return False
     return _local_inputs_exact_match(requested, candidate.get("local_inputs") or [])
 
@@ -1822,10 +1848,9 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         geometry_available = bool(summary_row_usable) and effective_areas > 0 and "no_effective_machine_readable_plan_geometry" not in limitations
         requested_local_mismatches = []
         if requested_local_inputs:
-            if any(
-                not isinstance(item, dict) or not item.get("sha256")
-                for item in requested_local_inputs
-            ) or not _local_inputs_exact_match(requested_local_inputs, actual_local_inputs):
+            if not all(map(_valid_requested_local_input, requested_local_inputs)) or not (
+                _local_inputs_exact_match(requested_local_inputs, actual_local_inputs)
+            ):
                 requested_local_mismatches = _local_input_mismatch_detail(
                     requested_local_inputs, actual_local_inputs
                 ) or [{"role": "explicit", "requested": "invalid_or_unmatched", "actual": actual_local_inputs}]
@@ -5096,10 +5121,9 @@ def _build_consistency(
                 )
         if requested_local_inputs and planning_candidate is not None:
             actual_inputs = planning_candidate.get("local_inputs") or []
-            if any(
-                not isinstance(item, dict) or not item.get("sha256")
-                for item in requested_local_inputs
-            ) or not _local_inputs_exact_match(requested_local_inputs, actual_inputs):
+            if not all(map(_valid_requested_local_input, requested_local_inputs)) or not (
+                _local_inputs_exact_match(requested_local_inputs, actual_inputs)
+            ):
                 date_mismatches.append(
                     {
                         "field": "planning_adapter_identity",
@@ -7779,6 +7803,22 @@ def _domain_highlights(
                 "conditional bounds and unavailable values remain distinct"
             ),
         }
+        review = (candidate.get("validation") or {}).get("regulation_review")
+        if review and not policy.get("terminal"):
+            highlight["regulation_review"] = {
+                "validation_artifact_sha256": _candidate_analytical_files(candidate).get("validation.json"),
+                **{
+                    key: [
+                        {field: item.get(field) for field in (
+                            "review_id", "plan_id", "area_id", "regulation_id", "question",
+                            "capacity_outcome", "citation_status", "page_url", "pdf_sha256",
+                            "scope_status",
+                        )}
+                        for item in review.get(key, [])
+                    ]
+                    for key in ("expert_review_queue", "source_input_queue", "model_input_queue")
+                },
+            }
         for field in (
             "gross_designated_area_m2",
             "unique_allocated_area_m2",
@@ -10656,6 +10696,27 @@ def _write_report(
                 f"{h.get('comparison_withheld_reason')}); hodnoty nejsou přenášeny ani "
                 "přepočítávány a statická kapacita zůstává podmíněně použitelná."
             )
+        review = h.get("regulation_review") or {}
+        review_labels = {
+            "expert_review_queue": "Otázky pro odborníka",
+            "source_input_queue": "Podklady k ověření",
+            "model_input_queue": "Chybějící vstupy modelu",
+        }
+        for key, label in review_labels.items():
+            if review.get(key):
+                lines.extend(["", f"#### {label}", ""])
+                for item in review[key]:
+                    area = escape(str(item["area_id"]))
+                    rule = escape(str(item["regulation_id"]))
+                    question = escape(" ".join(str(item["question"] or "").split()))
+                    outcome = escape(str(item["capacity_outcome"]))
+                    citation_status = escape(str(item["citation_status"]))
+                    page = str(item.get("page_url") or "").replace("<", "%3C").replace(">", "%3E")
+                    source = f" [Strana zdroje](<{page}>)." if page.startswith("https://") else ""
+                    lines.append(
+                        f"- Plocha {area}, regulativ {rule}. Stav odhadu `{outcome}`, "
+                        f"stav citace `{citation_status}`. {question}{source}"
+                    )
         lines.append("")
         lines.append(
             "| Scénář | Stav | Hrubá nová kapacita (byty) | Přesné dodatečné byty | Meze dodatečných bytů | Meze nahrazovací kapacity | Meze podepsané čisté změny | Dolní/horní mez stávajících bytů | Tok zásoby |"

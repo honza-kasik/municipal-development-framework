@@ -116,6 +116,15 @@ into dwelling capacity, numeric compliance or satisfaction; missing coverage is
 regulation adapters may add manually verified area-specific conditions; no generic
 PDF parser or fuzzy matching is used.
 
+Inspect `validation.json` for the citation-review queues when the planning
+dependency includes PDF-backed assertions. Continue automatically. Contextual
+assertions stay in the evidence record, missing source evidence goes to source repair
+and material interpretation goes to a qualified reviewer. Keep estimates conditional
+when the declared model supports omission of an input. Withhold affected capacity
+when a required input is unresolved and preserve other areas. Apply separately
+recorded decisions only when the exact review identity matches. See
+[the shared citation review procedure](../../../shared/regulation-citation-review.md) for supported dispositions and reruns.
+
 ## Geometry, unique allocation and constraints
 
 Capacity is calculated only on unique allocated geometries: capacity-relevant areas
