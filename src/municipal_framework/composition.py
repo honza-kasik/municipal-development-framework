@@ -865,33 +865,25 @@ def _planning_local_inputs_match(candidate, options):
 
 
 def _local_input_mismatch_detail(requested_entries, actual_entries):
+    def records_for_role(inventory, role):
+        return sorted(
+            (
+                {"sha256": digest, "suffix": suffix, "count": count}
+                for (item_role, digest, suffix), count in inventory.items()
+                if item_role == role
+            ),
+            key=lambda item: (item["sha256"], str(item["suffix"]), item["count"]),
+        )
+
     requested = _local_input_role_inventory(requested_entries)
     actual = _local_input_role_inventory(actual_entries)
     roles = sorted({role for role, _digest, _suffix in requested})
     details = []
     for role in roles:
-        expected = {
-            {"sha256": digest, "suffix": suffix, "count": count}
-            for (item_role, digest, suffix), count in requested.items()
-            if item_role == role
-        }
-        found = {
-            {"sha256": digest, "suffix": suffix, "count": count}
-            for (item_role, digest, suffix), count in actual.items()
-            if item_role == role
-        }
+        expected = records_for_role(requested, role)
+        found = records_for_role(actual, role)
         if expected != found:
-            details.append(
-                {
-                    "role": role,
-                    "requested": sorted(
-                        expected, key=lambda item: (item["sha256"], str(item["suffix"]), item["count"])
-                    ),
-                    "actual": sorted(
-                        found, key=lambda item: (item["sha256"], str(item["suffix"]), item["count"])
-                    ),
-                }
-            )
+            details.append({"role": role, "requested": expected, "actual": found})
     return details
 
 
