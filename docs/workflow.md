@@ -84,8 +84,10 @@ macroeconomic sensitivities; `--to` requests/clips the final fiscal year. In a c
 workspace create missing dependencies with the standard `demography --to`, `finance` and
 `rud` commands first; see [conditional fiscal scenarios](autonomous-fiscal.md). The
 prepared-profile commands `analyse` and `publish` share a separate input and output
-contract. Use `publish-demography` with the autonomous run directory instead of
-converting its results to a prepared profile.
+contract. For a web presentation prefer a demography-only composition run
+(`compose --domains demography`) published with `publish-composition` instead of
+converting results to a prepared profile; `publish-demography` remains a deprecated
+compatibility publisher for existing autonomous run directories.
 
 For source acquisition, a municipality project selects the required datasets and
 document versions. The team or an agent can obtain them, using
@@ -233,6 +235,20 @@ describes that process.
 
 ### Build a site from autonomous demography
 
+`publish-demography` is deprecated. Prefer a demography-only composition run (composition
+contract 2.1.0 supports any meaningful subset of the nine domains, including demography
+alone and history-only demography) published with `publish-composition`:
+
+```sh
+municipal-framework compose Telč --domains demography --to 2040 \
+  --runs-root runs --out runs/composition-telc
+municipal-framework publish-composition runs/composition-telc --out site/telc
+```
+
+For an existing autonomous demography run, pass `--runs-root` containing it (or an
+explicit `--demography-run`) to `compose`, then publish the composition run. The legacy
+compatibility path still works for older runs:
+
 ```sh
 municipal-framework publish-demography runs/telc --out site/telc
 ```
@@ -243,10 +259,19 @@ hash. It uses the already calculated results, without fetching or recalibrating 
 Observation-only runs and runs with unavailable projections produce a historical site.
 Choose an empty directory outside the run.
 
-The Czech site contains historical and scenario explorers, a reconstructed opening age
-pyramid when available, numerical tables, the deterministic report, diagnostics,
-source references and downloadable evidence. When the run contains the verified
-Mobilita internal-migration outputs, the site adds the Czech section “Odkud se lidé
+The composition publisher renders the same verified domestic-migration chart, tables,
+source links, CSV extracts (`data/domestic-migration.csv` and
+`data/domestic-migration-coverage.csv`), claims and distribution-inventory components on
+the demography page when the upstream demography run contains those outputs. Migration
+analytical findings are consolidated under the `demography:` namespace and gated by the
+composition consumption policy; publication claims reference usable finding IDs and
+multi-year totals are checked against the sum of their annual findings. Tables retain
+explicitly documented values from partial directional coverage with a visible coverage
+limitation, while the chart uses only complete comparable coverage in both directions. The legacy
+`publish-demography` site contains historical and scenario explorers, a reconstructed
+opening age pyramid when available, numerical tables, the deterministic report,
+diagnostics, source references and downloadable evidence. When the run contains the
+verified Mobilita internal-migration outputs, the site adds the Czech section “Odkud se lidé
 přistěhovali a kam se odstěhovali?” with two ranked tables, period and coverage
 metadata, verified source links and the complete CSV downloads. A static offline
 grouped bar chart “Příchody a odchody podle obcí” appears above the tables for up to
@@ -267,7 +292,7 @@ Displayed figures may be rounded; the original CSV files retain exact values.
 To include a separately written, reviewed-for-scope AI interpretation:
 
 ```sh
-municipal-framework publish-demography runs/telc --out site/telc-with-comment \
+municipal-framework publish-composition runs/composition-telc --out site/telc-with-comment \
   --interpretation analysis/interpretation.md --ai-tool Codex
 ```
 

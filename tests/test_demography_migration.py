@@ -3,6 +3,8 @@
 import csv
 import json
 
+import pytest
+
 from municipal_framework import demography
 from municipal_framework.cz.demography_sources import mobility_year_source
 from municipal_framework.cz.domestic_migration import (
@@ -67,6 +69,24 @@ def _build(tmp_path, paths, manifest, missing=None, *, years=(2021,), available=
         {"mos_territories": _territories(tmp_path), **paths},
         manifest,
         {} if missing is None else missing,
+        code="111111",
+        first=min(years),
+        last=max(years),
+        available_years=list(available),
+        timeinfo_name="mobility_timeinfo_111111",
+    )
+
+
+def _build_with_territories(territories, tmp_path, path, *, years, available):
+    return build_domestic_migration(
+        {"mos_territories": territories, "mobility_111111_2021": path},
+        {
+            "mobility_111111_2021": {
+                "url": mobility_year_source("111111", 2021)["url"],
+                "sha256": "known",
+            }
+        },
+        {},
         code="111111",
         first=min(years),
         last=max(years),
@@ -168,8 +188,14 @@ def test_totals_mismatch_and_unknown_peer_are_rejected(tmp_path):
         {"mobility_111111_2021": bad_totals},
         _manifest("111111", 2021, bad_totals),
     )
-    assert flows == [] and summary["rejected_years"] == [2021]
-    assert {row["status"] for row in coverage} == {"rejected"}
+    by_direction = {row["direction"]: row for row in coverage}
+    assert by_direction["in"]["status"] == "rejected"
+    assert by_direction["out"]["status"] == "observed"
+    assert summary["rejected_years"] == [2021]
+    assert {
+        (row["origin_code"], row["destination_code"], row["moves"]) for row in flows
+    } == {("111111", "222222", 1)}
+    assert any(issue["check"] == "domestic_migration_rejected" for issue in issues)
 
     unknown_peer = _write(
         tmp_path,
@@ -422,3 +448,174 @@ def test_suppressed_direction_with_published_sum_above_total_is_rejected(tmp_pat
         for row in flows
     } == {("222222", "111111", 4), ("333333", "111111", 3)}
     assert any(issue["check"] == "domestic_migration_rejected" for issue in issues)
+
+
+def test_mobility_timeinfo_years_are_normalized(tmp_path):
+    from municipal_framework.cz.demography_sources import parse_mobility_years
+
+    path = tmp_path / "timeinfo.json"
+    path.write_text("[2025, 2024, 2024, 2023]", encoding="utf-8")
+    assert parse_mobility_years(path) == [2023, 2024, 2025]
+    path.write_text('["2024"]', encoding="utf-8")
+    with pytest.raises(ValueError, match="valid years"):
+        parse_mobility_years(path)
+
+
+def test_foreign_host_with_matching_query_is_rejected(tmp_path):
+    path = _write(tmp_path, "host.json", _payload("111111", [("222222", 3, 1)]))
+    attacker = (
+        "https://attacker.example/DojizdkovyProud?KodCisUzemi=43&KodUzemi=111111"
+        "&NazevTabulkyMatice=migrace&UkazatelNazev=POCET&TimeExtent=2021"
+    )
+    flows, coverage, summary, issues = _build(
+        tmp_path,
+        {"mobility_111111_2021": path},
+        _manifest("111111", 2021, path, url=attacker),
+    )
+    assert flows == []
+    assert summary["rejected_years"] == [2021]
+    assert {row["status"] for row in coverage} == {"rejected"}
+    assert "source_request_contract_mismatch" in {row["reason"] for row in coverage}
+
+
+def test_all_suppressed_year_is_partial_not_unavailable(tmp_path):
+    payload = {
+        "kodUzemi": "111111",
+        "celkemDojizdejicich": 0,
+        "celkemVyjizdejich": 0,
+        "celkovyRozdil": 0,
+        "proudList": [
+            {"kodUzemi": "222222", "vyjizdejiciPocet": None, "dojizdejiciPocet": None,
+             "rozdil": 0},
+            {"kodUzemi": "333333", "vyjizdejiciPocet": None, "dojizdejiciPocet": None,
+             "rozdil": 0},
+        ],
+    }
+    path = _write(tmp_path, "suppressed-all.json", payload)
+    flows, coverage, summary, issues = _build(
+        tmp_path,
+        {"mobility_111111_2021": path},
+        _manifest("111111", 2021, path),
+    )
+    assert summary["status"] == "partial"
+    assert summary["suppressed_years"] == [2021]
+    assert summary["covered_years"] == []
+    assert {row["status"] for row in coverage} == {"suppressed"}
+    assert flows and all(row["status"] == "suppressed" and row["moves"] == "" for row in flows)
+
+
+def test_registry_uses_only_requested_available_years(tmp_path):
+    territories = tmp_path / "territories-scope.csv"
+    territories.write_text(
+        "koduzemi,obec,platiod,platido,okres,soorp\n"
+        "111111,Testov,2020,2020,Okres,ORP\n"
+        "111111,Testov,2020,2020,Okres,ORP\n"
+        "111111,Testov,2021,2021,Okres,ORP\n"
+        "222222,Soused,2021,2021,Okres,ORP\n"
+    )
+    path = _write(tmp_path, "m2021.json", _payload("111111", [("222222", 3, 1)]))
+    flows, coverage, summary, issues = _build_with_territories(
+        territories, tmp_path, path, years=(2021,), available=(2020, 2021, 2022)
+    )
+    assert not issues
+    assert summary["available_years"] == [2021]
+    assert summary["source_available_years"] == [2020, 2021, 2022]
+    assert any(row["status"] == "observed" for row in coverage)
+
+
+def test_directional_totals_are_validated_independently(tmp_path):
+    payload = {
+        "kodUzemi": "111111",
+        "celkemDojizdejicich": 3,
+        "celkemVyjizdejich": 9,
+        "celkovyRozdil": -6,
+        "proudList": [
+            {"kodUzemi": "222222", "vyjizdejiciPocet": 4, "dojizdejiciPocet": 3,
+             "rozdil": -1},
+        ],
+    }
+    path = _write(tmp_path, "directions.json", payload)
+    flows, coverage, summary, issues = _build(
+        tmp_path,
+        {"mobility_111111_2021": path},
+        _manifest("111111", 2021, path),
+    )
+    by_direction = {row["direction"]: row for row in coverage}
+    assert by_direction["in"]["status"] == "observed"
+    assert by_direction["in"]["observed_moves"] == 3
+    assert by_direction["out"]["status"] == "rejected"
+    assert by_direction["out"]["reason"] == "direction_total_mismatch"
+    assert [(row["origin_code"], row["destination_code"], row["moves"]) for row in flows] == [
+        ("222222", "111111", 3)
+    ]
+    assert summary["status"] == "partial"
+    assert summary["partial_years"] == [2021]
+    assert summary["covered_years"] == []
+    assert summary["rejected_years"] == [2021]
+    assert any(issue["check"] == "domestic_migration_rejected" for issue in issues)
+
+
+def test_rejected_timeinfo_provenance_changes_identity_and_replays_offline(
+    tmp_path, monkeypatch
+):
+    from municipal_framework import demography
+    from municipal_framework.cz.demography_sources import acquire_mobility
+
+    territories = _territories(tmp_path)
+    annual = tmp_path / "mos_2025"
+    annual.write_text("rok,kodukaz,koduzemi,hodnota\n2025,110900,111111,100\n")
+    indicators = tmp_path / "mos_indicators"
+    indicators.write_text(
+        "kodukaz,nazev,mj,platiod,platido,okruh,zdroj,verifikace_csu,metodika\n"
+        "110900,Stav,osoba,2000,9999,,,ano,\n"
+    )
+    timeinfo = tmp_path / "timeinfo.json"
+    timeinfo.write_text("{}", encoding="utf-8")
+    available = {
+        "mos_territories": territories,
+        "mos_indicators": indicators,
+        "mos_2025": annual,
+        "mobility_timeinfo_111111": timeinfo,
+    }
+
+    calls = []
+
+    def acquire_local(inputs, *_args, **kwargs):
+        calls.append({"inputs": sorted(inputs), "offline": kwargs.get("offline")})
+        paths = {key: available[key] for key in inputs if key in available}
+        manifest = {key: {"sha256": demography.sha256(value)} for key, value in paths.items()}
+        return paths, manifest, {key: "Unavailable" for key in inputs if key not in available}
+
+    monkeypatch.setattr(demography, "acquire", acquire_local)
+    paths, manifest, missing, years, name = acquire_mobility(
+        "111111", [2025], tmp_path / "cache", offline=True, acquire_func=acquire_local
+    )
+    assert years == []
+    assert name in manifest
+    assert manifest[name]["sha256"] == demography.sha256(timeinfo)
+    assert manifest[name]["validation_status"] == "rejected"
+    assert "rejection_reason" in manifest[name]
+    assert name in missing
+
+    out = tmp_path / "study-invalid-timeinfo"
+    kwargs = dict(
+        district=None, first=2025, last=2025, horizon=None, out=out,
+        cache=tmp_path / "cache",
+    )
+    first, reused = demography.run("111111", offline=True, **kwargs)
+    assert not reused
+    first_dir = out / first["result_directory"]
+    sources = json.loads((first_dir / "sources.json").read_text(encoding="utf-8"))
+    entry = sources["verified_objects"][name]
+    assert entry["sha256"] == demography.sha256(timeinfo)
+    assert entry["validation_status"] == "rejected"
+    assert entry["rejection_reason"] in sources["unavailable"][name]
+    replay, reused = demography.run("111111", offline=True, **kwargs)
+    assert reused
+    assert replay["fingerprint"] == first["fingerprint"]
+
+    timeinfo.write_text('["invalid"]', encoding="utf-8")
+    changed, reused = demography.run("111111", offline=True, **kwargs)
+    assert not reused
+    assert changed["fingerprint"] != first["fingerprint"]
+    assert changed["result_directory"] != first["result_directory"]

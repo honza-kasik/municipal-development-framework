@@ -26,7 +26,21 @@ from unicodedata import normalize
 from municipal_framework import dependencies, publication_release
 from municipal_framework.composition import population_summary_matches_period
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
+from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
 from municipal_framework.cz.spatial_planning_sources import _bpej_epoch_date
+from municipal_framework.migration_evidence import (
+    coverage_finding_id,
+    finding_is_usable,
+    flow_finding_id,
+    verify_migration_aggregate,
+)
+from municipal_framework.migration_publication import (
+    MIGRATION_FILES,
+    MIGRATION_SECTION,
+    migration_claim,
+    migration_section,
+    validate_migration_inputs,
+)
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets
 from municipal_framework.publication_demography import safe_inline
@@ -5112,6 +5126,262 @@ def _explorer_block(
 # ---------------------------------------------------------------------- domain pages
 
 
+def _migration_year_allowed(context, value):
+    year = _year_from_value(value)
+    if year is None:
+        return False
+    if not context.observation_in_scope(year):
+        return False
+    horizon = _year_from_value(context.effective_horizon)
+    if horizon is not None and year > horizon:
+        return False
+    return True
+
+
+def demography_migration_data(context):
+    """Load verified upstream migration outputs clipped to the publication scope."""
+
+    cached = getattr(context, "_demography_migration_data", None)
+    if cached is not None:
+        return cached
+    domain = (context.manifest.get("domains") or {}).get("demography") or {}
+    declared = domain.get("analytical_files")
+    declared_names = set(declared) if isinstance(declared, dict) else set()
+    present = [name for name in MIGRATION_FILES if name in declared_names]
+    if not present:
+        data = {"status": "absent"}
+        context._demography_migration_data = data
+        return data
+    if len(present) != len(MIGRATION_FILES):
+        raise ValueError(
+            "Incomplete domestic migration outputs in the composition demography domain: "
+            "domestic_migration.csv and domestic_migration_coverage.csv are required "
+            "together"
+        )
+    if not context.upstream_available("demography"):
+        data = {"status": "upstream_unavailable"}
+        context._demography_migration_data = data
+        return data
+    item = context.upstream.get("demography") or {}
+    files = (item.get("candidate") or {}).get("analytical_files") or {}
+    if not set(MIGRATION_FILES) <= set(files):
+        raise ValueError("Upstream demography run lacks declared domestic migration outputs")
+    raw_flows = context.upstream_rows("demography", "domestic_migration.csv")
+    raw_coverage = context.upstream_rows("demography", "domestic_migration_coverage.csv")
+    if not raw_coverage:
+        raise ValueError(
+            "Domestic migration coverage overview has no rows; ranking requires confirmed "
+            "years and directions"
+        )
+    sources = context.upstream_object("demography", "sources.json") or {}
+    verified_sources = set((sources.get("verified_objects") or {}).keys())
+    flows = [
+        row for row in raw_flows if _migration_year_allowed(context, row.get("year"))
+    ]
+    coverage = [
+        row for row in raw_coverage if _migration_year_allowed(context, row.get("year"))
+    ]
+    validate_migration_inputs(flows, coverage, verified_sources, code=context.code)
+    data = {
+        "status": "present",
+        "flows": flows,
+        "coverage": coverage,
+        "sources": sources,
+        "verified_sources": verified_sources,
+    }
+    context._demography_migration_data = data
+    return data
+
+
+def _add_composition_migration_claim(context, page_slug, spec):
+    prefix = "demography:"
+    kind = spec["kind"]
+    finding_ids = list(spec.get("finding_ids") or [])
+    if kind == "migration_aggregate":
+        verify_migration_aggregate(
+            finding_ids, spec["value"], context.all_findings, prefix=prefix
+        )
+        selected = finding_ids
+    else:
+        selected = []
+        for finding_id in finding_ids:
+            finding = context.all_findings.get(prefix + finding_id)
+            if finding is None:
+                raise ValueError(
+                    f"Migration analytical finding is missing in composition evidence: "
+                    f"{finding_id}"
+                )
+            if finding_is_usable(finding):
+                selected.append(finding_id)
+    source_ids = list(spec.get("source_ids") or [])
+    source_reference = str(spec.get("source_reference") or "")
+    if source_ids:
+        source_reference = (
+            f"{source_reference}; source_ids={';'.join(sorted(set(source_ids)))}"
+        )
+    context.add_claim(
+        page_slug,
+        spec["section"],
+        spec["label"],
+        kind=kind,
+        evidence_ids=[prefix + finding_id for finding_id in selected],
+        value=spec["value"],
+        unit=spec.get("unit", ""),
+        status=spec.get("status", ""),
+        source_reference=source_reference,
+        note=spec.get("note", ""),
+        numeric_check=False,
+    )
+
+
+def _migration_explanation_html(message):
+    return (
+        '<section class="domestic-migration" id="stehovani">'
+        f"<h2>{html.escape(MIGRATION_SECTION)}</h2>"
+        f'<p class="migration-meta">{html.escape(message)}</p>'
+        "</section>"
+    )
+
+
+def build_demography_migration_section(context, page_slug):
+    data = demography_migration_data(context)
+    status = data.get("status")
+    if status == "absent":
+        return ""
+    if status == "upstream_unavailable":
+        message = (
+            "Upstream demografický běh není v této publikaci k dispozici, proto nelze "
+            "zobrazit vnitrostátní stěhování mezi obcemi. Ostatní demografické údaje "
+            "zůstávají dostupné."
+        )
+        context.add_claim(
+            page_slug,
+            MIGRATION_SECTION,
+            "Vnitrostátní stěhování – dostupnost",
+            kind="figure",
+            evidence_ids=[],
+            value=None,
+            status="unavailable",
+            source_reference="upstream:demography:sources.json",
+            note=message,
+            numeric_check=False,
+        )
+        return _migration_explanation_html(message)
+    if not data.get("coverage"):
+        message = (
+            "Pro zvolený rozsah publikace neobsahuje ověřený demografický běh žádné "
+            "potvrzené roky vnitrostátního stěhování. Tabulky ani graf nejsou zobrazeny."
+        )
+        context.add_claim(
+            page_slug,
+            MIGRATION_SECTION,
+            "Vnitrostátní stěhování – dostupnost v rozsahu publikace",
+            kind="figure",
+            evidence_ids=[],
+            value=None,
+            unit="zobrazených let",
+            status="unavailable",
+            source_reference="upstream:demography:domestic_migration_coverage.csv",
+            note=message,
+            numeric_check=False,
+        )
+        return _migration_explanation_html(message)
+    html_text, claims = migration_section(
+        data["flows"],
+        data["coverage"],
+        context.code,
+        context.town,
+        data["verified_sources"],
+        data["sources"],
+        page=page_slug,
+        section=MIGRATION_SECTION,
+        flow_href="data/domestic-migration.csv",
+        coverage_href="data/domestic-migration-coverage.csv",
+        method_href=f"{METHOD_PAGE}.html",
+        source_prefix="upstream:demography:domestic_migration.csv",
+        flow_link_label="CSV s ročními řádky v rozsahu publikace",
+        coverage_link_label="Přehled pokrytí v rozsahu publikace (CSV)",
+    )
+    for claim in claims:
+        _add_composition_migration_claim(context, page_slug, claim)
+    flow_sources = sorted(
+        {
+            row.get("source_id", "")
+            for row in data["flows"]
+            if row.get("source_id") in data["verified_sources"]
+        }
+    )
+    coverage_sources = sorted(
+        {
+            row.get("source_id", "")
+            for row in data["coverage"]
+            if row.get("source_id") in data["verified_sources"]
+        }
+    )
+    flow_findings = sorted(
+        {
+            flow_finding_id(
+                int(str(row.get("year")).strip()),
+                row.get("origin_code", ""),
+                row.get("destination_code", ""),
+            )
+            for row in data["flows"]
+            if row.get("status") in {"observed", "observed_zero"}
+        }
+    )
+    coverage_findings = sorted(
+        {
+            coverage_finding_id(
+                int(str(row.get("year")).strip()), row.get("direction", "")
+            )
+            for row in data["coverage"]
+            if row.get("direction") in {"in", "out"}
+        }
+    )
+    for filename, label, description, source_ids, rows, finding_ids in (
+        (
+            "domestic_migration.csv",
+            "Soubor data/domestic-migration.csv – roční řádky vnitrostátního stěhování "
+            "v rozsahu publikace",
+            "Roční řádky obec původu–obec cíle s počtem, stavem a odkazem na zdroj, "
+            "oříznuté na rozsah publikace. Chybějící řádky se nedoplňují nulou; zdrojové "
+            "API odpovědi se nedistribuují.",
+            flow_sources,
+            data["flows"],
+            flow_findings,
+        ),
+        (
+            "domestic_migration_coverage.csv",
+            "Soubor data/domestic-migration-coverage.csv – přehled pokrytí po roce a směru "
+            "v rozsahu publikace",
+            "Stavy observed, observed_zero, unavailable, partial, suppressed a rejected po "
+            "roce a směru včetně ověřených součtů a zdrojových odkazů, oříznuté na rozsah "
+            "publikace.",
+            coverage_sources,
+            data["coverage"],
+            coverage_findings,
+        ),
+    ):
+        _add_composition_migration_claim(
+            context,
+            page_slug,
+            migration_claim(
+                page_slug,
+                MIGRATION_SECTION,
+                label,
+                len(rows),
+                finding_ids,
+                source_ids,
+                f"upstream:demography:{filename}; upstream:demography:sources.json",
+                description,
+                "new_independent_calculation",
+                unit="řádků",
+                kind="migration_dataset",
+            ),
+        )
+    return html_text
+
+
 def build_demography_page(context: PublicationContext):
     slug, title = DOMAIN_PAGES["demography"]
     h = context.highlights.get("demography") or {}
@@ -5306,6 +5576,9 @@ def build_demography_page(context: PublicationContext):
                 "zobrazujeme pouze konsolidované ukazatele z kompozičního běhu."
             )
         )
+    migration_html = build_demography_migration_section(context, slug)
+    if migration_html:
+        body.append(migration_html)
     # age pyramid from opening stock
     opening = context.upstream_rows("demography", "opening_stock.csv")
     if opening:
@@ -9657,9 +9930,7 @@ def build_maps_page(context: PublicationContext):
 def _source_attribution_rows(context):
     rows = []
     seen = set()
-    for source_id, info in sorted((context.sources.get("sources") or {}).items()):
-        if not isinstance(info, dict):
-            continue
+    for source_id, info in _public_source_entries(context).items():
         key = (
             info.get("provider"),
             info.get("title") or info.get("metadata_title"),
@@ -10020,6 +10291,16 @@ def build_method_page(context: PublicationContext):
         "spatial-planning": "Do kapacity vstupují pouze účinné a ověřené plánovací plochy; návrhy a překonané dokumenty jsou vyloučeny. Ověřená omezení nejsou sama o sobě právním zákazem ani automatickou srážkou.",
         "spatial-capacity": "Kapacita je podmíněný plánovací výpočet s oddělenými hrubými, přesnými, nahrazovacími, ztrátovými a intervalovými pojmy. Meze nejsou přesné hodnoty a nedostupné hodnoty nejsou nulou; kapacita není stavební připraveností ani právně dostupným pozemkem.",
     }
+    if "demography" in context.domains:
+        migration = demography_migration_data(context)
+        if migration.get("status") == "present" and migration.get("coverage"):
+            domain_method["demography"] = (
+                "Historická bilance a podmíněné kohortní projekce jsou převzaty z "
+                "ověřeného demografického běhu. Vnitrostátní stěhování mezi českými "
+                "obcemi pochází z API Mobilita ČSÚ (připnuté roční odpovědi a /TimeInfo "
+                "jako doklad dostupnosti let). Census a roční stav mají odlišná data a "
+                "nejsou zaměňovány."
+            )
     for domain in context.domains:
         scope = context.scope_note(domain)
         readable_issues = list(
@@ -12736,11 +13017,40 @@ def _public_evidence_payload(context):
     }
 
 
-def _public_sources_payload(context):
-    sources = {}
+def _public_source_entries(context):
+    """Return the source registry filtered to the publication scope."""
+
+    migration = demography_migration_data(context)
+    filter_migration_sources = migration.get("status") in {"present", "upstream_unavailable"}
+    allowed_migration_sources = set()
+    if migration.get("status") == "present":
+        for row in (migration.get("coverage") or []) + (migration.get("flows") or []):
+            source_id = row.get("source_id", "")
+            if source_id:
+                allowed_migration_sources.add(source_id)
+    entries = {}
     for source_id, info in sorted((context.sources.get("sources") or {}).items()):
         if not isinstance(info, dict):
             continue
+        if filter_migration_sources:
+            names = {str(source_id)}
+            for field in ("source_ids", "aliases"):
+                values = info.get(field)
+                if isinstance(values, list):
+                    names.update(str(value) for value in values)
+            mobility_annual = any(
+                name.startswith("mobility_") and not name.startswith("mobility_timeinfo_")
+                for name in names
+            )
+            if mobility_annual and not (names & allowed_migration_sources):
+                continue
+        entries[source_id] = info
+    return entries
+
+
+def _public_sources_payload(context):
+    sources = {}
+    for source_id, info in _public_source_entries(context).items():
         keep = (
             "source_id",
             "family",
@@ -12791,6 +13101,22 @@ def _public_data_exports(context):
     for row in context.indicators:
         indicator_rows.append({key: row.get(key) for key in indicator_fields})
     out["data/integrated-indicators.csv"] = (indicator_fields, indicator_rows)
+    migration = demography_migration_data(context)
+    if migration.get("status") == "present" and migration.get("coverage"):
+        out["data/domestic-migration.csv"] = (
+            FLOW_FIELDS,
+            [
+                {key: row.get(key, "") for key in FLOW_FIELDS}
+                for row in migration.get("flows") or []
+            ],
+        )
+        out["data/domestic-migration-coverage.csv"] = (
+            COVERAGE_FIELDS,
+            [
+                {key: row.get(key, "") for key in COVERAGE_FIELDS}
+                for row in migration.get("coverage") or []
+            ],
+        )
     if context.scenario_series:
         out[SCENARIO_SERIES_EXPORT] = (SCENARIO_SERIES_COLUMNS, context.scenario_series)
     peer_rows = peer_migration_export_rows(getattr(context, "peer_migration", None))
@@ -13249,6 +13575,33 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
         transformation="presentation-only deterministic Douglas-Peucker simplification; analytical EPSG:5514 geometry not distributed and not recalculated",
         note="Raw upstream GeoJSON/Parquet files are not distributed; only simplified local presentation paths and safe descriptive properties.",
     )
+    migration = demography_migration_data(context)
+    migration_present = (
+        migration.get("status") == "present" and bool(migration.get("coverage"))
+    )
+    if migration_present:
+        add_component(
+            "demography-migration-extracts",
+            "derived_extract",
+            ["data/domestic-migration.csv", "data/domestic-migration-coverage.csv"],
+            rights_status=(
+                "cleared_owner_approved_release"
+                if approved
+                else "source_terms_verification_pending_owner_release"
+            ),
+            rights_decision=(
+                "derived_factual_extract_from_csu_public_api_with_attribution"
+            ),
+            license="ČSÚ Mobilita public API data – source terms apply; attribution required",
+            attribution="Český statistický úřad – API Mobilita (DojizdkovyProud, "
+            "matice migrace, ukazatel POCET)",
+            source_reference="upstream:demography:sources.json; claim-register.csv",
+            transformation="validated annual origin–destination rows and coverage statuses "
+            "clipped to the publication observation scope; missing rows not zero-filled; "
+            "raw API responses and caches not distributed",
+            note="Both domestic_migration.csv and domestic_migration_coverage.csv are "
+            "required together; the extracts mirror the verified upstream demography run.",
+        )
     attribution_paths = [p for p in paths if p in {"ATTRIBUTION.md"}]
     add_component(
         "attribution-and-notices",
@@ -13383,6 +13736,34 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
             "note": "Figures and tables are embedded in the Czech HTML pages; no external chart service is used.",
         }
     )
+    demography_page = f"{DOMAIN_PAGES['demography'][0]}.html"
+    if migration_present and demography_page in page_paths:
+        components.append(
+            {
+                "component_id": "generated-demography-migration-chart",
+                "category": "figure",
+                "paths": [],
+                "contained_in": [demography_page],
+                "rights_status": (
+                    "cleared_owner_approved_release"
+                    if approved
+                    else "source_terms_verification_pending_owner_release"
+                ),
+                "rights_decision": "generated_html_chart_from_validated_outputs_with_claims",
+                "license": "CC-BY-SA-4.0 (project documentation); source data terms apply",
+                "attribution": "Municipal Development Framework; "
+                "ČSÚ – API Mobilita for migration chart data",
+                "source_reference": "claim-register.csv; "
+                "upstream:demography:domestic_migration.csv; "
+                "upstream:demography:domestic_migration_coverage.csv",
+                "transformation": "deterministic static HTML/CSS grouped horizontal bars "
+                "from the same verified upstream rows as the tables; no JavaScript or "
+                "external requests; exact values shown as text; direction labels and "
+                "patterns distinguish arrivals and departures without relying on colour",
+                "note": "Chart appears only on the demography page; missing comparable "
+                "data leaves a short explanation with the tables available.",
+            }
+        )
     return {
         "version": "1.0.0",
         "inventory_version": "1.0.0",
@@ -13791,8 +14172,15 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     f"claim {claim.get('claim_id')} references unusable evidence {finding_id}"
                 )
             value = claim.get("value")
+            kind = claim.get("kind")
             if (
-                claim.get("kind") not in {"derived_scenario_linkage", "manifest_highlight"}
+                kind not in {
+                    "derived_scenario_linkage",
+                    "manifest_highlight",
+                    "migration_aggregate",
+                    "migration_coverage",
+                    "migration_dataset",
+                }
                 and isinstance(value, (int, float))
                 and isinstance(finding.get("value"), (int, float))
             ):
@@ -13801,6 +14189,28 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                 ):
                     problems.append(
                         f"claim {claim.get('claim_id')} numerical value differs from {finding_id}"
+                    )
+        if claim.get("kind") == "migration_aggregate":
+            ids = [
+                item
+                for item in str(claim.get("evidence_ids") or "").split(";")
+                if item
+            ]
+            values = []
+            for item in ids:
+                finding = context.all_findings.get(item)
+                if finding is None or not finding_is_usable(finding):
+                    break
+                value = finding.get("value")
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    break
+                values.append(value)
+            else:
+                claim_value = claim.get("value")
+                if ids and isinstance(claim_value, (int, float)) and sum(values) != claim_value:
+                    problems.append(
+                        f"claim {claim.get('claim_id')} migration aggregate differs from "
+                        "sum of annual findings"
                     )
         source_ref = str(claim.get("source_reference") or "")
         if not str(claim.get("evidence_ids") or "").strip() and not source_ref:
@@ -13906,8 +14316,14 @@ def _effective_horizon_scope_problems(site: Path, context: PublicationContext) -
                 problems.append(
                     f"{path.name}:{name} contains year {max(years)} beyond effective horizon {effective}"
                 )
-    for rel in ("data/scenario-linkage.csv", "data/integrated-indicators.csv",
-                "data/capacity-comparison.csv", SCENARIO_SERIES_EXPORT):
+    for rel in (
+        "data/scenario-linkage.csv",
+        "data/integrated-indicators.csv",
+        "data/capacity-comparison.csv",
+        SCENARIO_SERIES_EXPORT,
+        "data/domestic-migration.csv",
+        "data/domestic-migration-coverage.csv",
+    ):
         path = site / rel
         if not path.is_file():
             continue

@@ -17,12 +17,14 @@ assumptions, then write a separate interpretation answering the question. Preser
 available work if a source or a scenario is unavailable. Use the existing workflow for
 pinned historical profiles and retain their original numerical behavior. Keep the
 deterministic outputs, agent interpretation and human approval as separate records.
-When the user requests a web presentation, read municipal-publication and run
-`municipal-framework publish-demography RUN --out SITE` on the verified autonomous
-demographic run or `municipal-framework publish-composition RUN --out SITE` on a
+When the user requests a web presentation, read municipal-publication and prefer
+`municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
+followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the nine domains), adding `--interpretation FILE --ai-tool NAME` for a separate
-AI narrative where supported. Use the actual AI tool name. Publication must consume
+subset of the nine domains, including demography alone and history-only demography);
+`municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
+publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
+separate AI narrative where supported. Use the actual AI tool name. Publication must consume
 verified analytical outputs only, gate values through the composition consumption policy,
 respect the effective horizon for capacity-demand comparisons, integrate verified map
 layers offline without fabricating unavailable geometry, maintain claim/finding and

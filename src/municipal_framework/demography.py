@@ -31,6 +31,7 @@ from municipal_framework.cz.domestic_migration import (
 )
 from municipal_framework.cz.projection_inputs import AGE_CODES, SEX_CODES
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.migration_evidence import build_migration_findings
 from municipal_framework.profile import sha256
 from municipal_framework.workflow import annual_rows
 
@@ -734,6 +735,7 @@ def run(
     elif horizon is not None and (parameters["limitations"]):
         status = "complete_with_projection_limitations"
     evidence = summary(annual, projections, municipality)
+    evidence["findings"].extend(build_migration_findings(flow_rows, coverage_rows, code))
     evidence.update(
         {
             "source_registry": "sources.json",
