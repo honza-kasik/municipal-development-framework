@@ -3167,6 +3167,48 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     ]
 
 
+def test_planning_scope_reports_adapter_hashes_and_multiplicity(tmp_path):
+    constraint_a = {"role": "constraint_data", "sha256": "a" * 64, "suffix": ".geojson"}
+    constraint_b = {"role": "constraint_data", "sha256": "b" * 64, "suffix": ".geojson"}
+    expected_pdf = {"role": "regulation_review_pdf", "sha256": "e" * 64, "suffix": ".pdf"}
+    missing_pdf = dict(expected_pdf, sha256=None)
+    plan = {"role": "plan_data", "sha256": "c" * 64, "suffix": ".gpkg"}
+    run_dir = tmp_path / "spatial-planning"
+    make_planning_run(
+        run_dir, local_inputs=[constraint_b, missing_pdf, constraint_a, plan],
+    )
+    candidate = dependencies.validate_candidate(run_dir)
+    scope = composition._evaluate_domain_scope(
+        "spatial-planning",
+        "requested",
+        candidate,
+        {},
+        {"requested_local_inputs": [expected_pdf, constraint_b, constraint_a, constraint_a]},
+        None,
+    )
+
+    assert scope["coverage"]["status"] == "limited"
+    assert "requested_planning_adapter_identity_differs" in scope["coverage"]["issues"]
+    assert scope["actual_scope"]["requested_adapter_mismatches"] == [
+        {
+            "role": "constraint_data",
+            "requested": [
+                {"sha256": "a" * 64, "suffix": ".geojson", "count": 2},
+                {"sha256": "b" * 64, "suffix": ".geojson", "count": 1},
+            ],
+            "actual": [
+                {"sha256": "a" * 64, "suffix": ".geojson", "count": 1},
+                {"sha256": "b" * 64, "suffix": ".geojson", "count": 1},
+            ],
+        },
+        {
+            "role": "regulation_review_pdf",
+            "requested": [{"sha256": "e" * 64, "suffix": ".pdf", "count": 1}],
+            "actual": [{"sha256": "", "suffix": ".pdf", "count": 1}],
+        },
+    ]
+
+
 def test_l4_dependency_hard_failures_contract_and_recorded_inventory(tmp_path):
     for kwargs in (
         {"validation_edits": {"hard_failure_checks": ["stock_flow_identity"]}},
