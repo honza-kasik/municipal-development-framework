@@ -76,8 +76,10 @@ would otherwise have a capacity estimate, the run behaves as follows.
 Planning records source checks under `regulation_citation_review` in
 `validation.json`. Capacity writes assertion outcomes and material queues under
 `regulation_review` in its `validation.json`. Verified literal citations requiring
-interpretation enter the expert queue. Missing, altered, ambiguous or mismatched
-sources go to the source input queue. A specialist decision that identifies a
+interpretation enter the expert queue. Missing, altered, unreadable, ambiguous or
+mismatched sources go to the source input queue. Keep the requested page number
+and a link when the publisher pin and physical page are verified. Quote and text
+extraction failures have their own status. A specialist decision that identifies a
 missing model input goes to the model input queue. An area with no otherwise
 supported capacity creates no capacity-review task. Runs return their results
 without asking for an answer. Planning retains malformed input diagnostics and
@@ -85,6 +87,9 @@ continues with independent data. A stale plan version for a current exact plan
 and area stays unresolved and follows its declared capacity dependency. A source
 with no exact target area stays in planning validation. Composition carries
 material questions, outcomes, source pages and the capacity validation hash.
+If any required assertion withholds an area, all material entries report that
+area outcome and retain their individual dependency effects. Opportunity
+coverage lists modelled and non-modelled counts and areas separately.
 
 An authorised reviewer may write a separate JSON file under `"decisions"` as a
 list of objects. Each object contains the planning-generated `review_id`,
@@ -97,8 +102,9 @@ The review ID covers the plan version, area, PDF pin, proposed assertion,
 citation and intended model use. Keep the decision file in the municipality
 workspace. The workflow consumes supplied decisions as provenance records.
 The review identity also includes the municipality, resolved plan document and
-its PDF URL. Generate fresh IDs by rerunning planning when upgrading older
-citation-review results.
+its PDF URL. Rerun planning and capacity when a checkpoint predates the supported
+citation-review contract. Existing decisions replay when their review ID still
+matches.
 
 The workflow never converts a quoted number into an automatic model deduction.
 An expert decision that requires a new model input keeps the estimate withheld

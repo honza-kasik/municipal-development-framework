@@ -7811,8 +7811,8 @@ def _domain_highlights(
                     key: [
                         {field: item.get(field) for field in (
                             "review_id", "plan_id", "area_id", "regulation_id", "question",
-                            "capacity_outcome", "citation_status", "page_url", "pdf_sha256",
-                            "scope_status",
+                            "capacity_effect", "capacity_outcome", "citation_status",
+                            "page_reference", "page_url", "pdf_sha256", "scope_status",
                         )}
                         for item in review.get(key, [])
                     ]
@@ -10712,7 +10712,12 @@ def _write_report(
                     outcome = escape(str(item["capacity_outcome"]))
                     citation_status = escape(str(item["citation_status"]))
                     page = str(item.get("page_url") or "").replace("<", "%3C").replace(">", "%3E")
-                    source = f" [Strana zdroje](<{page}>)." if page.startswith("https://") else ""
+                    attempted_page = str(item.get("page_reference") or "")
+                    source = ""
+                    if page.startswith("https://"):
+                        source = f" [Strana zdroje](<{page}>)."
+                    elif re.fullmatch(r"[1-9][0-9]*", attempted_page):
+                        source = f" Požadovaná strana PDF {attempted_page}."
                     lines.append(
                         f"- Plocha {area}, regulativ {rule}. Stav odhadu `{outcome}`, "
                         f"stav citace `{citation_status}`. {question}{source}"

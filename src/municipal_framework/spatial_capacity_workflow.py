@@ -2956,10 +2956,12 @@ def _prepare_capacity(
         ]
         area["_material_citation_review"] = active_review
         if any(item["capacity_effect"] == "required" for item in active_review):
+            area["_material_citation_outcome"] = "affected_capacity_withheld"
             base_status = "unavailable_required_regulation_review"
             limitations.append("capacity_withheld_pending_required_regulation_model_input")
             capacity_values = None
         elif active_review:
+            area["_material_citation_outcome"] = "conditional_without_input"
             limitations.append("capacity_conditional_without_unresolved_regulation_input")
         for scenario_name in ("low", "central", "high"):
             scenario = scenarios[scenario_name]
@@ -3193,10 +3195,8 @@ def _regulation_review_outcome(inventory_rows):
                 outcome = "context_only"
             elif not material:
                 outcome = "no_otherwise_modelled_capacity"
-            elif effect == "required":
-                outcome = "affected_capacity_withheld"
             else:
-                outcome = "conditional_without_input"
+                outcome = area["_material_citation_outcome"]
             result = {**item, "capacity_outcome": outcome}
             results.append(result)
             if not material:
@@ -3630,7 +3630,6 @@ def _build_opportunity_coverage(inventory_rows, capacity_rows):
             "gross_area_m2": 0.0,
             "unique_allocated_area_m2": 0.0,
             "capacity_relevant": False,
-            "included_in_capacity": False,
         }
     )
     for row in inventory_rows:
@@ -3656,6 +3655,7 @@ def _build_opportunity_coverage(inventory_rows, capacity_rows):
                 or row.get("area_specific_regulation_status")
                 or "not_supplied_unverified"
             ),
+            included,
         )
         group = groups[key]
         group["count"] += 1
@@ -3667,7 +3667,6 @@ def _build_opportunity_coverage(inventory_rows, capacity_rows):
         if unique is not None:
             group["unique_allocated_area_m2"] += unique
         group["capacity_relevant"] = group["capacity_relevant"] or relevant
-        group["included_in_capacity"] = group["included_in_capacity"] or included
     rows = []
     for key, group in sorted(groups.items()):
         rows.append(
@@ -3686,7 +3685,7 @@ def _build_opportunity_coverage(inventory_rows, capacity_rows):
                 "capacity_geometry_status": key[11],
                 "area_specific_regulation_status": key[12],
                 "capacity_relevant": group["capacity_relevant"],
-                "included_in_capacity": group["included_in_capacity"],
+                "included_in_capacity": key[13],
                 "count": group["count"],
                 "gross_area_known_count": group["gross_area_known_count"],
                 "gross_area_m2": group["gross_area_m2"]
