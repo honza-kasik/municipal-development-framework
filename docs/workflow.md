@@ -274,6 +274,28 @@ added together. Missing values stay null and observed zeros stay zero. Findings 
 resolved source-record IDs from the verified demography manifest, specific row keys and
 namespaced input-finding lineage; incomplete inputs are marked by actual coverage.
 
+On `fiskalni-scenare.html`, `publish-composition` adds “Jak výsledek závisí na
+předpokladech?” from admitted fiscal sensitivity findings (`conditional_sensitivity`)
+at the effective horizon. It covers real tax-base growth, the legislative regime, the
+school criterion and employment, always as a difference against the core fiscal scenario
+of the same demographic scenario, separately from the demographic effect against the
+constant-population baseline. Each group states its comparison basis; variants are never
+summed. The default view uses the reference demographic scenario, offers all actually
+available scenarios and variants, shows actual availability counts before opening the
+selection panel, provides a clear diverging bar chart with signed CZK impacts, exact
+tables, a no-JavaScript full table, CSV and evidence-linked municipal explanation.
+Tax-base/school/employment inputs and modelled revenue state the 2025 real price basis and
+period. If the composition horizon is shorter than the upstream fiscal horizon, cumulative
+sensitivity findings are never transplanted: they are recomputed from verified annual
+`sensitivity.csv` rows clipped to the effective horizon, with annual findings in
+`derived_from`, explicit aggregation metadata, unit/price-basis fields and a composition/
+publication aggregation integrity check. Expected missing annual years remain
+`partial_unavailable` with actual available/missing-year coverage and lineage; broken
+references remain integrity errors. Static and interactive interval bars use the true
+lower/upper bounds around a visible zero axis, and selected CSV downloads share the
+same canonical fields and actual status/consumption values as the full CSV. The overview page includes a short link to this
+question in coordination with the overview question links.
+
 On `obyvatelstvo.html` this produces the section “Jak se může změnit věkové složení
 obyvatel?” with a clear default chart for children 0–14, residents 15–64 and seniors 65+
 in the reference scenario, controls for the other actually available groups, scenarios
