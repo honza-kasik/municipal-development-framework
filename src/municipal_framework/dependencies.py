@@ -969,6 +969,14 @@ def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
             f"{validation.get('status')!r}: {run_dir}"
         )
     if kind in {"spatial-planning", "spatial-capacity"}:
+        from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
+
+        review_key = "regulation_citation_review" if kind == "spatial-planning" else "regulation_review"
+        review = validation.get(review_key)
+        if review is not None and (
+            not isinstance(review, dict) or review.get("contract_version") != REVIEW_CONTRACT_VERSION
+        ):
+            raise ValueError(f"{kind} regulation citation review contract requires a rerun")
         hard_failures = validation.get("hard_failure_checks")
         if hard_failures:
             raise ValueError(f"{kind} run records hard validation failures: {run_dir}")

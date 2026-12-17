@@ -101,6 +101,9 @@ plausible-coordinate and strict valid-geometry postconditions. Canonical propert
   `residential_eligibility_conditions`
 - `source_url`, `source_reference`, `territorial_coverage_code`,
   `territorial_coverage_name`
+- `regulation_pdf_url` and `regulation_pdf_sha256` for the official text PDF used
+  by citation review. Supply a consistent pair across the effective features of
+  the plan document.
 
 Cross-layer duplicate `(plan_id, area_id)` records are detected from the combined
 original inventory before quarantine; all copies are quarantined, missing identifiers
@@ -136,6 +139,8 @@ a complete plan. Original properties are preserved in `source_properties_json`.
 
 ### Regulations (`--regulations`, JSON or CSV)
 
+For PDF-backed assertions, use the [autonomous citation review procedure](../.agents/shared/regulation-citation-review.md).
+
 A JSON list/object (`{"regulations": [...]}`) or CSV with canonical fields `plan_id`,
 optional `area_id` (blank = plan-level), `regulation_id`, `regulation_text`,
 `regulation_name`, `regulation_type`, `residential_eligible`,
@@ -157,6 +162,28 @@ Conflicts between an area declaration and applicable rules or among applicable r
 are reported (`conflicting_area_and_regulation`, `conflicting_regulations`) and leave
 eligibility `unknown`; missing/linked-not-applicable rules get `regulation_status=missing`
 or `linked_not_applicable` and `unverified_no_applicable_regulation`.
+
+#### Standalone citation inspection
+
+From the municipality workspace, check proposed citations against an official
+text-layer PDF and write a review table:
+
+```sh
+municipal-framework review-regulation-citations plan.pdf regulations.json --out review.csv
+```
+
+Provide a JSON object with `plan_id`, `pdf_sha256` for the original PDF bytes,
+optional `source_url`, and a `regulations` array. Each row has a `regulation_id`,
+optional `area_id`, `claim`, proposed `value` and `unit`, literal `citation`, and
+one-based physical PDF `page_reference`. A row-level `plan_id` must match the
+document's plan ID.
+
+The CSV records the quotation status, surrounding text, and a link to the local
+PDF page. The supported automated association is
+`claim=planning_agreement_project_area` for an explicit, complete project-area
+list in a planning agreement. Other matched claims remain open for interpretation.
+Use the CSV for review and the autonomous procedure above for input to planning
+and capacity runs.
 
 ### Constraint layers (`--constraint-data`, GeoJSON or GeoPackage)
 

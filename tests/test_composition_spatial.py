@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from municipal_framework import cli, composition, dependencies
+from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
 
 CODE = ct.CODE
@@ -1389,6 +1390,35 @@ def _read_csv(path):
 # ---------------------------------------------------------------------------
 # Spatial dependency graph and subsets
 # ---------------------------------------------------------------------------
+
+
+def test_composition_reports_material_regulation_review(tmp_path):
+    runs = tmp_path / "runs"
+    make_spatial_run(runs / "spatial")
+    make_planning_run(runs / "spatial-planning")
+    make_capacity_run(
+        runs / "spatial-capacity",
+        validation_edits={"regulation_review": {
+            "contract_version": REVIEW_CONTRACT_VERSION,
+            "expert_review_queue": [{
+                "review_id": "d" * 64, "plan_id": "P1", "area_id": "A1", "regulation_id": "R1",
+                "question": "How does the rule affect the estimate?",
+                "capacity_outcome": "affected_capacity_withheld", "citation_status": "matched",
+                "page_url": "https://example.test/plan.pdf#page=1", "pdf_sha256": "e" * 64,
+                "scope_status": "matched",
+            }],
+        }},
+    )
+    out = tmp_path / "composition"
+    checkpoint, _ = composition.run(
+        NAME, domains=["spatial-capacity"], runs_root=runs, out=out, offline=True,
+    )
+    result = _result(out, checkpoint)
+    report = (result / "report.md").read_text()
+    assert "Plocha A1, regulativ R1" in report
+    assert "affected_capacity_withheld" in report
+    assert "How does the rule affect the estimate?" in report
+    assert "https://example.test/plan.pdf#page=1" in report
 
 
 def test_spatial_dependency_graph_and_meaningful_subsets(tmp_path):

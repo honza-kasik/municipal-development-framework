@@ -33,6 +33,7 @@ from municipal_framework import (
     spatial_planning,
 )
 from municipal_framework.ingest import checksum
+from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from municipal_framework.spatial import (
     _canonical_geojson,
     _json_ready,
@@ -886,6 +887,12 @@ def validate_spatial_planning_run(run_dir, *, query=None, district=None):
             f"Spatial-planning run lacks required outputs {sorted(missing)}: {run_dir}"
         )
     validation = _read_json(destination / "validation.json")
+    citation_review = validation.get("regulation_citation_review")
+    if citation_review is not None and (
+        not isinstance(citation_review, dict)
+        or citation_review.get("contract_version") != REVIEW_CONTRACT_VERSION
+    ):
+        raise ValueError("Unsupported regulation citation review contract; rerun spatial-planning")
     if validation.get("status") != state:
         raise ValueError("Spatial-planning validation.json status differs from checkpoint")
     if validation.get("hard_failure_checks"):
@@ -2029,6 +2036,12 @@ def _prepare_inventory(
 ):
     code = str(planning_info["municipality"]["code"])
     by_plan_area, by_plan = _prepare_regulation_index(planning_data["regulation_rows"])
+    review_by_area = defaultdict(list)
+    review = (planning_info.get("validation") or {}).get("regulation_citation_review") or {}
+    if review.get("consumable"):
+        for item in review["assertions"]:
+            if item["capacity_scope_matched"]:
+                review_by_area[(item["plan_id"], item["area_id"])].append(item)
     plan_geoms = planning_data["plan_geometries"]
     rows = []
     seen_keys = Counter()
@@ -2151,6 +2164,7 @@ def _prepare_inventory(
                 "overlap_excluded_area_m2": None,
                 "_capacity_relevant": capacity_relevant,
                 "_regulations": reg_info,
+                "_citation_assertions": review_by_area.get(key, []),
                 "_geometry": geom,
                 "_effective_date": str(row.get("effective_date") or ""),
             }
@@ -2936,6 +2950,17 @@ def _prepare_capacity(
                             "existing_dwelling_status": existing_status,
                             "existing_complete": existing_status == "complete",
                         }
+        active_review = [
+            item for item in area.get("_citation_assertions", [])
+            if item["capacity_effect"] != "context_only" and capacity_values is not None
+        ]
+        area["_material_citation_review"] = active_review
+        if any(item["capacity_effect"] == "required" for item in active_review):
+            base_status = "unavailable_required_regulation_review"
+            limitations.append("capacity_withheld_pending_required_regulation_model_input")
+            capacity_values = None
+        elif active_review:
+            limitations.append("capacity_conditional_without_unresolved_regulation_input")
         for scenario_name in ("low", "central", "high"):
             scenario = scenarios[scenario_name]
             row = _capacity_row_template(
@@ -2943,6 +2968,9 @@ def _prepare_capacity(
             )
             row["capacity_status"] = base_status
             suffix = set_rule_conditionality(area, row, limitations)
+            if active_review and capacity_values is not None:
+                # The stock-bounds path selects its own capacity status prefix.
+                suffix += "_without_unresolved_regulation_input"
             if capacity_values is not None:
                 row["gross_designated_area_m2"] = capacity_values["gross_unique_area_m2"]
                 row["unique_allocated_area_m2"] = capacity_values["gross_unique_area_m2"]
@@ -3151,6 +3179,43 @@ def _prepare_capacity(
     return capacity_rows
 
 
+def _regulation_review_outcome(inventory_rows):
+    results, expert_queue, model_input_queue, source_input_queue = [], [], [], []
+    for area in inventory_rows:
+        active_ids = {
+            item["review_id"] for item in area.get("_material_citation_review", [])
+        }
+        for item in area.get("_citation_assertions", []):
+            effect = item["capacity_effect"]
+            material = item["review_id"] in active_ids
+            disposition = (item.get("decision") or {}).get("disposition")
+            if effect == "context_only":
+                outcome = "context_only"
+            elif not material:
+                outcome = "no_otherwise_modelled_capacity"
+            elif effect == "required":
+                outcome = "affected_capacity_withheld"
+            else:
+                outcome = "conditional_without_input"
+            result = {**item, "capacity_outcome": outcome}
+            results.append(result)
+            if not material:
+                continue
+            if item["citation_status"] != "matched" or item["evidence_status"] == "binding_mismatch":
+                source_input_queue.append(result)
+            elif disposition == "needs_model_input":
+                model_input_queue.append(result)
+            elif disposition not in {"context_only", "conditional_without_input"}:
+                expert_queue.append(result)
+    return {
+        "contract_version": REVIEW_CONTRACT_VERSION,
+        "assertions": sorted(results, key=lambda row: row["review_id"]),
+        "expert_review_queue": sorted(expert_queue, key=lambda row: row["review_id"]),
+        "model_input_queue": sorted(model_input_queue, key=lambda row: row["review_id"]),
+        "source_input_queue": sorted(source_input_queue, key=lambda row: row["review_id"]),
+    }
+
+
 def _prepare_summary(
     municipality,
     planning_info,
@@ -3282,6 +3347,11 @@ def _prepare_summary(
             components = []
             if conditional_partial or unavailable_candidates:
                 components.append("partial_inputs")
+            if any(
+                "without_unresolved_regulation_input" in row["capacity_status"]
+                for row in evaluated
+            ):
+                components.append("without_unresolved_regulation_input")
             if unknown_eligibility_count > 0 or missing_geometry_candidates:
                 components.append("partial_eligibility_coverage")
             elif non_modelled_count > 0:
@@ -7308,6 +7378,7 @@ def _write_report(
     limitations,
     validation_status,
     opportunity_coverage_rows=None,
+    regulation_review=None,
 ):
     lines = [
         f"# Rezidenční rozvojová kapacita a srovnání s podmíněnou poptávkou – {municipality.get('name')}",
@@ -7642,6 +7713,17 @@ def _write_report(
         "- Analytické výstupy jsou oddělené od `execution.json`; cesty a časy běhu nejsou v analytické identitě.",
         "- Nejsou implementovány odhady stavební proveditelnosti, strategická doporučení, kompoziční integrace fáze 8D ani webová publikace.",
     ]
+    if regulation_review and regulation_review["assertions"]:
+        lines.extend([
+            "",
+            "## Použití citovaných regulativů v odhadu",
+            "",
+            f"Otázky pro odborníka: {len(regulation_review['expert_review_queue'])}. "
+            f"Chybějící vstupy modelu: {len(regulation_review['model_input_queue'])}. "
+            f"Zdrojové podklady k ověření: {len(regulation_review['source_input_queue'])}. "
+            "Dotčené plochy, důvody a odkazy na zdroje uvádí "
+            "[kontrolní záznam ve validaci](validation.json).",
+        ])
     (destination / "report.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
@@ -7865,6 +7947,7 @@ def run(
         scenario_version,
         issues,
     )
+    regulation_review = _regulation_review_outcome(inventory_rows)
     opportunity_coverage_rows = _build_opportunity_coverage(
         inventory_rows, capacity_rows
     )
@@ -7917,6 +8000,10 @@ def run(
     )
     valid_source_ids = set(source_index)
     limitations = []
+    if any(regulation_review[key] for key in (
+        "expert_review_queue", "model_input_queue", "source_input_queue",
+    )):
+        limitations.append("material_regulation_review_or_model_input_unresolved")
     if planning_info["validation"].get("limitations"):
         limitations.extend(
             [f"spatial_planning:{item}" for item in planning_info["validation"]["limitations"]]
@@ -8240,6 +8327,8 @@ def run(
         "publication_approval": "pending",
         "web_publication": "not_implemented",
     }
+    if validation_status != "validation_failed" and regulation_review["assertions"]:
+        validation["regulation_review"] = regulation_review
     parameters = {
         "municipality": parameters_identity["municipality"],
         "planning_as_of": planning_info.get("as_of"),
@@ -8296,6 +8385,7 @@ def run(
         limitations,
         validation_status,
         opportunity_coverage_rows=opportunity_coverage_rows,
+        regulation_review=regulation_review if validation_status != "validation_failed" else None,
     )
     _write_json(destination / EXECUTION_METADATA_FILE, execution)
     files = {

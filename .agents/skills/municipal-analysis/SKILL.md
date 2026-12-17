@@ -38,7 +38,10 @@ official-strategy audit or a publication.
    name/code, any district context, the requested year window or horizon, and relevant
    spatial options and local adapters. Spatial capacity remains usable standalone
    without housing-demand; housing-demand is included when a capacity-demand comparison
-   or housing-demand domain is requested.
+   or housing-demand domain is requested. For PDF-backed planning assertions, follow
+   the citation-review procedure in the planning and capacity references and use
+   municipal-evidence-review for independent scrutiny. Continue without waiting for
+   human decisions and disclose any affected conditional or withheld outputs.
 2. From a separate municipality workspace, run `municipal-framework demography <name-or-code>`
    for ordinary Czech demographic questions, `municipal-framework finance <name-or-code>`
    for municipal finance questions, `municipal-framework rud <name-or-code>` for
