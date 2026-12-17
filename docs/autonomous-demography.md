@@ -67,6 +67,30 @@ The manifest alone cannot recover superseded bytes.
   cause or probabilities. Age shares come from reconciled flows or an explicit proxy.
 - Data gaps can block individual scenarios. Cases with infeasible departures are
   reported, with other usable scenarios and historical results preserved.
+- Internal migration between Czech municipalities comes from the public ČSÚ Mobilita API
+  (`DojizdkovyProud`, matrix `migrace`, indicator `POCET`). `/TimeInfo` determines the
+  available years; each annual response and its request URL, SHA-256 and retrieval time
+  are pinned through the same content-addressed cache and `--offline` replay.
+  `dojizdejiciPocet` records arrivals from a peer municipality into the selected
+  municipality and `vyjizdejiciPocet` departures from the selected municipality to the
+  peer. Responses are validated for requested geography and year, peer codes against the
+  official ČSÚ territory register, unique pairs, non-negative integer counts, per-pair
+  and directional published totals and `celkovyRozdil`. Only explicit pair rows are
+  exported; an omitted pair is never filled as zero. Response structure is validated
+  before coverage classification, so malformed `proudList` or missing count fields are
+  rejected rather than accepted as zero or mislabelled as suppressed; an explicit null
+  suppresses only its direction when the opposite direction can still be verified
+  independently. A direction with some suppressed pair values keeps its explicitly
+  published rows, including observed zeros, and marks the annual direction total as
+  `partial` rather than discarding the published counts. Observed zero, unavailable,
+  partial, suppressed and rejected data are distinguished in
+  `domestic_migration_coverage.csv`; `domestic_migration.csv` holds the accepted
+  year-by-year origin–destination rows with counts, status and source link. The unit is
+  registered moving events between Czech municipalities and one person can be counted
+  more than once. A source outage marks the affected years while preserving the rest of
+  the demographic run and projection outputs. The payload has no separate year field, so
+  the reference year is verified by the pinned `TimeExtent` request and `/TimeInfo`
+  coverage.
 - The calculation provides a local Markdown report, tables, evidence, validation and
   input parameters. The agent writes its own interpretation separately. The existing
   profile-driven site generator remains available for pinned editions. For autonomous

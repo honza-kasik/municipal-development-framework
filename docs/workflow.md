@@ -245,7 +245,22 @@ Choose an empty directory outside the run.
 
 The Czech site contains historical and scenario explorers, a reconstructed opening age
 pyramid when available, numerical tables, the deterministic report, diagnostics,
-source references and downloadable evidence. `tisk.html` is readable without scripts.
+source references and downloadable evidence. When the run contains the verified
+Mobilita internal-migration outputs, the site adds the Czech section “Odkud se lidé
+přistěhovali a kam se odstěhovali?” with two ranked tables, period and coverage
+metadata, verified source links and the complete CSV downloads. A static offline
+grouped bar chart “Příchody a odchody podle obcí” appears above the tables for up to
+eight municipalities with verified values in both directions for all displayed years,
+sorted by the combined total and then by municipality code; exact values and patterns
+keep it readable without JavaScript or colour, and missing comparable data leaves a
+short explanation with the tables still available. Table and chart source links point to
+the pinned annual API responses used for the displayed numbers and to `/TimeInfo` as the
+evidence of available years. The reverse direction is shown only when its coverage is
+documented, and missing source rows are not treated as zeros. A municipality with a documented partial subtotal remains in the ranking with
+its per-municipality coverage label; missing years stay unknown. `publish-demography`
+also writes `claim-register.csv` with the provenance of displayed migration values and
+CSV files and `distribution-inventory.json` with component- and file-level rights
+assessment status. `tisk.html` is readable without scripts.
 Only selected municipal outputs are copied, not the source cache or national tables.
 Displayed figures may be rounded; the original CSV files retain exact values.
 
