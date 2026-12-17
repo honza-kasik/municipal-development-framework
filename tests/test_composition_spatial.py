@@ -1407,6 +1407,21 @@ def test_composition_reports_material_regulation_review(tmp_path):
                 "page_url": "https://example.test/plan.pdf#page=1", "pdf_sha256": "e" * 64,
                 "scope_status": "matched",
             }],
+            "source_input_queue": [
+                {
+                    "review_id": "f" * 64, "plan_id": "P1", "area_id": "A1", "regulation_id": "R2",
+                    "question": "Find the missing quotation.",
+                    "capacity_effect": "conditional_without_input",
+                    "capacity_outcome": "affected_capacity_withheld", "citation_status": "not_found",
+                    "page_reference": 2, "page_url": "https://example.test/plan.pdf#page=2",
+                },
+                {
+                    "review_id": "a" * 64, "plan_id": "P1", "area_id": "A3", "regulation_id": "R3",
+                    "question": "Find the right page.",
+                    "capacity_outcome": "affected_capacity_withheld", "citation_status": "invalid_page",
+                    "page_reference": 99, "page_url": "",
+                },
+            ],
         }},
     )
     out = tmp_path / "composition"
@@ -1419,6 +1434,17 @@ def test_composition_reports_material_regulation_review(tmp_path):
     assert "affected_capacity_withheld" in report
     assert "How does the rule affect the estimate?" in report
     assert "https://example.test/plan.pdf#page=1" in report
+
+    assert "Find the missing quotation." in report
+    assert "https://example.test/plan.pdf#page=2" in report
+    assert "Požadovaná strana PDF 99." in report
+    assert "#page=99" not in report
+    manifest = json.loads((result / "manifest.json").read_text())
+    review = manifest["domains"]["spatial-capacity"]["highlights"]["regulation_review"]
+    repairs = {row["regulation_id"]: row for row in review["source_input_queue"]}
+    assert repairs["R2"]["capacity_effect"] == "conditional_without_input"
+    assert repairs["R2"]["capacity_outcome"] == "affected_capacity_withheld"
+    assert repairs["R3"]["page_reference"] == 99
 
 
 def test_spatial_dependency_graph_and_meaningful_subsets(tmp_path):

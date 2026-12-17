@@ -38,9 +38,18 @@ _FIELDS = (
     "review_required",
 )
 REVIEW_INPUT_ROLES = {"regulation_review_pdf", "regulation_review_decisions"}
-REVIEW_CONTRACT_VERSION = "1.1.0"
+REVIEW_CONTRACT_VERSION = "1.1.1"
 _DEPENDENCIES = {"context_only", "conditional_without_input", "required"}
 _DECISIONS = {"context_only", "conditional_without_input", "needs_model_input", "unable_to_assess"}
+_PDF_READ_ERRORS = (
+    PdfReadError,
+    ValueError,
+    OSError,
+    KeyError,
+    TypeError,
+    RecursionError,
+    NotImplementedError,
+)
 
 
 def _literal_match(page, citation):
@@ -74,25 +83,34 @@ def _agreement_link(record, match, page):
 def _review(record, reader, texts):
     citation = record.get("citation")
     page_number = record.get("page_reference")
-    if not isinstance(citation, str) or not citation.strip():
-        return "not_supplied", "unverified", ""
     if isinstance(page_number, str) and re.fullmatch(r"[1-9][0-9]{0,8}", page_number):
         page_number = int(page_number)
-    if type(page_number) is not int or not 1 <= page_number <= len(reader.pages):
-        return "invalid_page", "unverified", ""
+    try:
+        valid_page = type(page_number) is int and 1 <= page_number <= len(reader.pages)
+    except _PDF_READ_ERRORS:
+        return "page_unreadable", "unverified", "", None
+    if not isinstance(citation, str) or not citation.strip():
+        return "not_supplied", "unverified", "", page_number if valid_page else None
+    if not valid_page:
+        return "invalid_page", "unverified", "", None
     if page_number not in texts:
-        texts[page_number] = reader.pages[page_number - 1].extract_text() or ""
+        try:
+            texts[page_number] = reader.pages[page_number - 1].extract_text() or ""
+        except _PDF_READ_ERRORS:
+            texts[page_number] = None
     page = texts[page_number]
+    if page is None:
+        return "page_unreadable", "unverified", "", page_number
     if not page.strip():
-        return "no_text_layer", "unverified", ""
+        return "no_text_layer", "unverified", "", page_number
     matches = _literal_match(page, citation)
     if not matches:
-        return "not_found", "unverified", ""
+        return "not_found", "unverified", "", page_number
     if len(matches) > 1:
-        return "ambiguous", "needs_review", ""
+        return "ambiguous", "needs_review", "", page_number
     match = matches[0]
     context = " ".join(page[max(0, match.start() - 150) : match.end() + 150].split())
-    return "matched", _agreement_link(record, match, page), context
+    return "matched", _agreement_link(record, match, page), context, page_number
 
 
 def load_review_inputs(adapter, payload):
@@ -178,7 +196,12 @@ def _source_url(value):
         return ""
     try:
         parts = urlsplit(value)
-        if parts.scheme == "https" and parts.hostname and not parts.username and not parts.password:
+        if (
+            parts.scheme == "https"
+            and parts.hostname
+            and parts.username is None
+            and parts.password is None
+        ):
             return urldefrag(value)[0]
     except ValueError:
         pass
@@ -195,7 +218,7 @@ def _pdf_reader(content, expected_hash):
         reader = PdfReader(io.BytesIO(content))
         if not reader.is_encrypted:
             return "available", digest, reader
-    except (PdfReadError, ValueError, OSError, KeyError, TypeError, RecursionError):
+    except _PDF_READ_ERRORS:
         pass
     return "pdf_unreadable", digest, None
 
@@ -271,7 +294,7 @@ def review_planning_assertions(config, inputs, input_issues, effective_areas, mu
             and expected_hash == pin
             and (not source_url or source_url == official_url)
         )
-        status, evidence, context = "unverified_plan_document", "unverified", ""
+        status, evidence, context, page_number = "unverified_plan_document", "unverified", "", None
         if config_invalid or row_invalid:
             status = "invalid_review_configuration"
         elif scope_status != "matched":
@@ -280,10 +303,7 @@ def review_planning_assertions(config, inputs, input_issues, effective_areas, mu
             if reader is None:
                 status = pdf_status
             else:
-                try:
-                    status, evidence, context = _review(record, reader, texts)
-                except (PdfReadError, ValueError, OSError, KeyError, TypeError, RecursionError):
-                    status = "page_unreadable"
+                status, evidence, context, page_number = _review(record, reader, texts)
         identity = {
             field: record.get(field)
             for field in (
@@ -320,11 +340,7 @@ def review_planning_assertions(config, inputs, input_issues, effective_areas, mu
             effect = decision["disposition"]
         elif decision and decision["disposition"] == "needs_model_input":
             effect = "required"
-        page_url = (
-            f"{official_url}#page={identity['page_reference']}"
-            if source_bound and status in {"matched", "ambiguous"}
-            else ""
-        )
+        page_url = f"{official_url}#page={page_number}" if page_number is not None else ""
         reviewed[review_id] = identity | {
             "review_id": review_id,
             "scope_status": scope_status,
@@ -370,24 +386,30 @@ def review_regulations(pdf, adapter, out):
         if not isinstance(record.get("regulation_id"), str) or not record["regulation_id"].strip():
             raise ValueError("Each regulation must have a non-empty regulation_id")
 
-    content = pdf.read_bytes()
-    digest = hashlib.sha256(content).hexdigest()
-    if digest != data.get("pdf_sha256"):
-        raise ValueError("PDF checksum differs from the adapter pin")
-    source_url = data.get("source_url") or pdf.resolve().as_uri()
-    # A local link always targets the byte-verified copy.
     local_url = pdf.resolve().as_uri()
-    source = urlsplit(source_url)
-    if data.get("source_url") and (source.scheme != "https" or not source.hostname):
-        raise ValueError("Expected an HTTPS source_url")
+    declared_url = data.get("source_url")
+    source_url = _source_url(declared_url) if declared_url else local_url
+    if not source_url:
+        raise ValueError("Expected an HTTPS source_url without credentials")
+    try:
+        content = pdf.read_bytes() if pdf.is_file() else None
+    except OSError:
+        content = None
+    pdf_status, digest, reader = _pdf_reader(content, data.get("pdf_sha256"))
+    if reader is None:
+        raise ValueError(
+            {
+                "pdf_unavailable": "Could not read the PDF file",
+                "pdf_checksum_mismatch": "PDF checksum differs from the adapter pin",
+                "pdf_unreadable": "Pinned PDF cannot be opened",
+            }[pdf_status]
+        )
 
-    reader = PdfReader(io.BytesIO(content))
     texts = {}
     rows = []
     for record in records:
-        status, evidence, context = _review(record, reader, texts)
+        status, evidence, context, page_number = _review(record, reader, texts)
         row = {field: record.get(field, "") for field in _FIELDS}
-        page_reference = row["page_reference"]
         row.update(
             plan_id=plan_id,
             pdf_sha256=digest,
@@ -395,9 +417,7 @@ def review_regulations(pdf, adapter, out):
             evidence_status=evidence,
             review_required=evidence != "text_binding_verified",
             context=context,
-            page_url=f"{local_url}#page={page_reference}"
-            if status not in {"invalid_page", "not_supplied"}
-            else "",
+            page_url=f"{local_url}#page={page_number}" if page_number is not None else "",
         )
         rows.append(row)
 

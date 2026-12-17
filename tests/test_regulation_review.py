@@ -10,7 +10,7 @@ from municipal_framework.cli import main
 from municipal_framework.regulation_review import _agreement_link, _literal_match
 
 
-def _write_text_pdf(pdf):
+def _write_text_pdf(pdf, *, unreadable_page=False):
     writer = PdfWriter()
     page = writer.add_blank_page(200, 200)
     page[NameObject("/Resources")] = DictionaryObject(
@@ -32,6 +32,13 @@ def _write_text_pdf(pdf):
     stream.set_data(b"BT /F1 12 Tf (Area A: 30 %) Tj ET")
     page.replace_contents(stream)
     writer.add_blank_page(200, 200)
+    if unreadable_page:
+        unreadable = writer.add_blank_page(200, 200)
+        unreadable[NameObject("/Resources")] = page[NameObject("/Resources")]
+        unsupported_stream = DecodedStreamObject()
+        unsupported_stream[NameObject("/Filter")] = NameObject("/UnrecognizedFilter")
+        unsupported_stream.set_data(b"This page uses an unsupported content stream")
+        unreadable.replace_contents(unsupported_stream)
     writer.write(pdf)
 
 
@@ -76,6 +83,9 @@ def test_review_checks_the_pinned_pdf_page_without_confirming_numeric_scope(tmp_
     assert rows[0]["evidence_status"] == "needs_review"
     assert rows[0]["review_required"] == "True"
     assert rows[0]["page_url"] == f"{pdf.as_uri()}#page=1"
+    assert rows[2]["page_url"] == f"{pdf.as_uri()}#page=1"
+    assert rows[3]["page_url"] == ""
+    assert rows[4]["page_url"] == f"{pdf.as_uri()}#page=2"
 
     original = out.read_bytes()
     assert main(command) == 0
@@ -94,6 +104,33 @@ def test_review_checks_the_pinned_pdf_page_without_confirming_numeric_scope(tmp_
         main(command)
     assert result.value.code == 2
     assert out.read_bytes() == original
+
+
+@pytest.mark.parametrize("failure", ["credential_url", "unreadable_pdf"])
+def test_standalone_reports_invalid_sources_without_writing_csv(tmp_path, capsys, failure):
+    pdf, adapter, out = (tmp_path / name for name in ("plan.pdf", "rules.json", "review.csv"))
+    if failure == "unreadable_pdf":
+        pdf.write_bytes(b"")
+    else:
+        _write_text_pdf(pdf)
+    proposal = {
+        "plan_id": "P1",
+        "pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),
+        "regulations": [{"regulation_id": "R1", "citation": "Area A: 30 %", "page_reference": 1}],
+    }
+    if failure == "credential_url":
+        proposal["source_url"] = "https://fixture-user:test-secret@example.test/plan.pdf"
+    adapter.write_text(json.dumps(proposal), encoding="utf-8")
+    with pytest.raises(SystemExit) as result:
+        main(["review-regulation-citations", str(pdf), str(adapter), "--out", str(out)])
+    assert result.value.code == 2
+    assert not out.exists()
+    error = capsys.readouterr().err
+    assert "test-secret" not in error
+    if failure == "credential_url":
+        assert "HTTPS source_url without credentials" in error
+    else:
+        assert "Pinned PDF cannot be opened" in error
 
 
 def test_agreement_link_requires_exact_area_rule_and_value():

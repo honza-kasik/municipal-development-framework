@@ -226,6 +226,75 @@ def test_citation_review_gates_only_affected_capacity_and_replays_decisions(tmp_
     assert a1["citation_status"] == "invalid_review_configuration"
 
 
+def test_unreadable_citation_page_withholds_only_affected_capacity(tmp_path, monkeypatch):
+    pdf = tmp_path / "plan.pdf"
+    _write_text_pdf(pdf, unreadable_page=True)
+    pin = hashlib.sha256(pdf.read_bytes()).hexdigest()
+    url = "https://example.test/plan.pdf"
+    plans = [
+        _plan_row(
+            area_id, geometry=_box(index * 130, 0, index * 130 + 100, 100),
+            regulation_pdf_sha256=pin, regulation_pdf_url=url,
+        )
+        for index, area_id in enumerate(("A1", "A2"))
+    ]
+    first = {
+        "area_id": "A1", "regulation_id": "R1", "claim": "maximum_coverage",
+        "value": "30", "unit": "%", "page_reference": 3, "citation": "Area A: 30 %",
+        "capacity_dependency": "required", "question": "How does the rule affect the estimate?",
+    }
+    assertions = [
+        first,
+        dict(first, regulation_id="R2", capacity_dependency="conditional_without_input",
+             page_reference=1, citation="Area A: 31 %"),
+        dict(first, regulation_id="R3", capacity_dependency="conditional_without_input",
+             page_reference=2),
+        dict(first, regulation_id="R4", capacity_dependency="conditional_without_input",
+             page_reference=4),
+        dict(first, area_id="A2", regulation_id="R5", capacity_dependency="context_only",
+             page_reference=1),
+    ]
+    config = {
+        "regulations": [_regulation("P1", plan["area_id"]) for plan in plans],
+        "citation_review": {
+            "plan_id": "P1", "effective_date": "2024-01-01", "pdf": pdf.name,
+            "pdf_sha256": pin, "source_url": url, "assertions": assertions,
+        },
+    }
+    _run_planning(tmp_path, monkeypatch, plans, config)
+    checkpoint, _ = _capacity_run(tmp_path)
+    assert checkpoint["state"] == "complete_with_limitations"
+    result = tmp_path / "capacity" / checkpoint["result_directory"]
+    rows = {
+        row["area_id"]: row for row in _read_csv(result / "area_capacity.csv")
+        if row["capacity_scenario_id"] == "central"
+    }
+    assert rows["A1"]["conditional_gross_capacity_dwellings"] == ""
+    assert float(rows["A2"]["conditional_gross_capacity_dwellings"]) > 0
+    validation = json.loads((result / "validation.json").read_text())
+    review = validation["regulation_review"]
+    repairs = {item["regulation_id"]: item for item in review["source_input_queue"]}
+    assert {key: item["citation_status"] for key, item in repairs.items()} == {
+        "R1": "page_unreadable", "R2": "not_found", "R3": "no_text_layer", "R4": "invalid_page",
+    }
+    assert {key: item["page_url"] for key, item in repairs.items()} == {
+        "R1": url + "#page=3", "R2": url + "#page=1", "R3": url + "#page=2", "R4": "",
+    }
+    assert all(item["capacity_outcome"] == "affected_capacity_withheld" for item in repairs.values())
+    assert repairs["R2"]["capacity_effect"] == "conditional_without_input"
+    context = next(row for row in review["assertions"] if row["area_id"] == "A2")
+    assert context["citation_status"] == "matched"
+    assert context["capacity_outcome"] == "context_only"
+    coverage = _read_csv(result / "opportunity_coverage.csv")
+    assert {
+        row["included_in_capacity"]: (
+            int(row["count"]), float(row["gross_area_m2"]), float(row["unique_allocated_area_m2"])
+        )
+        for row in coverage
+    } == {"True": (1, 10_000, 10_000), "False": (1, 10_000, 10_000)}
+    assert len(coverage) == 2
+
+
 def test_planning_uses_one_regulations_adapter_snapshot(tmp_path, monkeypatch):
     plan = _plan_row("A1")
     initial = {
