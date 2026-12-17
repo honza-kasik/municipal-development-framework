@@ -36,6 +36,17 @@ from municipal_framework.composition import population_summary_matches_period
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
 from municipal_framework.cz.spatial_planning_sources import _bpej_epoch_date
+from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
+from municipal_framework.fiscal_sensitivity_publication import (
+    CSV_PATH as FISCAL_SENSITIVITY_CSV_PATH,
+)
+from municipal_framework.fiscal_sensitivity_publication import (
+    build_fiscal_sensitivity_overview_card,
+    build_fiscal_sensitivity_section,
+    fiscal_sensitivity_csv_export,
+    fiscal_sensitivity_data,
+    fiscal_sensitivity_public_payload,
+)
 from municipal_framework.migration_evidence import (
     coverage_finding_id,
     finding_is_usable,
@@ -6711,6 +6722,12 @@ def build_fiscal_page(context: PublicationContext):
         body.append(
             _caveat_box("Podmíněné fiskální scénáře nejsou v tomto ověřeném běhu dostupné.")
         )
+    fiscal_sensitivity_presentation = fiscal_sensitivity_data(context)
+    body.append(build_fiscal_sensitivity_section(context, slug))
+    if fiscal_sensitivity_presentation.get("status") == "available":
+        context.page_datasets.setdefault(slug, {})["fiskalni_citlivosti"] = (
+            fiscal_sensitivity_public_payload(context)
+        )
     # Assumptions beside results
     catalogue_html = (
         f'<p class="scenario-family">Rodina scénářů: <strong>{html.escape(catalogue["family"])}</strong>. '
@@ -12960,7 +12977,12 @@ def build_index_page(context: PublicationContext):
             "Posuzované plochy, modelované množství nové výstavby a omezení podkladů.",
         ))
     age_card = build_age_overview_card(context, slug) if "demography" in context.domains else ""
-    if headlines or age_card:
+    fiscal_sensitivity_card = (
+        build_fiscal_sensitivity_overview_card(context, slug)
+        if "fiscal" in context.domains
+        else ""
+    )
+    if headlines or age_card or fiscal_sensitivity_card:
         cards = []
         for label, slug_domain, text in headlines:
             page_slug = DOMAIN_PAGES.get(slug_domain, (slug_domain, label))[0]
@@ -12970,6 +12992,8 @@ def build_index_page(context: PublicationContext):
             )
         if age_card:
             cards.append(age_card)
+        if fiscal_sensitivity_card:
+            cards.append(fiscal_sensitivity_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -13137,6 +13161,9 @@ def _public_data_exports(context):
     age_export = age_csv_export(context)
     if age_export:
         out["data/vekove-slozeni.csv"] = age_export
+    fiscal_sensitivity_export = fiscal_sensitivity_csv_export(context)
+    if fiscal_sensitivity_export:
+        out[FISCAL_SENSITIVITY_CSV_PATH] = fiscal_sensitivity_export
     if context.scenario_series:
         out[SCENARIO_SERIES_EXPORT] = (SCENARIO_SERIES_COLUMNS, context.scenario_series)
     peer_rows = peer_migration_export_rows(getattr(context, "peer_migration", None))
@@ -13574,9 +13601,11 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
         in {
             "assets/lvd.js",
             "assets/age-composition.js",
+            "assets/fiscal-sensitivity.js",
             "styles.css",
             "software-source/lvd.js",
             "software-source/age-composition.js",
+            "software-source/fiscal-sensitivity.js",
             "software-source/styles.css",
             "software-source/README.md",
             "LICENSES/AGPL-3.0-only.txt",
@@ -13654,6 +13683,20 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
             transformation="validated, horizon-clipped age group values from composition findings; "
             "sex=all used once; unavailable values blank, never zero-filled; overlapping groups not summed",
             note="CSV contains all available groups, scenarios and in-scope years; the page interactive selection is derived from the same findings.",
+        )
+    if "data/fiskalni-citlivosti.csv" in base_files:
+        add_component(
+            "fiscal-sensitivity-extracts",
+            "derived_extract",
+            ["data/fiskalni-citlivosti.csv"],
+            rights_decision="derived_conditional_sensitivity_extract_from_validated_fiscal_outputs",
+            license="project documentation CC BY-SA 4.0; underlying municipal data per source attribution",
+            attribution="Municipal Development Framework; podmíněné fiskální citlivosti z ověřeného fiskálního běhu",
+            source_reference="upstream:fiscal:sensitivity.csv; upstream:fiscal:effects_summary.csv; claim-register.csv; evidence-public.json",
+            transformation="admitted sensitivity findings at the effective composition horizon; "
+            "shorter horizons aggregated from verified annual sensitivity rows with full lineage; "
+            "unavailable values blank, never zero-filled",
+            note="CSV contains all admitted sensitivity variants for all available scenarios at the effective horizon.",
         )
     attribution_paths = [p for p in paths if p in {"ATTRIBUTION.md"}]
     add_component(
@@ -13832,6 +13875,23 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
                 "transformation": "deterministic inline SVG line chart with exact HTML table alternative, "
                 "progressive selection of available groups/scenarios/years and overlap warning; values from gated findings",
                 "note": "The section shows overlapping groups separately and never implies an additive total; static default chart and full tables remain available without JavaScript.",
+            }
+        )
+    fiscal_page = f"{DOMAIN_PAGES['fiscal'][0]}.html"
+    if "data/fiskalni-citlivosti.csv" in base_files and fiscal_page in page_paths:
+        components.append(
+            {
+                "component_id": "generated-fiscal-sensitivity-chart",
+                "category": "figure",
+                "paths": [],
+                "contained_in": [fiscal_page],
+                "rights_status": default_rights_status,
+                "rights_decision": "generated_html_chart_from_validated_outputs_with_claims",
+                "license": "CC-BY-SA-4.0 (project documentation); AGPL-3.0-only (rendering software)",
+                "attribution": "Municipal Development Framework; podmíněný model sdílených daňových příjmů",
+                "source_reference": "claim-register.csv; data/fiskalni-citlivosti.csv; evidence-public.json",
+                "transformation": "deterministic static HTML/CSS diverging bar chart with grouped comparison bases, exact HTML table alternative and progressive scenario/variant selection; values from gated findings",
+                "note": "The section separates sensitivity effects from the demographic effect versus constant population and never sums variants or different comparison bases.",
             }
         )
     return {
@@ -14435,6 +14495,129 @@ def _age_composition_provenance_problems(context, site: Path) -> list[str]:
     return sorted(set(problems))
 
 
+def _fiscal_sensitivity_provenance_problems(context, site: Path) -> list[str]:
+    problems = []
+    evidence_path = site / "evidence-public.json"
+    sources_path = site / "data" / "sources-public.json"
+    csv_path = site / FISCAL_SENSITIVITY_CSV_PATH
+    if not evidence_path.is_file() or not sources_path.is_file():
+        return ["fiscal sensitivity provenance inputs are missing"]
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    public_findings = evidence.get("findings") or []
+    source_payload = json.loads(sources_path.read_text(encoding="utf-8"))
+    known_sources = set((source_payload.get("sources") or {}).keys()) | set(
+        (source_payload.get("dependency_references") or {}).keys()
+    )
+    public_ids = {str(finding.get("id")) for finding in public_findings}
+    by_id = {str(finding.get("id")): finding for finding in public_findings}
+    horizon = _year_from_value(context.effective_horizon)
+    sensitivity = [
+        finding
+        for finding in public_findings
+        if finding.get("domain") == "fiscal"
+        and finding.get("kind") == "conditional_sensitivity"
+    ]
+    for finding in sensitivity:
+        fid = str(finding.get("id"))
+        year = _year_from_value(finding.get("year"))
+        if horizon is not None and year != horizon:
+            problems.append(f"{fid}: year {year} differs from effective horizon {horizon}")
+        if finding.get("unit") != "CZK":
+            problems.append(f"{fid}: missing or unexpected unit")
+        if finding.get("price_basis") != "constant_real_czk_tax_base_year":
+            problems.append(f"{fid}: missing price basis")
+        if finding.get("price_base_year") is None:
+            problems.append(f"{fid}: missing price base year")
+        if not finding.get("comparison_basis"):
+            problems.append(f"{fid}: missing comparison basis")
+        if not finding.get("sensitivity_group"):
+            problems.append(f"{fid}: missing sensitivity group")
+        source_ids = finding.get("source_ids") or []
+        resolved = finding.get("resolved_source_ids") or []
+        if not source_ids or not resolved:
+            problems.append(f"{fid}: empty source_ids/resolved_source_ids")
+        for source_id in source_ids:
+            if source_id not in known_sources:
+                problems.append(f"{fid}: source_id not in public source registry: {source_id}")
+        if finding.get("aggregation"):
+            lineage = finding.get("derived_from") or []
+            if not lineage:
+                problems.append(f"{fid}: derived sensitivity lacks annual lineage")
+            for ref in lineage:
+                if str(ref) not in public_ids:
+                    problems.append(f"{fid}: annual lineage finding not public: {ref}")
+            if not finding.get("aggregation_verified"):
+                problems.append(f"{fid}: derived aggregation was not verified")
+    problems.extend(fiscal_sensitivity_integrity_problems(public_findings))
+    if csv_path.is_file():
+        rows = _read_csv(csv_path)
+        seen_rows = set()
+        for index, row in enumerate(rows, start=2):
+            fid = str(row.get("finding_id") or "")
+            if not fid:
+                continue
+            seen_rows.add(fid)
+            finding = by_id.get(fid) or context.all_findings.get(fid)
+            if finding is None:
+                problems.append(f"CSV row {index}: unknown finding_id {fid}")
+                continue
+            row_last = _year_from_value(row.get("last_year"))
+            row_first = _year_from_value(row.get("first_year"))
+            if horizon is not None:
+                if row_last != horizon:
+                    problems.append(f"CSV {fid}: last_year differs from effective horizon")
+                if row_first is None or row_first > horizon:
+                    problems.append(f"CSV {fid}: first_year beyond/after effective horizon")
+            if row.get("unit") != "CZK":
+                problems.append(f"CSV {fid}: unexpected unit")
+            if str(row.get("price_base_year")) != str(finding.get("price_base_year")):
+                problems.append(f"CSV {fid}: price base year differs from finding")
+            if row.get("available") == "True":
+                for csv_key, finding_key in (
+                    ("value_czk", "value"),
+                    ("value_lower_czk", "value_lower"),
+                    ("value_upper_czk", "value_upper"),
+                ):
+                    raw = row.get(csv_key)
+                    actual = _number(raw) if str(raw or "").strip() else None
+                    expected = _number(finding.get(finding_key))
+                    if actual is None or expected is None:
+                        if actual is not expected:
+                            problems.append(
+                                f"CSV {fid}: {csv_key} differs from finding (missing value)"
+                            )
+                    elif not math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-4):
+                        problems.append(f"CSV {fid}: {csv_key} differs from finding value")
+                if finding.get("value") == 0 and str(row.get("value_czk") or "").strip() == "":
+                    problems.append(f"CSV {fid}: zero value was published as blank")
+            elif row.get("available") == "False":
+                if str(row.get("value_czk") or "").strip() != "":
+                    problems.append(f"CSV {fid}: unavailable row has a numeric value")
+    elif sensitivity:
+        problems.append("data/fiskalni-citlivosti.csv missing despite published sensitivities")
+    register_path = site / "finding-register.csv"
+    if register_path.is_file() and sensitivity:
+        register = {
+            str(row.get("evidence_id")): row for row in _read_csv(register_path)
+        }
+        for finding in sensitivity:
+            fid = str(finding.get("id"))
+            row = register.get(fid)
+            if row is None:
+                problems.append(f"{fid}: missing from finding-register.csv")
+                continue
+            register_sources = [
+                item
+                for item in str(row.get("source_ids") or "").split(";")
+                if item
+            ]
+            if sorted(set(register_sources)) != sorted(
+                set(finding.get("source_ids") or [])
+            ):
+                problems.append(f"{fid}: register source_ids differ from evidence")
+    return sorted(set(problems))
+
+
 def _peer_migration_export_problems(site: Path, context: PublicationContext) -> list[str]:
     problems = []
     data = getattr(context, "peer_migration", None) or {}
@@ -14502,12 +14685,19 @@ def _effective_horizon_scope_problems(site: Path, context: PublicationContext) -
         "data/domestic-migration.csv",
         "data/domestic-migration-coverage.csv",
         "data/vekove-slozeni.csv",
+        "data/fiskalni-citlivosti.csv",
     ):
         path = site / rel
         if not path.is_file():
             continue
         for row in _read_csv(path):
-            for field in ("horizon_year", "year", "effective_horizon"):
+            for field in (
+                "horizon_year",
+                "year",
+                "effective_horizon",
+                "first_year",
+                "last_year",
+            ):
                 year = _year_from_value(row.get(field))
                 if year is not None and year > effective:
                     problems.append(
@@ -14855,6 +15045,8 @@ def _copy_age_assets(out: Path):
     for name, target in (
         ("age-composition.js", "assets/age-composition.js"),
         ("age-composition.js", "software-source/age-composition.js"),
+        ("fiscal-sensitivity.js", "assets/fiscal-sensitivity.js"),
+        ("fiscal-sensitivity.js", "software-source/fiscal-sensitivity.js"),
     ):
         path = out / target
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -14972,6 +15164,12 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
         _age_composition_provenance_problems(context, out),
         "age composition findings resolve verified demography source records, rows, "
         "input findings and register references",
+    )
+    add(
+        "fiscal_sensitivity_provenance",
+        _fiscal_sensitivity_provenance_problems(context, out),
+        "fiscal sensitivity findings preserve comparison basis, unit, price basis, "
+        "effective horizon, CSV values, annual aggregation and source lineage",
     )
     add(
         "unavailable_value_leakage",
@@ -15097,6 +15295,8 @@ def publish_composition(
             scripts = scripts + ("assets/lvd.js",)
         if slug == DOMAIN_PAGES["demography"][0] and "vekove_slozeni" in datasets:
             scripts = scripts + ("assets/age-composition.js",)
+        if slug == DOMAIN_PAGES["fiscal"][0] and "fiskalni_citlivosti" in datasets:
+            scripts = scripts + ("assets/fiscal-sensitivity.js",)
         title = f"{context.town} · {result.get('title') or slug}"
         _write_text(
             out / f"{slug}.html",

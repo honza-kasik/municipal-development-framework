@@ -179,6 +179,17 @@ selected-range exact table, no-JS all-values table and horizon-clipped
 carry row keys plus namespaced input-finding lineage. Link overview numbers and prose to findings, and state that
 school-age residents are not pupils and age structure is not actual service demand.
 
+For fiscal assumption sensitivities (issue #29), render “Jak výsledek závisí na
+předpokladech?” on `fiskalni-scenare.html` from admitted fiscal
+`conditional_sensitivity` findings at the effective horizon: default reference
+demographic scenario, directly selectable available scenarios and variants with actual
+counts visible before opening the selection panel, grouped diverging impact chart with
+explicit comparison basis per group (never a sum across variants or with the demographic
+effect against constant population), exact selected table, full no-JS table, horizon-safe
+CSV and evidence-linked explanation of sign, period, CZK unit and real price base.
+Shorter horizons must recompute cumulative sensitivity findings from verified annual
+rows with complete lineage/aggregation checks instead of reusing longer-horizon values.
+
 ## Ordinary-reader homepage and derived indicators
 
 The overview should answer ordinary residents' questions immediately after the hero:

@@ -25,6 +25,12 @@ from pathlib import Path
 from municipal_framework import dependencies
 from municipal_framework.age_composition import build_age_composition_findings
 from municipal_framework.dependencies import read_csv, read_json
+from municipal_framework.fiscal_sensitivity import (
+    DEFAULT_PRICE_BASIS,
+    derive_horizon_sensitivity_findings,
+    fiscal_sensitivity_integrity_problems,
+    sensitive_group_id,
+)
 from municipal_framework.profile import sha256
 from municipal_framework.regulation_review import (
     REVIEW_INPUT_ROLES,
@@ -7924,6 +7930,7 @@ EVIDENCE_STATUS_MAP = {
     "exact": ("conditional", "exact"),
     "bounded": ("bounded", "bounded"),
     "bounded_estimate": ("bounded", "bounded"),
+    "bounded_uncertain_raw_area": ("bounded", "bounded"),
     "uncertain_raw_area": ("bounded", "bounded"),
     "contextual": ("contextual", "contextual"),
     "contextual_only": ("contextual", "contextual"),
@@ -7931,6 +7938,7 @@ EVIDENCE_STATUS_MAP = {
     "invalid": ("rejected", "rejected"),
     "failed": ("rejected", "rejected"),
     "unavailable": ("unavailable", "unavailable"),
+    "partial_unavailable": ("unavailable", "partial_unavailable"),
     "suppressed": ("unavailable", "suppressed"),
     "unsupported": ("unavailable", "unavailable"),
     "missing": ("unavailable", "unavailable"),
@@ -9172,6 +9180,67 @@ def _assemble_evidence(
             domain_findings = []
         else:
             domain_findings = list(domain_findings)
+        fiscal_tax_base_year = None
+        if kind == "fiscal":
+            result_dir = candidate.get("result_dir")
+            params = {}
+            if result_dir is not None:
+                result_path = Path(result_dir)
+                params_path = result_path / "parameters.json"
+                if params_path.is_file():
+                    try:
+                        params = json.loads(params_path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError, json.JSONDecodeError):
+                        params = {}
+                fiscal_tax_base_year = candidate.get("tax_base_year") or params.get(
+                    "tax_base_year"
+                )
+                first_fiscal_year = candidate.get("first_fiscal_year") or params.get(
+                    "first_fiscal_year"
+                )
+                last_fiscal_year = candidate.get("last_fiscal_year") or params.get(
+                    "last_fiscal_year"
+                )
+                horizon_year = _int(effective_horizon)
+                horizon_sensitivity = [
+                    finding
+                    for finding in domain_findings
+                    if isinstance(finding, dict)
+                    and finding.get("kind") == "conditional_sensitivity"
+                    and _int(finding.get("year")) == horizon_year
+                ]
+                if (
+                    horizon_year is not None
+                    and not horizon_sensitivity
+                    and (
+                        last_fiscal_year is None
+                        or horizon_year <= int(last_fiscal_year)
+                    )
+                ):
+                    annual_rows = _read_csv_optional(result_path / "sensitivity.csv")
+                    if annual_rows:
+                        default_source_ids = sorted(
+                            {
+                                str(source_id)
+                                for finding in domain_findings
+                                if isinstance(finding, dict)
+                                and finding.get("kind") == "conditional_sensitivity"
+                                for source_id in (finding.get("source_ids") or [])
+                                if source_id
+                            }
+                        ) or sorted(dependency_refs)
+                        annual_findings, horizon_findings = (
+                            derive_horizon_sensitivity_findings(
+                                annual_rows,
+                                domain_findings,
+                                effective_horizon=horizon_year,
+                                first_fiscal_year=first_fiscal_year,
+                                tax_base_year=fiscal_tax_base_year,
+                                default_source_ids=default_source_ids,
+                            )
+                        )
+                        domain_findings.extend(annual_findings)
+                        domain_findings.extend(horizon_findings)
         if kind == "demography":
             result_dir = candidate.get("result_dir")
             if result_dir is not None:
@@ -9399,6 +9468,27 @@ def _assemble_evidence(
                 classification_error = None
             usable = consumption not in {"rejected", "unavailable"}
             output = dict(finding)
+            if kind == "fiscal" and finding.get("kind") in {
+                "conditional_sensitivity",
+                "conditional_sensitivity_annual",
+            }:
+                output.setdefault("unit", "CZK")
+                if fiscal_tax_base_year is not None:
+                    output.setdefault("price_base_year", fiscal_tax_base_year)
+                output.setdefault("price_basis", DEFAULT_PRICE_BASIS)
+                output.setdefault(
+                    "comparison_basis",
+                    "core_fiscal_scenario_same_demographic_scenario",
+                )
+                output.setdefault(
+                    "sensitivity_group",
+                    sensitive_group_id(
+                        finding.get("effect_type"),
+                        finding.get("sensitivity_dimension"),
+                    ),
+                )
+                if finding.get("kind") == "conditional_sensitivity":
+                    output.setdefault("comparison_basis_scenario", str(finding.get("scenario") or ""))
             if source_row_status_gate:
                 output["source_row_status_gate"] = source_row_status_gate
             output["id"] = namespaced
@@ -9420,6 +9510,20 @@ def _assemble_evidence(
                     "only as labelled upstream source scope diagnostic and not usable in "
                     "composition evidence."
                 )
+            if kind == "fiscal" and str(original_id).startswith("FISCAL-SENSITIVITY-"):
+                for field in (
+                    "derived_from",
+                    "input_finding_ids",
+                    "lineage_finding_ids",
+                    "component_finding_ids",
+                ):
+                    if isinstance(output.get(field), list):
+                        output[field] = [
+                            f"{kind}:{value}"
+                            if str(value).startswith("FISCAL-SENSITIVITY-")
+                            else value
+                            for value in output[field]
+                        ]
             if kind == "demography" and str(original_id).startswith("AGE-"):
                 for field in (
                     "derived_from",
@@ -11584,11 +11688,13 @@ def run(
     age_provenance_problems = _age_composition_integrity_problems(
         findings, source_objects
     )
+    fiscal_sensitivity_problems = fiscal_sensitivity_integrity_problems(findings)
     preliminary_integrity_failed = bool(
         hard_checks
         or unresolved_sources
         or duplicate_ids
         or age_provenance_problems
+        or fiscal_sensitivity_problems
         or any(
             finding.get("domain_validation_status") == "validation_failed"
             for finding in findings
@@ -11637,6 +11743,7 @@ def run(
         or unresolved_sources
         or duplicate_ids
         or age_provenance_problems
+        or fiscal_sensitivity_problems
         or any(
             finding.get("domain_validation_status") == "validation_failed"
             for finding in findings
@@ -11676,6 +11783,7 @@ def run(
             or unresolved_sources
             or duplicate_ids
             or age_provenance_problems
+            or fiscal_sensitivity_problems
             or any(
                 finding.get("domain_validation_status") == "validation_failed"
                 for finding in findings
@@ -12232,6 +12340,12 @@ def run(
                 ),
                 "problems": age_provenance_problems,
             },
+            "fiscal_sensitivity_aggregation": {
+                "status": "passed"
+                if not fiscal_sensitivity_problems
+                else "failed",
+                "problems": fiscal_sensitivity_problems,
+            },
             "out_of_composition_scope_findings": sorted(
                 finding["id"]
                 for finding in findings
@@ -12243,7 +12357,9 @@ def run(
         },
         "source_integrity": {
             "status": "passed"
-            if not unresolved_sources and not age_provenance_problems
+            if not unresolved_sources
+            and not age_provenance_problems
+            and not fiscal_sensitivity_problems
             else "failed",
             "consolidated_source_objects": len(source_objects),
             "dependency_references": len(dependency_refs),
@@ -12252,6 +12368,9 @@ def run(
             "checked_findings": len(findings),
             "unresolved_source_references": len(unresolved_sources),
             "age_composition_provenance_problems": len(age_provenance_problems),
+            "fiscal_sensitivity_aggregation_problems": len(
+                fiscal_sensitivity_problems
+            ),
         },
         "geospatial_artifacts": geospatial_artifacts_by_domain,
         "spatial_scope": {

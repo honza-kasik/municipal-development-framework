@@ -278,6 +278,40 @@ that these are conditional resident age groups, not pupils or actual service dem
 The distribution inventory records the age-composition extract, chart component and
 software source; values beyond the effective horizon are excluded everywhere.
 
+## Fiscal sensitivity assumptions on the fiscal page
+
+`fiscal_sensitivity.py` is the shared boundary for admitted fiscal
+`conditional_sensitivity` findings and verified annual `sensitivity.csv` rows. Composition
+enriches sensitivity findings with CZK unit, real-price base year/basis, comparison basis
+and sensitivity group. Sensitivity effects are differences against the core fiscal
+scenario of the same demographic scenario; they remain distinct from the demographic
+effect against the constant-population baseline and are never summed with it or with
+each other across bases. Tax-base growth, legislative regime, school-criterion and
+employment variants are grouped with an explicit comparison basis.
+
+When the effective composition horizon is shorter than the upstream fiscal horizon,
+cumulative sensitivity values are not transplanted. Composition derives annual findings
+from verified annual sensitivity rows clipped to the horizon and horizon findings from
+their verified sum, with complete namespaced `derived_from` lineage, aggregation years,
+bounds and unit/price-basis metadata. Unavailable years/inputs stay unavailable or
+bounded, never zero; an aggregation integrity check runs in composition and publication.
+Expected incomplete coverage (for example a missing annual year) remains a labelled
+`partial_unavailable`/`unavailable` result with requested, available and missing years,
+actual annual lineage and a reason, while a reference to an absent annual finding or an
+incomplete complete-result lineage remains an integrity failure. Interval bars in the
+static and interactive charts are drawn between the actual lower and upper bounds around
+a visible zero axis, with distinct exact/range presentation. Full and selected CSV
+exports share one canonical row representation preserving status, consumption status,
+bounds, unit, price basis, period, comparison basis and finding ID.
+`publish-composition` adds “Jak výsledek závisí na předpokladech?” on
+`fiskalni-scenare.html`: the reference demographic scenario is the default, all actually
+available scenarios and variants are directly selectable with counts visible before the
+selection panel opens, the chart shows changed assumption and signed impact with the
+comparison basis, exact tables and a full no-JS table plus CSV are provided, and every
+prose number is linked to evidence. The section states that this is a conditional RUD
+model and excludes municipal expenditures, other revenues and legislation outside the
+defined variants. The index overview links to the section.
+
 ## Publication of a validated composition
 
 A separate local website is produced by

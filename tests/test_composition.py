@@ -612,6 +612,7 @@ def make_fiscal(
     regime_id="rud-145-2026",
     findings=None,
     state="complete_with_limitations",
+    extra_files=None,
 ):
     scenarios = list(scenarios)
     population_overrides = population_overrides or {}
@@ -792,6 +793,8 @@ def make_fiscal(
         },
         "report.md": "# fiscal\n",
     }
+    if extra_files:
+        files.update(extra_files)
     return _build_run(
         workspace / "runs",
         name,
