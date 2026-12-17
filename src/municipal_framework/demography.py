@@ -16,7 +16,19 @@ from municipal_framework.cz import normalize
 from municipal_framework.cz.demographic_sources import count, select, unique_map
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 from municipal_framework.cz.demography_model import calculate
-from municipal_framework.cz.demography_sources import acquire, catalogue, identify, write_json
+from municipal_framework.cz.demography_sources import (
+    acquire,
+    acquire_mobility,
+    catalogue,
+    identify,
+    write_json,
+)
+from municipal_framework.cz.domestic_migration import (
+    COVERAGE_FIELDS,
+    FLOW_FIELDS,
+    build_domestic_migration,
+    export_rows,
+)
 from municipal_framework.cz.projection_inputs import AGE_CODES, SEX_CODES
 from municipal_framework.diagnostics import write_csv
 from municipal_framework.profile import sha256
@@ -43,6 +55,18 @@ MOS_UNITS = {
     **{name: "dwellings" for name in INDICATORS if name.startswith("completed_")},
 }
 LOG = logging.getLogger(__name__)
+REQUIRED_RESULTS = (
+    "annual.csv",
+    "annual_panel.parquet",
+    "domestic_migration.csv",
+    "domestic_migration_coverage.csv",
+    "evidence.json",
+    "mos_observations.csv",
+    "report.md",
+    "run_identity.json",
+    "sources.json",
+    "validation.json",
+)
 
 
 def age_observations(path, code, years):
@@ -607,6 +631,19 @@ def run(
     paths.update(rest)
     manifest.update(other_manifest)
     missing.update(other_missing)
+    mobility_paths, mobility_manifest, mobility_missing, mobility_years, timeinfo_name = (
+        acquire_mobility(
+            municipality["code"],
+            range(first, last + 1),
+            cache,
+            offline=offline,
+            refresh=refresh,
+            acquire_func=acquire,
+        )
+    )
+    paths.update(mobility_paths)
+    manifest.update(mobility_manifest)
+    missing.update(mobility_missing)
     params = {
         "municipality": municipality,
         "first": first,
@@ -621,6 +658,7 @@ def run(
         if (
             checkpoint.get("fingerprint") == digest
             and checkpoint.get("files")
+            and all(name in checkpoint["files"] for name in REQUIRED_RESULTS)
             and all(
                 (destination / name).is_file() and sha256(destination / name) == expected
                 for name, expected in checkpoint["files"].items()
@@ -643,6 +681,21 @@ def run(
     code = municipality["code"]
     LOG.info("Zpracovávám historické řady a kontroluji bilanci")
     panel, annual, broad, notes = history(paths, territories, code, first, last, destination)
+    flow_rows, coverage_rows, mobility_summary, mobility_issues = build_domestic_migration(
+        paths,
+        manifest,
+        missing,
+        code=code,
+        first=first,
+        last=last,
+        available_years=mobility_years,
+        timeinfo_name=timeinfo_name,
+    )
+    export_rows(destination / "domestic_migration.csv", FLOW_FIELDS, flow_rows)
+    export_rows(
+        destination / "domestic_migration_coverage.csv", COVERAGE_FIELDS, coverage_rows
+    )
+    notes.extend(mobility_issues)
     closing = max(row["year"] for row in annual if row["population"] is not None)
     projections, parameters = [], None
     projection_error = None
@@ -712,6 +765,7 @@ def run(
         "projection_limitations": parameters["limitations"] if parameters else [],
         "latest_observed_year": closing,
         "requested_observation_year": last,
+        "domestic_migration": mobility_summary,
         "publication_approval": "pending",
     }
     write_json(destination / "validation.json", validation)

@@ -114,3 +114,96 @@ def identify(territories, query, district, year):
         matches = [p for p in places if normalized(p["name"]) in closest]
     choices = ", ".join(f"{r['name']} ({r['district']}, {r['code']})" for r in matches[:12])
     raise ValueError(f"Municipality {query!r}: {choices or 'no match'}; specify district or code")
+
+
+MOBILITY_API = "https://geodata.csu.gov.cz/as/gpdojizdkaapi/api/DojizdkovyProud"
+MOBILITY_DOCUMENTATION = "https://csu.gov.cz/produkty/statisticky-geoportal-obohatily-nove-vystupy"
+MOBILITY_LIMITATIONS = (
+    "Annual registered internal migration between Czech municipalities from the CSU "
+    "Mobilita API (DojizdkovyProud, matrix migrace, indicator POCET). Counts are "
+    "registered moving events; one person can be counted more than once. Only pairs "
+    "explicitly returned by the API are exported; an omitted pair is never filled as "
+    "zero. The payload carries no separate year field, so the year is verified by the "
+    "pinned TimeExtent request and the /TimeInfo coverage list."
+)
+
+
+def _mobility_spec(url, reference_period):
+    return {
+        "provider": "Czech Statistical Office",
+        "url": url,
+        "documentation": MOBILITY_DOCUMENTATION,
+        "reference_period": reference_period,
+        "revision_status": "Public API response; exact bytes pinned on retrieval",
+        "limitations": MOBILITY_LIMITATIONS,
+    }
+
+
+def mobility_timeinfo_source(code):
+    """Source specification for the CSU Mobilita available-year list."""
+
+    url = (
+        f"{MOBILITY_API}/TimeInfo?KodCisUzemi=43&KodUzemi={code}"
+        "&NazevTabulkyMatice=migrace&UkazatelNazev=POCET"
+    )
+    return _mobility_spec(url, "provider coverage")
+
+
+def mobility_year_source(code, year):
+    """Source specification for one annual municipal migration flow payload."""
+
+    url = (
+        f"{MOBILITY_API}?KodCisUzemi=43&KodUzemi={code}"
+        f"&NazevTabulkyMatice=migrace&UkazatelNazev=POCET&TimeExtent={year}"
+    )
+    return _mobility_spec(url, [year, year])
+
+
+def parse_mobility_years(path):
+    """Read and validate the annual coverage reported by Mobilita /TimeInfo."""
+
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, list) or any(
+        type(year) is not int or not 2000 <= year <= 2100 for year in value
+    ):
+        raise ValueError("Mobilita TimeInfo is not a list of valid years")
+    if value != sorted(set(value)):
+        raise ValueError("Mobilita TimeInfo years are duplicated or unsorted")
+    return value
+
+
+def acquire_mobility(code, years, cache, *, offline=False, refresh=False, acquire_func=None):
+    """Acquire TimeInfo and requested annual payloads with the shared source cache.
+
+    The TimeInfo response determines which requested years exist. Missing or failed
+    sources are reported in ``missing`` so the caller can keep other demography outputs
+    usable and record affected years instead of treating them as observed zeros.
+    """
+
+    acquire_one = acquire if acquire_func is None else acquire_func
+    timeinfo_name = f"mobility_timeinfo_{code}"
+    paths, manifest, missing = acquire_one(
+        {timeinfo_name: mobility_timeinfo_source(code)},
+        cache,
+        offline=offline,
+        refresh=refresh,
+    )
+    available = []
+    if timeinfo_name in paths:
+        try:
+            available = parse_mobility_years(paths[timeinfo_name])
+        except (ValueError, OSError, json.JSONDecodeError) as error:
+            paths.pop(timeinfo_name, None)
+            manifest.pop(timeinfo_name, None)
+            missing[timeinfo_name] = f"Invalid Mobilita TimeInfo: {error}"
+    requested = sorted(set(years))
+    covered = [year for year in requested if year in available]
+    if covered:
+        specs = {f"mobility_{code}_{year}": mobility_year_source(code, year) for year in covered}
+        year_paths, year_manifest, year_missing = acquire_one(
+            specs, cache, offline=offline, refresh=refresh
+        )
+        paths.update(year_paths)
+        manifest.update(year_manifest)
+        missing.update(year_missing)
+    return paths, manifest, missing, available, timeinfo_name
