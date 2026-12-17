@@ -248,6 +248,36 @@ recommendations, investment feasibility or web publication from a composition ru
 external publication requires explicit human authorization and remains a separate
 record. Report the workflows and checks actually executed.
 
+## Conditional age composition on the demography page
+
+`compose` reads `projection_groups.csv` from the selected validated demography run and
+adds namespaced analytical findings `demography:AGE-*` through the shared
+`age_composition.py` boundary. The boundary validates `YYYY-12-31` reference dates,
+`sex=all` versus `male+female`, totals against `projection.csv` at the same date, the
+main partition `0–14 + 15–64 + 65+ = total` and aligned policy groups against complete
+five-year bands; children 0–14 are derived only from the three non-overlapping policy
+bands (or five-year fallback) and cross-checked against the five-year 0–14 bands. Input
+statuses use the composition consumption policy, so unknown/restricted inputs never
+become usable through aggregation or change findings; unusable results remain null with
+their reason, input statuses and complete input-finding lineage. Findings carry actual
+verified demography source-record IDs, row keys and namespaced lineage, and public
+evidence/registers are checked for that provenance. Unavailable values stay null and
+observed zeros stay zero; incomplete inputs are labelled by actual coverage. Overlapping
+groups are never summed.
+
+`publish-composition` adds “Jak se může změnit věkové složení obyvatel?” to
+`obyvatelstvo.html` when the findings are available. The static default chart and exact
+table show children 0–14, residents 15–64 and seniors 65+ in the reference scenario.
+Progressive controls expose exactly the actually available groups, scenarios and
+in-horizon years, display an overlap warning without implying an additive total and let
+the reader download the selected CSV; without JavaScript the static default chart, exact
+default table, all-values table and full `data/vekove-slozeni.csv` remain available.
+Every prose number is linked to findings, the overview page has a short evidence-linked
+summary and a direct link to `obyvatelstvo.html#vekove-slozeni`, and the page states
+that these are conditional resident age groups, not pupils or actual service demand.
+The distribution inventory records the age-composition extract, chart component and
+software source; values beyond the effective horizon are excluded everywhere.
+
 ## Publication of a validated composition
 
 A separate local website is produced by

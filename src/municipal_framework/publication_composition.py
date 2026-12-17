@@ -19,11 +19,19 @@ import math
 import re
 from collections import Counter, defaultdict
 from importlib.metadata import distribution
+from importlib.resources import files as resource_files
 from pathlib import Path
 from shutil import copyfile
 from unicodedata import normalize
 
 from municipal_framework import dependencies, publication_release
+from municipal_framework.age_composition_publication import (
+    age_composition_data,
+    age_csv_export,
+    age_public_payload,
+    build_age_composition_section,
+    build_age_overview_card,
+)
 from municipal_framework.composition import population_summary_matches_period
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
@@ -5579,6 +5587,12 @@ def build_demography_page(context: PublicationContext):
     migration_html = build_demography_migration_section(context, slug)
     if migration_html:
         body.append(migration_html)
+    age_presentation = age_composition_data(context)
+    body.append(build_age_composition_section(context, slug))
+    if age_presentation.get("status") == "available":
+        context.page_datasets.setdefault(slug, {})["vekove_slozeni"] = age_public_payload(
+            context
+        )
     # age pyramid from opening stock
     opening = context.upstream_rows("demography", "opening_stock.csv")
     if opening:
@@ -12945,7 +12959,8 @@ def build_index_page(context: PublicationContext):
             "Možnosti výstavby", "spatial-capacity",
             "Posuzované plochy, modelované množství nové výstavby a omezení podkladů.",
         ))
-    if headlines:
+    age_card = build_age_overview_card(context, slug) if "demography" in context.domains else ""
+    if headlines or age_card:
         cards = []
         for label, slug_domain, text in headlines:
             page_slug = DOMAIN_PAGES.get(slug_domain, (slug_domain, label))[0]
@@ -12953,6 +12968,8 @@ def build_index_page(context: PublicationContext):
                 f'<article class="overview-card"><h3><a href="{page_slug}.html">'
                 f"{html.escape(label)}</a></h3><p>{html.escape(text)}</p></article>"
             )
+        if age_card:
+            cards.append(age_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -13117,6 +13134,9 @@ def _public_data_exports(context):
                 for row in migration.get("coverage") or []
             ],
         )
+    age_export = age_csv_export(context)
+    if age_export:
+        out["data/vekove-slozeni.csv"] = age_export
     if context.scenario_series:
         out[SCENARIO_SERIES_EXPORT] = (SCENARIO_SERIES_COLUMNS, context.scenario_series)
     peer_rows = peer_migration_export_rows(getattr(context, "peer_migration", None))
@@ -13330,6 +13350,24 @@ def _finding_register_rows(context):
                     "exclusion_reason": "",
                 }
             )
+    by_id = {str(finding.get("id")): finding for finding in context.findings}
+    for row in rows:
+        finding = by_id.get(str(row.get("evidence_id"))) or {}
+        row["source_ids"] = ";".join(str(item) for item in (finding.get("source_ids") or []))
+        lineage = []
+        for field in (
+            "derived_from",
+            "input_finding_ids",
+            "lineage_finding_ids",
+            "component_finding_ids",
+        ):
+            values = finding.get(field)
+            if isinstance(values, list):
+                lineage.extend(str(item) for item in values if item)
+        for field in ("baseline_finding_id", "current_finding_id"):
+            if finding.get(field):
+                lineage.append(str(finding[field]))
+        row["derived_from"] = ";".join(dict.fromkeys(lineage))
     return rows
 
 
@@ -13535,8 +13573,10 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
         if p
         in {
             "assets/lvd.js",
+            "assets/age-composition.js",
             "styles.css",
             "software-source/lvd.js",
+            "software-source/age-composition.js",
             "software-source/styles.css",
             "software-source/README.md",
             "LICENSES/AGPL-3.0-only.txt",
@@ -13601,6 +13641,19 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
             "raw API responses and caches not distributed",
             note="Both domestic_migration.csv and domestic_migration_coverage.csv are "
             "required together; the extracts mirror the verified upstream demography run.",
+        )
+    if "data/vekove-slozeni.csv" in base_files:
+        add_component(
+            "demography-age-composition-extracts",
+            "derived_extract",
+            ["data/vekove-slozeni.csv"],
+            rights_decision="derived_conditional_scenario_extract_from_validated_demography_outputs",
+            license="project documentation CC BY-SA 4.0; underlying municipal data per source attribution",
+            attribution="Municipal Development Framework; podmíněné kohortní scénáře z ověřeného demografického běhu",
+            source_reference="upstream:demography:projection_groups.csv; claim-register.csv; evidence-public.json",
+            transformation="validated, horizon-clipped age group values from composition findings; "
+            "sex=all used once; unavailable values blank, never zero-filled; overlapping groups not summed",
+            note="CSV contains all available groups, scenarios and in-scope years; the page interactive selection is derived from the same findings.",
         )
     attribution_paths = [p for p in paths if p in {"ATTRIBUTION.md"}]
     add_component(
@@ -13762,6 +13815,23 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
                 "patterns distinguish arrivals and departures without relying on colour",
                 "note": "Chart appears only on the demography page; missing comparable "
                 "data leaves a short explanation with the tables available.",
+            }
+        )
+    if "data/vekove-slozeni.csv" in base_files and demography_page in page_paths:
+        components.append(
+            {
+                "component_id": "generated-demography-age-composition-chart",
+                "category": "figure",
+                "paths": [],
+                "contained_in": [demography_page],
+                "rights_status": default_rights_status,
+                "rights_decision": "generated_html_chart_from_validated_outputs_with_claims",
+                "license": "CC-BY-SA-4.0 (project documentation); AGPL-3.0-only (rendering software)",
+                "attribution": "Municipal Development Framework; podmíněné demografické scénáře",
+                "source_reference": "claim-register.csv; data/vekove-slozeni.csv; evidence-public.json",
+                "transformation": "deterministic inline SVG line chart with exact HTML table alternative, "
+                "progressive selection of available groups/scenarios/years and overlap warning; values from gated findings",
+                "note": "The section shows overlapping groups separately and never implies an additive total; static default chart and full tables remain available without JavaScript.",
             }
         )
     return {
@@ -14257,6 +14327,114 @@ def _evidence_public_problems(site: Path, context: PublicationContext) -> list[s
     return sorted(set(problems))
 
 
+def _age_composition_provenance_problems(context, site: Path) -> list[str]:
+    problems = []
+    evidence_path = site / "evidence-public.json"
+    sources_path = site / "data" / "sources-public.json"
+    register_path = site / "finding-register.csv"
+    if not evidence_path.is_file() or not sources_path.is_file():
+        return ["age composition provenance inputs are missing"]
+    findings = json.loads(evidence_path.read_text(encoding="utf-8")).get("findings") or []
+    public_sources = (
+        json.loads(sources_path.read_text(encoding="utf-8")).get("sources") or {}
+    )
+    public_ids = {str(finding.get("id")) for finding in findings}
+    age_findings = [
+        finding
+        for finding in findings
+        if str(finding.get("id") or "").startswith("demography:AGE-")
+    ]
+    if not age_findings:
+        return []
+    for finding in age_findings:
+        fid = str(finding.get("id"))
+        source_ids = finding.get("source_ids") or []
+        resolved = finding.get("resolved_source_ids") or []
+        if not source_ids or not resolved:
+            problems.append(f"{fid}: empty source_ids/resolved_source_ids")
+        if sorted(set(source_ids)) != sorted(set(resolved)):
+            problems.append(f"{fid}: source_ids differ from resolved_source_ids")
+        for source_id in source_ids:
+            if source_id not in public_sources:
+                problems.append(f"{fid}: source_id not in sources-public.json: {source_id}")
+        if (
+            not finding.get("source_reference")
+            or "projection_groups.csv" not in str(finding.get("source_reference"))
+        ):
+            problems.append(f"{fid}: missing projection_groups.csv source reference")
+        rows = finding.get("source_rows") or []
+        numbers = finding.get("source_row_numbers") or []
+        if not rows or (
+            finding.get("source_row_number") is None and not numbers
+        ):
+            problems.append(f"{fid}: missing source row linkage")
+        lineage = []
+        for field in (
+            "derived_from",
+            "input_finding_ids",
+            "lineage_finding_ids",
+            "component_finding_ids",
+        ):
+            values = finding.get(field)
+            if isinstance(values, list):
+                lineage.extend(str(value) for value in values if value)
+        for field in ("baseline_finding_id", "current_finding_id"):
+            if finding.get(field):
+                lineage.append(str(finding[field]))
+        if (
+            finding.get("kind") == "conditional_age_composition_change"
+            or finding.get("derived") is True
+        ) and not lineage:
+            problems.append(f"{fid}: missing input finding lineage")
+        for ref in lineage:
+            if ref not in public_ids:
+                problems.append(f"{fid}: lineage finding not in public evidence: {ref}")
+            elif not ref.startswith("demography:AGE-"):
+                problems.append(f"{fid}: lineage finding outside age composition: {ref}")
+    if register_path.is_file():
+        register = {
+            str(row.get("evidence_id")): row for row in _read_csv(register_path)
+        }
+        for finding in age_findings:
+            fid = str(finding.get("id"))
+            row = register.get(fid)
+            if row is None:
+                problems.append(f"{fid}: missing from finding-register.csv")
+                continue
+            register_sources = [
+                item
+                for item in str(row.get("source_ids") or "").split(";")
+                if item
+            ]
+            if sorted(set(register_sources)) != sorted(
+                set(finding.get("source_ids") or [])
+            ):
+                problems.append(f"{fid}: register source_ids differ from evidence")
+            register_lineage = [
+                item
+                for item in str(row.get("derived_from") or "").split(";")
+                if item
+            ]
+            evidence_lineage = []
+            for field in (
+                "derived_from",
+                "input_finding_ids",
+                "lineage_finding_ids",
+                "component_finding_ids",
+            ):
+                values = finding.get(field)
+                if isinstance(values, list):
+                    evidence_lineage.extend(str(value) for value in values if value)
+            for field in ("baseline_finding_id", "current_finding_id"):
+                if finding.get(field):
+                    evidence_lineage.append(str(finding[field]))
+            if set(register_lineage) != set(evidence_lineage):
+                problems.append(f"{fid}: register derived_from differs from evidence")
+    else:
+        problems.append("finding-register.csv missing")
+    return sorted(set(problems))
+
+
 def _peer_migration_export_problems(site: Path, context: PublicationContext) -> list[str]:
     problems = []
     data = getattr(context, "peer_migration", None) or {}
@@ -14323,6 +14501,7 @@ def _effective_horizon_scope_problems(site: Path, context: PublicationContext) -
         SCENARIO_SERIES_EXPORT,
         "data/domestic-migration.csv",
         "data/domestic-migration-coverage.csv",
+        "data/vekove-slozeni.csv",
     ):
         path = site / rel
         if not path.is_file():
@@ -14671,6 +14850,17 @@ def _build_page_html(context, slug, title, body, scripts=()):
     )
 
 
+def _copy_age_assets(out: Path):
+    assets = resource_files("municipal_framework").joinpath("assets")
+    for name, target in (
+        ("age-composition.js", "assets/age-composition.js"),
+        ("age-composition.js", "software-source/age-composition.js"),
+    ):
+        path = out / target
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(assets.joinpath(name).read_bytes())
+
+
 def _copy_notices(out: Path):
     try:
         metadata = distribution("municipal-development-framework")
@@ -14737,6 +14927,8 @@ def _write_exports(context, out: Path):
         "disposition",
         "public_location",
         "exclusion_reason",
+        "source_ids",
+        "derived_from",
     ]
     _write_csv_file(out / "finding-register.csv", finding_fields, _finding_register_rows(context))
 
@@ -14774,6 +14966,12 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
         "numerical_claims_consistent",
         _claim_problems(context, out),
         f"{len(context.claims())} claims checked against validated findings and registers",
+    )
+    add(
+        "age_composition_provenance",
+        _age_composition_provenance_problems(context, out),
+        "age composition findings resolve verified demography source records, rows, "
+        "input findings and register references",
     )
     add(
         "unavailable_value_leakage",
@@ -14884,6 +15082,7 @@ def publish_composition(
     # write output only after all analytical verification and page data are ready
     out.mkdir(parents=True, exist_ok=True)
     copy_publication_assets(out)
+    _copy_age_assets(out)
     _copy_notices(out)
     _make_data_files(context, out)
     _write_exports(context, out)
@@ -14896,6 +15095,8 @@ def publish_composition(
             scripts = scripts + ("assets/data/geoMap.js",)
         if scripts:
             scripts = scripts + ("assets/lvd.js",)
+        if slug == DOMAIN_PAGES["demography"][0] and "vekove_slozeni" in datasets:
+            scripts = scripts + ("assets/age-composition.js",)
         title = f"{context.town} · {result.get('title') or slug}"
         _write_text(
             out / f"{slug}.html",

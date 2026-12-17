@@ -43,7 +43,7 @@ Package module paths below are relative to [`src/municipal_framework/`](../src/m
 | Additional models | `cohort_*.py`, `housing_*.py`, `fiscal_*.py`, `finance_metrics.py`, `spatial_layers.py`, `spatial_capacity.py`, `flood_models.py`, `mobility_diagnostics.py` | Provide domain calculations used with data and assumptions supplied by the calling project |
 | Strategy | `strategic_framework.py`, `strategic_implementation.py`, `implementation_programme.py` | Check evidence and objective references and compile an implementation programme from local registers |
 | Evidence and document review | `document_text.py`, `claim_candidates.py`, `text_similarity.py`, `strategy_audit*.py` | Extract and match passages and support a separate review of an official strategy |
-| Publication | `publication.py`, `publication_demography.py` (deprecated compatibility), `publication_composition.py`, `migration_evidence.py`, `migration_publication.py`, `publication_edition*.py`, `assets/` | Generate local websites from verified autonomous demography or cross-domain composition runs, with reusable static rendering, explorer/map/profile assets, distribution inventories and release checks |
+| Publication | `publication.py`, `publication_demography.py` (deprecated compatibility), `publication_composition.py`, `age_composition.py`, `age_composition_publication.py`, `migration_evidence.py`, `migration_publication.py`, `publication_edition*.py`, `assets/` | Generate local websites from verified autonomous demography or cross-domain composition runs, with reusable static rendering, explorer/map/profile assets, distribution inventories and release checks |
 
 `finance` runs from a separate municipality workspace and writes a checkpoint, annual
 and functional expenditure tables, evidence, validation, run identity and a Markdown
@@ -114,7 +114,11 @@ and located upstream validated runs; consumes only gated public analytical value
 renders Czech overview/domain/cross-domain/map/methodology/print pages with a wide
 responsive layout, locally scrollable accessible tables, exact non-script tables,
 scenario catalogues and glossary from pinned inputs, and offline browser assets; clips
-annual scenario datasets/tables/print to the effective horizon; withholds longer-horizon
+annual scenario datasets/tables/print to the effective horizon; adds validated
+conditional age-composition findings and the “Jak se může změnit věkové složení
+obyvatel?” demography section with an interactive group/scenario/period selection,
+overlap-safe separate series, exact tables and CSV, an overview summary with a direct
+section link and evidence-linked boundary statements; withholds longer-horizon
 capacity-demand comparisons on shorter effective horizons; preserves unavailable values
 without inventing capacity; writes claim/finding registers, component-level distribution
 rights inventory and a review-candidate manifest; and verifies numerical claims,
