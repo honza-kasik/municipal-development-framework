@@ -259,6 +259,32 @@ hash. It uses the already calculated results, without fetching or recalibrating 
 Observation-only runs and runs with unavailable projections produce a historical site.
 Choose an empty directory outside the run.
 
+When the upstream demography run contains `projection_groups.csv`, composition evidence
+adds validated conditional age-composition findings (namespace `demography:AGE-*`) for
+all source age groups and scenarios in the effective horizon. The composer validates the
+`YYYY-12-31` reference date, compares `sex=all` with `male+female`, checks the total
+against `projection.csv` at the same date, verifies `0–14 + 15–64 + 65+ = total` and
+reconciles aligned policy groups with complete five-year bands. Derived children 0–14
+come only from the three non-overlapping policy bands (with a five-year fallback) and
+are cross-checked against the five-year 0–14 bands. Input statuses use the composition
+consumption policy, so unknown or restricted statuses are never upgraded by aggregation
+or change findings; unusable results retain values as null, the reason and complete
+input-finding lineage. `sex=all` rows are consumed once and overlapping groups are never
+added together. Missing values stay null and observed zeros stay zero. Findings carry
+resolved source-record IDs from the verified demography manifest, specific row keys and
+namespaced input-finding lineage; incomplete inputs are marked by actual coverage.
+
+On `obyvatelstvo.html` this produces the section “Jak se může změnit věkové složení
+obyvatel?” with a clear default chart for children 0–14, residents 15–64 and seniors 65+
+in the reference scenario, controls for the other actually available groups, scenarios
+and in-horizon period, a wrapping accessible HTML legend with unique color/dash styles,
+explicit overlap warnings, exact tables for the selected range and a full no-JavaScript
+table of all available groups/scenarios. The downloadable
+`data/vekove-slozeni.csv` is clipped to the effective horizon and keeps unavailable
+cells blank. An evidence-linked municipality explanation, the overview card with a
+direct link to the section and the school-age-versus-pupils/service-demand boundary are
+part of the publication and registers.
+
 The composition publisher renders the same verified domestic-migration chart, tables,
 source links, CSV extracts (`data/domestic-migration.csv` and
 `data/domestic-migration-coverage.csv`), claims and distribution-inventory components on

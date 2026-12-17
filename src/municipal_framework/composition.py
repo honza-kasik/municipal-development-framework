@@ -23,6 +23,7 @@ from math import isclose, isfinite
 from pathlib import Path
 
 from municipal_framework import dependencies
+from municipal_framework.age_composition import build_age_composition_findings
 from municipal_framework.dependencies import read_csv, read_json
 from municipal_framework.profile import sha256
 from municipal_framework.regulation_review import (
@@ -9169,6 +9170,46 @@ def _assemble_evidence(
         domain_findings = evidence.get("findings")
         if not isinstance(domain_findings, list):
             domain_findings = []
+        else:
+            domain_findings = list(domain_findings)
+        if kind == "demography":
+            result_dir = candidate.get("result_dir")
+            if result_dir is not None:
+                result_dir = Path(result_dir)
+                group_rows = _read_csv_optional(result_dir / "projection_groups.csv")
+                if group_rows:
+                    projection_rows = _read_csv_optional(result_dir / "projection.csv")
+                    verified_sources = (
+                        (candidate.get("sources") or {}).get("verified_objects") or {}
+                    )
+                    if not verified_sources:
+                        source_path = result_dir / "sources.json"
+                        if source_path.is_file():
+                            try:
+                                verified_sources = json.loads(
+                                    source_path.read_text(encoding="utf-8")
+                                ).get("verified_objects") or {}
+                            except (OSError, ValueError, json.JSONDecodeError):
+                                verified_sources = {}
+                    scenario_parameters = None
+                    params_path = result_dir / "scenario_parameters.json"
+                    if params_path.is_file():
+                        try:
+                            scenario_parameters = json.loads(
+                                params_path.read_text(encoding="utf-8")
+                            )
+                        except (OSError, ValueError, json.JSONDecodeError):
+                            scenario_parameters = None
+                    domain_findings.extend(
+                        build_age_composition_findings(
+                            group_rows,
+                            projection_rows=projection_rows,
+                            municipality_code=(candidate.get("municipality") or {}).get("code"),
+                            effective_horizon=effective_horizon,
+                            verified_sources=verified_sources,
+                            scenario_parameters=scenario_parameters,
+                        )
+                    )
         domain_state = candidate.get("validation_status") or candidate.get("state")
         allowed_sources = dict(domain_source_map.get(kind, {}))
         for entry in line[kind]["complete_source_dependency_chain"]:
@@ -9379,6 +9420,23 @@ def _assemble_evidence(
                     "only as labelled upstream source scope diagnostic and not usable in "
                     "composition evidence."
                 )
+            if kind == "demography" and str(original_id).startswith("AGE-"):
+                for field in (
+                    "derived_from",
+                    "input_finding_ids",
+                    "lineage_finding_ids",
+                    "component_finding_ids",
+                ):
+                    if isinstance(output.get(field), list):
+                        output[field] = [
+                            f"{kind}:{value}" if str(value).startswith("AGE-") else value
+                            for value in output[field]
+                        ]
+                for field in ("baseline_finding_id", "current_finding_id"):
+                    if output.get(field) and str(output[field]).startswith("AGE-"):
+                        output[field] = f"{kind}:{output[field]}"
+                if "input_source_ids" in output:
+                    output["input_source_ids"] = resolved_refs
             output["original_source_ids"] = original_refs
             output["source_ids"] = resolved_refs
             output["resolved_source_ids"] = resolved_refs
@@ -9399,6 +9457,71 @@ def _assemble_evidence(
                 output["value"] = None
         per_domain_counts[kind] = dict(counts)
     return findings, unresolved, duplicates, per_domain_counts
+
+
+def _age_composition_integrity_problems(findings, source_objects):
+    problems = []
+    by_id = {finding.get("id"): finding for finding in findings}
+    for finding in findings:
+        if finding.get("domain") != "demography":
+            continue
+        original_id = str(finding.get("original_id") or "")
+        if not original_id.startswith("AGE-"):
+            continue
+        fid = str(finding.get("id"))
+        kind = str(finding.get("kind") or "")
+        lineage_fields = (
+            "derived_from",
+            "input_finding_ids",
+            "lineage_finding_ids",
+            "component_finding_ids",
+        )
+        lineage = []
+        for field in lineage_fields:
+            values = finding.get(field)
+            if isinstance(values, list):
+                lineage.extend(str(value) for value in values if value)
+        for field in ("baseline_finding_id", "current_finding_id"):
+            if finding.get(field):
+                lineage.append(str(finding[field]))
+        if finding.get("usable") is True:
+            source_ids = finding.get("source_ids") or []
+            if not source_ids:
+                problems.append(f"{fid}:missing_source_ids")
+            for source_id in source_ids:
+                if source_id not in source_objects:
+                    problems.append(f"{fid}:unknown_source_id:{source_id}")
+            if not finding.get("source_reference") or "projection_groups.csv" not in str(
+                finding.get("source_reference")
+            ):
+                problems.append(f"{fid}:missing_projection_source_reference")
+            rows = finding.get("source_rows") or []
+            numbers = finding.get("source_row_numbers") or []
+            if not rows or (
+                finding.get("source_row_number") is None and not numbers
+            ):
+                problems.append(f"{fid}:missing_source_row_linkage")
+            if kind in {
+                "conditional_age_composition_change",
+            } or finding.get("derived") is True:
+                if not lineage:
+                    problems.append(f"{fid}:missing_input_finding_lineage")
+            for ref in lineage:
+                if ref not in by_id:
+                    problems.append(f"{fid}:unknown_lineage_finding:{ref}")
+                elif (
+                    by_id[ref].get("domain") != "demography"
+                    or not str(by_id[ref].get("original_id") or "").startswith("AGE-")
+                ):
+                    problems.append(f"{fid}:lineage_not_age_finding:{ref}")
+        elif kind == "conditional_age_composition_change":
+            if not finding.get("reason"):
+                problems.append(f"{fid}:unusable_change_missing_reason")
+            if not lineage:
+                problems.append(f"{fid}:unusable_change_missing_lineage")
+        elif finding.get("derived") is True and finding.get("reason") is None:
+            problems.append(f"{fid}:unusable_derived_missing_reason")
+    return sorted(set(problems))
 
 
 def _cross_domain_findings(
@@ -9548,6 +9671,38 @@ def _cross_domain_findings(
                 "source_ids": sorted(dependency_refs),
             }
         )
+    if "demography" in selected:
+        for suffix, code in (
+            (
+                "AGE-COMPOSITION-CONDITIONAL",
+                "age_composition_groups_are_conditional_scenario_residents_not_observed_future_structure",
+            ),
+            (
+                "SCHOOL-AGE-NOT-PUPILS",
+                "school_age_residents_are_not_pupils_and_age_structure_is_not_service_demand",
+            ),
+            (
+                "OVERLAPPING-GROUPS-NOT-ADDITIVE",
+                "overlapping_age_groups_are_not_additive_totals",
+            ),
+        ):
+            finding_id = f"cross-domain:XD-DEMOGRAPHY-{suffix}"
+            findings.append(
+                {
+                    "id": finding_id,
+                    "original_id": finding_id.split(":", 1)[1],
+                    "domain": "cross-domain",
+                    "kind": "cross_domain_interpretation_boundary",
+                    "status": "validated",
+                    "consumption_status": "validated",
+                    "usable": True,
+                    "usage_scope": "definition_boundary",
+                    "value": None,
+                    "unit": "definition",
+                    "statement_code": code,
+                    "source_ids": sorted(dependency_refs),
+                }
+            )
     spatial_boundary_sources = sorted(dependency_refs) or sorted(source_registry)
     if "spatial" in selected:
         for suffix, code in (
@@ -11426,10 +11581,14 @@ def run(
             )
         )
     hard_checks = [check for check in consistency_checks if check["is_contradiction"]]
+    age_provenance_problems = _age_composition_integrity_problems(
+        findings, source_objects
+    )
     preliminary_integrity_failed = bool(
         hard_checks
         or unresolved_sources
         or duplicate_ids
+        or age_provenance_problems
         or any(
             finding.get("domain_validation_status") == "validation_failed"
             for finding in findings
@@ -11477,6 +11636,7 @@ def run(
         or hard_checks
         or unresolved_sources
         or duplicate_ids
+        or age_provenance_problems
         or any(
             finding.get("domain_validation_status") == "validation_failed"
             for finding in findings
@@ -11515,6 +11675,7 @@ def run(
             hard_checks
             or unresolved_sources
             or duplicate_ids
+            or age_provenance_problems
             or any(
                 finding.get("domain_validation_status") == "validation_failed"
                 for finding in findings
@@ -12061,6 +12222,16 @@ def run(
             "namespaces": sorted({finding.get("domain") for finding in findings}),
             "per_domain_status_counts": per_domain_counts,
             "unclassified_evidence_statuses": policy.get("unclassified", []),
+            "age_composition_provenance": {
+                "status": "passed" if not age_provenance_problems else "failed",
+                "checked_findings": sum(
+                    1
+                    for finding in findings
+                    if finding.get("domain") == "demography"
+                    and str(finding.get("original_id") or "").startswith("AGE-")
+                ),
+                "problems": age_provenance_problems,
+            },
             "out_of_composition_scope_findings": sorted(
                 finding["id"]
                 for finding in findings
@@ -12071,13 +12242,16 @@ def run(
             == "validation_failed",
         },
         "source_integrity": {
-            "status": "passed" if not unresolved_sources else "failed",
+            "status": "passed"
+            if not unresolved_sources and not age_provenance_problems
+            else "failed",
             "consolidated_source_objects": len(source_objects),
             "dependency_references": len(dependency_refs),
             "source_aliases": len(source_aliases),
             "embedded_dependency_references": embedded_refs,
             "checked_findings": len(findings),
             "unresolved_source_references": len(unresolved_sources),
+            "age_composition_provenance_problems": len(age_provenance_problems),
         },
         "geospatial_artifacts": geospatial_artifacts_by_domain,
         "spatial_scope": {

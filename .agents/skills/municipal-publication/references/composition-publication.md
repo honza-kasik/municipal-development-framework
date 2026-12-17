@@ -168,6 +168,17 @@ must zoom toward the pointer and smoothly support drag/pinch pan and zoom with
 clear instructions; map detail property names/values stay translated or wrapped
 so left/right detail columns never overlap.
 
+For conditional age composition (issue #28), render the validated
+`demography:AGE-*` findings on `obyvatelstvo.html` as “Jak se může změnit věkové složení
+obyvatel?”: default chart and exact table for children 0–14, residents 15–64 and seniors
+65+ in the reference scenario; controls with actual counts of displayed/available
+groups and scenarios, a “Vybrat věkové skupiny” control, a wrapping accessible HTML
+legend with unique color/dash styles, overlap warning without an additive total,
+selected-range exact table, no-JS all-values table and horizon-clipped
+`data/vekove-slozeni.csv`; findings must resolve verified demography source records and
+carry row keys plus namespaced input-finding lineage. Link overview numbers and prose to findings, and state that
+school-age residents are not pupils and age structure is not actual service demand.
+
 ## Ordinary-reader homepage and derived indicators
 
 The overview should answer ordinary residents' questions immediately after the hero:

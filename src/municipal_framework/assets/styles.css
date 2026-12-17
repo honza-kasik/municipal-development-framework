@@ -934,3 +934,59 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 :is(.demography-publication,.composition-publication) .migration-chart-source{font-size:.85rem;color:var(--muted);margin:8px 0 0;overflow-wrap:anywhere}
 @media(max-width:520px){:is(.demography-publication,.composition-publication) .migration-bar-row{grid-template-columns:4.4rem minmax(0,1fr) 2.8rem;gap:4px 6px;font-size:.84rem}}
 @media print{:is(.demography-publication,.composition-publication) .migration-bar-chart{break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+/* Age composition section – progressive enhancement with static no-JS fallback */
+.composition-publication .age-composition [hidden] { display: none !important; }
+.composition-publication .age-composition .age-intro { max-width: 80ch; }
+.composition-publication .age-controls { display: none; border: 1px solid #d9e6f3; border-radius: 14px; background: #f7fbff; padding: 12px 14px; margin: 12px 0; }
+.composition-publication .age-composition.is-ready .age-controls { display: block; }
+.composition-publication .age-controls-main { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.composition-publication .age-field { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; min-width: 140px; }
+.composition-publication .age-field label, .composition-publication .age-period legend { font-weight: 600; color: #26425f; }
+.composition-publication .age-period { border: 0; margin: 0; padding: 0; flex-direction: row; align-items: center; flex-wrap: wrap; }
+.composition-publication .age-field select { max-width: 100%; padding: 7px 9px; border: 1px solid #b8c9dc; border-radius: 8px; background: #fff; font: inherit; }
+.composition-publication .age-groups-button { padding: 9px 13px; border: 1px solid #1b64be; border-radius: 9px; background: #fff; color: #0f4f96; font-weight: 700; cursor: pointer; }
+.composition-publication .age-groups-button:hover, .composition-publication .age-groups-button:focus-visible { background: #eaf3ff; }
+.composition-publication .age-groups-panel { margin-top: 12px; border-top: 1px solid #d9e6f3; padding-top: 10px; }
+.composition-publication .age-panel-note, .composition-publication .age-selection-status { font-size: .9rem; color: #26425f; margin: 4px 0 10px; }
+.composition-publication .age-group-fieldset { border: 1px solid #d9e6f3; border-radius: 10px; margin: 8px 0; padding: 8px 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 12px; }
+.composition-publication .age-group-fieldset legend { font-weight: 700; color: #26425f; font-size: .9rem; padding: 0 4px; }
+.composition-publication .age-group-option { display: flex; align-items: flex-start; gap: 6px; font-size: .88rem; line-height: 1.35; }
+.composition-publication .age-group-option input { margin-top: .2em; flex: 0 0 auto; }
+.composition-publication .age-overlap-warning { border: 1px solid #c47b00; background: #fff7e6; color: #6b4200; border-radius: 8px; padding: 8px 10px; font-size: .9rem; }
+.composition-publication .age-summary { font-weight: 600; color: #26425f; margin: 8px 0; }
+.composition-publication .age-chart-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (min-width: 1100px) {
+  .composition-publication .age-chart-layout { grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr); }
+  .composition-publication .age-composition.is-ready .age-chart-layout { grid-template-columns: minmax(0, 760px) minmax(260px, 1fr); }
+  .composition-publication .age-chart-layout .age-static-figure { max-width: 760px; }
+  .composition-publication .age-interactive-chart { min-width: 0; }
+  .composition-publication .age-exact { grid-column: 1 / -1; }
+}
+.composition-publication .age-exact { border: 1px solid #d9e6f3; border-radius: 12px; padding: 8px 12px; margin: 12px 0; background: #fff; }
+.composition-publication .age-exact > summary, .composition-publication .age-all-values > summary { cursor: pointer; font-weight: 700; color: #0f4f96; padding: 4px 0; }
+.composition-publication .age-all-values { border: 1px solid #d9e6f3; border-radius: 12px; padding: 8px 12px; margin: 12px 0; background: #fbfdff; }
+.composition-publication .age-table-note { font-size: .88rem; color: #3b4e64; margin: 6px 0 8px; }
+.composition-publication .age-downloads a { font-weight: 600; }
+.composition-publication .age-static-figure .static-chart { max-width: 760px; }
+.composition-publication .age-explanation { border-left: 4px solid #1b64be; padding: 4px 0 4px 12px; margin: 14px 0; }
+.composition-publication .age-explanation h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.composition-publication .age-explanation p { margin: 6px 0; max-width: 88ch; }
+.composition-publication .age-explanation-note { font-size: .9rem; color: #40536b; }
+@media (max-width: 600px) {
+  .composition-publication .age-controls-main { align-items: stretch; }
+  .composition-publication .age-field { min-width: 100%; }
+  .composition-publication .age-groups-button { width: 100%; }
+  .composition-publication .age-chart-layout { display: block; }
+  .composition-publication .age-interactive-chart { overflow-x: auto; }
+}
+@media print {
+  .composition-publication .age-controls { display: none !important; }
+  .composition-publication .age-exact, .composition-publication .age-all-values { break-inside: avoid; }
+}
+
+/* Wrapping HTML legend for selected age-composition groups */
+.composition-publication .age-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0; margin: 8px 0 0; }
+.composition-publication .age-legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: .86rem; line-height: 1.3; }
+.composition-publication .age-legend-swatch { width: 2.25rem; height: .7rem; flex: 0 0 auto; display: block; }
+.composition-publication .age-legend-label { overflow-wrap: anywhere; }
