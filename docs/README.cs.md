@@ -1,10 +1,14 @@
 # Municipal Development Framework
 
+[![CI](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml)
+
 [English README](../README.md)
 
 **Analýza rozvoje měst a obcí by měla být dostupná každému.**
 
 Municipal Development Framework je otevřený analytický framework pro česká města a obce, navržený primárně pro práci s AI agenty.
+
+Podívejte se na ukázkovou publikovanou analýzu: [Litovel 2040](https://litovle.cz/vyhled-2040/) (externí ukázka). Ukázka zobrazuje data v rané fázi publikace; její vzhled a prezentace se dále vyvíjejí a mohou se změnit.
 
 Umožňuje občanům, zastupitelům, novinářům, výzkumníkům i samosprávám vytvářet vlastní analýzy založené na veřejných datech, transparentní metodice a reprodukovatelných výpočtech.
 
