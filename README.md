@@ -1,10 +1,14 @@
 # Municipal Development Framework
 
+[![CI](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml)
+
 [České README](docs/README.cs.md)
 
 **Municipal analysis should be accessible to everyone.**
 
 Municipal Development Framework is an open-source, agent-first analytical framework for Czech municipalities.
+
+See an example published analysis: [Litovel 2040](https://litovle.cz/vyhled-2040/) (external demo). The demo presents data from an early stage of publication; its visual design and presentation are still being improved and may change.
 
 It enables citizens, elected representatives, journalists, researchers and municipal authorities to conduct their own evidence-based analyses using public data, transparent methodology and reproducible calculations.
 
