@@ -7907,12 +7907,14 @@ def _collect_unavailable_areas(kind, candidate):
 EVIDENCE_STATUS_MAP = {
     "validated": ("validated", "validated"),
     "observed": ("validated", "observed"),
+    "observed_zero": ("validated", "observed_zero"),
     "calculated": ("validated", "calculated"),
     "derived": ("validated", "derived"),
     "supported": ("validated", "validated"),
     "validated_with_limitations": ("limited", "validated_with_limitations"),
     "derived_with_limitations": ("limited", "validated_with_limitations"),
     "limited": ("limited", "limited"),
+    "partial": ("limited", "partial"),
     "conditional_scenario": ("conditional", "conditional_scenario"),
     "conditional_assumption": ("conditional", "conditional_assumption"),
     "conditional": ("conditional", "conditional"),
@@ -7928,6 +7930,7 @@ EVIDENCE_STATUS_MAP = {
     "invalid": ("rejected", "rejected"),
     "failed": ("rejected", "rejected"),
     "unavailable": ("unavailable", "unavailable"),
+    "suppressed": ("unavailable", "suppressed"),
     "unsupported": ("unavailable", "unavailable"),
     "missing": ("unavailable", "unavailable"),
 }

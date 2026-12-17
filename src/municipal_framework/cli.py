@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -727,7 +728,11 @@ def main(argv=None):
     paper.add_argument("--analysis", type=Path, required=True)
     paper.add_argument("--out", type=Path, required=True)
     demo_site = commands.add_parser(
-        "publish-demography", help="Build a local review site from a completed demographic run"
+        "publish-demography",
+        help=(
+            "Deprecated: build a local review site from a completed demographic run; "
+            "prefer compose --domains demography with publish-composition"
+        ),
     )
     demo_site.add_argument("run", type=Path, help="Run directory containing checkpoint.json")
     demo_site.add_argument("--out", type=Path, required=True, help="New or empty site directory")
@@ -1065,6 +1070,12 @@ def main(argv=None):
     elif args.command == "publish-demography":
         from municipal_framework.publication_demography import publish_demography
 
+        print(
+            "Deprecated: publish-demography is deprecated. Use "
+            "`municipal-framework compose <municipality> --domains demography ...` and "
+            "`municipal-framework publish-composition RUN --out SITE` instead.",
+            file=sys.stderr,
+        )
         try:
             manifest = publish_demography(args.run, args.out, args.interpretation, args.ai_tool)
         except (ValueError, KeyError, OSError) as error:

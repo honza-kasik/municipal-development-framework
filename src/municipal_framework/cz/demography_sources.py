@@ -167,9 +167,7 @@ def parse_mobility_years(path):
         type(year) is not int or not 2000 <= year <= 2100 for year in value
     ):
         raise ValueError("Mobilita TimeInfo is not a list of valid years")
-    if value != sorted(set(value)):
-        raise ValueError("Mobilita TimeInfo years are duplicated or unsorted")
-    return value
+    return sorted(set(value))
 
 
 def acquire_mobility(code, years, cache, *, offline=False, refresh=False, acquire_func=None):
@@ -193,9 +191,12 @@ def acquire_mobility(code, years, cache, *, offline=False, refresh=False, acquir
         try:
             available = parse_mobility_years(paths[timeinfo_name])
         except (ValueError, OSError, json.JSONDecodeError) as error:
-            paths.pop(timeinfo_name, None)
-            manifest.pop(timeinfo_name, None)
-            missing[timeinfo_name] = f"Invalid Mobilita TimeInfo: {error}"
+            reason = f"Invalid Mobilita TimeInfo: {error}"
+            missing[timeinfo_name] = reason
+            entry = dict(manifest.get(timeinfo_name) or {})
+            entry["validation_status"] = "rejected"
+            entry["rejection_reason"] = reason
+            manifest[timeinfo_name] = entry
     requested = sorted(set(years))
     covered = [year for year in requested if year in available]
     if covered:

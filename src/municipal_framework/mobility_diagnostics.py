@@ -1,6 +1,7 @@
 """Check municipal domestic flow releases and calculate the cross-release remainder."""
 
 import json
+from pathlib import Path
 
 from municipal_framework.cz.normalize import valid_code
 
@@ -9,30 +10,99 @@ MOVES = ("dojizdejiciPocet", "vyjizdejiciPocet")
 TOTAL_MOVES = ("celkemDojizdejicich", "celkemVyjizdejich")
 
 
-def read_mobility(path, code):
-    payload = json.loads(path.read_bytes())
-    totals = tuple(payload[field] for field in TOTAL_MOVES)
-    if payload["kodUzemi"] != code:
+def parse_mobility(path, code):
+    """Validate a Mobilita payload and classify each directional sum independently.
+
+    Structural, identity, duplicate, count and accounting errors are fatal for the whole
+    response. A directional total mismatch rejects only that direction so the other
+    independently consistent direction remains usable.
+    """
+
+    payload = json.loads(Path(path).read_bytes())
+    if not isinstance(payload, dict):
+        raise ValueError("Mobilita response is not a JSON object")
+    if payload.get("kodUzemi") != code:
         raise ValueError(f"Mobilita response geography disagrees with request for {code}")
-    if any(type(n) is not int or n < 0 for n in totals):
-        raise ValueError(f"Invalid Mobilita endpoint totals for {code}")
-    pairs = {}
-    for pair in payload["proudList"]:
-        peer = pair["kodUzemi"]
-        if not valid_code(peer) or peer == code or peer in pairs:
-            raise ValueError(f"Invalid or duplicate Mobilita endpoint {code}/{peer}")
-        values = tuple(pair[field] for field in MOVES)
-        if any(type(n) is not int or n < 0 for n in values):
-            raise ValueError(f"Invalid Mobilita pair counts for {code}/{peer}")
-        if pair["rozdil"] != values[0] - values[1]:
-            raise ValueError(f"Mobilita pair accounting fails for {code}/{peer}")
-        pairs[peer] = values
-    pair_totals = tuple(sum(counts[i] for counts in pairs.values()) for i in range(len(MOVES)))
-    if pair_totals != totals:
-        raise ValueError(f"Mobilita endpoint totals disagree with pairs for {code}")
-    if payload["celkovyRozdil"] != totals[0] - totals[1]:
+    totals = []
+    for field in TOTAL_MOVES:
+        value = payload.get(field)
+        if type(value) is not int or value < 0:
+            raise ValueError(f"Invalid Mobilita endpoint total {field} for {code}")
+        totals.append(value)
+    net = payload.get("celkovyRozdil")
+    if type(net) is not int or net != totals[0] - totals[1]:
         raise ValueError(f"Mobilita net accounting fails for {code}")
-    return totals, pairs
+    proud = payload.get("proudList")
+    if not isinstance(proud, list):
+        raise ValueError("Mobilita proudList is not a JSON list")
+    pairs = {}
+    for pair in proud:
+        if not isinstance(pair, dict):
+            raise ValueError(f"Mobilita pair is not a JSON object for {code}")
+        peer = pair.get("kodUzemi")
+        if not isinstance(peer, str) or not valid_code(peer) or peer == code or peer in pairs:
+            raise ValueError(f"Invalid or duplicate Mobilita endpoint {code}/{peer}")
+        values = []
+        for field in MOVES:
+            if field not in pair:
+                raise ValueError(f"Mobilita pair {code}/{peer} is missing {field}")
+            value = pair[field]
+            if value is None:
+                values.append(None)
+            elif type(value) is not int or value < 0:
+                raise ValueError(f"Invalid Mobilita pair counts for {code}/{peer}")
+            else:
+                values.append(value)
+        if "rozdil" not in pair or type(pair["rozdil"]) is not int:
+            raise ValueError(f"Invalid Mobilita pair difference for {code}/{peer}")
+        if (
+            values[0] is not None
+            and values[1] is not None
+            and pair["rozdil"] != values[0] - values[1]
+        ):
+            raise ValueError(f"Mobilita pair accounting fails for {code}/{peer}")
+        pairs[peer] = tuple(values)
+    directions = {}
+    for position, direction in enumerate(DIRECTIONS):
+        values = [pair[position] for pair in pairs.values()]
+        published = [value for value in values if value is not None]
+        if any(value is None for value in values):
+            if sum(published) > totals[position]:
+                status = "rejected"
+                reason = "direction_published_sum_exceeds_total"
+            elif published:
+                status = "partial"
+                reason = "direction_sum_incomplete_due_to_suppressed_values"
+            else:
+                status = "suppressed"
+                reason = "suppressed_values_in_source_response"
+        elif sum(values) != totals[position]:
+            status = "rejected"
+            reason = "direction_total_mismatch"
+        else:
+            status = "accepted"
+            reason = ""
+        directions[direction] = {
+            "status": status,
+            "reason": reason,
+            "sum": sum(published) if any(value is None for value in values) else sum(values),
+            "total": totals[position],
+        }
+    return {"totals": tuple(totals), "pairs": pairs, "directions": directions}
+
+
+def read_mobility(path, code):
+    """Strict full-response reader for the cross-release remainder calculation."""
+
+    parsed = parse_mobility(path, code)
+    for direction in DIRECTIONS:
+        info = parsed["directions"][direction]
+        if info["status"] != "accepted":
+            raise ValueError(
+                f"Mobilita endpoint totals disagree with pairs for {code}: "
+                f"{direction}/{info['reason'] or info['status']}"
+            )
+    return parsed["totals"], parsed["pairs"]
 
 
 def migration_breakdown(paths, annual, names, years):

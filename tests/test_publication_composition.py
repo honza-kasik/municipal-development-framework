@@ -433,6 +433,8 @@ def test_publication_composition_history_only_has_no_scenario_series(tmp_path):
         data = json.loads(annual_path.read_text(encoding="utf-8"))
         assert max(data["years"]) <= 2025
     assert "Roční průběh demografických scénářů" not in html
+    method = (site / "zdroje-metodika-a-omezeni.html").read_text(encoding="utf-8")
+    assert "Vnitrostátní stěhování" not in method
 
 
 def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
@@ -2148,3 +2150,419 @@ def test_map_search_index_contains_only_verified_territorial_and_plan_names(tmp_
     assert body.index('class="geo-container"') < body.index("Dostupnost vrstev a omezení")
     assert body.index('class="geo-container"') < body.index("Co která vrstva znamená")
     assert "Najít místo nebo plochu" in body or "geo-map" in body
+
+
+def _csv_text(fields, rows):
+    import io
+
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=list(fields))
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue()
+
+
+def _make_migration_demography(workspace, extra_flows=None, extra_coverage=None):
+    from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
+
+    code = ct.CODE
+    urls = {
+        2024: "https://example.test/DojizdkovyProud?TimeExtent=2024",
+        2025: "https://example.test/DojizdkovyProud?TimeExtent=2025",
+    }
+    timeinfo_url = "https://example.test/TimeInfo?KodUzemi=111111"
+    pairs = {
+        2024: [("500496", "Olomouc", 18, 10), ("552186", "Červenka", 20, 30),
+               ("511382", "Přerov", 16, None)],
+        2025: [("500496", "Olomouc", 98, 142), ("552186", "Červenka", 36, 50)],
+    }
+    flow_rows = []
+    for year, entries in pairs.items():
+        for peer, name, incoming, outgoing in entries:
+            flow_rows.append({
+                "year": year, "origin_code": peer, "origin_name": name,
+                "destination_code": code, "destination_name": ct.NAME,
+                "moves": incoming,
+                "status": "observed_zero" if incoming == 0 else "observed",
+                "source_id": f"mobility_111111_{year}", "source_url": urls[year],
+            })
+            if outgoing is not None:
+                flow_rows.append({
+                    "year": year, "origin_code": code, "origin_name": ct.NAME,
+                    "destination_code": peer, "destination_name": name,
+                    "moves": outgoing,
+                    "status": "observed_zero" if outgoing == 0 else "observed",
+                    "source_id": f"mobility_111111_{year}", "source_url": urls[year],
+                })
+    coverage_rows = []
+    coverage_stats = {
+        (2024, "in"): (54, 3),
+        (2024, "out"): (40, 2),
+        (2025, "in"): (134, 2),
+        (2025, "out"): (192, 2),
+    }
+    for (year, direction), (moves, pairs) in coverage_stats.items():
+        coverage_rows.append({
+            "year": year, "direction": direction, "status": "observed",
+            "observed_moves": moves, "pairs_reported": pairs,
+            "pairs_with_moves": pairs, "zero_pairs": 0, "suppressed_pairs": 0,
+            "source_id": f"mobility_111111_{year}", "source_url": urls[year],
+            "reason": "",
+        })
+    if extra_coverage:
+        coverage_rows.extend(extra_coverage)
+    base_flow_rows = [dict(row) for row in flow_rows]
+    if extra_flows:
+        flow_rows.extend(extra_flows)
+    sources = {
+        "mos_territories": {"url": "https://example.test/mos_uzemi.csv", "sha256": "a" * 64},
+        "mos_2025": {"url": "https://example.test/mos_2025.csv", "sha256": "b" * 64},
+        "mobility_timeinfo_111111": {"url": timeinfo_url, "sha256": "c" * 64},
+        "mobility_111111_2024": {"url": urls[2024], "sha256": "d" * 64},
+        "mobility_111111_2025": {"url": urls[2025], "sha256": "e" * 64},
+    }
+    from municipal_framework.migration_evidence import build_migration_findings
+
+    findings = [
+        {
+            "id": "POP-END",
+            "kind": "observed",
+            "year": 2025,
+            "value": 1000.0,
+            "source_ids": ["mos_2025"],
+        },
+        *build_migration_findings(base_flow_rows, coverage_rows, code),
+    ]
+    ct.make_demography(
+        workspace,
+        sources=sources,
+        findings=findings,
+        extra_files={
+            "domestic_migration.csv": _csv_text(FLOW_FIELDS, flow_rows),
+            "domestic_migration_coverage.csv": _csv_text(COVERAGE_FIELDS, coverage_rows),
+        },
+    )
+    return urls, timeinfo_url
+
+
+def test_composition_publication_renders_verified_domestic_migration(tmp_path):
+    urls, timeinfo_url = _make_migration_demography(tmp_path)
+    out = tmp_path / "migration-composition"
+    composition.run(
+        ct.NAME,
+        district=ct.DISTRICT,
+        domains=["demography"],
+        runs_root=tmp_path / "runs",
+        out=out,
+        to=2030,
+        offline=True,
+    )
+    site = tmp_path / "migration-site"
+    manifest = publish_composition(out, site)
+    assert manifest["status"] == "generated"
+    assert verify_composition_publication(site) == []
+    page = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
+    start = page.index('id="migracni-graf"')
+    end = page.index("</figure>", start) + len("</figure>")
+    chart = page[start:end]
+    assert "Příchody a odchody podle obcí" in chart
+    assert "Příchody do obce Testov" in chart and "Odchody z obce Testov" in chart
+    for value in ("116", "152", "56", "80"):
+        assert f'migration-value">{value}<' in chart
+    assert "Olomouc (500496)" in chart and "Červenka (552186)" in chart
+    assert chart.index("Olomouc (500496)") < chart.index("Červenka (552186)")
+    assert "Přerov (511382)" not in chart
+    assert "Přerov (511382)" in page
+    assert "doloženo 1 z 2 let (2024); 2025 neznámý" in page
+    assert "data/domestic-migration.csv" in page
+    assert "data/domestic-migration-coverage.csv" in page
+    import html as html_module
+
+    plain = html_module.unescape(page)
+    for url in (urls[2024], urls[2025], timeinfo_url):
+        assert url in plain
+    assert "dostupnost let podle" in plain
+    flow_path = site / "data" / "domestic-migration.csv"
+    coverage_path = site / "data" / "domestic-migration-coverage.csv"
+    assert flow_path.is_file() and coverage_path.is_file()
+    exported = list(csv.DictReader(flow_path.open(encoding="utf-8")))
+    assert len(exported) == 9
+    assert any(
+        row["origin_code"] == "500496" and row["year"] == "2025"
+        and row["moves"] == "98"
+        for row in exported
+    )
+    claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
+    migration_claims = [
+        claim for claim in claims
+        if claim["page"] == "obyvatelstvo"
+        and claim["section"] == "Odkud se lidé přistěhovali a kam se odstěhovali?"
+    ]
+    assert migration_claims
+    assert any(
+        claim["label"].startswith("Graf Příchody a odchody podle obcí:")
+        and claim["value"] in {"116", "152"}
+        for claim in migration_claims
+    )
+    assert all(
+        "upstream:demography:domestic_migration" in claim["source_reference"]
+        for claim in migration_claims
+    )
+    assert not any(
+        "mobility_111111_2023" in json.dumps(claim) for claim in migration_claims
+    )
+    assert any(
+        claim["label"].startswith("Soubor data/domestic-migration.csv")
+        for claim in migration_claims
+    )
+    assert all(
+        "upstream:demography:sources.json" in claim["source_reference"]
+        for claim in migration_claims
+    )
+    assert not any(
+        claim["source_reference"].endswith("; sources.json")
+        for claim in migration_claims
+    )
+    checkpoint = json.loads((out / "checkpoint.json").read_text(encoding="utf-8"))
+    result_dir = out / checkpoint["result_directory"]
+    findings = {
+        finding["id"]: finding
+        for finding in json.loads(
+            (result_dir / "evidence.json").read_text(encoding="utf-8")
+        )["findings"]
+    }
+    flow_finding = findings["demography:MIG-FLOW-2024-500496-111111"]
+    assert flow_finding["value"] == 18
+    assert flow_finding["unit"] == "events"
+    assert flow_finding["year"] == 2024
+    assert flow_finding["direction"] == "in"
+    assert flow_finding["status"] == "observed"
+    assert flow_finding["usable"] is True
+    assert flow_finding["source_ids"]
+    coverage_finding = findings["demography:MIG-COVERAGE-2024-IN"]
+    assert coverage_finding["value"] == 54
+    assert coverage_finding["unit"] == "events"
+    assert coverage_finding["year"] == 2024
+    assert coverage_finding["direction"] == "in"
+    assert coverage_finding["status"] == "observed"
+    for claim in migration_claims:
+        ids = [item for item in claim["evidence_ids"].split(";") if item]
+        assert ids, claim
+        assert all(item.startswith("demography:MIG-") for item in ids), claim
+        for item in ids:
+            assert findings[item]["usable"] is True, (claim, item)
+        if claim["kind"] == "migration_aggregate":
+            assert sum(findings[item]["value"] for item in ids) == float(claim["value"])
+    inventory = json.loads((site / "distribution-inventory.json").read_text(encoding="utf-8"))
+    migration_component = next(
+        component for component in inventory["components"]
+        if component["component_id"] == "demography-migration-extracts"
+    )
+    assert set(migration_component["paths"]) == {
+        "data/domestic-migration.csv", "data/domestic-migration-coverage.csv"
+    }
+    assert migration_component["rights_status"] == (
+        "source_terms_verification_pending_owner_release"
+    )
+    chart_component = next(
+        component for component in inventory["components"]
+        if component["component_id"] == "generated-demography-migration-chart"
+    )
+    assert chart_component["contained_in"] == ["obyvatelstvo.html"]
+    assert "claim-register.csv" in chart_component["source_reference"]
+    assert chart_component["rights_status"] == (
+        "source_terms_verification_pending_owner_release"
+    )
+    method = (site / "zdroje-metodika-a-omezeni.html").read_text(encoding="utf-8")
+    assert "Vnitrostátní stěhování" in method
+
+
+def test_composition_publication_clips_migration_to_observation_scope(tmp_path):
+    _make_migration_demography(tmp_path)
+    out = tmp_path / "scoped-composition"
+    composition.run(
+        ct.NAME,
+        district=ct.DISTRICT,
+        domains=["demography"],
+        runs_root=tmp_path / "runs",
+        out=out,
+        to=2030,
+        first=2024,
+        through=2024,
+        offline=True,
+    )
+    site = tmp_path / "scoped-site"
+    publish_composition(out, site)
+    page = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
+    start = page.index('id="migracni-graf"')
+    end = page.index("</figure>", start) + len("</figure>")
+    chart = page[start:end]
+    assert "Období: <strong>2024</strong>" in chart
+    assert "CSV s ročními řádky v rozsahu publikace" in page
+    assert "Úplné CSV se všemi řádky" not in page
+    assert 'migration-value">18<' in chart
+    assert 'migration-value">10<' in chart
+    assert 'migration-value">98<' not in chart
+    exported = list(
+        csv.DictReader((site / "data" / "domestic-migration.csv").open(encoding="utf-8"))
+    )
+    assert exported
+    assert {row["year"] for row in exported} == {"2024"}
+    coverage = list(
+        csv.DictReader(
+            (site / "data" / "domestic-migration-coverage.csv").open(encoding="utf-8")
+        )
+    )
+    assert {row["year"] for row in coverage} == {"2024"}
+    public_sources = json.loads((site / "data" / "sources-public.json").read_text())
+    assert "mobility_111111_2024" in public_sources["sources"]
+    assert "mobility_timeinfo_111111" in public_sources["sources"]
+    assert "mobility_111111_2025" not in public_sources["sources"]
+    import html as html_module
+
+    method_text = html_module.unescape(
+        (site / "zdroje-metodika-a-omezeni.html").read_text(encoding="utf-8")
+    )
+    assert "TimeExtent=2024" in method_text
+    assert "TimeExtent=2025" not in method_text
+    assert "mobility_111111_2025" not in method_text
+    claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
+    migration_text = json.dumps([
+        claim for claim in claims
+        if claim["section"] == "Odkud se lidé přistěhovali a kam se odstěhovali?"
+    ])
+    assert "mobility_111111_2025" not in migration_text
+
+
+def test_effective_horizon_check_includes_migration_exports(tmp_path):
+    from municipal_framework.publication_composition import _effective_horizon_scope_problems
+
+    class Context:
+        effective_horizon = "2024"
+
+    site = tmp_path / "site"
+    (site / "data").mkdir(parents=True)
+    (site / "data" / "domestic-migration.csv").write_text(
+        "year,origin_code,origin_name,destination_code,destination_name,moves,status,"
+        "source_id,source_url\n"
+        "2025,222222,Soused,111111,Test,5,observed,mobility_111111_2025,https://example.test\n",
+        encoding="utf-8",
+    )
+    problems = _effective_horizon_scope_problems(site, Context())
+    assert any(
+        "data/domestic-migration.csv" in problem and "2025" in problem
+        for problem in problems
+    )
+
+
+def test_composition_out_of_scope_migration_claim_has_blank_value(tmp_path):
+    _make_migration_demography(tmp_path)
+    out = tmp_path / "out-of-scope-composition"
+    composition.run(
+        ct.NAME,
+        district=ct.DISTRICT,
+        domains=["demography"],
+        runs_root=tmp_path / "runs",
+        out=out,
+        to=2030,
+        first=2021,
+        through=2023,
+        offline=True,
+    )
+    site = tmp_path / "out-of-scope-site"
+    publish_composition(out, site)
+    page = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
+    assert "Odkud se lidé přistěhovali a kam se odstěhovali?" in page
+    assert "Pro zvolený rozsah publikace neobsahuje" in page
+    assert not (site / "data" / "domestic-migration.csv").exists()
+    claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
+    claim = next(
+        row for row in claims
+        if row["label"] == "Vnitrostátní stěhování – dostupnost v rozsahu publikace"
+    )
+    assert claim["value"] == ""
+    assert claim["status"] == "unavailable"
+
+
+def test_composition_ignores_invalid_migration_rows_outside_scope(tmp_path):
+    _make_migration_demography(
+        tmp_path,
+        extra_flows=[
+            {"year": 2025, "origin_code": "500496", "origin_name": "Olomouc",
+             "destination_code": ct.CODE, "destination_name": ct.NAME, "moves": "bad",
+             "status": "observed", "source_id": "mobility_111111_2025",
+             "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2025"},
+        ],
+    )
+    out = tmp_path / "scoped-invalid-composition"
+    composition.run(
+        ct.NAME,
+        district=ct.DISTRICT,
+        domains=["demography"],
+        runs_root=tmp_path / "runs",
+        out=out,
+        to=2030,
+        first=2021,
+        through=2024,
+        offline=True,
+    )
+    site = tmp_path / "scoped-invalid-site"
+    publish_composition(out, site)
+    exported = list(
+        csv.DictReader((site / "data" / "domestic-migration.csv").open(encoding="utf-8"))
+    )
+    assert exported
+    assert {row["year"] for row in exported} == {"2024"}
+
+
+def test_composition_rejected_migration_coverage_is_unusable(tmp_path):
+    _make_migration_demography(
+        tmp_path,
+        extra_coverage=[
+            {"year": 2023, "direction": direction, "status": "rejected",
+             "observed_moves": "", "pairs_reported": "", "pairs_with_moves": "",
+             "zero_pairs": "", "suppressed_pairs": "", "source_id": "",
+             "source_url": "", "reason": "direction_total_mismatch"}
+            for direction in ("in", "out")
+        ],
+    )
+    out = tmp_path / "rejected-migration-composition"
+    composition.run(
+        ct.NAME,
+        district=ct.DISTRICT,
+        domains=["demography"],
+        runs_root=tmp_path / "runs",
+        out=out,
+        to=2030,
+        first=2021,
+        through=2025,
+        offline=True,
+    )
+    checkpoint = json.loads((out / "checkpoint.json").read_text(encoding="utf-8"))
+    result_dir = out / checkpoint["result_directory"]
+    findings = {
+        finding["id"]: finding
+        for finding in json.loads(
+            (result_dir / "evidence.json").read_text(encoding="utf-8")
+        )["findings"]
+    }
+    for direction in ("IN", "OUT"):
+        finding = findings[f"demography:MIG-COVERAGE-2023-{direction}"]
+        assert finding["status"] == "rejected"
+        assert finding["consumption_status"] == "rejected"
+        assert finding["usable"] is False
+        assert finding["value"] is None
+    site = tmp_path / "rejected-migration-site"
+    manifest = publish_composition(out, site)
+    assert manifest["validation_status"] == "passed"
+    claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
+    migration_claims = [
+        claim for claim in claims
+        if claim["section"] == "Odkud se lidé přistěhovali a kam se odstěhovali?"
+    ]
+    assert migration_claims
+    assert not any(
+        "demography:MIG-COVERAGE-2023-IN" in claim["evidence_ids"]
+        or "demography:MIG-COVERAGE-2023-OUT" in claim["evidence_ids"]
+        for claim in migration_claims
+    )

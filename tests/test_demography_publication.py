@@ -84,6 +84,28 @@ def run(tmp_path):
                   "result_directory": f"results/{fingerprint}"}
 
     def seal():
+        flow_path = result / "domestic_migration.csv"
+        coverage_path = result / "domestic_migration_coverage.csv"
+        if flow_path.is_file() and coverage_path.is_file():
+            def _read(path):
+                with path.open(encoding="utf-8", newline="") as stream:
+                    return list(csv.DictReader(stream))
+
+            from municipal_framework.migration_evidence import build_migration_findings
+
+            evidence = json.loads((result / "evidence.json").read_text(encoding="utf-8"))
+            base = [
+                finding for finding in evidence.get("findings", [])
+                if not str(finding.get("id", "")).startswith("MIG-")
+            ]
+            try:
+                migration = build_migration_findings(
+                    _read(flow_path), _read(coverage_path), code
+                )
+            except ValueError:
+                migration = []
+            evidence["findings"] = base + migration
+            write_json(result / "evidence.json", evidence)
         checkpoint["files"] = {p.name: sha256(p) for p in sorted(result.iterdir())}
         write_json(root / "checkpoint.json", checkpoint)
 
@@ -233,13 +255,13 @@ def test_publication_renders_migration_tables_and_excludes_rejected(run, tmp_pat
          "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2025"},
         # Rejected, unavailable and suppressed values must never enter the ranking.
         {"year": 2024, "origin_code": "333333", "origin_name": "Odmítnutá",
-         "destination_code": code, "destination_name": "Zkušební obec", "moves": 99,
+         "destination_code": code, "destination_name": "Zkušební obec", "moves": "",
          "status": "rejected", "source_id": "mobility_111111_2024", "source_url": ""},
         {"year": 2024, "origin_code": "444444", "origin_name": "Nedostupná",
-         "destination_code": code, "destination_name": "Zkušební obec", "moves": 98,
+         "destination_code": code, "destination_name": "Zkušební obec", "moves": "",
          "status": "unavailable", "source_id": "mobility_111111_2024", "source_url": ""},
         {"year": 2024, "origin_code": "555555", "origin_name": "Potlačená",
-         "destination_code": code, "destination_name": "Zkušební obec", "moves": 97,
+         "destination_code": code, "destination_name": "Zkušební obec", "moves": "",
          "status": "suppressed", "source_id": "mobility_111111_2024", "source_url": ""},
     ]
     coverage = [
@@ -339,17 +361,21 @@ def test_publication_shows_documented_subtotal_with_peer_coverage_and_registers(
          "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2025"},
     ]
     coverage = []
-    for year in (2024, 2025):
-        moves_by_year = {"in": 16 if year == 2024 else 3, "out": 2 if year == 2024 else 1}
-        for direction, moves in moves_by_year.items():
-            coverage.append({
-                "year": year, "direction": direction, "status": "observed",
-                "observed_moves": moves, "pairs_reported": 1, "pairs_with_moves": 1,
-                "zero_pairs": 0, "suppressed_pairs": 0,
-                "source_id": f"mobility_111111_{year}",
-                "source_url": f"https://example.test/DojizdkovyProud?TimeExtent={year}",
-                "reason": "",
-            })
+    coverage_stats = {
+        (2024, "in"): (21, 2, 2, 0),
+        (2024, "out"): (2, 1, 1, 0),
+        (2025, "in"): (3, 1, 1, 0),
+        (2025, "out"): (1, 1, 1, 0),
+    }
+    for (year, direction), (moves, reported, positive, zeros) in coverage_stats.items():
+        coverage.append({
+            "year": year, "direction": direction, "status": "observed",
+            "observed_moves": moves, "pairs_reported": reported,
+            "pairs_with_moves": positive, "zero_pairs": zeros, "suppressed_pairs": 0,
+            "source_id": f"mobility_111111_{year}",
+            "source_url": f"https://example.test/DojizdkovyProud?TimeExtent={year}",
+            "reason": "",
+        })
     set_verified_sources(result, ["mobility_111111_2024", "mobility_111111_2025"])
     write_csv(result / "domestic_migration.csv", flows)
     write_csv(result / "domestic_migration_coverage.csv", coverage)
@@ -371,7 +397,8 @@ def test_publication_shows_documented_subtotal_with_peer_coverage_and_registers(
     assert partial[0]["status"] == "reproduced_with_limitations"
     assert "2025 neznámý" in partial[0]["note"]
     assert "domestic_migration.csv" in partial[0]["source_reference"]
-    assert "mobility_111111_2024" in partial[0]["evidence_ids"]
+    assert "mobility_111111_2024" in partial[0]["source_reference"]
+    assert partial[0]["evidence_ids"] == "MIG-FLOW-2024-333333-111111"
     assert any(claim["label"].startswith("Soubor domestic_migration.csv") for claim in claims)
     assert any(
         claim["label"].startswith("Soubor domestic_migration_coverage.csv")
@@ -462,6 +489,10 @@ def test_claim_register_only_references_sources_listed_in_sources_json(run, tmp_
          "destination_code": "111111", "destination_name": "Zkušební obec", "moves": 5,
          "status": "observed", "source_id": "mobility_111111_2024",
          "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024"},
+        {"year": 2024, "origin_code": "111111", "origin_name": "Zkušební obec",
+         "destination_code": "222222", "destination_name": "Soused", "moves": 0,
+         "status": "observed_zero", "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024"},
     ])
     write_csv(result / "domestic_migration_coverage.csv", [
         {"year": 2020, "direction": "in", "status": "unavailable", "observed_moves": "",
@@ -476,7 +507,7 @@ def test_claim_register_only_references_sources_listed_in_sources_json(run, tmp_
          "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
          "source_id": "mobility_111111_2024",
          "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
-        {"year": 2024, "direction": "out", "status": "observed", "observed_moves": 0,
+        {"year": 2024, "direction": "out", "status": "observed_zero", "observed_moves": 0,
          "pairs_reported": 1, "pairs_with_moves": 0, "zero_pairs": 1, "suppressed_pairs": 0,
          "source_id": "mobility_111111_2024",
          "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
@@ -489,7 +520,9 @@ def test_claim_register_only_references_sources_listed_in_sources_json(run, tmp_
     assert "mobility_111111_2020" not in claim_text
     assert "mobility_111111_2024" in claim_text
     assert any(
-        claim["value"] == "5" and "mobility_111111_2024" in claim["evidence_ids"]
+        claim["value"] == "5"
+        and "MIG-FLOW-2024-222222-111111" in claim["evidence_ids"]
+        and "mobility_111111_2024" in claim["source_reference"]
         for claim in claims
     )
 
@@ -541,14 +574,20 @@ def test_migration_chart_sorting_tie_zero_limit_and_partial_exclusion(run, tmp_p
                 "status": "observed_zero" if outgoing == 0 else "observed",
                 "source_id": "mobility_111111_2024", "source_url": url,
             })
-    coverage = []
-    for direction, moves in (("in", 55), ("out", 44)):
-        coverage.append({
-            "year": 2024, "direction": direction, "status": "observed",
-            "observed_moves": moves, "pairs_reported": len(peers),
-            "pairs_with_moves": len(peers), "zero_pairs": 0, "suppressed_pairs": 0,
+    coverage = [
+        {
+            "year": 2024, "direction": "in", "status": "observed",
+            "observed_moves": 38, "pairs_reported": 10,
+            "pairs_with_moves": 9, "zero_pairs": 1, "suppressed_pairs": 0,
             "source_id": "mobility_111111_2024", "source_url": url, "reason": "",
-        })
+        },
+        {
+            "year": 2024, "direction": "out", "status": "observed",
+            "observed_moves": 40, "pairs_reported": 9,
+            "pairs_with_moves": 8, "zero_pairs": 1, "suppressed_pairs": 0,
+            "source_id": "mobility_111111_2024", "source_url": url, "reason": "",
+        },
+    ]
     _write_migration_site(result, flows, coverage, {"mobility_111111_2024": source}, seal)
     out = tmp_path / "site-chart"
     publish_demography(root, out)
@@ -612,7 +651,8 @@ def test_migration_chart_explains_missing_comparable_data_and_keeps_tables(run, 
          "source_id": "mobility_111111_2024", "source_url": url, "reason": ""},
         {"year": 2024, "direction": "out", "status": "unavailable", "observed_moves": "",
          "pairs_reported": "", "pairs_with_moves": "", "zero_pairs": "", "suppressed_pairs": "",
-         "source_id": "mobility_111111_2024", "source_url": url, "reason": "source_unavailable"},
+         "source_id": "legacy_mobility_source", "source_url": url,
+         "reason": "source_unavailable"},
     ]
     _write_migration_site(
         result, flows, coverage,
@@ -626,6 +666,13 @@ def test_migration_chart_explains_missing_comparable_data_and_keeps_tables(run, 
     assert "2024 nedostupné" in chart
     assert page.count("<table") >= 2
     assert "Soused (222222)" in page
+    claims = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
+    availability = next(
+        claim for claim in claims
+        if claim["label"] == "Graf Příchody a odchody podle obcí – dostupnost"
+    )
+    assert "MIG-COVERAGE-2024-IN" in availability["evidence_ids"].split(";")
+    assert "mobility_111111_2024" in availability["source_reference"]
 
 
 def test_migration_chart_excludes_incomplete_direction_year(run, tmp_path):
@@ -661,7 +708,7 @@ def test_migration_chart_excludes_incomplete_direction_year(run, tmp_path):
          "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
          "source_id": "mobility_111111_2024", "source_url": urls[2024], "reason": ""},
         {"year": 2024, "direction": "out", "status": "partial", "observed_moves": 0,
-         "pairs_reported": 1, "pairs_with_moves": 0, "zero_pairs": 1, "suppressed_pairs": 1,
+         "pairs_reported": 2, "pairs_with_moves": 0, "zero_pairs": 1, "suppressed_pairs": 1,
          "source_id": "mobility_111111_2024", "source_url": urls[2024],
          "reason": "direction_sum_incomplete_due_to_suppressed_values"},
     ]
@@ -700,7 +747,7 @@ def test_migration_links_pinned_annual_responses_and_timeinfo(run, tmp_path):
         {"year": 2020, "direction": direction, "status": "unavailable",
          "observed_moves": "", "pairs_reported": "", "pairs_with_moves": "",
          "zero_pairs": "", "suppressed_pairs": "",
-         "source_id": "mobility_timeinfo_111111", "source_url": timeinfo_url,
+         "source_id": "mobility_timeinfo_111111", "source_url": "",
          "reason": "year_not_in_source_coverage"}
         for direction in ("in", "out")
     ] + [
@@ -722,7 +769,254 @@ def test_migration_links_pinned_annual_responses_and_timeinfo(run, tmp_path):
     assert timeinfo_url in page
     assert "2020 nedostupné" in page
     assert "Období zobrazených čísel: 2024" in page
+    assert "období 2020, 2024; pokryto 1 z 2 let" in page
     assert "dostupnost let podle" in page
+    claim_rows = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
     claims = (out / "claim-register.csv").read_text(encoding="utf-8")
     assert "mobility_111111_2024" in claims
     assert "mobility_timeinfo_111111" in claims
+    bar_claims = [
+        claim for claim in claim_rows
+        if claim["label"].startswith("Graf Příchody a odchody podle obcí:")
+        and "společné období" not in claim["label"]
+    ]
+    assert bar_claims
+    assert all(claim["status"] == "reproduced_with_limitations" for claim in bar_claims)
+
+
+def test_publication_rejects_malformed_coverage_year(run, tmp_path):
+    root, result, _, seal = run
+    set_verified_sources(result, ["mobility_111111_2024"])
+    write_csv(result / "domestic_migration.csv", [
+        {"year": 2024, "origin_code": "222222", "origin_name": "Soused",
+         "destination_code": "111111", "destination_name": "Zkušební obec", "moves": 5,
+         "status": "observed", "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024"},
+    ])
+    write_csv(result / "domestic_migration_coverage.csv", [
+        {"year": "2024/25", "direction": "in", "status": "observed", "observed_moves": 5,
+         "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
+         "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
+    ])
+    seal()
+    with pytest.raises(ValueError, match="Invalid domestic migration year"):
+        publish_demography(root, tmp_path / "site-bad-year")
+
+
+def test_publication_rejects_malformed_flow_moves_and_coverage_duplicates(run, tmp_path):
+    root, result, checkpoint, seal = run
+    set_verified_sources(result, ["mobility_111111_2024"])
+    write_csv(result / "domestic_migration.csv", [
+        {"year": 2024, "origin_code": "222222", "origin_name": "Soused",
+         "destination_code": "111111", "destination_name": "Zkušební obec", "moves": "5.0",
+         "status": "observed", "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024"},
+    ])
+    write_csv(result / "domestic_migration_coverage.csv", [
+        {"year": 2024, "direction": "in", "status": "observed", "observed_moves": 5,
+         "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
+         "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
+        {"year": 2024, "direction": "out", "status": "observed_zero", "observed_moves": 0,
+         "pairs_reported": 1, "pairs_with_moves": 0, "zero_pairs": 1, "suppressed_pairs": 0,
+         "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
+    ])
+    seal()
+    with pytest.raises(ValueError, match="Invalid domestic migration moves"):
+        publish_demography(root, tmp_path / "site-bad-moves")
+
+    write_csv(result / "domestic_migration.csv", [
+        {"year": 2024, "origin_code": "222222", "origin_name": "Soused",
+         "destination_code": "111111", "destination_name": "Zkušební obec", "moves": 5,
+         "status": "observed", "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024"},
+    ])
+    write_csv(result / "domestic_migration_coverage.csv", [
+        {"year": 2024, "direction": "in", "status": "observed", "observed_moves": 5,
+         "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
+         "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
+        {"year": 2024, "direction": "in", "status": "rejected", "observed_moves": "",
+         "pairs_reported": "", "pairs_with_moves": "", "zero_pairs": "", "suppressed_pairs": "",
+         "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": "x"},
+        {"year": 2024, "direction": "out", "status": "observed_zero", "observed_moves": 0,
+         "pairs_reported": 1, "pairs_with_moves": 0, "zero_pairs": 1, "suppressed_pairs": 0,
+         "source_id": "mobility_111111_2024",
+         "source_url": "https://example.test/DojizdkovyProud?TimeExtent=2024", "reason": ""},
+    ])
+    seal()
+    with pytest.raises(ValueError, match="Duplicate domestic migration coverage row"):
+        publish_demography(root, tmp_path / "site-dup-coverage")
+
+
+def test_unavailable_chart_source_links_cover_both_directions(run, tmp_path):
+    root, result, _, seal = run
+    set_verified_sources(result, ["mobility_111111_2024"])
+    url = "https://example.test/DojizdkovyProud?TimeExtent=2024"
+    rows = [
+        {"year": 2024, "origin_code": "111111", "origin_name": "Zkušební obec",
+         "destination_code": "222222", "destination_name": "Soused", "moves": 2,
+         "status": "observed", "source_id": "mobility_111111_2024", "source_url": url},
+    ]
+    coverage = [
+        {"year": 2024, "direction": "in", "status": "unavailable", "observed_moves": "",
+         "pairs_reported": "", "pairs_with_moves": "", "zero_pairs": "", "suppressed_pairs": "",
+         "source_id": "mobility_111111_2024", "source_url": url, "reason": "source_unavailable"},
+        {"year": 2024, "direction": "out", "status": "observed", "observed_moves": 2,
+         "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
+         "source_id": "mobility_111111_2024", "source_url": url, "reason": ""},
+    ]
+    _write_migration_site(
+        result, rows, coverage,
+        {"mobility_111111_2024": {"url": url, "sha256": "known"}}, seal,
+    )
+    out = tmp_path / "site-disjoint"
+    publish_demography(root, out)
+    page = html.unescape((out / "index.html").read_text(encoding="utf-8"))
+    start = page.index('id="migracni-graf"')
+    end = page.index("</figure>", start) + len("</figure>")
+    chart = page[start:end]
+    assert "nelze sestavit srovnatelný graf" in chart
+    assert url in chart
+
+
+def test_publication_rejects_invalid_migration_status_semantics(run, tmp_path):
+    root, result, _, seal = run
+    set_verified_sources(result, ["mobility_111111_2024"])
+    url = "https://example.test/DojizdkovyProud?TimeExtent=2024"
+    flow = {
+        "year": 2024, "origin_code": "222222", "origin_name": "Soused",
+        "destination_code": "111111", "destination_name": "Zkušební obec", "moves": 5,
+        "status": "observed", "source_id": "mobility_111111_2024", "source_url": url,
+    }
+    coverage = {
+        "year": 2024, "direction": "in", "status": "observed", "observed_moves": 5,
+        "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
+        "source_id": "mobility_111111_2024", "source_url": url, "reason": "",
+    }
+    cases = [
+        ({**flow, "moves": 0}, coverage, "must have positive moves"),
+        ({**flow, "status": "observed_zero", "moves": 2}, coverage, "non-zero moves"),
+        (flow, {**coverage, "status": "observd"}, "coverage status"),
+        (flow, {**coverage, "status": "unavailable", "observed_moves": 5,
+                "pairs_reported": "", "pairs_with_moves": "", "zero_pairs": "",
+                "suppressed_pairs": ""}, "must have blank observed_moves"),
+        (flow, {**coverage, "suppressed_pairs": 1}, "cannot have suppressed pairs"),
+    ]
+    for index, (flow_row, coverage_row, message) in enumerate(cases):
+        write_csv(result / "domestic_migration.csv", [flow_row])
+        write_csv(result / "domestic_migration_coverage.csv", [coverage_row])
+        seal()
+        with pytest.raises(ValueError, match=message):
+            publish_demography(root, tmp_path / f"site-invalid-{index}")
+
+
+def test_publication_accepts_emitter_suppressed_coverage_rows(run, tmp_path):
+    root, result, _, seal = run
+    set_verified_sources(result, ["mobility_111111_2024"])
+    url = "https://example.test/DojizdkovyProud?TimeExtent=2024"
+    flows = [
+        {"year": 2024, "origin_code": peer, "origin_name": name,
+         "destination_code": "111111", "destination_name": "Zkušební obec", "moves": "",
+         "status": "suppressed", "source_id": "mobility_111111_2024", "source_url": url}
+        for peer, name in (("222222", "Soused"), ("333333", "Další"))
+    ] + [
+        {"year": 2024, "origin_code": "111111", "origin_name": "Zkušební obec",
+         "destination_code": peer, "destination_name": name, "moves": "",
+         "status": "suppressed", "source_id": "mobility_111111_2024", "source_url": url}
+        for peer, name in (("222222", "Soused"), ("333333", "Další"))
+    ]
+    coverage = [
+        {"year": 2024, "direction": direction, "status": "suppressed",
+         "observed_moves": "", "pairs_reported": 2, "pairs_with_moves": "",
+         "zero_pairs": "", "suppressed_pairs": 2,
+         "source_id": "mobility_111111_2024", "source_url": url, "reason": "suppressed"}
+        for direction in ("in", "out")
+    ]
+    _write_migration_site(
+        result,
+        flows,
+        coverage,
+        {"mobility_111111_2024": {"url": url, "sha256": "known"}},
+        seal,
+    )
+    out = tmp_path / "site-emitter-suppressed"
+    publish_demography(root, out)
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert "Odkud se lidé přistěhovali a kam se odstěhovali?" in page
+    assert (out / "domestic_migration_coverage.csv").is_file()
+
+
+def test_publication_rejects_contradictory_coverage_and_flows(run, tmp_path):
+    root, result, _, seal = run
+    set_verified_sources(result, ["mobility_111111_2024"])
+    url = "https://example.test/DojizdkovyProud?TimeExtent=2024"
+    flow = {
+        "year": 2024, "origin_code": "222222", "origin_name": "Soused",
+        "destination_code": "111111", "destination_name": "Zkušební obec", "moves": 5,
+        "status": "observed", "source_id": "mobility_111111_2024", "source_url": url,
+    }
+    observed = {
+        "year": 2024, "direction": "in", "status": "observed", "observed_moves": 5,
+        "pairs_reported": 1, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 0,
+        "source_id": "mobility_111111_2024", "source_url": url, "reason": "",
+    }
+    unavailable = {**observed, "status": "unavailable", "observed_moves": "",
+                   "pairs_reported": "", "pairs_with_moves": "", "zero_pairs": "",
+                   "suppressed_pairs": "", "reason": "source_unavailable"}
+    cases = [
+        ([flow], [unavailable], "verified but coverage status"),
+        ([flow], [{**observed, "observed_moves": 7}], "observed_moves disagrees"),
+        ([flow], [{**observed, "pairs_reported": 2}], "pair counts disagree"),
+    ]
+    for index, (flow_rows, coverage_rows, message) in enumerate(cases):
+        write_csv(result / "domestic_migration.csv", flow_rows)
+        write_csv(result / "domestic_migration_coverage.csv", coverage_rows)
+        seal()
+        with pytest.raises(ValueError, match=message):
+            publish_demography(root, tmp_path / f"site-contradiction-{index}")
+
+
+def test_table_preserves_partial_documented_subtotal_with_limitation(run, tmp_path):
+    root, result, _, seal = run
+    url = "https://example.test/DojizdkovyProud?TimeExtent=2024"
+    flows = [
+        {"year": 2024, "origin_code": "222222", "origin_name": "Soused",
+         "destination_code": "111111", "destination_name": "Zkušební obec", "moves": 7,
+         "status": "observed", "source_id": "mobility_111111_2024", "source_url": url},
+        {"year": 2024, "origin_code": "333333", "origin_name": "Další",
+         "destination_code": "111111", "destination_name": "Zkušební obec", "moves": "",
+         "status": "suppressed", "source_id": "mobility_111111_2024", "source_url": url},
+    ]
+    coverage = [
+        {"year": 2024, "direction": "in", "status": "partial", "observed_moves": 7,
+         "pairs_reported": 2, "pairs_with_moves": 1, "zero_pairs": 0, "suppressed_pairs": 1,
+         "source_id": "mobility_111111_2024", "source_url": url,
+         "reason": "direction_sum_incomplete_due_to_suppressed_values"},
+        {"year": 2024, "direction": "out", "status": "unavailable", "observed_moves": "",
+         "pairs_reported": "", "pairs_with_moves": "", "zero_pairs": "",
+         "suppressed_pairs": "", "source_id": "mobility_111111_2024", "source_url": url,
+         "reason": "source_unavailable"},
+    ]
+    _write_migration_site(
+        result, flows, coverage,
+        {"mobility_111111_2024": {"url": url, "sha256": "known"}}, seal,
+    )
+    out = tmp_path / "site-partial-table"
+    publish_demography(root, out)
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert "Soused (222222)" in page
+    assert '<td class="num">7</td>' in page
+    assert "neúplné pokrytí směru" in page
+    claims = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
+    row_claim = next(
+        claim for claim in claims
+        if claim["label"].startswith("Příchody do obce Zkušební obec z obce Soused")
+    )
+    assert row_claim["value"] == "7"
+    assert row_claim["status"] == "reproduced_with_limitations"
+    assert row_claim["evidence_ids"] == "MIG-FLOW-2024-222222-111111"
+    assert "neúplné pokrytí směru" in row_claim["note"]

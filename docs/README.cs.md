@@ -60,7 +60,7 @@ Metodické instrukce pro AI agenty lze také [nainstalovat do jiného projektu](
 | Analyzovat územní plány a prostorová rozvojová omezení | `municipal-framework spatial-planning` (aliasy `spatial-plans`, `spatial-constraints`) | Metadata NGÚP s řešením rozporů a překonaných verzí, dokumentované místní adaptéry plánů, regulací a omezení, oficiální záplavové a vodní vrstvy VÚV, BPEJ podle tříd ochrany RÚIAN k rozhodnému datu, vrstvy ochrany přírody AOPK a lesní pozemky z fáze 8A, uzavřená politika pokrytí omezení a průniky podle deskriptorů s rozpouštěným kombinovaným pokrytím, GeoParquet/GeoJSON, validace, podklady a česká zpráva |
 | Složit mezidoménovou analýzu obce | `municipal-framework compose` (alias `cross-domain`) | Libovolný výběr nebo všech devět domén (demografie, finance, RUD, bydlení, fiskální a bytové scénáře, prostorová struktura, územní plány a kapacita; kontrakt `2.1.0`) s automatickým doplněním a využitím závislostí, přenosem prostorových voleb a přesných inventářů lokálních adaptérů, validací spotřebních kontraktů závislostí, mezidoménovými kontrolami konzistence, uzavřeným gateováním spotřebních hodnot a srovnání podle efektivního horizontu, zachováním geoprostorových artefaktů, konsolidovanými podklady a řetězci zdrojů, provázáním scénářů s ID podkladů a českou zprávou |
 | Reprodukovat existující analýzu | `municipal-framework analyse` | Analýza z ověřených vstupů, srovnání obcí a podmíněné populační projekce |
-| Připravit analýzu k připomínkám | `municipal-framework publish-demography`, `publish-composition` nebo `publish` (připravený profil) | Lokální statický web k připomínkám s přehledným responzivním českým rozvržením, grafy a daty scénářů oříznutými na efektivní horizont, přesnými tabulkovými alternativami bez JavaScriptu, ověřeným katalogem scénářů a slovníkem pojmů, tiskovou verzí, ověřenými mapami, registry tvrzení/důkazů a práv distribuce, podklady ke stažení a samostatnou interpretací AI |
+| Připravit analýzu k připomínkám | `municipal-framework compose ...` + `publish-composition` (nebo `publish` pro připravený profil; `publish-demography` je zastaralá kompatibilní cesta pro starší běhy) | Lokální statický web k připomínkám s přehledným responzivním českým rozvržením, grafy a daty scénářů oříznutými na efektivní horizont, přesnými tabulkovými alternativami bez JavaScriptu, ověřeným katalogem scénářů a slovníkem pojmů, tiskovou verzí, ověřenými mapami, registry tvrzení/důkazů a práv distribuce, podklady ke stažení a samostatnou interpretací AI |
 | Prověřit zdrojové dokumenty | `municipal-framework audit-extract` nebo `audit-compare` | Extrahovaná tvrzení nebo shody textových pasáží s odkazy na jejich umístění v dokumentech |
 | Připravit širší analýzu rozvoje obce nebo strategii | Python moduly a metodické instrukce pro agenty | Výpočty v oblastech bydlení, veřejných financí a územních kapacit, kontrola strategií a jejich implementace |
 
@@ -92,7 +92,8 @@ mkdir -p ~/municipal-analysis/telc
 cd ~/municipal-analysis/telc
 
 municipal-framework demography Telč --to 2040 --out runs/telc
-municipal-framework publish-demography runs/telc --out site/telc
+municipal-framework compose Telč --domains demography --to 2040 --runs-root runs --out runs/composition-telc
+municipal-framework publish-composition runs/composition-telc --out site/telc
 
 # Nebo publikujte validovaný cross-domain composition běh.
 municipal-framework compose Telč --domains all --to 2040 --out runs/composition

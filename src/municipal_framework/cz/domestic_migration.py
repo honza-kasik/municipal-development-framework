@@ -2,11 +2,10 @@
 
 import csv
 import json
-from urllib.parse import parse_qs, urlsplit
 
 from municipal_framework.cz.demography_sources import mobility_year_source
 from municipal_framework.cz.normalize import territory_years, valid_code
-from municipal_framework.mobility_diagnostics import read_mobility
+from municipal_framework.mobility_diagnostics import parse_mobility
 
 FLOW_FIELDS = (
     "year",
@@ -56,18 +55,7 @@ def export_rows(path, fields, rows):
 
 
 def _coordinated_url(url, code, year):
-    parsed = urlsplit(url)
-    query = parse_qs(parsed.query)
-    expected = {
-        "KodCisUzemi": ["43"],
-        "KodUzemi": [code],
-        "NazevTabulkyMatice": ["migrace"],
-        "UkazatelNazev": ["POCET"],
-        "TimeExtent": [str(year)],
-    }
-    return parsed.path.endswith("/DojizdkovyProud") and all(
-        query.get(key) == value for key, value in expected.items()
-    )
+    return url == mobility_year_source(code, year)["url"]
 
 
 def _registry_by_year(path, years):
@@ -113,55 +101,6 @@ def _flow_row(year, origin_code, origin_name, destination_code, destination_name
     }
 
 
-def _parse_payload(payload, code):
-    """Validate the source response structure before any coverage classification."""
-
-    if not isinstance(payload, dict):
-        raise ValueError("Mobilita response is not a JSON object")
-    if payload.get("kodUzemi") != code:
-        raise ValueError("Mobilita response geography disagrees with request")
-    totals = []
-    for field in ("celkemDojizdejicich", "celkemVyjizdejich"):
-        value = payload.get(field)
-        if type(value) is not int or value < 0:
-            raise ValueError(f"Invalid Mobilita endpoint total {field} for {code}")
-        totals.append(value)
-    net = payload.get("celkovyRozdil")
-    if type(net) is not int or net != totals[0] - totals[1]:
-        raise ValueError(f"Mobilita net accounting fails for {code}")
-    proud = payload.get("proudList")
-    if not isinstance(proud, list):
-        raise ValueError("Mobilita proudList is not a JSON list")
-    pairs = {}
-    for item in proud:
-        if not isinstance(item, dict):
-            raise ValueError(f"Mobilita pair is not a JSON object for {code}")
-        peer = item.get("kodUzemi")
-        if not isinstance(peer, str) or not valid_code(peer) or peer == code or peer in pairs:
-            raise ValueError(f"Invalid or duplicate Mobilita endpoint {code}/{peer}")
-        values = {}
-        for direction, field in DIRECTION_FIELDS.items():
-            if field not in item:
-                raise ValueError(f"Mobilita pair {code}/{peer} is missing {field}")
-            value = item[field]
-            if value is None:
-                values[direction] = None
-            elif type(value) is not int or value < 0:
-                raise ValueError(f"Invalid Mobilita pair counts for {code}/{peer}")
-            else:
-                values[direction] = value
-        if "rozdil" not in item or type(item["rozdil"]) is not int:
-            raise ValueError(f"Invalid Mobilita pair difference for {code}/{peer}")
-        if (
-            values["in"] is not None
-            and values["out"] is not None
-            and item["rozdil"] != values["in"] - values["out"]
-        ):
-            raise ValueError(f"Mobilita pair accounting fails for {code}/{peer}")
-        pairs[peer] = values
-    return totals, pairs
-
-
 def _suppressed_flow_row(year, origin_code, origin_name, destination_code, destination_name,
                          source_id, source_url):
     return {
@@ -191,7 +130,8 @@ def build_domestic_migration(
     """Build verified flow rows, per-year/direction coverage and validation summary."""
 
     requested = list(range(first, last + 1))
-    available = sorted(set(available_years))
+    source_available = sorted(set(available_years))
+    available = sorted(set(source_available) & set(requested))
     flow_rows = []
     coverage_rows = []
     issues = []
@@ -274,8 +214,8 @@ def build_domestic_migration(
             )
             continue
         try:
-            payload = json.loads(paths[source_id].read_text(encoding="utf-8"))
-        except (OSError, ValueError, json.JSONDecodeError) as error:
+            parsed = parse_mobility(paths[source_id], code)
+        except json.JSONDecodeError as error:
             rejected_years.append(year)
             issues.append(
                 {"check": "domestic_migration_rejected", "year": year, "reason": str(error)}
@@ -286,9 +226,7 @@ def build_domestic_migration(
                 for direction in DIRECTIONS
             )
             continue
-        try:
-            totals, pairs = _parse_payload(payload, code)
-        except ValueError as error:
+        except (OSError, ValueError, KeyError, TypeError) as error:
             rejected_years.append(year)
             issues.append(
                 {"check": "domestic_migration_rejected", "year": year, "reason": str(error)}
@@ -299,6 +237,10 @@ def build_domestic_migration(
                 for direction in DIRECTIONS
             )
             continue
+        pairs = {
+            peer: {"in": values[0], "out": values[1]}
+            for peer, values in parsed["pairs"].items()
+        }
         names = registry.get(year)
         if not names or code not in names:
             rejected_years.append(year)
@@ -334,47 +276,13 @@ def build_domestic_migration(
                 for direction in DIRECTIONS
             )
             continue
-        has_suppression = any(
-            value is None for pair in pairs.values() for value in pair.values()
-        )
-        if not has_suppression:
-            try:
-                read_mobility(paths[source_id], code)
-            except (ValueError, KeyError, TypeError) as error:
-                rejected_years.append(year)
-                issues.append(
-                    {"check": "domestic_migration_rejected", "year": year, "reason": str(error)}
-                )
-                coverage_rows.extend(
-                    _empty_coverage(year, direction, "rejected", source_id, source_url,
-                                    str(error))
-                    for direction in DIRECTIONS
-                )
-                continue
-        acceptance = {}
-        for position, direction in enumerate(DIRECTIONS):
-            values = [pair[direction] for pair in pairs.values()]
-            published = [value for value in values if value is not None]
-            if any(value is None for value in values):
-                if sum(published) > totals[position]:
-                    acceptance[direction] = (
-                        "rejected",
-                        "direction_published_sum_exceeds_total",
-                    )
-                elif published:
-                    acceptance[direction] = (
-                        "partial",
-                        "direction_sum_incomplete_due_to_suppressed_values",
-                    )
-                else:
-                    acceptance[direction] = (
-                        "suppressed",
-                        "suppressed_values_in_source_response",
-                    )
-            elif sum(values) != totals[position]:
-                acceptance[direction] = ("rejected", "direction_total_mismatch")
-            else:
-                acceptance[direction] = ("accepted", "")
+        acceptance = {
+            direction: (
+                parsed["directions"][direction]["status"],
+                parsed["directions"][direction]["reason"],
+            )
+            for direction in DIRECTIONS
+        }
         year_rejected = [d for d, (status, _) in acceptance.items() if status == "rejected"]
         year_suppressed = [
             d for d, (status, _) in acceptance.items() if status in ("suppressed", "partial")
@@ -523,7 +431,7 @@ def build_domestic_migration(
     elif covered_years and len(covered_years) == len(requested) and not rejected_years \
             and not suppressed_years and not unavailable_years:
         overall = "observed"
-    elif any_accepted_direction:
+    elif any_accepted_direction or suppressed_years or partial_years:
         overall = "partial"
     else:
         overall = "unavailable"
@@ -531,6 +439,7 @@ def build_domestic_migration(
         "status": overall,
         "requested_years": requested,
         "available_years": available,
+        "source_available_years": source_available,
         "covered_years": sorted(covered_years),
         "partial_years": sorted(partial_years),
         "unavailable_years": sorted(unavailable_years),

@@ -85,16 +85,26 @@ The manifest alone cannot recover superseded bytes.
   `partial` rather than discarding the published counts. Observed zero, unavailable,
   partial, suppressed and rejected data are distinguished in
   `domestic_migration_coverage.csv`; `domestic_migration.csv` holds the accepted
-  year-by-year origin–destination rows with counts, status and source link. The unit is
-  registered moving events between Czech municipalities and one person can be counted
-  more than once. A source outage marks the affected years while preserving the rest of
-  the demographic run and projection outputs. The payload has no separate year field, so
-  the reference year is verified by the pinned `TimeExtent` request and `/TimeInfo`
+  year-by-year origin–destination rows with counts, status and source link. Directional
+  totals are validated independently through one shared parser in
+  `mobility_diagnostics.py`, so a mismatch in one direction rejects only that direction
+  while the other direction remains independently usable. The unit is registered moving
+  events between Czech municipalities and one person can be counted more than once. A
+  source outage marks the affected years while preserving the rest of the demographic
+  run and projection outputs. Rejected `/TimeInfo` bytes retain their SHA-256, source
+  metadata and rejection reason in the source manifest and run identity instead of being
+  discarded, so different rejected payloads have different fingerprints and identical
+  inputs replay offline. Analytical findings `MIG-FLOW-*` and `MIG-COVERAGE-*` with
+  value, unit, year, direction, status and source lineage are added to `evidence.json`;
+  multi-year publication subtotals reference the annual findings and verify their sum.
+  The payload has no separate year field, so the reference year is verified by the
+  pinned `TimeExtent` request and `/TimeInfo`
   coverage.
 - The calculation provides a local Markdown report, tables, evidence, validation and
   input parameters. The agent writes its own interpretation separately. The existing
-  profile-driven site generator remains available for pinned editions. For autonomous
-  results use `municipal-framework publish-demography RUN --out SITE`; see the
+  profile-driven site generator remains available for pinned editions. `publish-demography`
+  is deprecated; prefer a demography-only composition run (`compose --domains demography`)
+  published with `publish-composition`; see the
   [local review site procedure](workflow.md#build-a-site-from-autonomous-demography).
 
 ## Validation boundaries

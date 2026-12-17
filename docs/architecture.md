@@ -43,7 +43,7 @@ Package module paths below are relative to [`src/municipal_framework/`](../src/m
 | Additional models | `cohort_*.py`, `housing_*.py`, `fiscal_*.py`, `finance_metrics.py`, `spatial_layers.py`, `spatial_capacity.py`, `flood_models.py`, `mobility_diagnostics.py` | Provide domain calculations used with data and assumptions supplied by the calling project |
 | Strategy | `strategic_framework.py`, `strategic_implementation.py`, `implementation_programme.py` | Check evidence and objective references and compile an implementation programme from local registers |
 | Evidence and document review | `document_text.py`, `claim_candidates.py`, `text_similarity.py`, `strategy_audit*.py` | Extract and match passages and support a separate review of an official strategy |
-| Publication | `publication.py`, `publication_demography.py`, `publication_composition.py`, `publication_edition*.py`, `assets/` | Generate local websites from verified autonomous demography or cross-domain composition runs, with reusable static rendering, explorer/map/profile assets, distribution inventories and release checks |
+| Publication | `publication.py`, `publication_demography.py` (deprecated compatibility), `publication_composition.py`, `migration_evidence.py`, `migration_publication.py`, `publication_edition*.py`, `assets/` | Generate local websites from verified autonomous demography or cross-domain composition runs, with reusable static rendering, explorer/map/profile assets, distribution inventories and release checks |
 
 `finance` runs from a separate municipality workspace and writes a checkpoint, annual
 and functional expenditure tables, evidence, validation, run identity and a Markdown
@@ -103,7 +103,8 @@ evidence IDs and Czech report. See
 `analyse` calls `workflow.run` on a prepared Parquet file. The upstream module
 `analyze.py` builds panels from an observations database and is used by callers that
 assemble their own inputs. Likewise, the `publish` command calls
-`publication.publish` for prepared profiles. `publish-demography` calls
+`publication.publish` for prepared profiles. `publish-demography` is a deprecated
+compatibility publisher for older autonomous runs: it calls
 `publication_demography.publish_demography` on a verified autonomous checkpoint and
 shares static assets and renderers without changing the model. `publish-composition`
 calls `publication_composition.publish_composition` on a validated composition run

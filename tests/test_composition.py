@@ -118,6 +118,7 @@ def make_demography(
     state="complete_with_projection_limitations",
     municipality=None,
     population_by_year=None,
+    extra_files=None,
 ):
     municipality = municipality or MUNICIPALITY
     code = municipality["code"]
@@ -228,6 +229,8 @@ def make_demography(
         },
         "report.md": "# demografie\n",
     }
+    if extra_files:
+        files.update(extra_files)
     if execution_metadata is not None:
         files["execution.json"] = execution_metadata
     return _build_run(

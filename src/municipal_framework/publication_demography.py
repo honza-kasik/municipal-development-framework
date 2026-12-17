@@ -1,4 +1,8 @@
-"""Build a local Czech review site from a verified autonomous demography checkpoint."""
+"""Deprecated: build a local Czech review site from an autonomous demography checkpoint.
+
+Prefer a demography-only composition run (``compose --domains demography``) published with
+``publish-composition``; this compatibility publisher remains for existing runs.
+"""
 
 import csv
 import hashlib
@@ -12,6 +16,20 @@ from statistics import mean
 from urllib.parse import urlsplit
 
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
+from municipal_framework.migration_evidence import (
+    coverage_finding_id,
+    finding_is_usable,
+    flow_finding_id,
+    verify_migration_aggregate,
+)
+from municipal_framework.migration_publication import (
+    MIGRATION_FILES,
+    MIGRATION_SECTION,
+    migration_claim,
+    migration_section,
+    validate_claim_sources,
+    validate_migration_inputs,
+)
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets, read_rows, review_manifest
 from municipal_framework.publication_edition import explorer_html, page, table_html
@@ -228,17 +246,6 @@ def opening_pyramid(rows):
                             [("Věk", "text"), ("Muži", "num"), ("Ženy", "num")], data)
 
 
-VERIFIED_MIGRATION_STATUSES = frozenset({"observed", "observed_zero"})
-COVERAGE_STATUS_LABELS = {
-    "observed": "doloženo",
-    "observed_zero": "doložena nula",
-    "partial": "neúplné",
-    "unavailable": "nedostupné",
-    "rejected": "odmítnuté",
-    "suppressed": "potlačené",
-}
-MIGRATION_FILES = ("domestic_migration.csv", "domestic_migration_coverage.csv")
-MIGRATION_SECTION = "Odkud se lidé přistěhovali a kam se odstěhovali?"
 CLAIM_FIELDS = (
     "claim_id",
     "page",
@@ -254,613 +261,44 @@ CLAIM_FIELDS = (
 )
 
 
-def _years_label(years):
-    if not years:
-        return "žádné"
-    years = sorted(set(years))
-    parts, start, previous = [], years[0], years[0]
-    for year in years[1:]:
-        if year == previous + 1:
-            previous = year
-            continue
-        parts.append(str(start) if start == previous else f"{start}–{previous}")
-        start = previous = year
-    parts.append(str(start) if start == previous else f"{start}–{previous}")
-    return ", ".join(parts)
-
-
-def _migration_rows(rows, direction, code, allowed_years):
-    peer_years = {}
-    names = {}
-    sources = {}
-    for row in rows:
-        if row.get("status") not in VERIFIED_MIGRATION_STATUSES:
-            continue
-        try:
-            moves = int(row.get("moves", ""))
-            year = int(row.get("year", ""))
-        except (TypeError, ValueError):
-            continue
-        if moves < 0 or (allowed_years is not None and year not in allowed_years):
-            continue
-        if direction == "in":
-            origin, destination = row.get("origin_code"), row.get("destination_code")
-            if destination != code or origin == code:
-                continue
-            peer, name = origin, row.get("origin_name", "")
-        else:
-            origin, destination = row.get("origin_code"), row.get("destination_code")
-            if origin != code or destination == code:
-                continue
-            peer, name = destination, row.get("destination_name", "")
-        if not peer:
-            continue
-        by_year = peer_years.setdefault(peer, {})
-        if year in by_year:
-            raise ValueError(f"Duplicate domestic migration row for {peer}/{year}")
-        by_year[year] = moves
-        sources.setdefault(peer, {})[year] = row.get("source_id", "")
-        names[peer] = name or names.get(peer, "")
-    return peer_years, names, sources
-
-
-def _migration_coverage(coverage_rows, direction):
-    rows = [row for row in coverage_rows if row.get("direction") == direction]
-    observed = sorted(
-        {
-            int(row["year"])
-            for row in rows
-            if row.get("status") in VERIFIED_MIGRATION_STATUSES and row.get("year")
-        }
-    )
-    statuses = {
-        int(row["year"]): row.get("status", "unavailable")
-        for row in rows
-        if row.get("year")
-    }
-    sources = {
-        int(row["year"]): row.get("source_id", "")
-        for row in rows
-        if row.get("year")
-    }
-    return observed, statuses, sources
-
-
-def _coverage_text(years, statuses):
-    if not years and not statuses:
-        return "období ani pokrytí nejsou v podkladech uvedeny"
-    period = _years_label(years or sorted(statuses))
-    covered = [year for year in sorted(statuses) if statuses[year] in VERIFIED_MIGRATION_STATUSES]
-    total = len(statuses or years)
-    text = (
-        f"období {period}; pokryto {len(covered)} z {total} let"
-        if total
-        else f"období {period}; pokrytí neuvedeno"
-    )
-    gaps = [
-        f"{year} ({COVERAGE_STATUS_LABELS.get(statuses[year], statuses[year])})"
-        for year in sorted(statuses)
-        if statuses[year] not in VERIFIED_MIGRATION_STATUSES
-    ]
-    if gaps:
-        text += " (" + ", ".join(gaps) + ")"
-    return text
-
-
-def _peer_coverage_text(covered_years, period_years, statuses):
-    if not period_years:
-        return "pokrytí obce neuvedeno"
-    covered = sorted(set(covered_years))
-    missing = [year for year in period_years if year not in covered]
-    text = f"doloženo {len(covered)} z {len(period_years)} let"
-    if covered:
-        text += f" ({_years_label(covered)})"
-    if missing:
-        details = []
-        for year in missing:
-            status = statuses.get(year)
-            label = (
-                COVERAGE_STATUS_LABELS.get(status, "neznámý")
-                if status not in VERIFIED_MIGRATION_STATUSES
-                else "neznámý"
-            )
-            details.append(f"{year} {label}")
-        text += "; " + ", ".join(details)
-    return text
-
-
-def _http_url(url):
-    if not url:
-        return None
-    parsed = urlsplit(url)
-    if parsed.scheme in {"https", "http"} and parsed.netloc:
-        return url
-    return None
-
-
-def _migration_source_links(coverage_rows, years, sources, code):
-    mapping = {}
-    for row in coverage_rows:
-        source_id = row.get("source_id", "")
-        if source_id and row.get("source_url"):
-            mapping.setdefault(source_id, row["source_url"])
-    for name, info in sources.get("verified_objects", {}).items():
-        if info.get("url"):
-            mapping.setdefault(name, info["url"])
-    verified = set(sources.get("verified_objects", {}))
-    annual = []
-    for year in sorted(set(years)):
-        source_id = None
-        for row in coverage_rows:
-            try:
-                row_year = int(row.get("year", ""))
-            except (TypeError, ValueError):
-                continue
-            if (
-                row_year == year
-                and row.get("status") in VERIFIED_MIGRATION_STATUSES
-                and row.get("source_id") in verified
-            ):
-                source_id = row["source_id"]
-                break
-        if source_id is None:
-            candidate = f"mobility_{code}_{year}"
-            if candidate in verified:
-                source_id = candidate
-        url = _http_url(mapping.get(source_id, "")) if source_id else None
-        if source_id and url:
-            annual.append(f'<a href="{html.escape(url)}">{year}</a>')
-        elif source_id:
-            annual.append(str(year))
-    timeinfo = []
-    for source_id in sorted(set(mapping) | verified):
-        if not source_id.startswith("mobility_timeinfo_") or source_id not in verified:
-            continue
-        url = _http_url(mapping.get(source_id, ""))
-        if url:
-            timeinfo.append(f'<a href="{html.escape(url)}">/TimeInfo</a>')
-        else:
-            timeinfo.append("/TimeInfo")
-    text = "ČSÚ – API Mobilita (DojizdkovyProud, matice migrace, ukazatel POCET)"
-    text += "; připnuté roční odpovědi: " + (
-        ", ".join(annual) if annual else "žádná potvrzená roční odpověď"
-    )
-    if timeinfo:
-        text += "; dostupnost let podle " + ", ".join(dict.fromkeys(timeinfo))
-    return text
-
-
-def _migration_claim(page, label, value, evidence_ids, source_reference, note, status):
-    return {
-        "page": page,
-        "section": MIGRATION_SECTION,
-        "kind": "calculated_indicator",
-        "label": label,
-        "value": value,
-        "unit": "počet evidovaných stěhování",
-        "status": status,
-        "evidence_ids": ";".join(evidence_ids),
-        "source_reference": source_reference,
-        "note": note,
-    }
-
-
-def _migration_table(flows, coverage_rows, direction, other_direction, code, town,
-                     verified_sources, sources):
-    observed_years, statuses, coverage_sources = _migration_coverage(coverage_rows, direction)
-    other_years, _, _ = _migration_coverage(coverage_rows, other_direction)
-    # Only years confirmed by the coverage overview can enter the ranking.
-    peers, names, peer_sources = _migration_rows(flows, direction, code, observed_years)
-    reverse_peers, reverse_names, reverse_sources = _migration_rows(
-        flows, other_direction, code, other_years
-    )
-    reverse_documented = (
-        bool(observed_years)
-        and bool(other_years)
-        and set(observed_years) <= set(other_years)
-    )
-    period_years = sorted(statuses)
-    ranked = []
-    for peer, by_year in peers.items():
-        covered = sorted(year for year in by_year if year in period_years)
-        if not covered:
-            continue
-        total = sum(by_year[year] for year in covered)
-        if total <= 0:
-            continue
-        coverage_text = _peer_coverage_text(covered, period_years, statuses)
-        reverse = None
-        if reverse_documented:
-            values = reverse_peers.get(peer, {})
-            if all(year in values for year in covered):
-                reverse = sum(values[year] for year in covered)
-        ranked.append(
-            (
-                total,
-                names.get(peer, reverse_names.get(peer, "")),
-                peer,
-                reverse,
-                coverage_text,
-                covered,
-            )
-        )
-    ranked.sort(key=lambda item: (-item[0], item[1].casefold(), item[2]))
-    if direction == "in":
-        caption = f"Odkud se lidé přistěhovali do obce {town} (součet za doložené roky)"
-        peer_label, reverse_label = "Obec původu", "Opačný směr – odchody"
-        movement = "Příchody do obce {town} z obce {name} ({peer})"
-        reverse_movement = "Odchody z obce {town} do obce {name} ({peer}), opačný směr"
+def _legacy_migration_claim(spec, findings_by_id, verified_sources):
+    kind = spec["kind"]
+    finding_ids = list(spec.get("finding_ids") or [])
+    source_ids = list(spec.get("source_ids") or [])
+    validate_claim_sources([spec], verified_sources)
+    if kind == "migration_aggregate":
+        verify_migration_aggregate(finding_ids, spec["value"], findings_by_id)
+        selected = finding_ids
     else:
-        caption = f"Kam se lidé z obce {town} odstěhovali (součet za doložené roky)"
-        peer_label, reverse_label = "Obec cíle", "Opačný směr – příchody"
-        movement = "Odchody z obce {town} do obce {name} ({peer})"
-        reverse_movement = "Příchody do obce {town} z obce {name} ({peer}), opačný směr"
-    columns = [
-        (peer_label, "text"),
-        ("Počet evidovaných stěhování", "num"),
-        ("Pokrytí obce", "text"),
-    ]
-    if reverse_documented:
-        columns.append((reverse_label, "num"))
-    rows = []
-    claims = []
-    for total, name, peer, reverse, coverage_text, covered in ranked[:10]:
-        evidence = sorted(
-            {
-                peer_sources.get(peer, {}).get(year, "")
-                for year in covered
-            }
-        )
-        if not evidence or any(not source or source not in verified_sources for source in evidence):
-            raise ValueError(
-                f"Domestic migration claim references a source not listed in sources.json: {peer}"
-            )
-        row = [f"{name} ({peer})", cz_number(total), coverage_text]
-        origin = peer if direction == "in" else code
-        destination = code if direction == "in" else peer
-        years_text = ",".join(map(str, covered))
-        claim_status = (
-            "reproduced_with_limitations"
-            if len(covered) < len(period_years)
-            else "new_independent_calculation"
-        )
-        claims.append(
-            _migration_claim(
-                "index",
-                movement.format(town=town, name=name, peer=peer) + " za doložené roky",
-                total,
-                evidence,
-                f"domestic_migration.csv:year=[{years_text}],"
-                f"origin_code={origin},destination_code={destination}; sources.json",
-                f"Pokrytí obce: {coverage_text}. Chybějící roky jsou neznámé, nikoli nula.",
-                claim_status,
-            )
-        )
-        if reverse_documented:
-            row.append(cz_number(reverse) if reverse is not None else "—")
-            if reverse is not None:
-                reverse_evidence = sorted(
-                    {
-                        reverse_sources.get(peer, {}).get(year, "")
-                        for year in covered
-                    }
+        selected = []
+        for finding_id in finding_ids:
+            finding = findings_by_id.get(finding_id)
+            if finding is None:
+                raise ValueError(
+                    f"Migration analytical finding is missing: {finding_id}"
                 )
-                if not reverse_evidence or any(
-                    not source or source not in verified_sources for source in reverse_evidence
-                ):
-                    raise ValueError(
-                        "Reverse domestic migration claim references a source not listed "
-                        f"in sources.json: {peer}"
-                    )
-                claims.append(
-                    _migration_claim(
-                        "index",
-                        reverse_movement.format(town=town, name=name, peer=peer)
-                        + " za doložené roky",
-                        reverse,
-                        reverse_evidence,
-                        f"domestic_migration.csv:year=[{years_text}],"
-                        f"origin_code={destination},destination_code={origin}; sources.json",
-                        "Opačný směr je uveden jen za roky s doloženými řádky v obou "
-                        f"směrech. Pokrytí obce: {coverage_text}.",
-                        claim_status,
-                    )
-                )
-        rows.append(row)
-    if not rows:
-        empty = ["Žádné kladné doložené toky", "—", "—"]
-        if reverse_documented:
-            empty.append("—")
-        rows.append(empty)
-    meta = (
-        f"Období zobrazených čísel: "
-        f"{html.escape(_years_label(observed_years or period_years))}. "
-        f"Pokrytí: {html.escape(_coverage_text(observed_years, statuses))}. "
-        f"Zdroj: {_migration_source_links(coverage_rows, observed_years, sources, code)}."
-    )
-    years_sources = [coverage_sources.get(year, "") for year in observed_years]
-    if any(not source or source not in verified_sources for source in years_sources):
-        raise ValueError(
-            "Domestic migration coverage claim references a source not listed in sources.json"
+            if finding_is_usable(finding):
+                selected.append(finding_id)
+    source_reference = str(spec.get("source_reference") or "")
+    if source_ids:
+        source_reference = (
+            f"{source_reference}; source_ids={';'.join(sorted(set(source_ids)))}"
         )
-    timeinfo_evidence = sorted(
-        source for source in verified_sources if source.startswith("mobility_timeinfo_")
-    )
-    coverage_evidence = sorted(set(years_sources) | set(timeinfo_evidence))
-    coverage_claim = _migration_claim(
-        "index",
-        f"Pokrytí tabulky: {caption}",
-        len(observed_years),
-        coverage_evidence,
-        "domestic_migration_coverage.csv; sources.json",
-        f"Období {_years_label(period_years)}; {_coverage_text(observed_years, statuses)}.",
-        "new_independent_calculation"
-        if len(observed_years) == len(period_years)
-        else "reproduced_with_limitations",
-    )
-    coverage_claim["unit"] = "doložených let"
-    claims.append(coverage_claim)
-    extra = (
-        "<p>Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. "
-        "Chybějící roky zůstávají neznámé a nejsou považovány za nulu; pokrytí každé obce "
-        "je uvedeno přímo v tabulce. Pomlčka v opačném směru znamená, že zdroj pro daný "
-        "směr nebo rok řádek neuvedl.</p>"
-    )
-    if len(ranked) > 10:
-        extra += (
-            f"<p>Zobrazeno prvních 10 z {len(ranked)} obcí podle doloženého mezisoučtu; "
-            "úplný seznam je v souboru <code>domestic_migration.csv</code>.</p>"
-        )
-    return f'<p class="migration-meta">{meta}</p>' + table_html(
-        caption, columns, rows
-    ) + extra, claims
+    return {
+        "page": spec["page"],
+        "section": spec["section"],
+        "kind": kind,
+        "label": spec["label"],
+        "value": spec["value"],
+        "unit": spec["unit"],
+        "status": spec["status"],
+        "evidence_ids": ";".join(selected),
+        "source_reference": source_reference,
+        "note": spec["note"],
+    }
 
 
-def _chart_excluded_years(statuses_in, statuses_out, period_years, chart_years):
-    missing = [year for year in period_years if year not in chart_years]
-    parts = []
-    for year in missing:
-        label = "neznámý"
-        for status in (statuses_in.get(year), statuses_out.get(year)):
-            if status not in VERIFIED_MIGRATION_STATUSES:
-                label = COVERAGE_STATUS_LABELS.get(status, status or "neznámý")
-                break
-        parts.append(f"{year} {label}")
-    return ", ".join(parts)
-
-
-def _migration_bar_row(label, value, maximum, kind):
-    width = 100.0 * value / maximum if maximum else 0.0
-    return (
-        '<div class="migration-bar-row">'
-        f'<span class="migration-series-label">{html.escape(label)}</span>'
-        '<span class="migration-track">'
-        f'<span class="migration-bar migration-bar-{kind}" '
-        f'style="width:{width:.1f}%"></span></span>'
-        f'<span class="migration-value">{cz_number(value)}</span>'
-        "</div>"
-    )
-
-
-def _migration_chart(flows, coverage_rows, code, town, verified_sources, sources):
-    observed_in, statuses_in, coverage_sources_in = _migration_coverage(coverage_rows, "in")
-    observed_out, statuses_out, coverage_sources_out = _migration_coverage(
-        coverage_rows, "out"
-    )
-    period_years = sorted(set(statuses_in) | set(statuses_out))
-    chart_years = sorted(set(observed_in) & set(observed_out))
-    excluded_text = _chart_excluded_years(
-        statuses_in, statuses_out, period_years, chart_years
-    )
-    peers_in, names_in, sources_in = _migration_rows(flows, "in", code, observed_in)
-    peers_out, names_out, sources_out = _migration_rows(flows, "out", code, observed_out)
-    items = []
-    if chart_years:
-        for peer in sorted(set(peers_in) & set(peers_out)):
-            if not all(
-                year in peers_in[peer] and year in peers_out[peer] for year in chart_years
-            ):
-                continue
-            evidence_arrivals = sorted(
-                {sources_in.get(peer, {}).get(year, "") for year in chart_years}
-            )
-            evidence_departures = sorted(
-                {sources_out.get(peer, {}).get(year, "") for year in chart_years}
-            )
-            for source_id in evidence_arrivals + evidence_departures:
-                if not source_id or source_id not in verified_sources:
-                    raise ValueError(
-                        "Domestic migration chart claim references a source not listed "
-                        f"in sources.json: {source_id or '(empty)'}"
-                    )
-            arrivals = sum(peers_in[peer][year] for year in chart_years)
-            departures = sum(peers_out[peer][year] for year in chart_years)
-            items.append(
-                {
-                    "peer": peer,
-                    "name": names_in.get(peer) or names_out.get(peer, ""),
-                    "arrivals": arrivals,
-                    "departures": departures,
-                    "evidence_arrivals": evidence_arrivals,
-                    "evidence_departures": evidence_departures,
-                }
-            )
-    items.sort(key=lambda item: (-(item["arrivals"] + item["departures"]), item["peer"]))
-    shown = items[:8]
-    timeinfo_evidence = sorted(
-        source for source in verified_sources if source.startswith("mobility_timeinfo_")
-    )
-    claims = []
-    if not shown:
-        if not chart_years:
-            message = (
-                "Pro společné potvrzené roky nejsou v přehledu pokrytí doložené "
-                "hodnoty v obou směrech, proto nelze sestavit srovnatelný graf. "
-                "Tabulky níže zůstávají dostupné."
-            )
-        else:
-            message = (
-                f"Pro období {_years_label(chart_years)} nemá žádná obec doložené "
-                "hodnoty v obou směrech za všechny zobrazené roky. Částečně doložené "
-                "obce zůstávají v tabulkách níže."
-            )
-        unavailable_claim = _migration_claim(
-            "index",
-            "Graf Příchody a odchody podle obcí – dostupnost",
-            0,
-            timeinfo_evidence,
-            "domestic_migration_coverage.csv; sources.json",
-            message
-            + (
-                f" Mimo společné potvrzené pokrytí: {excluded_text}."
-                if excluded_text
-                else ""
-            ),
-            "reproduced_with_limitations",
-        )
-        unavailable_claim["unit"] = "zobrazených obcí"
-        claims.append(unavailable_claim)
-        note = ""
-        if excluded_text:
-            note = (
-                f'<p class="migration-chart-meta">Mimo společné potvrzené pokrytí: '
-                f"{html.escape(excluded_text)}.</p>"
-            )
-        html_text = (
-            '<figure class="static-figure migration-chart" id="migracni-graf">'
-            "<figcaption>Příchody a odchody podle obcí</figcaption>"
-            '<div class="outlook-plot migration-bar-chart" role="group" '
-            'aria-label="Příchody a odchody podle obcí">'
-            f'<p class="migration-chart-meta">{html.escape(message)}</p>'
-            + note
-            + '<p class="migration-chart-source">Zdroj: '
-            + _migration_source_links(
-                coverage_rows, chart_years or observed_in, sources, code
-            )
-            + ".</p></div></figure>"
-        )
-        return html_text, claims
-    maximum = max(
-        1, *(max(item["arrivals"], item["departures"]) for item in shown)
-    )
-    years_text = ",".join(map(str, chart_years))
-    rows_html = []
-    for item in shown:
-        peer = item["peer"]
-        name = item["name"]
-        rows_html.append(
-            f'<li><div class="migration-peer"><strong>{html.escape(name)} '
-            f"({html.escape(peer)})</strong></div>"
-            + _migration_bar_row("Příchody", item["arrivals"], maximum, "arrivals")
-            + _migration_bar_row("Odchody", item["departures"], maximum, "departures")
-            + "</li>"
-        )
-        evidence = sorted(
-            set(item["evidence_arrivals"]) | set(item["evidence_departures"])
-        )
-        claims.append(
-            _migration_claim(
-                "index",
-                f"Graf Příchody a odchody podle obcí: Příchody do obce {town} "
-                f"z obce {name} ({peer}) za roky {_years_label(chart_years)}",
-                item["arrivals"],
-                item["evidence_arrivals"],
-                f"domestic_migration.csv:year=[{years_text}],origin_code={peer},"
-                f"destination_code={code}; sources.json",
-                "Graf zahrnuje jen obce s ověřenými hodnotami v obou směrech za všechny "
-                f"zobrazené roky. Mimo společné potvrzené pokrytí: "
-                f"{excluded_text or 'žádné'}.",
-                "new_independent_calculation",
-            )
-        )
-        claims.append(
-            _migration_claim(
-                "index",
-                f"Graf Příchody a odchody podle obcí: Odchody z obce {town} "
-                f"do obce {name} ({peer}) za roky {_years_label(chart_years)}",
-                item["departures"],
-                item["evidence_departures"],
-                f"domestic_migration.csv:year=[{years_text}],origin_code={code},"
-                f"destination_code={peer}; sources.json",
-                "Graf zahrnuje jen obce s ověřenými hodnotami v obou směrech za všechny "
-                f"zobrazené roky. Mimo společné potvrzené pokrytí: "
-                f"{excluded_text or 'žádné'}.",
-                "new_independent_calculation",
-            )
-        )
-        # Keep the combined evidence available for validation of exact provenance.
-        if any(source not in verified_sources for source in evidence):
-            raise ValueError("Domestic migration chart evidence is not pinned")
-    chart_sources = sorted(
-        {
-            coverage_sources_in.get(year, "")
-            for year in chart_years
-        }
-        | {
-            coverage_sources_out.get(year, "")
-            for year in chart_years
-        }
-        | set(timeinfo_evidence)
-    )
-    if any(not source or source not in verified_sources for source in chart_sources):
-        raise ValueError(
-            "Domestic migration chart period claim references a source not listed "
-            "in sources.json"
-        )
-    claims.append(
-        _migration_claim(
-            "index",
-            "Graf Příchody a odchody podle obcí – společné období",
-            len(chart_years),
-            chart_sources,
-            "domestic_migration_coverage.csv; sources.json",
-            f"Období {_years_label(chart_years)}; zobrazeno {len(shown)} z {len(items)} "
-            f"vyhovujících obcí; mimo společné potvrzené pokrytí: "
-            f"{excluded_text or 'žádné'}.",
-            "reproduced_with_limitations"
-            if excluded_text or len(items) > len(shown)
-            else "new_independent_calculation",
-        )
-    )
-    claims[-1]["unit"] = "let"
-    meta = (
-        f"Období: <strong>{html.escape(_years_label(chart_years))}</strong>. "
-        "Jednotka: počet evidovaných stěhování."
-    )
-    if excluded_text:
-        meta += f" Mimo společné potvrzené pokrytí: {html.escape(excluded_text)}."
-    if len(items) > len(shown):
-        meta += (
-            f" Zobrazeno {len(shown)} z {len(items)} vyhovujících obcí seřazených podle "
-            "součtu příchodů a odchodů sestupně."
-        )
-    legend = (
-        '<ul class="migration-legend" aria-label="Legenda grafu">'
-        '<li><span class="migration-swatch migration-swatch-arrivals" '
-        'aria-hidden="true"></span>'
-        f"Příchody do obce {html.escape(town)}</li>"
-        '<li><span class="migration-swatch migration-swatch-departures" '
-        'aria-hidden="true"></span>'
-        f"Odchody z obce {html.escape(town)}</li></ul>"
-    )
-    html_text = (
-        '<figure class="static-figure migration-chart" id="migracni-graf">'
-        "<figcaption>Příchody a odchody podle obcí</figcaption>"
-        '<div class="outlook-plot migration-bar-chart" role="group" '
-        'aria-label="Příchody a odchody podle obcí">'
-        f'<p class="migration-chart-meta">{meta}</p>'
-        + legend
-        + '<ol class="migration-bars">'
-        + "".join(rows_html)
-        + "</ol>"
-        + '<p class="migration-chart-source">Zdroj: '
-        + _migration_source_links(coverage_rows, chart_years, sources, code)
-        + ".</p></div></figure>"
-    )
-    return html_text, claims
-
-
-def domestic_migration_section(directory, downloads, code, town, sources):
+def domestic_migration_section(directory, downloads, code, town, sources, evidence):
     present = [name for name in MIGRATION_FILES if name in downloads]
     if not present:
         return "", []
@@ -877,31 +315,26 @@ def domestic_migration_section(directory, downloads, code, town, sources):
             "Domestic migration coverage overview has no rows; ranking requires confirmed "
             "years and directions"
         )
-    for row in flows:
-        source_id = row.get("source_id", "")
-        if not source_id or source_id not in verified_sources:
-            raise ValueError(
-                "Domestic migration flow row references a source not listed in sources.json: "
-                f"{source_id or '(empty)'}"
-            )
-    for row in coverage_rows:
-        if row.get("status") in VERIFIED_MIGRATION_STATUSES:
-            source_id = row.get("source_id", "")
-            if not source_id or source_id not in verified_sources:
-                raise ValueError(
-                    "Domestic migration coverage row references a source not listed in "
-                    f"sources.json: {source_id or '(empty)'}"
-                )
-    chart_html, chart_claims = _migration_chart(
-        flows, coverage_rows, code, town, verified_sources, sources
+    validate_migration_inputs(flows, coverage_rows, verified_sources, code=code)
+    findings_by_id = {}
+    for finding in evidence.get("findings") or []:
+        finding_id = finding.get("id")
+        if finding_id in findings_by_id:
+            raise ValueError(f"Duplicate analytical finding id: {finding_id}")
+        findings_by_id[finding_id] = finding
+    html_text, specs = migration_section(
+        flows,
+        coverage_rows,
+        code,
+        town,
+        verified_sources,
+        sources,
+        page="index",
+        section=MIGRATION_SECTION,
+        flow_href="domestic_migration.csv",
+        coverage_href="domestic_migration_coverage.csv",
+        method_href="zdroje-metodika-a-omezeni.html",
     )
-    arrivals, arrival_claims = _migration_table(
-        flows, coverage_rows, "in", "out", code, town, verified_sources, sources
-    )
-    departures, departure_claims = _migration_table(
-        flows, coverage_rows, "out", "in", code, town, verified_sources, sources
-    )
-    claims = chart_claims + arrival_claims + departure_claims
     flow_sources = sorted(
         {
             row.get("source_id", "")
@@ -916,13 +349,34 @@ def domestic_migration_section(directory, downloads, code, town, sources):
             if row.get("source_id") in verified_sources
         }
     )
-    for filename, label, description, source_ids in (
+    flow_findings = sorted(
+        {
+            flow_finding_id(
+                int(str(row.get("year")).strip()),
+                row.get("origin_code", ""),
+                row.get("destination_code", ""),
+            )
+            for row in flows
+            if row.get("status") in {"observed", "observed_zero"}
+        }
+    )
+    coverage_findings = sorted(
+        {
+            coverage_finding_id(
+                int(str(row.get("year")).strip()), row.get("direction", "")
+            )
+            for row in coverage_rows
+            if row.get("direction") in {"in", "out"}
+        }
+    )
+    for filename, label, description, source_ids, finding_ids in (
         (
             "domestic_migration.csv",
             "Soubor domestic_migration.csv – úplné roční řádky vnitrostátního stěhování",
             "Roční řádky obec původu–obec cíle s počtem, stavem a odkazem na zdroj. "
             "Chybějící řádky se nedoplňují nulou; zdrojové API odpovědi se nedistribuují.",
             flow_sources,
+            flow_findings,
         ),
         (
             "domestic_migration_coverage.csv",
@@ -930,47 +384,29 @@ def domestic_migration_section(directory, downloads, code, town, sources):
             "Stavy observed, observed_zero, unavailable, partial, suppressed a rejected po "
             "roce a směru včetně ověřených součtů a zdrojových odkazů.",
             coverage_sources,
+            coverage_findings,
         ),
     ):
         rows = read_rows(directory / filename)
-        claims.append(
-            {
-                "page": "index",
-                "section": MIGRATION_SECTION,
-                "kind": "calculated_indicator",
-                "label": label,
-                "value": len(rows),
-                "unit": "řádků",
-                "status": "new_independent_calculation",
-                "evidence_ids": ";".join(source_ids),
-                "source_reference": f"{filename}; sha256={sha256(directory / filename)}; "
-                "sources.json",
-                "note": description,
-            }
+        specs.append(
+            migration_claim(
+                "index",
+                MIGRATION_SECTION,
+                label,
+                len(rows),
+                finding_ids,
+                source_ids,
+                f"{filename}; sha256={sha256(directory / filename)}; sources.json",
+                description,
+                "new_independent_calculation",
+                unit="řádků",
+                kind="migration_dataset",
+            )
         )
-    for claim in claims:
-        for source_id in claim["evidence_ids"].split(";"):
-            if source_id and source_id not in verified_sources:
-                raise ValueError(
-                    "Claim register references a source not listed in sources.json: "
-                    f"{source_id}"
-                )
-    html_text = (
-        '<section class="domestic-migration" id="stehovani">'
-        f"<h2>{MIGRATION_SECTION}</h2>"
-        "<p>Přehled vnitrostátního stěhování mezi českými obcemi podle ČSÚ. "
-        "Jednotkou je počet evidovaných stěhování mezi českými obcemi. "
-        "Jedna osoba může být započtena vícekrát.</p>"
-        '<p><a href="domestic_migration.csv">Úplné CSV se všemi řádky</a> · '
-        '<a href="domestic_migration_coverage.csv">Přehled pokrytí po roce a směru (CSV)</a>'
-        "</p>"
-        f"{chart_html}"
-        f"<h3>Odkud se lidé přistěhovali</h3>{arrivals}"
-        f"<h3>Kam se lidé odstěhovali</h3>{departures}"
-        '<p>Zdrojová data a podmínky užití jsou uvedeny v oddílu '
-        '<a href="zdroje-metodika-a-omezeni.html">Zdroje a metodika</a>.</p>'
-        "</section>"
-    )
+    claims = [
+        _legacy_migration_claim(spec, findings_by_id, verified_sources)
+        for spec in specs
+    ]
     return html_text, claims
 
 
@@ -1320,7 +756,7 @@ def publish_demography(run: Path, out: Path, interpretation=None, ai_tools=()):
         )
     history, tables = historical(read_rows(directory / "annual.csv"), code, town)
     migration_html, migration_claims = domestic_migration_section(
-        directory, downloads, code, town, sources
+        directory, downloads, code, town, sources, evidence
     )
     datasets = {"historie": history}
     history_graph = explorer("historie", history, "Historické ukazatele", "Obec")
