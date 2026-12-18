@@ -188,6 +188,39 @@ def prose_number_problems(page_name, page_html):
     return problems
 
 
+MAX_VISIBLE_WORDS = 2500
+CLOSED_DETAILS = re.compile(r"<details(?![^>]*\bopen\b)[^>]*>(.*?)</details>", re.DOTALL)
+
+
+def _without_collapsed(page_html):
+    """Page HTML as first rendered: closed disclosures show only their summary and
+    chart drawings (SVG) carry labels, not reading text."""
+    text = re.sub(r"<svg\b.*?</svg>", "", page_html, flags=re.DOTALL)
+    while True:
+        match = CLOSED_DETAILS.search(text)
+        if not match:
+            return text
+        summary = re.search(r"<summary\b.*?</summary>", match.group(1), flags=re.DOTALL)
+        text = (
+            text[: match.start()]
+            + "<span>"
+            + (summary.group(0) if summary else "")
+            + "</span>"
+            + text[match.end() :]
+        )
+
+
+def visible_word_count(page_html):
+    return len(visible_reader_text(_without_collapsed(page_html)).split())
+
+
+def word_budget_problems(page_name, page_html, limit=MAX_VISIBLE_WORDS):
+    count = visible_word_count(page_html)
+    if count > limit:
+        return [f"{page_name}: {count} visible words (max {limit}); collapse or move detail"]
+    return []
+
+
 YEAR_HEADERS = {"Rok", "Horizont", "První rok", "Poslední rok", "Výchozí rok", "Cílový rok"}
 EMPTY_TABLE_CELLS = {"", "—"}
 
@@ -241,6 +274,7 @@ def page_readability_problems(page_name, page_html, *, method_page=False):
         )
     return (
         table_problems(page_name, page_html)
+        + word_budget_problems(page_name, page_html)
         + internal_identifier_problems(page_name, page_html)
         + repeated_sentence_problems(page_name, page_html)
         + caveat_budget_problems(page_name, page_html)
@@ -259,6 +293,7 @@ def page_metrics(page_html):
     )
     return {
         "words": len(text.split()),
+        "visible_words": visible_word_count(page_html),
         "caveats": len(re.findall(r'<aside class="caveat\b', _main(page_html))),
         "repeated_sentences": sum(count - 1 for count in repeated.values() if count > 1),
         "repeated_incl_cards": sum(

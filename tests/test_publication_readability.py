@@ -13,6 +13,8 @@ from municipal_framework.publication_readability import (
     prose_number_problems,
     repeated_sentence_problems,
     table_problems,
+    visible_word_count,
+    word_budget_problems,
 )
 from municipal_framework.publication_render import cz_compact
 
@@ -358,3 +360,45 @@ def test_table_check_fails_on_seeded_violations():
 def test_budget_bar_annotations_are_rounded_in_money_charts():
     svg = pc._svg_bars("T", "Kč", [("Příjmy", 396_544_109, None, None, "validated", "")])
     assert f"397{NBSP}mil." in svg and "396 544 109" not in svg
+
+
+# --- step 3: page length ---------------------------------------------------------------
+
+
+def test_word_budget_counts_only_what_is_visible_on_first_render():
+    words = " ".join(["slovo"] * 2400)
+    collapsed = " ".join(["detail"] * 5000)
+    html_text = page(
+        f"<p>{words}</p>"
+        f'<details class="exact-values"><summary>Zobrazit přesné hodnoty</summary><p>{collapsed}</p></details>'
+        f'<svg><text>{collapsed}</text></svg>'
+    )
+    assert visible_word_count(html_text) == 2400 + 3
+    assert word_budget_problems("x.html", html_text) == []
+    opened = html_text.replace('<details class="exact-values">', '<details class="exact-values" open>')
+    assert word_budget_problems("x.html", opened)
+    assert word_budget_problems("x.html", page(f"<p>{words} {words}</p>"))
+
+
+def test_method_page_is_exempt_from_word_budget():
+    long_page = page("<p>" + " ".join(["slovo"] * 6000) + "</p>")
+    assert page_readability_problems("m.html", long_page, method_page=True) == []
+    assert page_readability_problems("x.html", long_page)
+
+
+def test_exact_values_disclosure_keeps_the_whole_table_without_script():
+    table = pc.table_html("Roky", [("Rok", "num"), ("Hodnota", "num")], [["2026", "1"], ["2027", "2"]])
+    wrapped = pc._exact_values(table)
+    assert wrapped.startswith('<details class="exact-values"><summary>Zobrazit přesné roční hodnoty</summary>')
+    assert table in wrapped and "<script" not in wrapped
+
+
+def test_missing_coverage_years_are_written_as_ranges():
+    from municipal_framework.migration_publication import peer_coverage_text
+
+    statuses = {year: "unavailable" for year in range(2011, 2021)}
+    statuses.update({2021: "observed", 2022: "observed", 2024: "unavailable"})
+    text = peer_coverage_text([2021, 2022], list(range(2011, 2025)), statuses)
+    assert "2011–2020 nedostupné" in text
+    assert "2023 neznámý" in text and "2024 nedostupné" in text
+    assert "2012 nedostupné" not in text

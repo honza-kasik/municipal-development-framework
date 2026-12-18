@@ -984,6 +984,9 @@ def _status_label(status, consumption=None):
         if consumption == "limited" and "omezen" in text:
             # "ověřeno s omezeními" already says the value is usable with limitations.
             return text
+        if status_cs(consumption)[:7] in text:
+            # "podmíněný scénář; využití: podmíněné" says the same thing twice.
+            return text
         return f"{text}; využití: {status_cs(consumption)}"
     return text
 
@@ -2272,6 +2275,14 @@ def _svg_pyramid(title, rows):
     )
     parts.append("</svg>")
     return "".join(parts)
+
+
+def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
+    """Long exact-value tables stay complete and script-free but start collapsed."""
+    return (
+        f'<details class="exact-values"><summary>{html.escape(summary)}</summary>'
+        f"{table}</details>"
+    )
 
 
 def _range_cs(lower, upper):
@@ -6135,11 +6146,18 @@ def build_demography_page(context: PublicationContext):
     scenario_html = ""
     if catalogue.get("entries"):
         scenario_html += _scenario_glossary_link("scenare-demografie")
-        scenario_html += _method_note(
-            html.escape(catalogue["common_cs"]),
-            title="Společná nastavení demografických scénářů",
+        # The full catalogue is secondary to the results and repeated on the method page,
+        # so it starts collapsed (complete and script-free).
+        scenario_html += (
+            '<details class="scenario-assumptions"><summary>Co předpokládají jednotlivé '
+            f"scénáře ({len(catalogue['entries'])})</summary>"
+            + _method_note(
+                html.escape(catalogue["common_cs"]),
+                title="Společná nastavení demografických scénářů",
+            )
+            + _scenario_cards(catalogue["entries"])
+            + "</details>"
         )
-        scenario_html += _scenario_cards(catalogue["entries"])
     if scenario_table:
         scenario_html += (
             "<h3>Výsledek scénářů na efektivním horizontu</h3>"
@@ -6275,7 +6293,7 @@ def build_demography_page(context: PublicationContext):
                         f"Graf, jeho datový soubor i tabulka obsahují pouze roky do efektivního horizontu "
                         f"{context.effective_horizon}. Hodnoty za tímto horizontem nejsou součástí publikace."
                     )
-                    + table_html(
+                    + _exact_values(table_html(
                         "Roční průběh demografických scénářů do efektivního horizontu "
                         f"{context.effective_horizon}",
                         [
@@ -6289,7 +6307,7 @@ def build_demography_page(context: PublicationContext):
                             ("Saldo stěhování", "num"),
                         ],
                         annual_rows,
-                    )
+                    ))
                 )
     else:
         scenario_html = _unavailable_note(
@@ -8240,7 +8258,7 @@ def build_housing_demand_page(context: PublicationContext):
                             f"{effective_horizon_label}; jiné kombinace "
                             "nejsou zaměňovány a hodnoty za horizontem nejsou publikovány."
                         )
-                        + table_html(
+                        + _exact_values(table_html(
                             "Roční průběh scénářů bydlení do efektivního horizontu "
                             f"{context.effective_horizon}",
                             [
@@ -8252,7 +8270,7 @@ def build_housing_demand_page(context: PublicationContext):
                                 ("Kumulativní hrubá nová výstavba", "num"),
                             ],
                             annual_table_rows,
-                        ),
+                        )),
                     )
                 )
     stock_flow = h.get("stock_flow_identities") or {}
@@ -10145,7 +10163,7 @@ def _map_layer_descriptions_html(map_data):
         )
         legal = legal or coverage_legal
         status = html.escape(str(_map_layer_status_text(layer) or "—"))
-        rows = [("Význam", description), ("Pokrytí a omezení", coverage)]
+        rows = [("Pokrytí a omezení", coverage)]
         if legal:
             rows.append(("Právní stav", legal))
         rows.append(("Datum a platnost", validity))
@@ -10155,12 +10173,14 @@ def _map_layer_descriptions_html(map_data):
             f'<p class="map-layer-meta">{layer.get("feature_count", 0)} prvků · '
             f"{html.escape(_domain_label(str(layer.get('domain') or '')))}</p>"
             f'<div class="map-layer-card-legend">{legend}</div>'
+            f'<p class="map-layer-meaning">{html.escape(description or "—")}</p>'
+            '<details class="layer-details"><summary>Pokrytí, platnost a stav ověření</summary>'
             "<dl>"
             + "".join(
                 f"<dt>{html.escape(label)}</dt><dd>{html.escape(value or '—')}</dd>"
                 for label, value in rows
             )
-            + f"<dt>Stav ověření</dt><dd>{status}</dd></dl></article>"
+            + f"<dt>Stav ověření</dt><dd>{status}</dd></dl></details></article>"
         )
     return _section(
         "Co která vrstva znamená",
@@ -10202,9 +10222,11 @@ def _map_catalog_cards_html(entries):
             f"{html.escape(offered)}</p>"
             f"<h3>{title}</h3>"
             f"<p><strong>Stav ověřeného pokrytí:</strong> {status}</p>"
-            f"<p><strong>Pokrytí a omezení:</strong> {html.escape(coverage or '—')}</p>"
             + legal_html
-            + f"<p><strong>Datum a platnost:</strong> {html.escape(validity or '—')}</p></article>"
+            + '<details class="layer-details"><summary>Pokrytí a platnost</summary>'
+            f"<p><strong>Pokrytí a omezení:</strong> {html.escape(coverage or '—')}</p>"
+            f"<p><strong>Datum a platnost:</strong> {html.escape(validity or '—')}</p>"
+            "</details></article>"
         )
     return '<div class="map-catalog-grid">' + "".join(cards) + "</div>"
 
@@ -10399,7 +10421,7 @@ def build_maps_page(context: PublicationContext):
     descriptions_html = _map_layer_descriptions_html(map_data)
     catalog_html = _constraint_catalog_html(map_data)
     skipped = map_data.get("skipped") or []
-    source_table = table_html(
+    source_table = _exact_values(table_html(
         "Přehled mapových vrstev",
         [
             ("Vrstva", "text"),
@@ -10410,7 +10432,7 @@ def build_maps_page(context: PublicationContext):
             ("Platnost / referenční data", "text"),
         ],
         layer_rows,
-    )
+    ), "Zobrazit tabulku všech vrstev se zdroji, licencemi a daty")
     source_details = (
         '<section id="zdroje-mapovych-vrstev"><h2>Zdroje, licence a referenční data mapových vrstev</h2>'
         + source_table

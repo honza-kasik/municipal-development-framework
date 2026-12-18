@@ -233,6 +233,19 @@ exact table) and money annotations are rounded. `reader_text_editorial` also fai
 all-empty status/unit columns, digit-grouped years and half-open ranges shown as
 "85–—".
 
+Topic pages stay within 2 500 visible words (the methodology page is exempt). Visible
+means what a reader sees on first render: text inside closed `<details>` other than its
+summary and labels inside SVG charts are not counted. Long exact-value tables (annual
+scenario series, layer source overview) start collapsed in `details.exact-values`
+("Zobrazit přesné roční hodnoty"), map layer cards show the layer's meaning with
+coverage, validity and verification status in `details.layer-details`, and the
+demographic scenario catalogue on the population page is collapsed under the results
+(it is complete on the methodology page). Disclosures are native `<details>`, so every
+exact value stays available without JavaScript. Coverage gaps are written as year ranges
+("2011–2020 nedostupné"), and a coverage shared by every listed municipality is stated
+once in the table caption. `reader_text_editorial` fails a topic page over the word
+budget.
+
 ## Ordinary-reader homepage and derived indicators
 
 The overview should answer ordinary residents' questions immediately after the hero:

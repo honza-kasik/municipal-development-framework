@@ -402,7 +402,10 @@ Navigation groups the pages into six reader topics (Přehled, Lidé, Bydlení, P
 page opens with its reader question as the heading and one short intro, lists its
 sections only when it has more than three, and keeps tables free of empty status columns,
 digit-grouped years and ranges such as "85–—"; the editorial check enforces the table
-rules on every page.
+rules on every page. Topic pages are limited to 2 500 words visible on first render
+(collapsed `<details>` and chart labels do not count; the methodology page is exempt);
+long exact-value tables and secondary catalogues start collapsed in native disclosures,
+so they stay complete without JavaScript.
 
 An optional separate AI interpretation can be attached with the actual tool name:
 
