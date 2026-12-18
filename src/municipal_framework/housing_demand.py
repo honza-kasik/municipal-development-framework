@@ -3984,6 +3984,80 @@ def _build_evidence_findings(
                 "definition": "Conditional cumulative gross new construction requirement, distinct from additional occupied demand and not a market feasibility estimate",
             }
         )
+        # Issue #39: every household profile row at the horizon, so the dependence of the
+        # requirement on household size can be published from evidence, not raw rows.
+        scenario_fields = {
+            "scenario_id": row.get("scenario_id"),
+            "demographic_scenario": row.get("demographic_scenario"),
+            "assumption_profile": row.get("assumption_profile"),
+            "stock_scenario": row.get("stock_scenario"),
+            "opening_year": row.get("opening_year"),
+            "row_key": row.get("scenario_id"),
+            "file": "horizon_summary.csv",
+        }
+        add(
+            {
+                "id": f"HDB-SCENARIO-{slug}-HORIZON-HOUSEHOLDS",
+                "kind": "conditional_scenario",
+                "field": "horizon_households",
+                "year": row.get("horizon_year"),
+                "value": row.get("horizon_households"),
+                "unit": "households",
+                "status": "validated_with_limitations",
+                "source_ids": demo_base_sources,
+                **scenario_fields,
+                "definition": "Conditional number of households at the horizon under the household profile; households are not dwellings",
+            }
+        )
+        add(
+            {
+                "id": f"HDB-SCENARIO-{slug}-HORIZON-ADDITIONAL-OCCUPIED",
+                "kind": "conditional_scenario",
+                "field": "additional_occupied_requirement",
+                "year": row.get("horizon_year"),
+                "value": row.get("additional_occupied_requirement"),
+                "unit": "occupied dwellings",
+                "status": "validated_with_limitations",
+                "source_ids": demo_base_sources,
+                **scenario_fields,
+                "definition": "Signed change in required occupied dwellings from the opening year to the horizon; negative values mean fewer occupied dwellings, not demolition",
+            }
+        )
+        add(
+            {
+                "id": f"HDB-SCENARIO-{slug}-HORIZON-CUMULATIVE-LOSSES",
+                "kind": "conditional_scenario",
+                "field": "cumulative_losses",
+                "year": row.get("horizon_year"),
+                "value": row.get("cumulative_losses"),
+                "unit": "dwellings",
+                "status": "validated_with_limitations",
+                "source_ids": demo_base_sources,
+                **scenario_fields,
+                "definition": "Cumulative dwelling losses implied by the stock scenario's assumed annual loss rate; an assumption, not observed demolitions",
+            }
+        )
+        population = row.get("horizon_population")
+        households = row.get("horizon_households")
+        if population is not None and households:
+            add(
+                {
+                    "id": f"HDB-SCENARIO-{slug}-HORIZON-PERSONS-PER-HOUSEHOLD",
+                    "kind": "conditional_scenario",
+                    "field": "horizon_population_per_household",
+                    "year": row.get("horizon_year"),
+                    "value": float(population) / float(households),
+                    "unit": "people per household",
+                    "status": "validated_with_limitations",
+                    "source_ids": demo_base_sources,
+                    **scenario_fields,
+                    "derived_from": [
+                        f"HDB-SCENARIO-{slug}-HORIZON-POPULATION",
+                        f"HDB-SCENARIO-{slug}-HORIZON-HOUSEHOLDS",
+                    ],
+                    "definition": "Horizon population divided by horizon households (residents per household, including residents outside private households)",
+                }
+            )
     for row in construction_rows:
         if row.get("status") != "conditional_scenario":
             continue
@@ -4018,6 +4092,24 @@ def _build_evidence_findings(
                 "definition": "Conditional occupied dwelling requirement associated with a user-defined population target by scaling the reference age structure; not an independent cohort forecast",
             }
         )
+    def sensitivity_fields(row):
+        return {
+            "file": "sensitivity.csv",
+            "row_key": f"{row.get('sensitivity_dimension')}:{row.get('sensitivity_label')}:{row.get('year')}",
+            "sensitivity_dimension": row.get("sensitivity_dimension"),
+            "sensitivity_label": row.get("sensitivity_label"),
+            "parameter": row.get("parameter"),
+            "parameter_value": row.get("parameter_value"),
+            "base_parameter_value": row.get("base_parameter_value"),
+            "demographic_scenario": row.get("demographic_scenario"),
+            "assumption_profile": row.get("assumption_profile"),
+            "stock_scenario": row.get("stock_scenario"),
+            "baseline_occupied_dwellings": row.get("baseline_occupied_dwellings"),
+            "baseline_cumulative_gross_new_construction": row.get(
+                "baseline_cumulative_gross_new_construction"
+            ),
+        }
+
     for row in sensitivity_rows:
         if not row.get("is_horizon") or row.get("status") != "conditional_scenario":
             continue
@@ -4031,7 +4123,22 @@ def _build_evidence_findings(
                 "unit": "dwellings",
                 "status": "validated_with_limitations",
                 "source_ids": demo_base_sources,
+                **sensitivity_fields(row),
                 "definition": "Difference from baseline conditional scenario under one changed assumption; not a statistical confidence interval",
+            }
+        )
+        add(
+            {
+                "id": f"HDB-SENSITIVITY-{_stable_slug(row.get('sensitivity_dimension'))}-{_stable_slug(row.get('sensitivity_label'))}-OCCUPIED-DELTA",
+                "kind": "conditional_sensitivity",
+                "field": "occupied_dwellings_delta",
+                "year": row.get("year"),
+                "value": row.get("occupied_dwellings_delta"),
+                "unit": "occupied dwellings",
+                "status": "validated_with_limitations",
+                "source_ids": demo_base_sources,
+                **sensitivity_fields(row),
+                "definition": "Difference in required occupied dwellings at the horizon from the baseline conditional scenario under one changed assumption",
             }
         )
     # Ensure deterministic unique IDs.

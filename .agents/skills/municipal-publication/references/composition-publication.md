@@ -194,6 +194,26 @@ Gated values stay blank, never zero. Hidden years and closed disclosures do not 
 toward the visible word budget. The overview page links to the section with a short
 card naming the covered years and the largest function in the latest year.
 
+For household profiles and dwelling losses (issue #39), the housing-requirement page
+states beside the main result which household profile the numbers use (with its horizon
+persons per household) and, when the stock scenario's annual loss rate is 0, that no
+dwelling is assumed to disappear (an assumption, not an observation), that a negative
+requirement is not demolition and that zero gross construction follows from it. The main
+table names the signed column “Změna počtu potřebných obydlených bytů” and adds a
+“Při menších domácnostech” column; when a value is negative, a sentence explains that it
+counts currently occupied dwellings that would be left without residents if nothing else
+adjusted, that the model has no feedback from a dwelling surplus to prices, migration or
+space per person, and that it indicates pressure rather than empty dwellings. “Kolik bytů by bylo potřeba, kdyby se
+domácnosti zmenšovaly?” (`#velikost-domacnosti`) shows a stepped slider over the usable
+validated profiles ordered by horizon persons per household (“Profil 2 z 5”), pre-rendered
+key number, explanation and signed bars per profile (no browser computation), the
+plain-Czech profile factors, a no-JS table of all profiles × scenarios and
+`data/potreba-bytu-podle-domacnosti.csv`. For housing sensitivities (issue #31), “Jak
+výsledek závisí na dalších předpokladech?” (`#citlivost-bydleni`) lists every horizon
+sensitivity with changed and base assumption, occupied-dwelling and gross-construction
+delta, keeps unavailable deltas as “nelze určit” with a reason and exports
+`data/citlivost-potreby-bytu.csv`. Only values at exactly the effective horizon are used.
+
 For fiscal assumption sensitivities (issue #29), render “Jak výsledek závisí na
 předpokladech?” on `fiskalni-scenare.html` from admitted fiscal
 `conditional_sensitivity` findings at the effective horizon: default reference

@@ -1106,3 +1106,30 @@ nav.subnav a[aria-current=page] { color: var(--brand-dark); box-shadow: inset 0 
 .composition-publication .fx-split { font-size: .78rem; color: var(--muted); }
 @media print { .composition-publication .fx-chart { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; } .composition-publication .fx-controls { display: none !important; } }
 .composition-publication .fx-chart { max-width: 60rem; }
+/* Household profiles and housing sensitivities (issues #39, #31) */
+.composition-publication .hp-controls { margin: 12px 0; padding: 12px 14px; border: 1px solid #d9e6f3; border-radius: 14px; background: #f7fbff; max-width: 60rem; }
+.composition-publication .hp-controls label { display: block; font-weight: 650; margin-bottom: 6px; }
+.composition-publication .hp-controls input[type="range"] { width: 100%; accent-color: #1b64be; }
+.composition-publication .hp-ticks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; justify-content: space-between; gap: 6px; font-size: .78rem; color: var(--muted); }
+.composition-publication .hp-ticks li { flex: 1 1 0; text-align: center; min-width: 0; hyphens: auto; line-height: 1.25; }
+.composition-publication .hp-ticks strong { display: block; color: var(--ink, #1f2a37); }
+.composition-publication .hp-ticks li:first-child { text-align: left; }
+.composition-publication .hp-ticks li:last-child { text-align: right; }
+.composition-publication .hp-status { margin: 8px 0 0; font-size: .9rem; }
+.composition-publication .hp-key { font-size: 1.05rem; }
+.composition-publication .hp-key strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.composition-publication .sb-chart { margin: 12px 0; padding: 14px 16px; border: 1px solid #d9e6f3; border-radius: 16px; background: linear-gradient(180deg,#f4f9ff,#fff); max-width: 60rem; }
+.composition-publication .sb-chart figcaption { font-weight: 650; font-size: .92rem; margin-bottom: 8px; }
+.composition-publication .sb-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.composition-publication .sb-bars > li { display: grid; gap: 2px; min-width: 0; }
+.composition-publication .sb-label { font-size: .9rem; overflow-wrap: anywhere; }
+.composition-publication .sb-row { display: grid; grid-template-columns: minmax(0,1fr) 4.6rem; gap: 8px; align-items: center; }
+.composition-publication .sb-track { position: relative; height: 14px; min-width: 0; background: linear-gradient(to right, transparent calc(50% - 1px), #5b6675 calc(50% - 1px), #5b6675 calc(50% + 1px), transparent calc(50% + 1px)); }
+.composition-publication .sb-bar { position: absolute; top: 0; height: 100%; box-sizing: border-box; }
+.composition-publication .sb-pos { left: 50%; background: #1b64be; border: 1px solid #14508f; }
+.composition-publication .sb-neg { right: 50%; background: repeating-linear-gradient(45deg,#7a4b00 0 3px,#fff 3px 6px); border: 1px solid #7a4b00; }
+.composition-publication .sb-value { font-variant-numeric: tabular-nums; font-weight: 650; font-size: .88rem; text-align: right; white-space: nowrap; }
+@media print { .composition-publication .sb-chart { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; } .composition-publication .hp-controls { display: none !important; } }
+/* Tables size to their content; a nominal numeric heading width lets long headings wrap instead
+   of widening the table, while cell values keep their natural width. */
+@media (min-width: 48rem) { .composition-publication thead th.num-head { width: 6.5rem; } }
