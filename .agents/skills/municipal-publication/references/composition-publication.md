@@ -190,6 +190,30 @@ CSV and evidence-linked explanation of sign, period, CZK unit and real price bas
 Shorter horizons must recompute cumulative sensitivity findings from verified annual
 rows with complete lineage/aggregation checks instead of reusing longer-horizon values.
 
+## Reader text and the quiet evidence layer (issue #38)
+
+Keep evidence complete but out of the reader's way. A block of displayed values gets one
+`<p class="source-line" data-evidence="…">` naming the data providers and linking to the
+method page; never list finding IDs, per-number “ověřeno” badges or per-card source
+disclosures in reader text. IDs stay in `data-evidence`, the claim/finding registers,
+`evidence-public.json` and collapsed technical details. Key-figure cards show a status
+only when it changes the reading (limited, conditional, bounded, unavailable); a status
+shared by all cards is stated once below them. Use three registers of note:
+`_caveat_box` only for a limitation that changes how a section's numbers are read (at most
+one per section, four per page), `_method_note` for factual method notes (price index,
+reference dates, check counts, series breaks) and `_unavailable_note` for results missing
+from the verified run. General statements are written once per page (`data-text-key`
+blocks, identical paragraphs and the wide-table hint are deduplicated); catalogue cards
+state values shared by most items once with explicit exceptions. Prose, key figures and
+chart annotations use rounded values (`cz_compact`: “512 mil. Kč”, areas in ha); exact
+values stay in tables, tooltips, CSV and claims. Reader text never shows internal codes
+(`rud-145-2026` → “pravidla RUD podle vyhlášky č. 145/2026 Sb.”) or working terms
+(baseline, proxy, findings, admitted); upstream texts are translated at render time
+without changing analytical outputs. The `reader_text_editorial` publication check
+(`publication_readability.py`) fails the build on internal identifiers or terms,
+repeated prose sentences, caveat overruns and unrounded numbers in prose; the
+methodology page is exempt except for the caveat budget.
+
 ## Ordinary-reader homepage and derived indicators
 
 The overview should answer ordinary residents' questions immediately after the hero:

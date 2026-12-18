@@ -181,7 +181,8 @@ def test_presentation_preserves_comparison_basis_sign_unit_price_base_and_zero()
     basis = entries["S1"]["comparison_basis"]
     assert "základní fiskální scénář" in basis
     assert "0 %" in basis and "2025" in basis
-    assert "rud-145-2026" in entries["S3"]["comparison_basis"]
+    assert "vyhlášky č. 145/2026 Sb." in entries["S3"]["comparison_basis"]
+    assert "rud-145-2026" not in entries["S3"]["comparison_basis"]
     assert "+1,0" in entries["S1"]["assumption_label"]
     assert "−1,0" in entries["S2"]["assumption_label"]
     assert entries["S1"]["unit"] == "CZK"

@@ -66,7 +66,8 @@ from municipal_framework.publication_demography import safe_inline
 from municipal_framework.publication_edition import explorer_html, page, table_html
 from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_edition_interactive import write as write_data
-from municipal_framework.publication_render import cz_number, markdown_body
+from municipal_framework.publication_readability import page_readability_problems
+from municipal_framework.publication_render import cz_compact, cz_number, markdown_body
 
 PUBLICATION_CONTRACT_VERSION = "1.0.0"
 COMPOSITION_CONTRACT_VERSION = "2.1.0"
@@ -979,6 +980,9 @@ def _status_label(status, consumption=None):
         return "—"
     text = status_cs(status or consumption)
     if consumption and status and consumption != status and status_cs(status) != status_cs(consumption):
+        if consumption == "limited" and "omezen" in text:
+            # "ověřeno s omezeními" already says the value is usable with limitations.
+            return text
         return f"{text}; využití: {status_cs(consumption)}"
     return text
 
@@ -1760,28 +1764,250 @@ def _claim_value_matches(context, evidence_ids, value):
     return True
 
 
+SOURCE_LINE_PLACEHOLDER = "<!--source-providers-->"
+
+
 def _evidence_note(evidence_ids):
+    """Quiet one-line source reference for a block of displayed values.
+
+    Evidence IDs stay machine-readable in ``data-evidence`` (and in the claim/finding
+    registers and ``evidence-public.json``); readers see source providers, filled in
+    per page by :func:`_fill_source_lines`, and a link to the method page.
+    """
     ids = sorted({str(item) for item in evidence_ids if item})
     if not ids:
         return ""
-    links = ", ".join(f"<code>{html.escape(item)}</code>" for item in ids)
     return (
-        '<details class="verification-details"><summary>Ověření zdrojů ('
-        + str(len(ids))
-        + ' podkladů)</summary>'
-        + f'<p class="ids">Ověřené identifikátory podkladů: {links}</p>'
-        '<p>Metodické vysvětlení a význam stavů: '
-        '<a href="zdroje-metodika-a-omezeni.html#overeni">zdroje a metodika</a> · '
-        '<a href="claim-register.csv">registr tvrzení</a> · '
-        '<a href="evidence-public.json">strukturované podklady</a>.</p></details>'
+        f'<p class="source-line" data-evidence="{html.escape(" ".join(ids))}">'
+        f"Zdroj: {SOURCE_LINE_PLACEHOLDER}"
+        '<a href="zdroje-metodika-a-omezeni.html#overeni">jak jsme počítali a ověřovali</a>'
+        "</p>"
     )
 
 
-def _caveat_box(text, title="Důležité omezení"):
+# Short Czech names of data providers for reader-facing source lines. Matched in order
+# against the provider recorded in the verified source registry.
+PROVIDER_SHORT_CS = (
+    ("MONITOR", "MONITOR Státní pokladny (MF ČR)"),
+    ("Financial Administration", "Finanční správa ČR"),
+    ("Ministry of Finance", "Ministerstvo financí ČR"),
+    ("Czech Statistical Office", "ČSÚ"),
+    ("zeměměřický", "ČÚZK"),
+    ("AOPK", "AOPK ČR"),
+    ("VÚV", "VÚV TGM"),
+    ("e-Sbírka", "e-Sbírka"),
+    ("Zákony pro lidi", "Zákony pro lidi"),
+    ("NGÚP", "Národní geoportál územního plánování"),
+    ("lesnický", "Národní lesnický institut"),
+    ("local documented", "podklady obce"),
+)
+
+
+def _provider_short_cs(provider):
+    text = str(provider or "")
+    for needle, label in PROVIDER_SHORT_CS:
+        if needle in text:
+            return label
+    return None
+
+
+def _source_provider_names(context, evidence_ids):
+    entries = getattr(context, "_public_source_entries_cache", None)
+    if entries is None:
+        entries = _public_source_entries(context)
+        context._public_source_entries_cache = entries
+    names = []
+    for evidence_id in evidence_ids:
+        finding = context.all_findings.get(evidence_id) or {}
+        source_ids = (
+            finding.get("resolved_source_ids")
+            or finding.get("source_ids")
+            or ([finding["source_id"]] if finding.get("source_id") else [])
+        )
+        for source_id in source_ids:
+            name = _provider_short_cs((entries.get(str(source_id)) or {}).get("provider"))
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def _fill_source_lines(context, body):
+    def replace(match):
+        ids = html.unescape(match.group(2)).split()
+        names = _source_provider_names(context, ids)
+        label = (", ".join(names) if names else "ověřené výstupy frameworku") + " · "
+        return match.group(1) + match.group(3).replace(
+            SOURCE_LINE_PLACEHOLDER, html.escape(label), 1
+        )
+
+    return re.sub(
+        r'(<p class="source-line" data-evidence="([^"]*)">)(.*?</p>)',
+        replace,
+        body,
+        flags=re.DOTALL,
+    )
+
+
+# Upstream assumption texts are validated analytical outputs and stay unchanged there;
+# reader pages replace internal English working terms with plain Czech equivalents.
+READER_TERM_REPLACEMENTS = (
+    (r"\bjsou drženy na baseline\b", "jsou drženy na výchozích hodnotách"),
+    (r"\bna baseline počtu\b", "na výchozím počtu"),
+    (r"\bna baseline hrubé výměře\b", "na výchozí hrubé výměře"),
+    (r"\bškálováno proxy podílem\b", "odvozeno z podílu"),
+    (r"\bškálováno proxy\b", "odvozeno z"),
+    (r"\bjde o proxy za\b", "jde o náhradní ukazatel za"),
+    (r"\s*\(baseline\)", ""),
+    (r"\bbaseline\b", "výchozí hodnota"),
+    (r"\bproxy\b", "náhradní ukazatel"),
+)
+
+
+def _reader_terms(text):
+    result = str(text)
+    for pattern, replacement in READER_TERM_REPLACEMENTS:
+        result = re.sub(pattern, replacement, result)
+    return result
+
+
+def _price_index_cs(name):
+    text = str(name or "—")
+    if "consumer price" in text:
+        code = re.search(r"\b(CEN\w+)", text)
+        return "index spotřebitelských cen ČSÚ (průměrná roční míra inflace" + (
+            f", tabulka {code.group(1)})" if code else ")"
+        )
+    return text
+
+
+def _money_cs(value, *, signed=False):
+    """Rounded CZK amount for reader prose (exact values stay in tables and claims)."""
+    number = _number(value)
+    if number is None:
+        return "—"
+    return f"{cz_compact(number, money=True, signed=signed)}\u00a0Kč"
+
+
+def _area_cs(value_m2):
+    """Area for reader prose: hectares from one hectare up, square metres below."""
+    number = _number(value_m2)
+    if number is None:
+        return "—"
+    if abs(number) >= 10_000:
+        return f"{cz_number(number / 10_000, 0)}\u00a0ha"
+    return f"{cz_number(number, 0)}\u00a0m²"
+
+
+def _caveat_box(text, title="Důležité omezení", *, key=None):
+    """Prominent box for a limitation that changes how a section's numbers are read.
+
+    ``key`` marks a general statement from ``publication_texts``; such boxes render at
+    most once per page (see :func:`_reader_cleanup`).
+    """
+    key_attr = f' data-text-key="{html.escape(key)}"' if key else ""
     return (
-        f'<aside class="caveat" role="note"><p><strong>{html.escape(title)}</strong> '
+        f'<aside class="caveat" role="note"{key_attr}><p><strong>{html.escape(title)}</strong> '
         f"{text}</p></aside>"
     )
+
+
+def _unavailable_note(text, title="Nedostupné"):
+    """Visible statement that a result is unavailable in this verified run.
+
+    Availability is stated plainly where the result would be, without the alarm styling
+    reserved for limitations that change how displayed numbers are read.
+    """
+    return (
+        f'<p class="unavailable-note" role="note"><strong>{html.escape(title)}:</strong> '
+        f"{text}</p>"
+    )
+
+
+def _method_note(text, title=None, *, key=None):
+    """Quiet factual note (price index, reference dates, checks, coverage counts)."""
+    key_attr = f' data-text-key="{html.escape(key)}"' if key else ""
+    title_html = f"<strong>{html.escape(title)}:</strong> " if title else ""
+    return f'<p class="method-note"{key_attr}>{title_html}{text}</p>'
+
+
+def _dedupe_keyed_blocks(body):
+    """Keep only the first block carrying each ``data-text-key`` on a page."""
+    seen = set()
+
+    def replace(match):
+        key = match.group(2)
+        if key in seen:
+            return ""
+        seen.add(key)
+        return match.group(0)
+
+    return re.sub(
+        r'<(aside|p)\b[^>]*\bdata-text-key="([^"]+)"[^>]*>.*?</\1>',
+        replace,
+        body,
+        flags=re.DOTALL,
+    )
+
+
+def _dedupe_identical_paragraphs(body, min_chars=60):
+    """Drop a prose paragraph that repeats, word for word, an earlier one on the page.
+
+    Tables, per-item cards and source lines are left untouched: they are records, not
+    prose, and each card or table must stay self-contained.
+    """
+    protected = [
+        match.span()
+        for match in re.finditer(
+            r"<(table|article|figure|noscript)\b.*?</\1>", body, flags=re.DOTALL
+        )
+    ]
+
+    def inside(position):
+        return any(start <= position < end for start, end in protected)
+
+    seen = set()
+    pieces = []
+    last = 0
+    for match in re.finditer(r"<p\b([^>]*)>(.*?)</p>", body, flags=re.DOTALL):
+        attrs, inner = match.group(1), match.group(2)
+        if "<p" in inner or "source-line" in attrs or inside(match.start()):
+            continue
+        text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
+        if len(text) < min_chars:
+            continue
+        if text in seen:
+            pieces.append(body[last : match.start()])
+            last = match.end()
+            continue
+        seen.add(text)
+    pieces.append(body[last:])
+    return "".join(pieces)
+
+
+def _dedupe_table_hints(body):
+    """Show the scroll hint for wide tables once per page; later tables rely on the
+    focusable, labelled scroll region and the visual overflow affordance."""
+    pattern = re.compile(r'<p class="table-hint">.*?</p>', flags=re.DOTALL)
+    hints = list(pattern.finditer(body))
+    if len(hints) <= 1:
+        return body
+    keep = next(
+        (
+            match
+            for match in hints
+            if body.startswith('<div class="table-wrap wide-wrap"', match.end())
+        ),
+        hints[0],
+    )
+    return pattern.sub(lambda match: match.group(0) if match.start() == keep.start() else "", body)
+
+
+def _reader_cleanup(context, body):
+    body = _fill_source_lines(context, body)
+    body = _dedupe_keyed_blocks(body)
+    body = _dedupe_identical_paragraphs(body)
+    body = _dedupe_table_hints(body)
+    return body
 
 
 def _section(title, body, anchor=""):
@@ -1870,7 +2096,7 @@ def _svg_bars(title, unit, values, *, colors=None, horizontal=True):
     width = max(760, int(left + 220 + right + 10))
     row_h = 30
     footer_lines = _svg_wrap_text(
-        f"Jednotka: {unit}. Zdroj: ověřené analytické výstupy; viz tabulka a registr tvrzení.",
+        f"Jednotka: {unit}.",
         max(60, int((width - 16) / char_w)),
     )
     height = top + len(rows) * row_h + 14 + len(footer_lines) * 14
@@ -4162,7 +4388,7 @@ def _map_layer_legend_entries_html(layer, prefix):
 
 def _static_map_svg(map_data):
     if not map_data.get("available"):
-        return _caveat_box(
+        return _unavailable_note(
             "Žádná ověřená geoprostorová vrstva není v této publikaci k dispozici. "
             "Mapy se nevytvářejí z neověřených nebo dopočtených geometrií."
         )
@@ -4673,7 +4899,7 @@ def fiscal_scenario_catalogue(context):
     assumptions = []
     for item in params.get("assumptions") if isinstance(params.get("assumptions"), list) else []:
         text = re.sub(r"\s*\(rud-[0-9-]+\)", "", str(item))
-        assumptions.append(text)
+        assumptions.append(_reader_terms(text))
     return {
         "family": "fiskální scénář (legislativní a daňový předpoklad)",
         "rows": rows,
@@ -4766,27 +4992,84 @@ def capacity_scenario_catalogue(context):
     return {"family": "scénář rozvojové kapacity", "rows": parameter_rows, "density_context": density_context}
 
 
+SCENARIO_CARD_FIELDS = (
+    ("Vztah k referenčnímu scénáři", ("reference_cs",)),
+    ("Výchozí stav", ("opening_cs", "opening_reference_cs")),
+    ("Migrace", ("migration_cs", "migration_origins_cs")),
+    ("Plodnost", ("fertility_cs",)),
+    ("Úmrtnost", ("mortality_cs",)),
+    ("Věková struktura", ("age_structure_cs",)),
+)
+
+
+def _scenario_field_text(entry, keys):
+    return " ".join(str(entry.get(key) or "").strip() for key in keys).strip()
+
+
 def _scenario_cards(entries):
+    """Scenario catalogue cards; assumptions shared by every scenario are stated once
+    above the list, so each card shows only what distinguishes the scenario."""
+    entries = list(entries)
+    # label -> value shared by most scenarios; cards repeat a field only where they differ.
+    shared_values = {}
+    shared_rows = []
+    if len(entries) > 1:
+        for label, keys in SCENARIO_CARD_FIELDS:
+            counts = Counter(_scenario_field_text(entry, keys) for entry in entries)
+            value, count = counts.most_common(1)[0]
+            if not value or count < 2 or count * 2 < len(entries):
+                continue
+            shared_values[label] = value
+            exceptions = [
+                entry["label"]
+                for entry in entries
+                if _scenario_field_text(entry, keys) != value
+            ]
+            exception_text = (
+                " Neplatí pro: " + ", ".join(f"„{item}“" for item in exceptions)
+                + " (uvedeno u scénáře)."
+                if exceptions
+                else ""
+            )
+            value_text = value if value[-1] in ".!?" else f"{value}."
+            shared_rows.append(
+                f"<li><strong>{html.escape(label)}:</strong> {html.escape(value_text)}"
+                f"{html.escape(exception_text)}</li>"
+            )
     cards = []
     for entry in entries:
+        fields = "".join(
+            f"<p><strong>{html.escape(label)}:</strong> "
+            f"{html.escape(_scenario_field_text(entry, keys))}</p>"
+            for label, keys in SCENARIO_CARD_FIELDS
+            if shared_values.get(label) != _scenario_field_text(entry, keys)
+        )
         cards.append(
             '<article class="scenario-card">'
             f'<h3>{html.escape(entry["label"])}</h3>'
             f'<p class="scenario-family">{html.escape(entry.get("family") or "scénář")}</p>'
             f'<p><strong>Význam:</strong> {html.escape(entry["purpose_cs"])}</p>'
-            f'<p><strong>Vztah k referenčnímu scénáři:</strong> {html.escape(entry["reference_cs"])}</p>'
-            f'<p><strong>Výchozí stav:</strong> {html.escape(entry["opening_cs"])} {html.escape(entry["opening_reference_cs"])}</p>'
-            f'<p><strong>Migrace:</strong> {html.escape(entry["migration_cs"])} {html.escape(entry["migration_origins_cs"])}</p>'
-            f'<p><strong>Plodnost:</strong> {html.escape(entry["fertility_cs"])}</p>'
-            f'<p><strong>Úmrtnost:</strong> {html.escape(entry["mortality_cs"])}</p>'
-            f'<p><strong>Věková struktura:</strong> {html.escape(entry["age_structure_cs"])}</p>'
-            f'<p><strong>Výsledek na efektivním horizontu:</strong> {html.escape(entry["result_cs"])}</p>'
+            + fields
+            + f'<p><strong>Výsledek na efektivním horizontu:</strong> {html.escape(entry["result_cs"])}</p>'
             '<details class="technical-details"><summary>Technické údaje scénáře</summary>'
-            f'<p class="ids">Stabilní identifikátor scénáře v datech: <code>{html.escape(entry["id"])}</code>. '
-            'Identifikátor slouží k ověření a strojovému zpracování; v textu stránky používáme český název.</p>'
+            f'<p class="ids">Identifikátor scénáře v datech: <code>{html.escape(entry["id"])}</code></p>'
             "</details></article>"
         )
-    return '<div class="scenario-list">' + "".join(cards) + "</div>"
+    shared = (
+        '<div class="scenario-shared"><p><strong>Společné pro scénáře</strong> '
+        "(liší-li se scénář, je to uvedeno u něj)</p>"
+        f"<ul>{''.join(shared_rows)}</ul></div>"
+        if shared_rows
+        else ""
+    )
+    return (
+        shared
+        + '<div class="scenario-list">'
+        + "".join(cards)
+        + "</div>"
+        + '<p class="method-note">Identifikátory scénářů v technických údajích slouží '
+        "k ověření a strojovému zpracování; v textu používáme český název.</p>"
+    )
 
 
 def _scenario_glossary_link(anchor="scenare"):
@@ -4935,6 +5218,7 @@ def _scenario_legend_html(context):
 
 def _kpis(context, page_slug, domain, metrics, title="Klíčové ukazatele"):
     cards = []
+    all_evidence = []
     for item in metrics:
         if isinstance(item, tuple):
             metric, label, unit, digits = item[:4]
@@ -4980,22 +5264,65 @@ def _kpis(context, page_slug, domain, metrics, title="Klíčové ukazatele"):
                 )
         status = _status_label(gate.get("status"), gate.get("consumption_status"))
         if gate.get("usable"):
-            shown = f'{gate["display"]} <span class="unit">{html.escape(unit_cs(unit))}</span>'
-            shown_note = f'<p class="kpi-status">{html.escape(status)}</p>'
+            number = _number(value)
+            money = unit_cs(unit) == "Kč"
+            if number is not None and unit_cs(unit) == "m²" and abs(number) >= 10_000:
+                area = _area_cs(number)
+                display, area_unit = area.rsplit("\u00a0", 1)
+            elif number is not None and (money or abs(number) >= 1e6):
+                compact = cz_compact(number, money=money)
+                display = compact if compact != cz_number(number, 0) else gate["display"]
+            else:
+                display = gate["display"]
+            exact = gate["display"] + " " + unit_cs(unit)
+            title_attr = (
+                f' title="Přesně: {html.escape(exact)}"' if display != gate["display"] else ""
+            )
+            shown_unit = area_unit if number is not None and unit_cs(unit) == "m²" and abs(
+                number
+            ) >= 10_000 else unit_cs(unit)
+            shown = (
+                f'<span class="kpi-number"{title_attr}>{display}</span> '
+                f'<span class="unit">{html.escape(shown_unit)}</span>'
+            )
+            # Validated values carry no badge; only statuses that change the reading do.
+            consumption = str(gate.get("consumption_status") or gate.get("status") or "")
+            shown_note = (
+                ""
+                if consumption in {"validated", "observed", "calculated", ""}
+                else f'<p class="kpi-status">{html.escape(status)}</p>'
+            )
         else:
             shown = '<span class="kpi-unavailable">—</span>'
             shown_note = (
                 '<p class="kpi-status">Hodnota není použitelná nebo není v ověřeném běhu '
                 f"dostupná ({html.escape(status)}).</p>"
             )
+        all_evidence.extend(evidence)
         cards.append(
             '<div class="kpi">'
             f'<span class="kpi-label">{html.escape(label)}</span>'
             f'<span class="kpi-value">{shown}</span>{shown_note}'
-            f"{_evidence_note(evidence)}"
             "</div>"
         )
-    return '<div class="kpi-grid">' + "".join(cards) + "</div>"
+    # A status shared by every card is stated once below the grid, not on each card.
+    notes = [re.search(r'<p class="kpi-status">.*?</p>', card) for card in cards]
+    shared_note = ""
+    if len(cards) > 1 and all(notes) and len({note.group(0) for note in notes}) == 1:
+        status_html = notes[0].group(0)
+        cards = [card.replace(status_html, "") for card in cards]
+        shared_note = (
+            '<p class="method-note">Stav všech hodnot: '
+            + re.sub(r"</?p[^>]*>", "", status_html)
+            + "</p>"
+        )
+    return (
+        '<div class="kpi-grid">'
+        + "".join(cards)
+        + "</div>"
+        + shared_note
+        + _evidence_note(all_evidence)
+    )
 
 
 SCOPE_FIELD_CS = {
@@ -5561,10 +5888,10 @@ def build_demography_page(context: PublicationContext):
                         source_reference="upstream:demography:annual.csv",
                     )
                     + table_html("Historické roční údaje obce", table_columns, table_rows)
-                    + _caveat_box(
+                    + _method_note(
                         "Roční hodnoty pocházejí z ověřeného demografického běhu. "
                         "Případné metodické a územní zlomy jsou uvedeny níže; nejsou slučovány "
-                        "do srovnatelných intervalů. Pomlčka znamená nedostupnou hodnotu, nikoli nulu."
+                        "do srovnatelných intervalů."
                     ),
                 )
             )
@@ -5577,7 +5904,7 @@ def build_demography_page(context: PublicationContext):
                 "administrative": "správní změna",
             }
             body.append(
-                _caveat_box(
+                _method_note(
                     "Zjištěné zlomy časové řady: "
                     + "; ".join(
                         f"{break_labels.get(str(key), 'jiný metodický nebo územní zlom')}: "
@@ -5590,7 +5917,7 @@ def build_demography_page(context: PublicationContext):
             )
     else:
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Podrobná roční řada není v ověřeném upstream běhu k dispozici; "
                 "zobrazujeme pouze konsolidované ukazatele z kompozičního běhu."
             )
@@ -5721,7 +6048,7 @@ def build_demography_page(context: PublicationContext):
     scenario_html = ""
     if catalogue.get("entries"):
         scenario_html += _scenario_glossary_link("scenare-demografie")
-        scenario_html += _caveat_box(
+        scenario_html += _method_note(
             html.escape(catalogue["common_cs"]),
             title="Společná nastavení demografických scénářů",
         )
@@ -5857,7 +6184,7 @@ def build_demography_page(context: PublicationContext):
                         ),
                     )
                     + scenario_html
-                    + _caveat_box(
+                    + _method_note(
                         f"Graf, jeho datový soubor i tabulka obsahují pouze roky do efektivního horizontu "
                         f"{context.effective_horizon}. Hodnoty za tímto horizontem nejsou součástí publikace."
                     )
@@ -5878,7 +6205,7 @@ def build_demography_page(context: PublicationContext):
                     )
                 )
     else:
-        scenario_html = _caveat_box(
+        scenario_html = _unavailable_note(
             "Podmíněné demografické scénáře nejsou v tomto ověřeném běhu k dispozici "
             "(historický režim, chybějící projekce nebo horizont mimo publikované scénáře). "
             "Historická data zůstávají dostupná."
@@ -6174,7 +6501,7 @@ def build_finance_page(context: PublicationContext):
                 )
     else:
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Podrobná roční finanční řada není v ověřeném běhu k dispozici; "
                 "zobrazujeme pouze dostupné souhrnné ukazatele."
             )
@@ -6374,15 +6701,16 @@ def build_finance_page(context: PublicationContext):
             )
     elif peer:
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Srovnání s podobně velkými obcemi není v tomto ověřeném běhu dostupné nebo není použitelné."
             )
         )
     price = h.get("price_index") or {}
     if price:
         body.append(
-            _caveat_box(
-                f"Cenový index pro reálné hodnoty: {price.get('name')}; základní rok "
+            _method_note(
+                f"Cenový index pro reálné hodnoty: {_price_index_cs(price.get('name'))}; "
+                "základní rok "
                 f"{price.get('base_year')}. Reálné a nominální hodnoty nejsou zaměňovány."
             )
         )
@@ -6477,7 +6805,7 @@ def build_rud_page(context: PublicationContext):
             period_rows,
         )
         + period_details
-        + _caveat_box(
+        + _method_note(
             "Zákonný podíl je vypočten z ověřených vstupů a porovnán se zveřejněným podílem. "
             "Modelový výnos je podmíněný výpočet podle zákonných sazeb a národních výnosů, "
             "nikoli právní nárok ani závazný rozpočtový výpočet. Podíl je uveden v procentech "
@@ -6559,7 +6887,7 @@ def build_rud_page(context: PublicationContext):
                     if isinstance(info, dict)
                 ],
             )
-            + _caveat_box(
+            + _method_note(
                 "Skutečné roční příjmy a modelové dílčí období jsou oddělené pojmy; "
                 "neúplný kalendářní rok není vydáván za konečné pozorování."
             )
@@ -6720,7 +7048,7 @@ def build_fiscal_page(context: PublicationContext):
         )
     else:
         body.append(
-            _caveat_box("Podmíněné fiskální scénáře nejsou v tomto ověřeném běhu dostupné.")
+            _unavailable_note("Podmíněné fiskální scénáře nejsou v tomto ověřeném běhu dostupné.")
         )
     fiscal_sensitivity_presentation = fiscal_sensitivity_data(context)
     body.append(build_fiscal_sensitivity_section(context, slug))
@@ -6747,7 +7075,7 @@ def build_fiscal_page(context: PublicationContext):
             + "</ul>"
         )
     else:
-        catalogue_html += _caveat_box(
+        catalogue_html += _unavailable_note(
             "Podrobný seznam předpokladů fiskálního modelu není v ověřeném souboru parametrů "
             "k dispozici; předpoklady nejsou dopočítávány ani nahrazovány obecným tvrzením."
         )
@@ -6794,7 +7122,7 @@ def build_fiscal_page(context: PublicationContext):
     if baseline:
         latest_actual = baseline.get("latest_actual") or {}
         body.append(
-            _caveat_box(
+            _method_note(
                 f"Fiskální model vychází z ověřené finanční báze: poslední skutečný rok "
                 f"{latest_actual.get('year')}, daňový základ {h.get('tax_base_year')}, "
                 f"horizont {h.get('first_fiscal_year')}–{context.effective_horizon or h.get('effective_horizon') or h.get('last_fiscal_year')}. "
@@ -7071,7 +7399,7 @@ def build_housing_page(context: PublicationContext):
             )
     else:
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Roční bytová řada není v ověřeném běhu k dispozici; "
                 "zobrazujeme dostupné souhrnné údaje."
             )
@@ -7325,7 +7653,7 @@ def build_housing_page(context: PublicationContext):
     breaks = h.get("housing_method_break_years") or h.get("territorial_break_years")
     if breaks:
         body.append(
-            _caveat_box(
+            _method_note(
                 "Metodické nebo územní zlomy bydlení: "
                 + ", ".join(map(str, breaks))
                 + "; tyto roky nejsou slučovány do plně srovnatelných období."
@@ -7566,7 +7894,7 @@ def build_housing_demand_page(context: PublicationContext):
                     )
                     if hcatalogue.get("selected_rows")
                     else "<h3>Společná nastavení vybraného scénáře</h3>"
-                    + _caveat_box(
+                    + _unavailable_note(
                         "Podrobné číselné předpoklady nejsou v ověřeném souboru parametrů k dispozici."
                     )
                 )
@@ -7621,7 +7949,7 @@ def build_housing_demand_page(context: PublicationContext):
                             "turnover_table",
                         )
                     )
-                    else _caveat_box(
+                    else _unavailable_note(
                         "Podrobné definice profilů domácností, variant zásoby bytů, srovnání výstavby "
                         "ani obměny nejsou v ověřeném souboru parametrů k dispozici; nejsou dopočítávány."
                     )
@@ -7789,7 +8117,7 @@ def build_housing_demand_page(context: PublicationContext):
                                 f"{context.effective_horizon} a vybraný profil a zásobu bytů."
                             ),
                         )
-                        + _caveat_box(
+                        + _method_note(
                             f"Zobrazeny jsou pouze scénáře vybraného profilu domácností "
                             f"„{html.escape(hcatalogue['profile_label'])}“ a zásoby bytů "
                             f"„{html.escape(hcatalogue['stock_label'])}“ do efektivního horizontu "
@@ -7814,7 +8142,7 @@ def build_housing_demand_page(context: PublicationContext):
     stock_flow = h.get("stock_flow_identities") or {}
     if stock_flow:
         body.append(
-            _caveat_box(
+            _method_note(
                 f"Kontrola toků zásoby: {stock_flow.get('status')} "
                 f"(zkontrolováno {stock_flow.get('checked_rows')} řádků). "
                 "Výchozí zásoba je rekonstruovaná, nikoli přímo pozorované roční rozpracování."
@@ -8005,7 +8333,7 @@ def build_spatial_page(context: PublicationContext):
                     if excluded_categories
                     else ""
                 )
-                + _caveat_box(
+                + _method_note(
                     "Nulová registrovaná výměra znamená pozorovanou nulu v evidenci, nikoli "
                     "nedostupný údaj; chybějící hodnoty jsou označeny pomlčkou."
                 ),
@@ -8154,7 +8482,7 @@ def build_spatial_page(context: PublicationContext):
             break
     if dates:
         body.append(
-            _caveat_box(
+            _method_note(
                 "Referenční data zdrojů: " + html.escape(_spatial_dates_text(dates)) + "."
             )
         )
@@ -8248,7 +8576,7 @@ def build_spatial_planning_page(context: PublicationContext):
     effective = h.get("effective_plan_area_count")
     if effective in (None, 0):
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Pro tento ověřený běh není k dispozici účinná strojově čitelná geometrie "
                 "územního plánu. Plochy ani odvozené kapacitní mapy se nevytvářejí; "
                 "ostatní domény zůstávají použitelné podle svého rozsahu."
@@ -8466,7 +8794,7 @@ def build_spatial_capacity_page(context: PublicationContext):
             )
         )
     else:
-        catalogue_html += _caveat_box(
+        catalogue_html += _unavailable_note(
             "Číselné předpoklady kapacitních scénářů nejsou v ověřeném souboru k dispozici; "
             "kapacitní hodnoty nelze považovat za plně vysvětlené."
         )
@@ -8494,7 +8822,7 @@ def build_spatial_capacity_page(context: PublicationContext):
     body.append(_section("Kapacitní scénáře: předpoklady a význam", catalogue_html))
     if not usable_capacity:
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné: chybí účinná "
                 "geometrie plánu nebo jsou kapacitní data nedostupná. Kapacitní hodnoty ani "
                 "kapacitní mapa se nevytvářejí; nedostupné hodnoty nejsou nahrazeny nulou. "
@@ -8503,7 +8831,7 @@ def build_spatial_capacity_page(context: PublicationContext):
         )
         withheld = h.get("comparison_withheld_reason")
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Srovnání kapacity s podmíněnou potřebou bydlení není pro tento efektivní horizont "
                 "a vybraný validovaný scénář použito"
                 + (
@@ -8774,10 +9102,10 @@ def build_spatial_capacity_page(context: PublicationContext):
     coverage = h.get("opportunity_coverage_summary") or {}
     if coverage.get("rows") is not None:
         body.append(
-            _caveat_box(
+            _method_note(
                 f"Pokrytí příležitostí: {coverage.get('rows')} řádků; celkem "
                 f"{cz_number_or_dash(coverage.get('total_count'))} ploch a "
-                f"{cz_number_or_dash(coverage.get('total_gross_area_m2'))} m² hrubé výměry. "
+                f"{_area_cs(coverage.get('total_gross_area_m2'))} hrubé výměry. "
                 "Některé plochy nejsou z kapacitního modelu vyloučeny jako nulové; jsou "
                 "uvedeny jako nemodelované nebo částečně pokryté."
             )
@@ -8937,7 +9265,7 @@ def build_spatial_capacity_page(context: PublicationContext):
         body.append(
             _section(
                 "Srovnání s podmíněnou potřebou bydlení",
-                _caveat_box(
+                _unavailable_note(
                     "Srovnání kapacity s podmíněnou potřebou bydlení není pro tento efektivní horizont "
                     f"({context.effective_horizon}) a vybraný validovaný scénář použito"
                     + (
@@ -9485,7 +9813,7 @@ def build_cross_domain_page(context: PublicationContext):
                 body.append(
                     _section(
                         "Srovnání kapacity s podmíněnou potřebou bydlení",
-                        _caveat_box(
+                        _unavailable_note(
                             "Srovnání kapacity s podmíněnou potřebou bydlení není pro tento "
                             "efektivní horizont a vybraný validovaný scénář použito; původní delší "
                             "srovnání se nepřenáší ani nepřepočítává. Statická kapacita výše zůstává "
@@ -9550,12 +9878,12 @@ def build_cross_domain_page(context: PublicationContext):
                         ],
                     ],
                 )
-                + _caveat_box(
+                + _method_note(
                     "Metodické rozdíly se nevynucují umělým sjednocením. Kontroly ověřují "
                     "slučitelnost publikace, nikoli kauzalitu mezi doménami."
                 )
                 + '<details class="verification-details"><summary>Technické diagnostické údaje '
-                "kontrol (strojené kódy a politiky)</summary>"
+                "kontrol (strojové kódy a pravidla)</summary>"
                 + table_html(
                     "Technické diagnostické údaje kontrol konzistence",
                     [
@@ -9586,7 +9914,8 @@ def build_cross_domain_page(context: PublicationContext):
             meaning = STATEMENT_MEANING_CS.get(
                 code, "Význam tohoto vymezení je uveden ve strukturovaném důkazu."
             )
-            rows.append([meaning])
+            if [meaning] not in rows:
+                rows.append([meaning])
             technical.append([code, meaning])
             ids.append(finding.get("id"))
         body.append(
@@ -9644,6 +9973,56 @@ def _map_layer_status_text(layer):
     return _status_label("validated_with_limitations")
 
 
+# General statements that apply to every map layer; on reader pages they are stated
+# once above the layer cards instead of in each card (the interactive map data keeps
+# the full per-layer texts).
+MAP_GENERAL_SENTENCE_PATTERNS = (
+    r"Vizuální překryv v mapě[^.]*\.",
+    r"Právní závěry a způsobilost k výstavbě vycházejí z (?:příslušných )?ověřených podkladů\.",
+    r"Chybějící nebo (?:částečná|neúplná|neúplné)[^.]*?ověřenou nepřítomností (?:omezení|jevu)\.",
+    r"[Dd]atum sestavení webu ani datum územního plánu nejsou datem platnosti vrstvy(?: omezení)?\.",
+    r"Ověřená vrstva omezení převzatá z ověřeného běhu\.",
+)
+MAP_SHARED_NOTES = (
+    "Vizuální překryv v mapě je orientační: ukazuje jen vzájemnou polohu vrstev, "
+    "není právním závěrem ani rozhodnutím o povolení stavby. Právní závěry a způsobilost "
+    "k výstavbě vycházejí z příslušných ověřených podkladů; u záplavových území ověřte "
+    "konkrétní rozhodnutí vodoprávního úřadu.",
+    "Chybějící nebo neúplná vrstva neznamená, že omezení v území neexistuje.",
+    "Datum sestavení webu ani datum územního plánu nejsou datem platnosti vrstvy; "
+    "platnost je u každé vrstvy uvedena zvlášť.",
+)
+LEGAL_STATUS_SENTENCE = re.compile(r"\s*Právní stav podle ověřených dat:\s*([^.]+)\.")
+
+
+def _map_card_text(text):
+    """Return (card text without general statements, legal status label or None)."""
+    raw = str(text or "")
+    legal = None
+    match = LEGAL_STATUS_SENTENCE.search(raw)
+    if match:
+        legal = match.group(1).strip()
+        raw = LEGAL_STATUS_SENTENCE.sub("", raw)
+    raw = re.sub(
+        r";\s*datum sestavení webu ani datum územního plánu nejsou datem platnosti vrstvy(?: omezení)?\.",
+        ".",
+        raw,
+    )
+    for pattern in MAP_GENERAL_SENTENCE_PATTERNS:
+        raw = re.sub(pattern, "", raw)
+    raw = re.sub(r"\s{2,}", " ", raw).strip()
+    return raw or None, legal
+
+
+def _map_shared_notes_html():
+    return (
+        '<aside class="map-layers-shared" role="note" data-text-key="map-shared-notes">'
+        "<p><strong>Platí pro všechny vrstvy</strong></p><ul>"
+        + "".join(f"<li>{html.escape(note)}</li>" for note in MAP_SHARED_NOTES)
+        + "</ul></aside>"
+    )
+
+
 def _map_layer_descriptions_html(map_data):
     layers = map_data.get("layers") or []
     if not layers:
@@ -9653,33 +10032,39 @@ def _map_layer_descriptions_html(map_data):
         title = html.escape(str(layer.get("title") or layer.get("id")))
         layer_id = html.escape(str(layer.get("id") or ""))
         legend = _map_layer_legend_entries_html(layer, f"desc-swatch-{index}")
-        description = html.escape(str(layer.get("description") or "—"))
-        coverage = html.escape(str(layer.get("coverage_note") or "—"))
-        validity = html.escape(
-            str(layer.get("validity_note") or layer.get("validity_short") or "—")
+        description, legal = _map_card_text(layer.get("description"))
+        coverage, coverage_legal = _map_card_text(layer.get("coverage_note"))
+        validity, _validity_legal = _map_card_text(
+            layer.get("validity_note") or layer.get("validity_short")
         )
+        legal = legal or coverage_legal
         status = html.escape(str(_map_layer_status_text(layer) or "—"))
+        rows = [("Význam", description), ("Pokrytí a omezení", coverage)]
+        if legal:
+            rows.append(("Právní stav", legal))
+        rows.append(("Datum a platnost", validity))
         cards.append(
             f'<article class="map-layer-card" id="map-layer-{layer_id}">'
             f"<h3>{title}</h3>"
             f'<p class="map-layer-meta">{layer.get("feature_count", 0)} prvků · '
             f"{html.escape(_domain_label(str(layer.get('domain') or '')))}</p>"
             f'<div class="map-layer-card-legend">{legend}</div>'
-            f"<dl><dt>Význam</dt><dd>{description}</dd>"
-            f"<dt>Pokrytí a omezení</dt><dd>{coverage}</dd>"
-            f"<dt>Datum a platnost</dt><dd>{validity}</dd>"
-            f"<dt>Stav ověření</dt><dd>{status}</dd></dl></article>"
+            "<dl>"
+            + "".join(
+                f"<dt>{html.escape(label)}</dt><dd>{html.escape(value or '—')}</dd>"
+                for label, value in rows
+            )
+            + f"<dt>Stav ověření</dt><dd>{status}</dd></dl></article>"
         )
     return _section(
         "Co která vrstva znamená",
-        '<div class="map-layer-cards">'
+        _map_shared_notes_html()
+        + '<div class="map-layer-cards">'
         + "".join(cards)
         + "</div>"
-        + _caveat_box(
+        + _method_note(
             "Legenda u každé vrstvy odpovídá jejímu skutečnému zobrazení v interaktivní mapě; "
-            "vzory výplní a typy obrysů rozlišují vrstvy i bez spoléhání na barvu. "
-            "Datum sestavení webu ani datum územního plánu nejsou datem platnosti vrstvy omezení. "
-            + OVERLAP_ASSESSMENT_NOTE
+            "vzory výplní a typy obrysů rozlišují vrstvy i bez spoléhání na barvu."
         ),
         anchor="popis-mapovych-vrstev",
     )
@@ -9700,16 +10085,20 @@ def _map_catalog_cards_html(entries):
         )
         title = html.escape(str(entry.get("title") or entry.get("key") or "—"))
         status = html.escape(str(entry.get("status_label") or entry.get("status") or "—"))
-        coverage = html.escape(str(entry.get("coverage_note") or "—"))
-        validity = html.escape(str(entry.get("validity_note") or "—"))
+        coverage, legal = _map_card_text(entry.get("coverage_note"))
+        validity, _validity_legal = _map_card_text(entry.get("validity_note"))
+        legal_html = (
+            f"<p><strong>Právní stav:</strong> {html.escape(legal)}</p>" if legal else ""
+        )
         cards.append(
             '<article class="map-catalog-card">'
             f'<p class="map-catalog-meta">{html.escape(category_label)} · '
             f"{html.escape(offered)}</p>"
             f"<h3>{title}</h3>"
             f"<p><strong>Stav ověřeného pokrytí:</strong> {status}</p>"
-            f"<p><strong>Pokrytí a omezení:</strong> {coverage}</p>"
-            f"<p><strong>Datum a platnost:</strong> {validity}</p></article>"
+            f"<p><strong>Pokrytí a omezení:</strong> {html.escape(coverage or '—')}</p>"
+            + legal_html
+            + f"<p><strong>Datum a platnost:</strong> {html.escape(validity or '—')}</p></article>"
         )
     return '<div class="map-catalog-grid">' + "".join(cards) + "</div>"
 
@@ -9751,10 +10140,11 @@ def _constraint_catalog_html(map_data):
         if entry.get("category") == "other"
     ]
     parts = [
-        _caveat_box(
-            catalog.get("note")
-            or "Nabídka vrstev odpovídá ověřeným datům této edice. Chybějící nebo neúplné pokrytí není ověřenou nepřítomností jevu."
+        _method_note(
+            _map_card_text(catalog.get("note"))[0]
+            or "Nabídka vrstev odpovídá ověřeným datům této edice."
         ),
+        _map_shared_notes_html(),
     ]
     if primary:
         parts.append(_map_catalog_cards_html(primary))
@@ -9816,7 +10206,7 @@ def build_maps_page(context: PublicationContext):
     ]
     if not map_data.get("available"):
         body.append(
-            _caveat_box(
+            _unavailable_note(
                 "Žádná ověřená geoprostorová vrstva není pro tuto publikaci k dispozici; "
                 "mapy se nevytvářejí z neověřených ani dopočtených geometrií."
             )
@@ -9918,7 +10308,7 @@ def build_maps_page(context: PublicationContext):
     source_details = (
         '<section id="zdroje-mapovych-vrstev"><h2>Zdroje, licence a referenční data mapových vrstev</h2>'
         + source_table
-        + _caveat_box(
+        + _method_note(
             "Mapa je pouze prezentační. Autoritativní analytická geometrie zůstává "
             "v ověřených upstream bězích v EPSG:5514; webové vrstvy jsou EPSG:4326/CRS84. "
             "Geometrie v mapě je deterministicky zjednodušená pouze pro zobrazení "
@@ -9941,7 +10331,7 @@ def build_maps_page(context: PublicationContext):
         )
         + '<p><a href="assets/data/geoMap.json">Stáhnout data mapových vrstev (JSON, '
         "prezentační výřezy se zjednodušenou geometrií)</a></p>"
-        + _caveat_box(
+        + _method_note(
             "Sídelní hustota je v ověřených výstupech agregovaná tabulková metrika bez "
             "geometrických buněk v exportovaných mapových vrstvách; proto se v mapě "
             "nezobrazuje jako plošná vrstva a je popsána v sekci Území a parcely."
@@ -10079,13 +10469,13 @@ def _method_scenario_catalogues(context):
             f"Referenční scénář: <strong>{html.escape(catalogue.get('reference_label') or '—')}</strong>.</p>"
         )
         if catalogue.get("entries"):
-            block += _caveat_box(
+            block += _method_note(
                 html.escape(catalogue["common_cs"]),
                 title="Společná nastavení demografických scénářů",
             )
             block += _scenario_cards(catalogue["entries"])
         else:
-            block += _caveat_box(
+            block += _unavailable_note(
                 "Podrobné definice demografických scénářů nejsou v ověřených vstupech k dispozici."
             )
         parts.append(f'<section class="method-subsection" id="scenare-demografie">{block}</section>')
@@ -10103,7 +10493,7 @@ def _method_scenario_catalogues(context):
                 hc["selected_rows"],
             )
         else:
-            block += _caveat_box(
+            block += _unavailable_note(
                 "Číselné hodnoty společných předpokladů bydlení nejsou v ověřeném souboru parametrů k dispozici."
             )
         if hc.get("profiles_table"):
@@ -10152,7 +10542,7 @@ def _method_scenario_catalogues(context):
                 f"<li>{html.escape(item)}</li>" for item in fc["assumptions"]
             ) + "</ul>"
         else:
-            block += _caveat_box(
+            block += _unavailable_note(
                 "Podrobný seznam předpokladů fiskálního modelu není v ověřeném souboru "
                 "parametrů k dispozici."
             )
@@ -10200,7 +10590,7 @@ def _method_scenario_catalogues(context):
                 ],
             )
         else:
-            block += _caveat_box(
+            block += _unavailable_note(
                 "Číselné předpoklady kapacitních scénářů nejsou v ověřeném souboru k dispozici."
             )
         if cc.get("density_context"):
@@ -11905,7 +12295,7 @@ def _housing_stock_loss_rate(context, stock_name):
 
 def _outlook_peer_migration_html(context, data):
     if not data or not data.get("available"):
-        return _caveat_box(
+        return _unavailable_note(
             "Srovnání stěhování mezi obcemi není v tomto ověřeném běhu "
             "dostupné; chybějící hodnoty nedosazujeme."
         )
@@ -12679,7 +13069,7 @@ def build_index_page(context: PublicationContext):
             ],
         )
         + _scope_box(context, "demography")
-        + _caveat_box(
+        + _method_note(
             f"Jednotný efektivní horizont: {'— (bez projekce)' if context.effective_horizon is None else context.effective_horizon}. "
             "Historické roky, cenové báze, census versus roční stav a metodické zlomy "
             "zůstávají oddělené a jsou popsány u příslušných domén."
@@ -12758,7 +13148,8 @@ def build_index_page(context: PublicationContext):
                     "Finance",
                     "finance",
                     f"V posledním skutečném roce {h['finance'].get('latest_actual_year')} "
-                    f"byly celkové příjmy {rev['display']} Kč a výdaje {exp['display']} Kč.",
+                    f"byly celkové příjmy {_money_cs(rev['value'])} a výdaje "
+                    f"{_money_cs(exp['value'])}.",
                 )
             )
     if "rud" in context.domains:
@@ -12813,8 +13204,8 @@ def build_index_page(context: PublicationContext):
                     "fiscal",
                     f"Kdyby se počet obyvatel měnil podle různých scénářů, rozdíl ve sdílených "
                     f"daňových příjmech do roku {context.effective_horizon} by se mohl pohybovat zhruba "
-                    f"od {cz_number(_number(low.get('cumulative_demographic_effect_czk')), 0)} Kč "
-                    f"do {cz_number(_number(high.get('cumulative_demographic_effect_czk')), 0)} Kč. "
+                    f"od {_money_cs(low.get('cumulative_demographic_effect_czk'))} "
+                    f"do {_money_cs(high.get('cumulative_demographic_effect_czk'))}. "
                     "Není to celý rozpočet obce ani čistý přínos.",
                 )
             )
@@ -12939,7 +13330,8 @@ def build_index_page(context: PublicationContext):
                 (
                     "Území",
                     "spatial",
-                    f"Obec má rozlohu {area['display']} m² a v evidenci je {parcels['display']} parcel. "
+                    f"Obec má rozlohu {_area_cs(area['value'])} a v evidenci je "
+                    f"{parcels['display']} parcel. "
                     "Katastrální kategorie neříkají, jak se půda skutečně využívá.",
                 )
             )
@@ -15021,6 +15413,7 @@ def _build_page_html(context, slug, title, body, scripts=()):
     else:
         prepared = _page_contents(body, compact=slug == "index")
         prepared = _with_plain_intro(prepared, slug)
+    prepared = _reader_cleanup(context, prepared)
     return page(
         nav,
         slug,
@@ -15125,6 +15518,22 @@ def _write_exports(context, out: Path):
     _write_csv_file(out / "finding-register.csv", finding_fields, _finding_register_rows(context))
 
 
+def _reader_text_problems(context, out: Path) -> list[str]:
+    problems = []
+    for slug, _label in context.page_specs:
+        path = out / f"{slug}.html"
+        if not path.is_file():
+            continue
+        problems.extend(
+            page_readability_problems(
+                path.name,
+                path.read_text(encoding="utf-8"),
+                method_page=slug == METHOD_PAGE,
+            )
+        )
+    return problems
+
+
 def _publication_checks(context, out: Path, forbidden_paths, map_data):
     checks = []
 
@@ -15158,6 +15567,13 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
         "numerical_claims_consistent",
         _claim_problems(context, out),
         f"{len(context.claims())} claims checked against validated findings and registers",
+    )
+    add(
+        "reader_text_editorial",
+        _reader_text_problems(context, out),
+        "reader pages show no internal identifiers or working terms, no repeated general "
+        "statements, at most one caveat box per section and rounded numbers in prose "
+        "(exact values remain in tables, tooltips, CSV and registers)",
     )
     add(
         "age_composition_provenance",

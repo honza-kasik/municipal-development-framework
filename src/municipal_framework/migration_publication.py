@@ -930,7 +930,8 @@ def migration_table(flows, coverage_rows, direction, other_direction, code, town
     )
     claims.append(coverage_claim)
     extra = (
-        "<p>Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. "
+        '<p data-text-key="migration-flow-subtotal-note">'
+        "Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. "
         "Chybějící roky zůstávají neznámé a nejsou považovány za nulu; pokrytí každé obce "
         "je uvedeno přímo v tabulce. Pomlčka v opačném směru znamená, že zdroj pro daný "
         "směr nebo rok řádek neuvedl.</p>"

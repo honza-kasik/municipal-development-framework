@@ -386,6 +386,17 @@ rescaling while static capacity stays usable. Rendered browser acceptance at 390
 1280/1440 px, keyboard, disabled JavaScript and offline is required before
 delivery.
 
+Reader pages keep the evidence layer quiet: each block of values has one source line
+(data providers and a link to the method page) with evidence IDs in `data-evidence`,
+key figures and prose use rounded values (“512 mil. Kč”, areas in hectares) while
+tables, tooltips, CSV and registers stay exact, and prominent caveat boxes are reserved
+for limitations that change how a section is read; method facts and unavailable results
+use quieter notes. The publication check `reader_text_editorial` fails the build when
+reader text shows internal identifiers or working terms (for example `rud-145-2026`,
+baseline, proxy), repeats a general sentence on a page, exceeds one caveat box per section
+(four per page) or shows unrounded numbers in prose. The methodology page remains the
+technical layer and is checked only for the caveat budget.
+
 An optional separate AI interpretation can be attached with the actual tool name:
 
 ```sh

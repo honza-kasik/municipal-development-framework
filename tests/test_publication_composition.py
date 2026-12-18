@@ -522,7 +522,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         "Věková struktura:",
         "Výsledek na efektivním horizontu:",
         "Společná nastavení demografických scénářů",
-        "Stabilní identifikátor scénáře v datech",
+        "Identifikátor scénáře v datech",
         "zdroje-metodika-a-omezeni.html#scenare-demografie",
     ):
         assert phrase in demography
@@ -580,7 +580,13 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert anchor in method
     # P4: collapsed verification details, honest non-script tables and substantial claim coverage.
     assert cross.count('<details class="verification-details">') >= 2
-    assert '<details class="verification-details">' in demography
+    # #38: evidence stays machine-readable in data-evidence, readers get one quiet
+    # source line per block and no visible evidence identifiers or badges.
+    assert '<p class="source-line" data-evidence="' in demography
+    assert "Ověřené identifikátory podkladů" not in demography
+    assert "<!--source-providers-->" not in demography
+    for page_html in pages.values():
+        assert page_html.count('<p class="table-hint">') <= 1
     for table_caption in (
         "Historické roční údaje obce",
         "Roční průběh demografických scénářů",

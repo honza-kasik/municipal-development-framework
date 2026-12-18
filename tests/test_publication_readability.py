@@ -1,0 +1,244 @@
+"""Editorial rules for reader-facing publication pages (issue #38)."""
+
+# ruff: noqa: E501
+
+from types import SimpleNamespace
+
+from municipal_framework import publication_composition as pc
+from municipal_framework.fiscal_sensitivity import assumption_label, regime_label_cs
+from municipal_framework.publication_readability import (
+    caveat_budget_problems,
+    internal_identifier_problems,
+    page_readability_problems,
+    prose_number_problems,
+    repeated_sentence_problems,
+)
+from municipal_framework.publication_render import cz_compact
+
+NBSP = "\u00a0"
+
+
+def page(main):
+    return f"<html><body><nav>Menu</nav><main>{main}</main></body></html>"
+
+
+CLEAN = page(
+    "<h1>Finance</h1>"
+    '<section class="finding"><h2>Příjmy</h2>'
+    "<p>V roce 2025 obec přijala 484 mil. Kč a vydala 512 mil. Kč.</p>"
+    '<aside class="caveat"><p><strong>Důležité omezení</strong> Částky jsou nominální.</p></aside>'
+    "<table><tr><td>484 218 173</td></tr><tr><td>484 218 173</td></tr></table>"
+    '<p class="source-line" data-evidence="finance:FIN-REVENUE-2025">Zdroj: MONITOR</p>'
+    '<details class="verification-details"><summary>Technické</summary>'
+    "<p>finance:FIN-REVENUE-2025 rud-145-2026 baseline</p></details>"
+    "</section>"
+)
+
+
+def test_clean_page_passes_all_checks():
+    assert page_readability_problems("finance.html", CLEAN) == []
+
+
+def test_internal_identifiers_and_terms_fail_outside_technical_details():
+    html_text = page(
+        "<p>Hodnota finance:FIN-REVENUE-2025 platí.</p>"
+        "<p>Režim rud-301-2025 držený konstantně.</p>"
+        "<p>Školní počet držen na výchozí hodnotě (baseline) jako proxy.</p>"
+        "<p>FISCAL-DEMOGRAPHIC-CUMULATIVE-recent</p>"
+    )
+    problems = " ".join(internal_identifier_problems("x.html", html_text))
+    for fragment in ("finance:FIN-REVENUE-2025", "rud-301-2025", "baseline", "proxy", "FISCAL-"):
+        assert fragment in problems
+
+
+def test_identifiers_in_code_and_technical_details_are_allowed():
+    html_text = page(
+        '<details class="technical-details"><summary>Technické údaje</summary>'
+        "<p>Identifikátor: <code>recent</code> rud-145-2026</p></details>"
+        "<p>Kód <code>FIN-REVENUE-2025</code>.</p>"
+    )
+    assert internal_identifier_problems("x.html", html_text) == []
+
+
+def test_repeated_sentence_fails_but_tables_cards_headings_and_sources_do_not():
+    sentence = "Pomlčka znamená nedostupnou hodnotu, nikoli nulu, v celé tabulce."
+    assert repeated_sentence_problems("x.html", page(f"<p>{sentence}</p><p>{sentence}</p>"))
+    exempt = page(
+        '<nav id="obsah-stranky"><ol><li>Jak se může změnit věkové složení obyvatel?</li></ol></nav>'
+        "<h2>Jak se může změnit věkové složení obyvatel?</h2>"
+        f"<table><tr><td>{sentence}</td></tr><tr><td>{sentence}</td></tr></table>"
+        f"<article><p>{sentence}</p></article><article><p>{sentence}</p></article>"
+        '<p class="source-line" data-evidence="a">Zdroj: ČSÚ · jak jsme počítali a ověřovali.</p>'
+        '<p class="source-line" data-evidence="b">Zdroj: ČSÚ · jak jsme počítali a ověřovali.</p>'
+    )
+    assert repeated_sentence_problems("x.html", exempt) == []
+
+
+def test_abbreviations_do_not_split_sentences():
+    text = page(
+        "<p>Varianta A by znamenala rozdíl −225 mil. Kč proti základnímu scénáři s nulovým růstem.</p>"
+        "<p>Varianta B by znamenala rozdíl +246 mil. Kč proti základnímu scénáři s nulovým růstem.</p>"
+    )
+    assert repeated_sentence_problems("x.html", text) == []
+
+
+def test_caveat_budget_per_section_and_page():
+    two = '<aside class="caveat"><p>A</p></aside><aside class="caveat"><p>B</p></aside>'
+    assert caveat_budget_problems("x.html", page(f'<section class="finding"><h2>S</h2>{two}</section>'))
+    many = "".join(
+        f'<section class="finding"><h2>S{i}</h2><aside class="caveat"><p>A</p></aside></section>'
+        for i in range(5)
+    )
+    assert caveat_budget_problems("x.html", page(many))
+    notes = (
+        '<section class="finding"><h2>S</h2><aside class="caveat"><p>A</p></aside>'
+        '<p class="method-note">Cenový index…</p>'
+        '<p class="unavailable-note"><strong>Nedostupné:</strong> Řada chybí.</p></section>'
+    )
+    assert caveat_budget_problems("x.html", page(notes)) == []
+
+
+def test_unrounded_numbers_fail_in_prose_but_not_in_tables_or_figures():
+    assert prose_number_problems("x.html", page("<p>Příjmy byly 484 218 173 Kč.</p>"))
+    assert prose_number_problems("x.html", page("<li>Výdaje 512\u00a0275\u00a0995 Kč</li>"))
+    allowed = page(
+        "<p>Obec má 9 448 obyvatel a rozlohu 4 640 ha; příjmy 484 mil. Kč.</p>"
+        "<table><tr><td>484 218 173</td></tr></table>"
+        "<figure><p>−224 685 153 Kč</p></figure>"
+    )
+    assert prose_number_problems("x.html", allowed) == []
+
+
+def test_method_page_only_checks_caveat_budget():
+    html_text = page("<p>finance:FIN-REVENUE-2025 484 218 173 Kč</p>")
+    assert page_readability_problems("m.html", html_text, method_page=True) == []
+
+
+def test_cz_compact_boundaries():
+    assert cz_compact(None) == "—"
+    assert cz_compact(0, money=True) == "0"
+    assert cz_compact(999, money=True) == "999"
+    assert cz_compact(12_345, money=True) == f"12,3{NBSP}tis."
+    assert cz_compact(999_999, money=True) == f"1{NBSP}mil."
+    assert cz_compact(1_000_000, money=True) == f"1{NBSP}mil."
+    assert cz_compact(512_275_994.77, money=True) == f"512{NBSP}mil."
+    assert cz_compact(1_500_000_000, money=True) == f"1,5{NBSP}mld."
+    assert cz_compact(-224_685_153, money=True, signed=True) == f"−225{NBSP}mil."
+    assert cz_compact(246_290_867, money=True, signed=True) == f"+246{NBSP}mil."
+    # Counts stay exact below a million.
+    assert cz_compact(9_448) == f"9{NBSP}448"
+
+
+def test_area_and_price_index_reader_labels():
+    assert pc._area_cs(46_397_364) == f"4{NBSP}640{NBSP}ha"
+    assert pc._area_cs(950) == f"950{NBSP}m²"
+    assert pc._area_cs(None) == "—"
+    label = pc._price_index_cs("ČSÚ CEN0101H annual average consumer price inflation (6134J06)")
+    assert "index spotřebitelských cen" in label and "annual" not in label
+
+
+def test_regime_labels_replace_codes():
+    assert regime_label_cs("rud-145-2026") == "pravidla RUD podle vyhlášky č. 145/2026 Sb."
+    label = assumption_label("hold_rud-301-2025_coefficients_and_rates_constant", "legislation")
+    assert "vyhlášky č. 301/2025 Sb." in label and "rud-301" not in label
+    assert "baseline" not in assumption_label("constant_baseline_school_count", "school_criterion")
+
+
+def test_reader_terms_replace_upstream_working_terms():
+    text = pc._reader_terms(
+        "Zaměstnanost je držena na baseline počtu zaměstnanců; školní kritérium je "
+        "škálováno proxy podílem populace; jde o proxy za počet žáků."
+    )
+    assert "baseline" not in text and "proxy" not in text
+    assert "na výchozím počtu" in text
+
+
+def test_reader_cleanup_dedupes_keyed_blocks_hints_and_identical_paragraphs():
+    long_text = "Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí."
+    body = (
+        pc._caveat_box("Obecná výhrada.", key="general")
+        + pc._caveat_box("Obecná výhrada.", key="general")
+        + '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap">x</div>'
+        + '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap wide-wrap">y</div>'
+        + '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap wide-wrap">z</div>'
+        + f"<p>{long_text}</p><p>{long_text}</p>"
+        + f"<article><p>{long_text}</p></article>"
+    )
+    context = SimpleNamespace(all_findings={}, _public_source_entries_cache={})
+    cleaned = pc._reader_cleanup(context, body)
+    assert cleaned.count('data-text-key="general"') == 1
+    assert cleaned.count('<p class="table-hint">') == 1
+    # The kept hint is the one before the first wide (actually scrollable) table.
+    assert '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap wide-wrap">y' in cleaned
+    # One prose copy plus the self-contained card copy remain.
+    assert cleaned.count(long_text) == 2
+
+
+def test_evidence_note_is_one_quiet_source_line_with_machine_readable_ids():
+    note = pc._evidence_note(["finance:FIN-REVENUE-2025", "finance:FIN-EXPENDITURE-2025"])
+    assert note.startswith('<p class="source-line" data-evidence="')
+    assert "finance:FIN-EXPENDITURE-2025 finance:FIN-REVENUE-2025" in note
+    assert "Ověření zdrojů" not in note
+    context = SimpleNamespace(
+        all_findings={
+            "finance:FIN-REVENUE-2025": {"resolved_source_ids": ["monitor_finm_2025"]},
+            "finance:FIN-EXPENDITURE-2025": {"source_ids": ["csu_population"]},
+        },
+        _public_source_entries_cache={
+            "monitor_finm_2025": {
+                "provider": "Ministry of Finance of the Czech Republic - MONITOR Státní pokladny"
+            },
+            "csu_population": {"provider": "Czech Statistical Office"},
+        },
+    )
+    filled = pc._fill_source_lines(context, note)
+    assert "Zdroj: ČSÚ, MONITOR Státní pokladny (MF ČR) · " in filled
+    assert pc.SOURCE_LINE_PLACEHOLDER not in filled
+    unknown = pc._fill_source_lines(
+        SimpleNamespace(all_findings={}, _public_source_entries_cache={}), note
+    )
+    assert "Zdroj: ověřené výstupy frameworku · " in unknown
+
+
+def test_scenario_cards_state_shared_values_once_with_exceptions():
+    def entry(identifier, label, fertility):
+        return {
+            "id": identifier,
+            "label": label,
+            "family": "demografický scénář",
+            "purpose_cs": "Účel.",
+            "reference_cs": "Srovnává se s referenčním scénářem.",
+            "opening_cs": "Výchozí stav 2025.",
+            "opening_reference_cs": "",
+            "migration_cs": "Migrace.",
+            "migration_origins_cs": "",
+            "fertility_cs": fertility,
+            "mortality_cs": "Úmrtnost 2021–2025.",
+            "age_structure_cs": "Rekonstrukce.",
+            "result_cs": f"Výsledek {label}.",
+        }
+
+    cards = pc._scenario_cards(
+        [
+            entry("a", "A", "Plodnost 2021–2025."),
+            entry("b", "B", "Plodnost 2021–2025."),
+            entry("c", "C", "Kratší kalibrace plodnosti."),
+        ]
+    )
+    assert cards.count("Úmrtnost 2021–2025.") == 1
+    assert cards.count("Plodnost 2021–2025.") == 1
+    assert "Neplatí pro: „C“ (uvedeno u scénáře)." in cards
+    assert cards.count("Kratší kalibrace plodnosti.") == 1
+    assert "Výsledek A." in cards and "Výsledek C." in cards
+
+
+def test_map_card_text_moves_general_statements_out_and_keeps_legal_status():
+    text, legal = pc._map_card_text(
+        "Ověřená vrstva omezení převzatá z ověřeného běhu. Význam pokrytí: úplný registr. "
+        "Chybějící nebo částečná vrstva není ověřenou nepřítomností omezení. "
+        "Vizuální překryv v mapě je orientační a není rozhodnutím o stavebním povolení; "
+        "právní závěry a způsobilost k výstavbě vycházejí z ověřených podkladů. "
+        "Právní stav podle ověřených dat: právně závazné."
+    )
+    assert text == "Význam pokrytí: úplný registr."
+    assert legal == "právně závazné"
