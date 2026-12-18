@@ -12,6 +12,7 @@ from municipal_framework.publication_readability import (
     page_readability_problems,
     prose_number_problems,
     repeated_sentence_problems,
+    table_problems,
 )
 from municipal_framework.publication_render import cz_compact
 
@@ -242,3 +243,118 @@ def test_map_card_text_moves_general_statements_out_and_keeps_legal_status():
     )
     assert text == "Význam pokrytí: úplný registr."
     assert legal == "právně závazné"
+
+
+# --- step 2: template, navigation and tables -------------------------------------------
+
+
+def _context(slugs):
+    labels = {slug: slug for slug in slugs}
+    return SimpleNamespace(page_specs=[(slug, labels[slug]) for slug in slugs])
+
+
+ALL_PAGES = [
+    "index", "obyvatelstvo", "finance", "rud", "fiskalni-scenare", "bydleni",
+    "potreba-bydleni", "uzemi", "uzemni-plany", "kapacita", "souvislosti", "mapy",
+    "zdroje-metodika-a-omezeni",
+]
+
+
+def test_topic_navigation_has_six_reader_topics_and_a_subnav_for_the_current_topic():
+    nav = pc._topic_navigation_html(_context(ALL_PAGES), "rud")
+    primary = nav.split('<nav class="subnav"')[0]
+    assert primary.count("<li>") == 6
+    assert '<a href="finance.html" aria-current="true">Peníze obce</a>' in primary
+    assert 'aria-label="Stránky v tématu Peníze obce"' in nav
+    assert '<a href="rud.html" aria-current="page">Podíl na sdílených daních</a>' in nav
+    # Every published page stays reachable from the navigation of its own topic.
+    for slug in ALL_PAGES:
+        assert f'href="{slug}.html"' in pc._topic_navigation_html(_context(ALL_PAGES), slug)
+
+
+def test_topic_navigation_skips_missing_pages_and_single_page_topics_have_no_subnav():
+    slugs = ["index", "obyvatelstvo", "zdroje-metodika-a-omezeni"]
+    nav = pc._topic_navigation_html(_context(slugs), "obyvatelstvo")
+    assert nav.count("<li>") == 3
+    assert "subnav" not in nav
+    assert "Peníze obce" not in nav
+
+
+def test_page_heading_is_a_reader_question_with_topic_eyebrow():
+    body = pc._page_heading(_context(ALL_PAGES), "finance", "<h1>Finance</h1><p>x</p>")
+    assert '<p class="page-eyebrow">Peníze obce · Hospodaření obce</p>' in body
+    assert "<h1>Jak obec hospodaří?</h1>" in body
+
+
+def test_single_intro_merges_lead_plain_answer_and_scope():
+    body = (
+        '<h1>Finance</h1><p class="lead">Technický popis domény.</p>'
+        '<p class="scope-note">Období: 2011–2025.</p><div class="kpi-grid"></div>'
+    )
+    merged = pc._with_plain_intro(body, "finance")
+    assert merged.count('class="page-intro plain-intro"') == 1
+    assert "Technický popis domény" not in merged
+    assert "Srozumitelně" not in merged
+    # The opening question became the H1 and is not repeated in the intro.
+    assert "Kolik peněz obec přijala" not in merged
+    intro = merged.split('<div class="page-intro plain-intro">')[1].split("</div>")[0]
+    assert '<p class="scope-note">Období: 2011–2025.</p>' in intro
+
+
+def test_contents_list_only_for_pages_with_more_than_three_sections():
+    def sections(count):
+        return "<h1>T</h1>" + "".join(
+            f'<section class="finding"><h2>S{i}</h2></section>' for i in range(count)
+        )
+
+    assert "obsah-stranky" not in pc._page_contents(sections(3))
+    assert 'id="kapitola-s0"' in pc._page_contents(sections(3))
+    assert "obsah-stranky" in pc._page_contents(sections(4))
+
+
+def test_reader_table_normalizes_years_units_and_constant_columns_without_losing_values():
+    table = pc.table_html(
+        "Scénáře",
+        [("Scénář", "text"), ("Horizont", "num"), ("Hodnota", "num"), ("Jednotka", "text"),
+         ("Přesné", "num"), ("Stav", "text")],
+        [
+            ["A", f"2{NBSP}040", "1 000", "CZK", "—", "podmíněný odhad"],
+            ["B", f"2{NBSP}040", "2 000", "CZK", "—", "podmíněný odhad"],
+        ],
+    )
+    assert ">2040<" in table and f"2{NBSP}040" not in table
+    assert ">Kč<" in table and "CZK" not in table
+    # A data column of dashes stays: it states that the values are unavailable.
+    assert "Přesné" in table
+    assert ">Stav<" not in table and "(stav všech hodnot: podmíněný odhad)" in table
+    assert "1 000" in table and "2 000" in table
+    quiet = pc.table_html("T", [("A", "text"), ("Stav", "text")], [["x", "ověřeno"], ["y", "ověřeno"]])
+    assert "Stav" not in quiet and "ověřeno" not in quiet
+    single = pc.table_html("T", [("A", "text"), ("Výnos", "num")], [["x", "—"]])
+    assert "Výnos" in single
+
+
+def test_half_open_ranges_are_written_in_words():
+    assert pc._range_cs("85", "—") == "alespoň 85"
+    assert pc._range_cs("—", "90") == "nejvýše 90"
+    assert pc._range_cs("85", "90") == "85–90"
+    assert pc._range_cs("—", "—") == "—"
+
+
+def test_table_check_fails_on_seeded_violations():
+    def table(heads, rows):
+        head = "".join(f'<th scope="col">{h}</th>' for h in heads)
+        body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>" for row in rows)
+        return page(f"<table><caption>T</caption><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+
+    assert table_problems("x.html", table(["A", "Stav"], [["1", "—"], ["2", "—"]]))
+    assert table_problems("x.html", table(["Rok", "B"], [[f"2{NBSP}040", "1"]]))
+    assert table_problems("x.html", table(["A", "Meze"], [["1", "85–—"]]))
+    assert table_problems("x.html", table(["A", "B"], [["1", "—"]])) == []
+    assert table_problems("x.html", table(["A", "Senioři 65+"], [["1", "—"], ["2", "—"]])) == []
+    assert table_problems("x.html", table(["Rok", "Meze"], [["2040", "alespoň 85"]])) == []
+
+
+def test_budget_bar_annotations_are_rounded_in_money_charts():
+    svg = pc._svg_bars("T", "Kč", [("Příjmy", 396_544_109, None, None, "validated", "")])
+    assert f"397{NBSP}mil." in svg and "396 544 109" not in svg

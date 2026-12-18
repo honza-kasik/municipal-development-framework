@@ -214,6 +214,25 @@ without changing analytical outputs. The `reader_text_editorial` publication che
 repeated prose sentences, caveat overruns and unrounded numbers in prose; the
 methodology page is exempt except for the caveat budget.
 
+Pages share one template. Primary navigation has six reader topics (Přehled, Lidé,
+Bydlení, Peníze obce, Území, O datech) linking to the first published page of each topic;
+a topic with several pages adds a sub-navigation (`nav.subnav`) on its pages. Page URLs
+and anchors are unchanged and every published page is reachable from its topic. The
+cross-domain page is a secondary view under Přehled. Each topic page has a topic eyebrow,
+an H1 phrased as the reader's question, and one short intro with the plain answer, the
+data period and exceptions in scope, and the glossary link (the domain lead, the
+"Srozumitelně" box and the separate scope note are merged into it). "Na této stránce"
+appears only for pages with more than three sections; the main result comes before
+sensitivities and assumptions. Composition tables print years without digit grouping,
+translate unit codes, omit status/unit columns that are empty in every row, state a
+status shared by all rows once in the caption (validated statuses are not stated) and
+write half-open bounds in words ("alespoň 85"); data columns keep their dashes because a
+dash states that a value is unavailable. Charts put only commensurable quantities on one
+axis (for example gross revenue and expenditure flows, with balances in words and in the
+exact table) and money annotations are rounded. `reader_text_editorial` also fails on
+all-empty status/unit columns, digit-grouped years and half-open ranges shown as
+"85–—".
+
 ## Ordinary-reader homepage and derived indicators
 
 The overview should answer ordinary residents' questions immediately after the hero:

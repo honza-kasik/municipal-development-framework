@@ -188,13 +188,60 @@ def prose_number_problems(page_name, page_html):
     return problems
 
 
+YEAR_HEADERS = {"Rok", "Horizont", "První rok", "Poslední rok", "Výchozí rok", "Cílový rok"}
+EMPTY_TABLE_CELLS = {"", "—"}
+
+
+def _plain(fragment):
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
+
+
+def table_problems(page_name, page_html):
+    """Tables carry no all-empty status/unit columns, no digit-grouped years and no half-open
+    ranges rendered as "85–—" (issue #38)."""
+    problems = []
+    for table in re.findall(r"<table\b.*?</table>", page_html, flags=re.DOTALL):
+        found = re.search(r"<caption>(.*?)</caption>", table, flags=re.DOTALL)
+        caption = _plain(found.group(1))[:60] if found else ""
+        heads = [
+            _plain(cell)
+            for cell in re.findall(r'<th scope="col"[^>]*>(.*?)</th>', table, flags=re.DOTALL)
+        ]
+        body = re.search(r"<tbody>(.*?)</tbody>", table, flags=re.DOTALL)
+        rows = [
+            [_plain(cell) for cell in re.findall(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", row, re.DOTALL)]
+            for row in re.findall(r"<tr>(.*?)</tr>", body.group(1) if body else "", re.DOTALL)
+        ]
+        rows = [row for row in rows if len(row) == len(heads)]
+        for index, head in enumerate(heads):
+            values = [row[index] for row in rows]
+            descriptive = head.startswith("Stav") or head in {"Jednotka", "Poznámka"}
+            if (
+                index
+                and descriptive
+                and len(values) > 1
+                and all(value in EMPTY_TABLE_CELLS for value in values)
+            ):
+                problems.append(f"{page_name}: empty column '{head}' in table '{caption}'")
+            if head in YEAR_HEADERS and any(
+                re.fullmatch(r"\d[\s\u00a0]\d{3}", value) for value in values
+            ):
+                problems.append(f"{page_name}: grouped year in column '{head}' of '{caption}'")
+        if any(re.search(r"–\s*—|—\s*–", cell) for row in rows for cell in row):
+            problems.append(f"{page_name}: half-open range shown with a dash in '{caption}'")
+    return problems
+
+
 def page_readability_problems(page_name, page_html, *, method_page=False):
     """All editorial problems for one page. The methodology page is the technical
     layer and may show identifiers, exact values and repeated catalogue wording."""
     if method_page:
-        return caveat_budget_problems(page_name, page_html)
+        return caveat_budget_problems(page_name, page_html) + table_problems(
+            page_name, page_html
+        )
     return (
-        internal_identifier_problems(page_name, page_html)
+        table_problems(page_name, page_html)
+        + internal_identifier_problems(page_name, page_html)
         + repeated_sentence_problems(page_name, page_html)
         + caveat_budget_problems(page_name, page_html)
         + prose_number_problems(page_name, page_html)

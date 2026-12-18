@@ -63,7 +63,8 @@ from municipal_framework.migration_publication import (
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets
 from municipal_framework.publication_demography import safe_inline
-from municipal_framework.publication_edition import explorer_html, page, table_html
+from municipal_framework.publication_edition import explorer_html, page
+from municipal_framework.publication_edition import table_html as _edition_table_html
 from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_edition_interactive import write as write_data
 from municipal_framework.publication_readability import page_readability_problems
@@ -2047,6 +2048,70 @@ def _svg_wrap_text(text, max_chars):
     return lines or [""]
 
 
+AGE_CONCEPT_CS = {
+    "Census usual residence, 2021-03-26; annual opening remains separate": (
+        "obvyklý pobyt k 26. 3. 2021; výchozí roční stav obyvatel je veden zvlášť"
+    ),
+}
+YEAR_COLUMNS = {"Rok", "Horizont", "První rok", "Poslední rok", "Výchozí rok", "Cílový rok"}
+QUIET_TABLE_STATUSES = {"ověřeno", "pozorováno", "vypočteno"}
+EMPTY_CELLS = {"", "—"}
+
+
+def _descriptive_column(name):
+    return str(name).startswith("Stav") or name in {"Jednotka", "Poznámka"}
+
+
+def _cell_text(cell):
+    return html.unescape(re.sub(r"<[^>]+>", "", str(cell))).strip()
+
+
+def table_html(caption, columns, rows, ident=""):
+    """Composition table with reader-facing normalization (issue #38).
+
+    Years are printed without digit grouping, unit codes in a "Jednotka" column are
+    translated, descriptive columns (status, unit, note) that are empty in every row are
+    omitted and a status column that
+    is the same for every row is stated once in the caption (validated statuses are not
+    stated at all). Values themselves are never changed or dropped.
+    """
+    columns = list(columns)
+    rows = [list(row) for row in rows]
+    for index, (name, _kind) in enumerate(columns):
+        if name in YEAR_COLUMNS:
+            for row in rows:
+                if index < len(row) and re.fullmatch(r"\d[\s\u00a0]\d{3}", _cell_text(row[index])):
+                    row[index] = re.sub(r"[\s\u00a0]", "", _cell_text(row[index]))
+        if name == "Jednotka":
+            for row in rows:
+                if index < len(row):
+                    row[index] = unit_cs(_cell_text(row[index]))
+    keep = []
+    caption_notes = []
+    for index, (name, _kind) in enumerate(columns):
+        values = [_cell_text(row[index]) for row in rows if index < len(row)]
+        # Data columns keep their dashes: they state that a value is unavailable. Only an
+        # empty descriptive column (status, unit, note) is noise.
+        if (
+            index > 0
+            and _descriptive_column(name)
+            and len(values) > 1
+            and all(value in EMPTY_CELLS for value in values)
+        ):
+            continue
+        if index > 0 and name == "Stav" and len(values) > 1 and len(set(values)) == 1:
+            if values[0] not in QUIET_TABLE_STATUSES:
+                caption_notes.append(f"stav všech hodnot: {values[0]}")
+            continue
+        keep.append(index)
+    if len(keep) != len(columns):
+        columns = [columns[index] for index in keep]
+        rows = [[row[index] for index in keep if index < len(row)] for row in rows]
+    if caption_notes:
+        caption = f"{caption} ({'; '.join(caption_notes)})"
+    return _edition_table_html(caption, columns, rows, ident)
+
+
 def _svg_bars(title, unit, values, *, colors=None, horizontal=True):
     """Deterministic accessible SVG bar/range chart from precomputed values only.
 
@@ -2075,7 +2140,9 @@ def _svg_bars(title, unit, values, *, colors=None, horizontal=True):
     label_texts = [str(row[0]) for row in rows]
     value_texts = []
     for _label, value, lower, upper, status, _note in rows:
-        if value is not None:
+        if value is not None and unit == "Kč":
+            value_texts.append(cz_compact(value, money=True, signed=float(value) < 0))
+        elif value is not None:
             value_texts.append(cz_number(value, 1 if abs(float(value)) % 1 else 0))
         elif lower is not None and upper is not None:
             value_texts.append(
@@ -2205,6 +2272,19 @@ def _svg_pyramid(title, rows):
     )
     parts.append("</svg>")
     return "".join(parts)
+
+
+def _range_cs(lower, upper):
+    """Bounds as reader text; a missing side is said in words, never shown as "85–—"."""
+    lower_missing = lower in EMPTY_CELLS
+    upper_missing = upper in EMPTY_CELLS
+    if lower_missing and upper_missing:
+        return "—"
+    if upper_missing:
+        return f"alespoň {lower}"
+    if lower_missing:
+        return f"nejvýše {upper}"
+    return f"{lower}–{upper}"
 
 
 def _format_cell(value, digits=0):
@@ -4666,9 +4746,15 @@ def demographic_scenario_catalogue(context):
             fertility_text = "Kalibrace plodnosti není v ověřeném souboru parametrů k dispozici."
         age_text = OPENING_METHOD_CS.get(str(age_method or ""), str(age_method or "Výchozí věková struktura není v datech podrobněji popsána."))
         if age_structure:
+            concept = AGE_CONCEPT_CS.get(
+                str(age_structure.get("concept") or ""), "koncept je uveden v metodice"
+            )
+            age_text = age_text.rstrip()
+            if age_text[-1:] not in ".!?":
+                age_text += "."
             age_text += (
-                f" Rekonstrukce vychází z Census 2021 (věkový koncept: {age_structure.get('concept') or 'neuvedeno'}); "
-                f"rozdíly proti věkovým pásmům jsou uvedeny v metodice."
+                f" Rekonstrukce vychází ze sčítání 2021 ({concept}); "
+                "rozdíly proti věkovým pásmům jsou uvedeny v metodice."
             )
         result_value = _number(info.get("closing_population"))
         result_text = (
@@ -5393,13 +5479,14 @@ def _scope_box(context, domain):
     if actual.get("capacity_status") is not None:
         actual_bits.append("stav kapacity: " + _capacity_status_cs(actual.get("capacity_status")))
     if context.domains and domain in context.domains and actual:
-        if context.upstream_available(domain):
-            actual_bits.append("podrobná data jsou převzata z ověřeného výpočtu")
-        else:
+        # Only the exception is worth a reader's attention.
+        if not context.upstream_available(domain):
             actual_bits.append(
                 "podrobná data nejsou v této kopii dostupná, použity jsou ověřené souhrny"
             )
-    if actual_bits:
+    if actual_bits and actual_bits == req_bits:
+        parts[-1] = "Období: " + ", ".join(actual_bits) + "."
+    elif actual_bits:
         parts.append("Použitá data: " + ", ".join(actual_bits) + ".")
     issues = [
         SCOPE_ISSUE_CS.get(str(issue), "další omezení rozsahu – podrobnosti v metodice")
@@ -6477,17 +6564,42 @@ def build_finance_page(context: PublicationContext):
                     status=finding.get("consumption_status"),
                 )
             if bar_rows:
-                body.append(
-                    _section(
-                        f"Struktura rozpočtu v roce {latest_year}",
-                        '<figure class="static-figure"><figcaption>Vybrané složky příjmů, výdajů a '
-                        "salda v posledním skutečném roce (Kč).</figcaption>"
+                # Only gross flows share one axis; balances are differences of those flows
+                # and are stated in words and in the exact table, not as bars beside them.
+                balance_labels = {
+                    finance_fields[field][0]
+                    for field in ("operating_balance_czk_nominal", "budget_balance_czk_nominal")
+                    if field in finance_fields
+                }
+                flow_rows = [row for row in bar_rows if row[0] not in balance_labels]
+                balance_rows = [row for row in bar_rows if row[0] in balance_labels]
+                balance_text = ""
+                if balance_rows:
+                    balance_text = (
+                        "<p>"
+                        + "; ".join(
+                            f"{html.escape(label)}: {_money_cs(value, signed=True)}"
+                            for label, value, *_ in balance_rows
+                        )
+                        + ". Saldo je rozdíl příjmů a výdajů, proto není v grafu vedle nich.</p>"
+                    )
+                figure = ""
+                if flow_rows:
+                    figure = (
+                        '<figure class="static-figure"><figcaption>Hrubé příjmy a výdaje '
+                        f"v roce {latest_year} v běžných cenách (Kč).</figcaption>"
                         + _svg_bars(
-                            f"Vybrané rozpočtové ukazatele ({latest_year}, Kč)",
+                            f"Příjmy a výdaje v roce {latest_year} (Kč, běžné ceny)",
                             "Kč",
-                            bar_rows,
+                            flow_rows,
                         )
                         + "</figure>"
+                    )
+                body.append(
+                    _section(
+                        f"Z čeho se skládal rozpočet v roce {latest_year}?",
+                        figure
+                        + balance_text
                         + table_html(
                             f"Vybrané rozpočtové ukazatele ({latest_year})",
                             [("Ukazatel", "text"), ("Hodnota (Kč)", "num"), ("Stav", "text")],
@@ -7019,31 +7131,35 @@ def build_fiscal_page(context: PublicationContext):
             )
     if table_rows:
         body.append(
-            _svg_bars(
-                "Kumulativní podmíněný rozdíl příjmů RUD vůči konstantní populaci (Kč)",
-                "Kč",
-                chart_rows,
-            )
-            + table_html(
-                "Podmíněné fiskální scénáře na efektivním horizontu",
-                [
-                    ("Scénář", "text"),
-                    ("První rok", "num"),
-                    ("Poslední rok", "num"),
-                    ("Vstupní populace", "num"),
-                    ("Kumulativní příjmy (Kč)", "num"),
-                    ("Kumulativní demografický rozdíl (Kč)", "num"),
-                    ("Konstantní populace (Kč)", "num"),
-                    ("Stav", "text"),
-                ],
-                table_rows,
-            )
-            + _evidence_note(evidence_ids)
-            + _caveat_box(
-                "Kumulativní demografický rozdíl je rozdíl podmíněných příjmů z rozpočtového "
-                "určení daní vůči scénáři s konstantní populací za celý horizont. Není to celkový "
-                "rozpočet obce, čistý fiskální přínos ani právní nárok; zahrnuje jen sdílené "
-                "daňové příjmy podle použitého modelu. Prázdná hodnota znamená nedostupné, ne nulu."
+            _section(
+                "O kolik by se změnily sdílené daňové příjmy podle scénářů?",
+                _svg_bars(
+                    "Kumulativní podmíněný rozdíl příjmů RUD vůči konstantní populaci (Kč)",
+                    "Kč",
+                    chart_rows,
+                )
+                + table_html(
+                    "Podmíněné fiskální scénáře na efektivním horizontu",
+                    [
+                        ("Scénář", "text"),
+                        ("První rok", "num"),
+                        ("Poslední rok", "num"),
+                        ("Vstupní populace", "num"),
+                        ("Kumulativní příjmy (Kč)", "num"),
+                        ("Kumulativní demografický rozdíl (Kč)", "num"),
+                        ("Konstantní populace (Kč)", "num"),
+                        ("Stav", "text"),
+                    ],
+                    table_rows,
+                )
+                + _evidence_note(evidence_ids)
+                + _caveat_box(
+                    "Kumulativní demografický rozdíl je rozdíl podmíněných příjmů z rozpočtového "
+                    "určení daní vůči scénáři s konstantní populací za celý horizont. Není to celkový "
+                    "rozpočet obce, čistý fiskální přínos ani právní nárok; zahrnuje jen sdílené "
+                    "daňové příjmy podle použitého modelu. Prázdná hodnota znamená nedostupné, ne nulu."
+                ),
+                anchor="hlavni-vysledek",
             )
         )
     else:
@@ -8972,18 +9088,10 @@ def build_spatial_capacity_page(context: PublicationContext):
                 scenario_label(scenario, "capacity"),
                 cell("gross_new_stock_capacity_dwellings"),
                 cell("potential_additional_dwellings"),
-                cell("additional_capacity_lower_bound")
-                + "–"
-                + cell("additional_capacity_upper_bound"),
-                cell("replacement_capacity_lower_bound")
-                + "–"
-                + cell("replacement_capacity_upper_bound"),
-                cell("signed_net_stock_change_lower_bound")
-                + "–"
-                + cell("signed_net_stock_change_upper_bound"),
-                cell("existing_dwelling_count_lower_bound")
-                + "–"
-                + cell("existing_dwelling_count_upper_bound"),
+                _range_cs(cell("additional_capacity_lower_bound"), cell("additional_capacity_upper_bound")),
+                _range_cs(cell("replacement_capacity_lower_bound"), cell("replacement_capacity_upper_bound")),
+                _range_cs(cell("signed_net_stock_change_lower_bound"), cell("signed_net_stock_change_upper_bound")),
+                _range_cs(cell("existing_dwelling_count_lower_bound"), cell("existing_dwelling_count_upper_bound")),
                 _format_cell(static_difference_value, 0)
                 if static_difference_value is not None else "—",
             ]
@@ -9612,9 +9720,7 @@ def build_cross_domain_page(context: PublicationContext):
                             scenario_label(scenario, "capacity"),
                             cap_cell("gross_new_stock_capacity_dwellings"),
                             cap_cell("potential_additional_dwellings"),
-                            f"{_format_cell(lower, 0)}–{_format_cell(upper, 0)}"
-                            if lower is not None or upper is not None
-                            else "—",
+                            _range_cs(_format_cell(lower, 0), _format_cell(upper, 0)),
                             _format_cell(static_difference_value, 0)
                             if static_difference_value is not None else "—",
                         ]
@@ -15248,8 +15354,108 @@ def _write_text(path: Path, text: str):
         stream.write(text)
 
 
+# Reader topics for primary navigation (issue #38): pages stay at their URLs and are
+# grouped under a handful of questions a resident recognises.
+TOPIC_GROUPS = (
+    ("Přehled", ("index", CROSS_PAGE)),
+    ("Lidé", ("obyvatelstvo",)),
+    ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
+    ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
+    ("Území", ("uzemi", "uzemni-plany", MAP_PAGE)),
+    ("O datech", (METHOD_PAGE,)),
+)
+SUBPAGE_LABELS = {
+    "index": "Shrnutí",
+    CROSS_PAGE: "Jak témata souvisejí",
+    "obyvatelstvo": "Obyvatelé",
+    "bydleni": "Byty a výstavba",
+    "potreba-bydleni": "Možná potřeba bytů",
+    "kapacita": "Kapacita rozvojových ploch",
+    "finance": "Hospodaření obce",
+    "rud": "Podíl na sdílených daních",
+    "fiskalni-scenare": "Výhled sdílených daní",
+    "uzemi": "Území a parcely",
+    "uzemni-plany": "Územní plán a omezení",
+    MAP_PAGE: "Mapy",
+    METHOD_PAGE: "Zdroje a metodika",
+}
+PAGE_QUESTIONS = {
+    "obyvatelstvo": "Kolik lidí v obci žije a jak se to může změnit?",
+    "finance": "Jak obec hospodaří?",
+    "rud": "Jaký podíl ze sdílených daní obci patří?",
+    "fiskalni-scenare": "Co by změna počtu obyvatel znamenala pro příjmy obce?",
+    "bydleni": "Kolik je v obci bytů a kolik se jich staví?",
+    "potreba-bydleni": "Kolik bytů může obec potřebovat?",
+    "uzemi": "Jak je území obce členěno a co je na něm postaveno?",
+    "uzemni-plany": "Co připouští územní plán a jaká omezení v území platí?",
+    "kapacita": "Kolik bytů by se mohlo vejít na rozvojové plochy?",
+    CROSS_PAGE: "Jak spolu témata souvisejí?",
+    MAP_PAGE: "Kde se v obci co nachází?",
+    METHOD_PAGE: "Odkud data pocházejí a jak jsme počítali?",
+}
+
+
 def _page_nav(context):
     return [(slug, None, label, False) for slug, label in context.page_specs]
+
+
+def _topic_groups(context):
+    """Topic groups with the pages actually published, in navigation order."""
+    available = [slug for slug, _label in context.page_specs]
+    labels = dict(context.page_specs)
+    grouped = []
+    placed = set()
+    for topic, slugs in TOPIC_GROUPS:
+        pages = [slug for slug in slugs if slug in available]
+        placed.update(pages)
+        if pages:
+            grouped.append([topic, pages])
+    for slug in available:
+        if slug not in placed:
+            grouped.insert(-1, [labels[slug], [slug]])
+    return grouped
+
+
+def _topic_navigation_html(context, current):
+    labels = dict(context.page_specs)
+    topics = []
+    subnav = ""
+    for topic, pages in _topic_groups(context):
+        if current in pages:
+            state = ' aria-current="page"' if pages[0] == current else ' aria-current="true"'
+        else:
+            state = ""
+        topics.append(f'<li><a href="{pages[0]}.html"{state}>{html.escape(topic)}</a></li>')
+        if current in pages and len(pages) > 1:
+            items = "".join(
+                f'<li><a href="{slug}.html"'
+                + (' aria-current="page"' if slug == current else "")
+                + f">{html.escape(SUBPAGE_LABELS.get(slug, labels[slug]))}</a></li>"
+                for slug in pages
+            )
+            subnav = (
+                f'<nav class="subnav" aria-label="Stránky v tématu {html.escape(topic)}">'
+                f"<ol>{items}</ol></nav>"
+            )
+    return (
+        '<nav class="sections topic-nav" aria-label="Témata"><ol>'
+        + "".join(topics)
+        + "</ol></nav>"
+        + subnav
+    )
+
+
+def _page_heading(context, slug, body):
+    """Replace the domain H1 with the page's reader question and a topic eyebrow."""
+    question = PAGE_QUESTIONS.get(slug)
+    match = re.search(r"<h1>(.*?)</h1>", body, flags=re.DOTALL)
+    if not question or not match:
+        return body
+    topic = next((name for name, pages in _topic_groups(context) if slug in pages), "")
+    label = SUBPAGE_LABELS.get(slug, re.sub(r"<[^>]+>", "", match.group(1)))
+    eyebrow = html.escape(f"{topic} · {label}" if topic and topic != label else label)
+    heading = f'<p class="page-eyebrow">{eyebrow}</p><h1>{html.escape(question)}</h1>'
+    return body[: match.start()] + heading + body[match.end() :]
 
 
 def _page_contents(body, *, compact=False):
@@ -15294,6 +15500,9 @@ def _page_contents(body, *, compact=False):
     if not entries:
         return body
     quick = compact and topics
+    if not quick and len(entries) <= 3:
+        # Short pages need no table of contents; the anchors stay for links.
+        return updated
     layout = "page-contents compact-contents" if quick else "page-contents"
     label = "Témata výhledu" if quick else "Na této stránce"
     contents = (
@@ -15307,6 +15516,9 @@ def _page_contents(body, *, compact=False):
     if rest.startswith('<p class="lead">'):
         lead, closing, rest = rest.partition("</p>")
         intro += lead + closing
+    if rest.startswith('<div class="page-intro'):
+        block, closing, rest = rest.partition("</div>")
+        intro += block + closing
     return intro + contents + rest
 
 
@@ -15365,27 +15577,46 @@ PLAIN_INTROS = {
 }
 
 
-def _plain_intro_aside(slug):
-    text = PLAIN_INTROS.get(slug)
+def _plain_intro_text(slug):
+    """The plain answer without its opening question, which is now the page H1."""
+    text = PLAIN_INTROS.get(slug) or ""
+    if slug in PAGE_QUESTIONS and "? " in text and "<" not in text.split("? ", 1)[0]:
+        text = text.split("? ", 1)[1]
+    return text
+
+
+def _plain_intro_aside(slug, scope_html=""):
+    text = _plain_intro_text(slug)
     if not text:
         return ""
     return (
-        '<aside class="plain-intro" role="note"><p class="plain-intro-label">Srozumitelně</p>'
-        f"<p>{text}</p>"
-        '<p class="plain-intro-more"><a href="zdroje-metodika-a-omezeni.html#slovnik">'
-        "Co znamenají odborné pojmy? Otevřít slovník</a></p></aside>"
+        '<div class="page-intro plain-intro">'
+        f'<p class="page-answer">{text}</p>'
+        + scope_html
+        + '<p class="plain-intro-more"><a href="zdroje-metodika-a-omezeni.html#slovnik">'
+        "Co znamenají odborné pojmy? Otevřít slovník</a></p></div>"
     )
 
 
 def _with_plain_intro(body, slug, *, after_marker=None):
-    aside = _plain_intro_aside(slug)
-    if not aside:
+    """One short intro under the H1: plain answer, data scope and glossary link.
+
+    The domain lead and the separate scope note are merged into it, so a reader meets
+    one block before the numbers instead of three.
+    """
+    if not _plain_intro_text(slug):
         return body
+    scope_html = ""
+    scope = re.search(r'<p class="scope-note">.*?</p>', body, flags=re.DOTALL)
+    if scope:
+        scope_html = scope.group(0)
+        body = body[: scope.start()] + body[scope.end() :]
+    aside = _plain_intro_aside(slug, scope_html)
     if after_marker and after_marker in body:
         return body.replace(after_marker, after_marker + aside, 1)
     match = re.search(r'<p class="lead">.*?</p>', body, flags=re.DOTALL)
     if match:
-        return body[: match.end()] + aside + body[match.end() :]
+        return body[: match.start()] + aside + body[match.end() :]
     closing = body.find("</h1>")
     if closing >= 0:
         return body[: closing + 5] + aside + body[closing + 5 :]
@@ -15411,8 +15642,9 @@ def _build_page_html(context, slug, title, body, scripts=()):
     if slug == MAP_PAGE:
         prepared = _with_plain_intro(body, slug, after_marker="<!--geo-map-after-->")
     else:
-        prepared = _page_contents(body, compact=slug == "index")
-        prepared = _with_plain_intro(prepared, slug)
+        prepared = _with_plain_intro(body, slug)
+        prepared = _page_contents(prepared, compact=slug == "index")
+    prepared = _page_heading(context, slug, prepared)
     prepared = _reader_cleanup(context, prepared)
     return page(
         nav,
@@ -15430,6 +15662,7 @@ def _build_page_html(context, slug, title, body, scripts=()):
         print_link=False,
         compact_navigation=False,
         footer_note=_release_footer_note(context),
+        navigation_html=_topic_navigation_html(context, slug),
     )
 
 

@@ -397,6 +397,13 @@ baseline, proxy), repeats a general sentence on a page, exceeds one caveat box p
 (four per page) or shows unrounded numbers in prose. The methodology page remains the
 technical layer and is checked only for the caveat budget.
 
+Navigation groups the pages into six reader topics (Přehled, Lidé, Bydlení, Peníze obce,
+Území, O datech) with a sub-navigation inside a topic; page URLs do not change. Each topic
+page opens with its reader question as the heading and one short intro, lists its
+sections only when it has more than three, and keeps tables free of empty status columns,
+digit-grouped years and ranges such as "85–—"; the editorial check enforces the table
+rules on every page.
+
 An optional separate AI interpretation can be attached with the actual tool name:
 
 ```sh
