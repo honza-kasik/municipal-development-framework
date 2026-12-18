@@ -143,10 +143,18 @@ def coverage_text(years, statuses):
         if total
         else f"období {period}; pokrytí neuvedeno"
     )
+    runs = []
+    for year in sorted(statuses):
+        if statuses[year] in VERIFIED_COVERAGE_STATUSES:
+            continue
+        label = COVERAGE_STATUS_LABELS.get(statuses[year], statuses[year])
+        if runs and runs[-1][2] == label and runs[-1][1] + 1 == year:
+            runs[-1][1] = year
+        else:
+            runs.append([year, year, label])
     gaps = [
-        f"{year} ({COVERAGE_STATUS_LABELS.get(statuses[year], statuses[year])})"
-        for year in sorted(statuses)
-        if statuses[year] not in VERIFIED_COVERAGE_STATUSES
+        f"{first} ({label})" if first == last else f"{first}–{last} ({label})"
+        for first, last, label in runs
     ]
     if gaps:
         text += " (" + ", ".join(gaps) + ")"
@@ -168,7 +176,8 @@ def peer_coverage_text(covered_years, period_years, statuses):
             detail += f"; neúplné pokrytí směru ({years_label(partial_covered)})"
         text += f" ({detail})"
     if missing:
-        details = []
+        # Consecutive years with the same label read as one range: "2011–2020 nedostupné".
+        runs = []
         for year in missing:
             status = statuses.get(year)
             label = (
@@ -176,8 +185,14 @@ def peer_coverage_text(covered_years, period_years, statuses):
                 if status not in VERIFIED_COVERAGE_STATUSES
                 else "neznámý"
             )
-            details.append(f"{year} {label}")
-        text += "; " + ", ".join(details)
+            if runs and runs[-1][2] == label and runs[-1][1] + 1 == year:
+                runs[-1][1] = year
+            else:
+                runs.append([year, year, label])
+        text += "; " + ", ".join(
+            f"{first} {label}" if first == last else f"{first}–{last} {label}"
+            for first, last, label in runs
+        )
     return text
 
 
@@ -930,7 +945,8 @@ def migration_table(flows, coverage_rows, direction, other_direction, code, town
     )
     claims.append(coverage_claim)
     extra = (
-        "<p>Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. "
+        '<p data-text-key="migration-flow-subtotal-note">'
+        "Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. "
         "Chybějící roky zůstávají neznámé a nejsou považovány za nulu; pokrytí každé obce "
         "je uvedeno přímo v tabulce. Pomlčka v opačném směru znamená, že zdroj pro daný "
         "směr nebo rok řádek neuvedl.</p>"
@@ -940,6 +956,17 @@ def migration_table(flows, coverage_rows, direction, other_direction, code, town
             f"<p>Zobrazeno prvních 10 z {len(ranked)} obcí podle doloženého mezisoučtu; "
             f"úplný seznam v rozsahu publikace je v souboru "
             f'<a href="{html.escape(flow_href)}">{html.escape(flow_href)}</a>.</p>'
+        )
+    coverage_values = {row[2] for row in rows}
+    if len(rows) > 1 and len(coverage_values) == 1:
+        # The same coverage for every listed municipality is stated once, not per row.
+        shared = next(iter(coverage_values))
+        caption = f"{caption}; pokrytí všech uvedených obcí: {shared}"
+        columns = [column for index, column in enumerate(columns) if index != 2]
+        rows = [[cell for index, cell in enumerate(row) if index != 2] for row in rows]
+        extra = extra.replace(
+            "pokrytí každé obce je uvedeno přímo v tabulce",
+            "pokrytí je pro všechny uvedené obce stejné a je uvedeno v popisku tabulky",
         )
     return (
         f'<p class="migration-meta">{meta}</p>'

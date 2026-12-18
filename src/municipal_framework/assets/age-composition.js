@@ -265,8 +265,6 @@
       var caption = "Věkové složení – přesné hodnoty (scénář " +
         (scenarioLabels[state.scenario] || state.scenario) + ", roky " +
         years[0] + "–" + years[years.length - 1] + ", osoby, stav k 31. 12.)";
-      var hint = el("p", {class: "table-hint", text: "Širší tabulku lze posuvovat vodorovně (klávesy ← →)."});
-      dynamicValues.appendChild(hint);
       var wrap = el("div", {
         class: "table-wrap wide-wrap", tabindex: "0", role: "region",
         "aria-label": caption + " – posuvná tabulka"

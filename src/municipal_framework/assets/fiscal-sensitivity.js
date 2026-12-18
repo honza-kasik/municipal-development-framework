@@ -222,10 +222,6 @@
         el("p", {text: "Není vybrána žádná dostupná citlivostní varianta."}, dynamicValues);
         return;
       }
-      el("p", {
-        "class": "table-hint",
-        text: "Širší tabulku lze posuvovat vodorovně (klávesy ← →)."
-      }, dynamicValues);
       var wrap = el("div", {
         "class": "table-wrap wide-wrap",
         tabindex: "0",

@@ -190,6 +190,62 @@ CSV and evidence-linked explanation of sign, period, CZK unit and real price bas
 Shorter horizons must recompute cumulative sensitivity findings from verified annual
 rows with complete lineage/aggregation checks instead of reusing longer-horizon values.
 
+## Reader text and the quiet evidence layer (issue #38)
+
+Keep evidence complete but out of the reader's way. A block of displayed values gets one
+`<p class="source-line" data-evidence="…">` naming the data providers and linking to the
+method page; never list finding IDs, per-number “ověřeno” badges or per-card source
+disclosures in reader text. IDs stay in `data-evidence`, the claim/finding registers,
+`evidence-public.json` and collapsed technical details. Key-figure cards show a status
+only when it changes the reading (limited, conditional, bounded, unavailable); a status
+shared by all cards is stated once below them. Use three registers of note:
+`_caveat_box` only for a limitation that changes how a section's numbers are read (at most
+one per section, four per page), `_method_note` for factual method notes (price index,
+reference dates, check counts, series breaks) and `_unavailable_note` for results missing
+from the verified run. General statements are written once per page (`data-text-key`
+blocks, identical paragraphs and the wide-table hint are deduplicated); catalogue cards
+state values shared by most items once with explicit exceptions. Prose, key figures and
+chart annotations use rounded values (`cz_compact`: “512 mil. Kč”, areas in ha); exact
+values stay in tables, tooltips, CSV and claims. Reader text never shows internal codes
+(`rud-145-2026` → “pravidla RUD podle vyhlášky č. 145/2026 Sb.”) or working terms
+(baseline, proxy, findings, admitted); upstream texts are translated at render time
+without changing analytical outputs. The `reader_text_editorial` publication check
+(`publication_readability.py`) fails the build on internal identifiers or terms,
+repeated prose sentences, caveat overruns and unrounded numbers in prose; the
+methodology page is exempt except for the caveat budget.
+
+Pages share one template. Primary navigation has six reader topics (Přehled, Lidé,
+Bydlení, Peníze obce, Území, O datech) linking to the first published page of each topic;
+a topic with several pages adds a sub-navigation (`nav.subnav`) on its pages. Page URLs
+and anchors are unchanged and every published page is reachable from its topic. The
+cross-domain page is a secondary view under Přehled. Each topic page has a topic eyebrow,
+an H1 phrased as the reader's question, and one short intro with the plain answer, the
+data period and exceptions in scope, and the glossary link (the domain lead, the
+"Srozumitelně" box and the separate scope note are merged into it). "Na této stránce"
+appears only for pages with more than three sections; the main result comes before
+sensitivities and assumptions. Composition tables print years without digit grouping,
+translate unit codes, omit status/unit columns that are empty in every row, state a
+status shared by all rows once in the caption (validated statuses are not stated) and
+write half-open bounds in words ("alespoň 85"); data columns keep their dashes because a
+dash states that a value is unavailable. Charts put only commensurable quantities on one
+axis (for example gross revenue and expenditure flows, with balances in words and in the
+exact table) and money annotations are rounded. `reader_text_editorial` also fails on
+all-empty status/unit columns, digit-grouped years and half-open ranges shown as
+"85–—".
+
+Topic pages stay within 2 500 visible words (the methodology page is exempt). Visible
+means what a reader sees on first render: text inside closed `<details>` other than its
+summary and labels inside SVG charts are not counted. Long exact-value tables (annual
+scenario series, layer source overview) start collapsed in `details.exact-values`
+("Zobrazit přesné roční hodnoty"), map layer cards show the layer's meaning with
+coverage, validity and verification status in `details.layer-details`, and the
+demographic scenario catalogue on the population page is collapsed under the results
+(it is complete on the methodology page). Disclosures are native `<details>`, so every
+exact value stays available without JavaScript. Coverage gaps are written as year ranges
+("2011–2020 nedostupné"), and a coverage shared by every listed municipality is stated
+once in the table caption. `reader_text_editorial` fails a topic page over the word
+budget.
+
 ## Ordinary-reader homepage and derived indicators
 
 The overview should answer ordinary residents' questions immediately after the hero:

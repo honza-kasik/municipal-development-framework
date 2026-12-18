@@ -19,7 +19,7 @@ from municipal_framework.fiscal_sensitivity import (
     csv_rows_for_presentation,
 )
 from municipal_framework.publication_edition import table_html
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_compact, cz_number
 
 SECTION_TITLE = "Jak výsledek závisí na předpokladech?"
 SECTION_ANCHOR = "jak-vysledek-zavisi-na-predpokladech"
@@ -475,13 +475,14 @@ def _explanation(context, slug, presentation):
             claim_value(entry, upper, "horní mez rozpětí")
             return (
                 f"Varianta „{label}“ má podmíněné rozpětí od "
-                f"{cz_number(lower, 0, signed=True)} do {cz_number(upper, 0, signed=True)} Kč."
+                f"{cz_compact(lower, money=True, signed=True)} do "
+                f"{cz_compact(upper, money=True, signed=True)} Kč."
             )
         value = entry.get("value")
         if value is None:
             return None
         claim_value(entry, value)
-        display = cz_number(value, 0, signed=True) + " Kč"
+        display = cz_compact(value, money=True, signed=True) + " Kč"
         group = entry.get("group_id")
         if group == "tax_base_real_growth":
             basis = "proti základnímu scénáři s 0% růstem daňového základu"
@@ -538,7 +539,7 @@ def build_fiscal_sensitivity_section(context, slug="fiskalni-scenare"):
             f'<section class="finding fiscal-sensitivity" id="{SECTION_ANCHOR}">'
             f"<h2>{html.escape(SECTION_TITLE)}</h2>"
             '<aside class="caveat" role="note"><p><strong>Důležité omezení</strong> '
-            "Admitted citlivostní findings pro efektivní horizont nejsou v tomto ověřeném "
+            "Ověřené citlivosti pro efektivní horizont nejsou v tomto ověřeném "
             "běhu k dispozici. Chybějící hodnoty nejsou nahrazeny nulou a kumulativní "
             "hodnota za delší období se do kratší publikace nepřenáší.</p></aside>"
             "</section>"

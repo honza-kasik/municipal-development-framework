@@ -122,6 +122,7 @@ def page(
     compact_navigation: bool = False,
     footer_note: str | None = None,
     print_link: bool = True,
+    navigation_html: str | None = None,
 ) -> str:
     """Render one edition page; ``footer_note`` is trusted HTML replacing the draft notice."""
     items = []
@@ -145,6 +146,8 @@ def page(
         if print_link else ""
     )
     sections = f'<nav class="sections" aria-label="Oddíly vydání"><ol>{"".join(items)}</ol></nav>'
+    if navigation_html is not None:
+        sections = navigation_html
     if compact_navigation:
         sections = (
             '<details class="site-navigation"><summary>Všechny oddíly</summary>'

@@ -167,14 +167,18 @@ def comparison_basis_description(
             f"„{scenario_label}“)."
         )
     year_text = str(tax_base_year) if tax_base_year is not None else "rozhodného roku"
-    regime = selected_regime_id or "stávající ověřený režim"
+    regime = regime_label_cs(selected_regime_id) if selected_regime_id else (
+        "stávající ověřená pravidla RUD"
+    )
     base_by_group = {
         "tax_base_real_growth": (
             f"růst daňového základu 0 % ročně (stálý reálný základ v cenách roku {year_text})"
         ),
-        "legislation": f"stávající ověřený právní režim {regime} držený konstantně",
-        "school_criterion": "školní kritérium škálované proxy podle věku 6–14",
-        "employment": "počet zaměstnanců držený na výchozí hodnotě (baseline)",
+        "legislation": f"{regime} držená beze změny",
+        "school_criterion": (
+            "školní kritérium odvozené z počtu obyvatel ve věku 6–14 let"
+        ),
+        "employment": "počet zaměstnanců držený na výchozí hodnotě",
     }
     base = base_by_group.get(
         group_id, "základní hodnota změněného předpokladu"
@@ -184,6 +188,25 @@ def comparison_basis_description(
         f"základní fiskální scénář se scénářem „{scenario_label}“ "
         f"a {base}; mění se pouze {changed}."
     )
+
+
+def regime_decree_cs(regime_id):
+    """Genitive decree reference for a RUD regime ID such as ``rud-145-2026``.
+
+    The ID encodes the decree number and Collection year; the ID itself stays in the
+    data and in the technical details, never in reader-facing sentences.
+    """
+    match = re.fullmatch(r"rud-(\d+)-(\d{4})", str(regime_id or "").strip())
+    if not match:
+        return "jiné ověřené vyhlášky"
+    return f"vyhlášky č. {int(match.group(1))}/{match.group(2)} Sb."
+
+
+def regime_label_cs(regime_id):
+    """Reader label (nominative) for a RUD legal regime ID."""
+    if not re.fullmatch(r"rud-\d+-\d{4}", str(regime_id or "").strip()):
+        return "jiná ověřená pravidla RUD"
+    return f"pravidla RUD podle {regime_decree_cs(regime_id)}"
 
 
 def assumption_label(value, group_id=""):
@@ -203,9 +226,9 @@ def assumption_label(value, group_id=""):
     if group_id == "legislation" or raw.startswith("hold_") and "coefficients" in raw:
         regime_match = re.match(r"hold_(.+)_coefficients_and_rates_constant", raw)
         regime = regime_match.group(1) if regime_match else raw
-        return f"Koeficienty a sazby režimu {regime} drženy konstantní"
+        return f"Koeficienty a sazby RUD podle {regime_decree_cs(regime)} drženy beze změny"
     if raw == "constant_baseline_school_count" or group_id == "school_criterion":
-        return "Školní počet držen na výchozí hodnotě (baseline)"
+        return "Školní počet držen na výchozí hodnotě"
     if raw == "working_age_15_64_proportional" or group_id == "employment":
         return "Zaměstnanost škálována úměrně populaci 15–64 let"
     return raw or "změněný předpoklad"

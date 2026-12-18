@@ -30,6 +30,36 @@ def cz_number(value, digits=0, signed=False):
     return text
 
 
+COMPACT_SCALES = ((1e9, "mld."), (1e6, "mil."), (1e3, "tis."))
+
+
+def cz_compact(value, *, money=False, signed=False):
+    """Rounded reader-facing number with a Czech scale word (exact values stay in tables).
+
+    Money is compacted from thousands, other quantities from millions, so counts such
+    as ``9 448`` obyvatel stay exact. Three significant digits; the sign is preserved and
+    zero stays ``0``.
+    """
+    if value is None:
+        return "—"
+    number = float(value)
+    magnitude = abs(number)
+    threshold = 1e4 if money else 1e6
+    for index, (scale, word) in enumerate(COMPACT_SCALES):
+        if magnitude < scale or magnitude < threshold:
+            continue
+        scaled = number / scale
+        digits = 0 if abs(scaled) >= 100 else (1 if abs(scaled) >= 10 else 2)
+        if round(abs(scaled), digits) >= 1000 and index > 0:
+            scale, word = COMPACT_SCALES[index - 1]
+            scaled, digits = number / scale, 2
+        text = cz_number(scaled, digits, signed=signed)
+        if "," in text:
+            text = text.rstrip("0").rstrip(",")
+        return f"{text}{NBSP}{word}"
+    return cz_number(number, 0, signed=signed)
+
+
 def fmt(value, style: str) -> str:
     styles = {
         "int": (0, False),
