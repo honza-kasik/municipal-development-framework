@@ -6,6 +6,7 @@ import logging
 import platform
 import re
 import zipfile
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from importlib.metadata import version
@@ -337,6 +338,182 @@ def _evidence_source_ids(suffix, field, year, base_year):
     if suffix == "OPERATING-BALANCE-AFTER-PRINCIPAL":
         return [f"monitor_finm_{year}"]
     return [primary]
+
+
+FUNCTION_EXPENDITURE_TYPES = ("current", "capital")
+
+
+def _function_slug(function):
+    return str(function).upper().replace("_", "-")
+
+
+def functional_evidence(functional_rows, reconciliations, rows, base_year, labels=None):
+    """Findings for actual expenditure by service function (issue #30).
+
+    A year contributes function findings only when its actual current, capital and total
+    reconciliations are each ``reconciled`` with no unmapped lines; financing operations
+    stay excluded by the packaged classification. Missing values (incomplete statements)
+    produce no finding, observed zeros do. Totals are sums of the verified current and capital rows.
+    """
+    findings = []
+    labels = labels or {}
+    totals = {
+        row["year"]: row.get("total_expenditure_czk_nominal")
+        for row in rows
+        if row["budget_stage"] == "actual"
+    }
+    by_type = defaultdict(dict)
+    for item in reconciliations:
+        if item.get("budget_stage") != "actual":
+            continue
+        by_type[item["year"]][item.get("expenditure_type")] = item
+    reconciled_years = {}
+    for year, items in by_type.items():
+        # Current, capital and total must each reconcile, so both columns are complete.
+        ok = all(
+            items.get(kind, {}).get("status") == "reconciled"
+            and not items.get(kind, {}).get("unmapped_source_lines")
+            for kind in ("current", "capital", "total")
+        )
+        reconciled_years[year] = (ok, items.get("total"))
+    actual = [row for row in functional_rows if row["budget_stage"] == "actual"]
+    by_key = {(row["year"], row["function"], row["expenditure_type"]): row for row in actual}
+    per_capita_field = f"czk_{base_year}_per_capita"
+    for year in sorted({row["year"] for row in actual}):
+        ok, item = reconciled_years.get(year, (False, None))
+        if not ok:
+            continue
+        source_ids = [f"monitor_finm_{year}"]
+        year_total = Decimal("0")
+        complete = True
+        for function in sorted({row["function"] for row in actual if row["year"] == year}):
+            slug = _function_slug(function)
+            type_ids = []
+            values = []
+            per_capita = []
+            for spending in FUNCTION_EXPENDITURE_TYPES:
+                row = by_key.get((year, function, spending))
+                value = None if row is None else row.get("czk_nominal")
+                if value is None:
+                    values.append(None)
+                    complete = False
+                    continue
+                finding_id = f"FIN-FUNCTION-{slug}-{spending.upper()}-{year}"
+                type_ids.append(finding_id)
+                values.append(Decimal(str(value)))
+                per_capita.append(row.get(per_capita_field))
+                findings.append(
+                    {
+                        "id": finding_id,
+                        "kind": "calculated",
+                        "year": year,
+                        "budget_stage": "actual",
+                        "value": json_ready(value),
+                        "file": "functional_expenditure.csv",
+                        "field": "czk_nominal",
+                        "row_key": f"{year}:{function}:{spending}:actual",
+                        "function": function,
+                        "function_label_cs": labels.get(function),
+                        "expenditure_type": spending,
+                        "recorded_source_lines": row.get("recorded_source_lines"),
+                        "unit": "CZK",
+                        "source_id": source_ids[0],
+                        "source_ids": source_ids,
+                        "classification_version": row.get("classification_version"),
+                        "definition": (
+                            f"Actual {spending} expenditure classified to the service "
+                            "function by budget paragraph (packaged classification); "
+                            "financing operations excluded; zero means no recorded line "
+                            "in a complete statement"
+                        ),
+                    }
+                )
+            if any(value is None for value in values):
+                continue
+            total = sum(values, Decimal("0"))
+            year_total += total
+            findings.append(
+                {
+                    "id": f"FIN-FUNCTION-{slug}-TOTAL-{year}",
+                    "kind": "calculated",
+                    "year": year,
+                    "budget_stage": "actual",
+                    "value": json_ready(total),
+                    "file": "functional_expenditure.csv",
+                    "field": "czk_nominal",
+                    "row_key": f"{year}:{function}:total:actual",
+                    "aggregation": "sum_of_current_and_capital_rows",
+                    "derived_from": type_ids,
+                    "function": function,
+                        "function_label_cs": labels.get(function),
+                    "expenditure_type": "total",
+                    "unit": "CZK",
+                    "source_id": source_ids[0],
+                    "source_ids": source_ids,
+                    "definition": "Actual current plus capital expenditure of the service function",
+                }
+            )
+            if all(value is not None for value in per_capita) and per_capita:
+                findings.append(
+                    {
+                        "id": f"FIN-FUNCTION-{slug}-TOTAL-PER-CAPITA-REAL-{year}",
+                        "kind": "calculated",
+                        "year": year,
+                        "budget_stage": "actual",
+                        "value": json_ready(
+                            sum((Decimal(str(value)) for value in per_capita), Decimal("0"))
+                        ),
+                        "file": "functional_expenditure.csv",
+                        "field": per_capita_field,
+                        "row_key": f"{year}:{function}:total:actual",
+                        "aggregation": "sum_of_current_and_capital_rows",
+                        "derived_from": type_ids,
+                        "function": function,
+                        "function_label_cs": labels.get(function),
+                        "expenditure_type": "total",
+                        "unit": f"CZK {base_year} per person",
+                        "price_base_year": base_year,
+                        "source_id": source_ids[0],
+                        "source_ids": [*source_ids, "csu_cpi", "csu_population"],
+                        "definition": (
+                            f"Actual function expenditure in constant {base_year} prices "
+                            "per resident (ČSÚ closing population at 31 December)"
+                        ),
+                    }
+                )
+        published_total = totals.get(year)
+        difference = (
+            None
+            if published_total is None or not complete
+            else json_ready(year_total - Decimal(str(published_total)))
+        )
+        findings.append(
+            {
+                "id": f"FIN-FUNCTION-RECONCILIATION-{year}",
+                "kind": "calculated",
+                "year": year,
+                "budget_stage": "actual",
+                "value": json_ready(item.get("mapped_total_czk")),
+                "file": "validation.json",
+                "field": "functional_reconciliation.mapped_total_czk",
+                "row_key": f"{year}:actual:total",
+                "unit": "CZK",
+                "reconciliation_status": item.get("status"),
+                "excluded_financing_czk": json_ready(item.get("excluded_total_czk")),
+                "unmapped_czk": json_ready(item.get("unmapped_total_czk")),
+                "excluded_paragraphs": item.get("excluded_paragraphs") or [],
+                "excluded_items": item.get("excluded_items") or [],
+                "difference_vs_total_expenditure_czk": difference,
+                "source_id": source_ids[0],
+                "source_ids": source_ids,
+                "definition": (
+                    "Sum of actual expenditure mapped to service functions, reconciled to "
+                    "the detailed MONITOR statement; difference to consolidated total "
+                    "expenditure recorded"
+                ),
+            }
+        )
+    return findings
 
 
 def summary(rows, municipality, entities, classification, base_year):
@@ -2142,6 +2319,18 @@ def run(
     else:
         status = "complete"
     evidence = summary(rows, municipality, entities, classification_meta, last)
+    evidence["findings"].extend(
+        functional_evidence(
+            functional_rows,
+            functional_reconciliations,
+            rows,
+            last,
+            {
+                name: rule.get("label")
+                for name, rule in (config_classification.get("functions") or {}).items()
+            },
+        )
+    )
     if peer_enabled:
         coverage_status = peer_validation_summary["coverage_status"]
         evidence["findings"].extend(

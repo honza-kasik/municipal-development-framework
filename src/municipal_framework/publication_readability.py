@@ -192,10 +192,37 @@ MAX_VISIBLE_WORDS = 2500
 CLOSED_DETAILS = re.compile(r"<details(?![^>]*\bopen\b)[^>]*>(.*?)</details>", re.DOTALL)
 
 
+HIDDEN_START = re.compile(r"<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*\shidden(?:[\s=>/][^>]*)?>")
+
+
+def _without_hidden(page_html):
+    """Drop elements carrying the ``hidden`` attribute, with their nested content."""
+    text = page_html
+    position = 0
+    while True:
+        match = HIDDEN_START.search(text, position)
+        if not match:
+            return text
+        tag = match.group(1).lower()
+        tags = re.compile(rf"<(/?){tag}\b[^>]*>", flags=re.IGNORECASE)
+        depth = 0
+        end = None
+        for item in tags.finditer(text, match.start()):
+            depth += -1 if item.group(1) else 1
+            if depth == 0:
+                end = item.end()
+                break
+        if end is None:
+            return text
+        text = text[: match.start()] + text[end:]
+        position = match.start()
+
+
 def _without_collapsed(page_html):
-    """Page HTML as first rendered: closed disclosures show only their summary and
-    chart drawings (SVG) carry labels, not reading text."""
+    """Page HTML as first rendered: hidden elements are not shown, closed disclosures
+    show only their summary and chart drawings (SVG) carry labels, not reading text."""
     text = re.sub(r"<svg\b.*?</svg>", "", page_html, flags=re.DOTALL)
+    text = _without_hidden(text)
     while True:
         match = CLOSED_DETAILS.search(text)
         if not match:

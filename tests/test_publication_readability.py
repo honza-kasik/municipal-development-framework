@@ -402,3 +402,12 @@ def test_missing_coverage_years_are_written_as_ranges():
     assert "2011–2020 nedostupné" in text
     assert "2023 neznámý" in text and "2024 nedostupné" in text
     assert "2012 nedostupné" not in text
+
+
+def test_hidden_elements_do_not_count_as_visible_words():
+    hidden = " ".join(["skryto"] * 5000)
+    html_text = page(
+        f'<p>viditelné</p><div class="fx-year" hidden><div><p>{hidden}</p></div></div><p>konec</p>'
+    )
+    assert visible_word_count(html_text) == 2
+    assert word_budget_problems("x.html", html_text) == []

@@ -179,6 +179,21 @@ selected-range exact table, no-JS all-values table and horizon-clipped
 carry row keys plus namespaced input-finding lineage. Link overview numbers and prose to findings, and state that
 school-age residents are not pupils and age structure is not actual service demand.
 
+For expenditure by service function (issue #30), render “Na co obec vydává peníze?”
+(`#vydaje-podle-oblasti`) on `finance.html` only from usable `finance:FIN-FUNCTION-*`
+findings and only for years with a usable reconciliation finding: latest complete year
+by default, a script-revealed year selector over pre-rendered years (no browser
+computation), wrapping HTML bars with current and capital spending as separate
+segments and written values, functions without spending named rather than drawn, a
+per-year exact table, a no-JS all-years table and `data/vydaje-podle-oblasti.csv`.
+State that only actual spending is shown (not approved or amended budgets), that
+transfers between the municipality's own accounts (paragraph 6330) are excluded, that
+amounts are nominal while the per-resident column uses constant prices of the stated
+base year, and any year whose function sum differs from consolidated expenditure.
+Gated values stay blank, never zero. Hidden years and closed disclosures do not count
+toward the visible word budget. The overview page links to the section with a short
+card naming the covered years and the largest function in the latest year.
+
 For fiscal assumption sensitivities (issue #29), render “Jak výsledek závisí na
 předpokladech?” on `fiskalni-scenare.html` from admitted fiscal
 `conditional_sensitivity` findings at the effective horizon: default reference

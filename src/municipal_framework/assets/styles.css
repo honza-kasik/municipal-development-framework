@@ -1086,3 +1086,23 @@ nav.subnav a[aria-current=page] { color: var(--brand-dark); box-shadow: inset 0 
 .composition-publication .page-eyebrow { margin: 0 0 4px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .composition-publication .page-intro .page-answer { font-size: 1.02rem; }
 .composition-publication .page-intro .scope-note { margin: 8px 0 0; padding: 0; border: 0; background: none; }
+/* Expenditure by service function (issue #30) */
+.composition-publication .fx-controls { margin: 10px 0 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.composition-publication .fx-controls select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); }
+.composition-publication .fx-status { color: var(--muted); font-size: .9rem; }
+.composition-publication .fx-chart { margin: 12px 0; padding: 14px 16px; border: 1px solid #d9e6f3; border-radius: 16px; background: linear-gradient(180deg,#f4f9ff,#fff); }
+.composition-publication .fx-chart figcaption { font-weight: 650; font-size: .92rem; margin-bottom: 8px; }
+.composition-publication .fx-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.composition-publication .fx-key { display: inline-block; width: 14px; height: 10px; vertical-align: middle; }
+.composition-publication .fx-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.composition-publication .fx-bars > li { display: grid; gap: 2px; min-width: 0; }
+.composition-publication .fx-label { font-size: .9rem; overflow-wrap: anywhere; }
+.composition-publication .fx-bar-row { display: grid; grid-template-columns: minmax(0,1fr) 5.6rem; gap: 8px; align-items: center; }
+.composition-publication .fx-track { display: flex; height: 14px; min-width: 0; }
+.composition-publication .fx-seg { display: block; height: 100%; box-sizing: border-box; }
+.composition-publication .fx-current { background: #1b64be; border: 1px solid #14508f; }
+.composition-publication .fx-capital { background: repeating-linear-gradient(45deg,#0f7a6c 0 3px,#fff 3px 6px); border: 1px solid #0f7a6c; }
+.composition-publication .fx-value { font-variant-numeric: tabular-nums; font-weight: 650; font-size: .88rem; text-align: right; white-space: nowrap; }
+.composition-publication .fx-split { font-size: .78rem; color: var(--muted); }
+@media print { .composition-publication .fx-chart { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; } .composition-publication .fx-controls { display: none !important; } }
+.composition-publication .fx-chart { max-width: 60rem; }

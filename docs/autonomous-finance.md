@@ -94,6 +94,18 @@ source pins to an approved reproduction bundle if the provider may revise them.
   groups are framework groupings of official paragraph sections, not an official
   classification. Paragraph validity comes from the MONITOR codelist for each year; a
   rule change requires a new version.
+- `evidence.json` publishes actual functional expenditure (issue #30) only for years
+  whose actual current, capital and total reconciliations are each `reconciled` with
+  no unmapped lines:
+  `FIN-FUNCTION-{FUNCTION}-{CURRENT|CAPITAL|TOTAL}-{year}` (nominal CZK, with
+  `function`, Czech `function_label_cs`, `expenditure_type` and the
+  `functional_expenditure.csv` row key), `FIN-FUNCTION-{FUNCTION}-TOTAL-PER-CAPITA-REAL-{year}`
+  (constant prices of the run base year per resident at 31 December) and
+  `FIN-FUNCTION-RECONCILIATION-{year}` (mapped total, excluded financing operations,
+  unmapped amount and the difference to consolidated total expenditure, kept in
+  `reconciliation_status` so the finding stays consumable). Approved and amended budgets
+  never become function findings; a missing value produces no finding and no total,
+  while an observed zero remains a finding with value 0.
 - `functional_reconciliation.csv` and `validation.json` report mapped, excluded
   (items 534/636) and unmapped amounts, source lines and codes by year, budget stage and
   spending type. Internal reconstruction (mapped + excluded + unmapped = detailed source
