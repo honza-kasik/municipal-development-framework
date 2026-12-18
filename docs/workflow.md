@@ -307,6 +307,14 @@ cells blank. An evidence-linked municipality explanation, the overview card with
 direct link to the section and the school-age-versus-pupils/service-demand boundary are
 part of the publication and registers.
 
+On `finance.html` the section “Na co obec vydává peníze?” shows actual municipal
+expenditure by service function (issue #30) for each fully reconciled year: the latest
+year by default with a year selector, current and capital spending as separate bar
+segments, exact tables for the selected year and all years without JavaScript, and
+`data/vydaje-podle-oblasti.csv`. Approved and amended budgets and transfers between the
+municipality's own accounts are excluded, and a year whose function sum differs from
+consolidated expenditure says so. The overview page links to this section.
+
 The composition publisher renders the same verified domestic-migration chart, tables,
 source links, CSV extracts (`data/domestic-migration.csv` and
 `data/domestic-migration-coverage.csv`), claims and distribution-inventory components on

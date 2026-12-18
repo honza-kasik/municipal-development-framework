@@ -780,6 +780,36 @@ def test_finance_run_is_validated_reproducible_and_offline(sources, tmp_path, mo
     )
     assert Decimal(zero_current["czk_nominal"]) == 0
     assert zero_current["czk_nominal"] != ""
+    evidence = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
+    by_id = {finding["id"]: finding for finding in evidence["findings"]}
+    capital = by_id["FIN-FUNCTION-EDUCATION-CAPITAL-2024"]
+    assert capital["value"] == 30.0
+    assert capital["row_key"] == "2024:education:capital:actual"
+    assert capital["function_label_cs"] == "Vzdělávání a školské služby"
+    assert capital["source_ids"] == ["monitor_finm_2024"]
+    # Observed zero stays a finding with value 0, not a missing value.
+    assert by_id["FIN-FUNCTION-EDUCATION-CURRENT-2024"]["value"] == 0.0
+    total = by_id["FIN-FUNCTION-EDUCATION-TOTAL-2024"]
+    assert total["value"] == 30.0
+    assert total["derived_from"] == [
+        "FIN-FUNCTION-EDUCATION-CURRENT-2024",
+        "FIN-FUNCTION-EDUCATION-CAPITAL-2024",
+    ]
+    reconciliation = by_id["FIN-FUNCTION-RECONCILIATION-2024"]
+    assert reconciliation["reconciliation_status"] == "reconciled"
+    assert reconciliation["value"] == total_reconciliation["mapped_total_czk"]
+    function_totals = sum(
+        finding["value"]
+        for finding in evidence["findings"]
+        if finding["id"].startswith("FIN-FUNCTION-")
+        and finding["id"].endswith("-TOTAL-2024")
+    )
+    assert function_totals == pytest.approx(reconciliation["value"])
+    assert not any(
+        finding.get("budget_stage") != "actual"
+        for finding in evidence["findings"]
+        if finding["id"].startswith("FIN-FUNCTION-")
+    )
     with (folder / "functional_reconciliation.csv").open(
         encoding="utf-8", newline=""
     ) as stream:
@@ -2458,3 +2488,110 @@ def test_peer_middle_year_gap_labels_included_years(
     assert "chybějící roky 2022" in report
     assert "2020, 2021, 2023, 2024" in report
     assert "years_included" in report
+
+
+def _functional_row(year, function, spending, value, stage="actual", per_capita=None):
+    return {
+        "year": year,
+        "function": function,
+        "expenditure_type": spending,
+        "budget_stage": stage,
+        "recorded_source_lines": 1,
+        "czk_nominal": None if value is None else Decimal(str(value)),
+        "czk_2025_per_capita": per_capita,
+        "classification_version": "1.1.0",
+    }
+
+
+def _reconciliation(year, status="reconciled", unmapped=0, kind="total"):
+    return {
+        "year": year,
+        "budget_stage": "actual",
+        "expenditure_type": kind,
+        "status": status,
+        "unmapped_source_lines": unmapped,
+        "mapped_total_czk": 30.0,
+        "excluded_total_czk": 5.0,
+        "unmapped_total_czk": 0.0,
+    }
+
+
+def _reconciled_year(year, **override):
+    """Current, capital and total reconciliations; override one type's status."""
+    return [
+        _reconciliation(year, kind=kind, status=override.get(kind, "reconciled"))
+        for kind in ("current", "capital", "total")
+    ]
+
+
+def test_functional_evidence_requires_reconciled_years_and_keeps_missing_absent():
+    rows = [
+        _functional_row(2024, "education", "current", 10, per_capita=Decimal("1")),
+        _functional_row(2024, "education", "capital", 20, per_capita=Decimal("2")),
+        _functional_row(2024, "transport", "current", None),
+        _functional_row(2024, "transport", "capital", 0),
+        _functional_row(2024, "education", "current", 99, stage="approved"),
+        _functional_row(2023, "education", "current", 10),
+        _functional_row(2023, "education", "capital", 20),
+    ]
+    annual = [
+        {"year": 2024, "budget_stage": "actual", "total_expenditure_czk_nominal": Decimal("30")},
+        {"year": 2023, "budget_stage": "actual", "total_expenditure_czk_nominal": Decimal("30")},
+    ]
+    findings = finance.functional_evidence(
+        rows,
+        _reconciled_year(2024) + _reconciled_year(2023, total="not_reconciled"),
+        annual,
+        2025,
+        {"education": "Vzdělávání"},
+    )
+    ids = {finding["id"]: finding for finding in findings}
+    # An unreconciled year publishes nothing.
+    assert not any(identifier.endswith("-2023") for identifier in ids)
+    assert ids["FIN-FUNCTION-EDUCATION-TOTAL-2024"]["value"] == 30.0
+    assert ids["FIN-FUNCTION-EDUCATION-TOTAL-PER-CAPITA-REAL-2024"]["value"] == 3.0
+    assert ids["FIN-FUNCTION-EDUCATION-CURRENT-2024"]["function_label_cs"] == "Vzdělávání"
+    # Missing current value: no current finding and no total, but the observed zero stays.
+    assert "FIN-FUNCTION-TRANSPORT-CURRENT-2024" not in ids
+    assert "FIN-FUNCTION-TRANSPORT-TOTAL-2024" not in ids
+    assert ids["FIN-FUNCTION-TRANSPORT-CAPITAL-2024"]["value"] == 0.0
+    # Approved budgets never become function findings.
+    assert ids["FIN-FUNCTION-EDUCATION-CURRENT-2024"]["value"] == 10.0
+    # With an incomplete year the difference to total expenditure is not claimed.
+    reconciliation = ids["FIN-FUNCTION-RECONCILIATION-2024"]
+    assert reconciliation["difference_vs_total_expenditure_czk"] is None
+    assert reconciliation["excluded_financing_czk"] == 5.0
+
+
+def test_functional_evidence_records_difference_to_total_expenditure():
+    rows = [
+        _functional_row(2024, "education", "current", 10),
+        _functional_row(2024, "education", "capital", 20),
+    ]
+    annual = [
+        {"year": 2024, "budget_stage": "actual", "total_expenditure_czk_nominal": Decimal("31")}
+    ]
+    findings = finance.functional_evidence(rows, _reconciled_year(2024), annual, 2025)
+    reconciliation = next(
+        finding for finding in findings if finding["id"] == "FIN-FUNCTION-RECONCILIATION-2024"
+    )
+    assert reconciliation["difference_vs_total_expenditure_czk"] == -1.0
+    assert reconciliation["reconciliation_status"] == "reconciled"
+
+
+def test_functional_evidence_withholds_a_year_with_unreconciled_capital_spending():
+    rows = [
+        _functional_row(2024, "education", "current", 10),
+        _functional_row(2024, "education", "capital", 20),
+    ]
+    annual = [
+        {"year": 2024, "budget_stage": "actual", "total_expenditure_czk_nominal": Decimal("30")}
+    ]
+    findings = finance.functional_evidence(
+        rows, _reconciled_year(2024, capital="not_reconciled"), annual, 2025
+    )
+    assert findings == []
+    missing_current = [
+        item for item in _reconciled_year(2024) if item["expenditure_type"] != "current"
+    ]
+    assert finance.functional_evidence(rows, missing_current, annual, 2025) == []

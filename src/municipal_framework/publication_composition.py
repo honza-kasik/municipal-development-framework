@@ -6361,6 +6361,352 @@ def build_demography_page(context: PublicationContext):
     }
 
 
+FUNCTIONAL_EXPORT = "data/vydaje-podle-oblasti.csv"
+FUNCTIONAL_EXPORT_FIELDS = [
+    "year",
+    "function",
+    "function_label_cs",
+    "current_czk_nominal",
+    "capital_czk_nominal",
+    "total_czk_nominal",
+    "total_czk_real_per_capita",
+    "price_base_year",
+    "evidence_ids",
+]
+
+
+def functional_expenditure_data(context):
+    """Actual expenditure by service function from gated finance findings (issue #30).
+
+    Only years whose reconciliation finding is usable are published; within them every
+    value comes from its own usable finding, so a gated value stays absent, never zero.
+    """
+    cached = getattr(context, "_functional_expenditure", None)
+    if cached is not None:
+        return cached
+    years = defaultdict(dict)
+    reconciliation = {}
+    price_base_year = None
+    for finding in context.all_findings.values():
+        if finding.get("domain") != "finance":
+            continue
+        original = str(finding.get("original_id") or "")
+        if not original.startswith("FIN-FUNCTION-"):
+            continue
+        usable = context.usable_original("finance", original)
+        if usable is None or usable.get("value") is None:
+            continue
+        year = int(usable["year"])
+        if original.startswith("FIN-FUNCTION-RECONCILIATION-"):
+            reconciliation[year] = usable
+            continue
+        function = str(usable.get("function") or "")
+        entry = years[year].setdefault(
+            function,
+            {"function": function, "label": usable.get("function_label_cs") or function, "ids": {}},
+        )
+        key = "per_capita_real" if "-PER-CAPITA-REAL-" in original else usable.get(
+            "expenditure_type"
+        )
+        if key == "per_capita_real":
+            price_base_year = usable.get("price_base_year") or price_base_year
+        entry[key] = float(usable["value"])
+        entry["ids"][key] = usable["id"]
+    published = {}
+    for year in sorted(years):
+        if year not in reconciliation:
+            continue
+        rows = sorted(
+            years[year].values(),
+            key=lambda row: (-(row.get("total") or 0.0), str(row["label"])),
+        )
+        published[year] = {"rows": rows, "reconciliation": reconciliation[year]}
+    result = {
+        "status": "available" if published else "unavailable",
+        "years": published,
+        "price_base_year": price_base_year,
+    }
+    context._functional_expenditure = result
+    return result
+
+
+def _functional_bars_html(year, rows):
+    """Readable stacked bars: current (solid) and capital (hatched) per function.
+
+    Plain HTML so long official function names wrap on narrow screens; every value is
+    also written as text, so the chart does not depend on colour or script.
+    """
+    shown = [row for row in rows if (row.get("total") or 0) > 0]
+    if not shown:
+        return "<p>Graf nelze zobrazit: v tomto roce nejsou kladné výdaje.</p>"
+    peak = max(row["total"] for row in shown)
+    items = []
+    for row in shown:
+        current = row.get("current") or 0.0
+        capital = row.get("capital") or 0.0
+        items.append(
+            "<li>"
+            f'<span class="fx-label">{html.escape(row["label"])}</span>'
+            '<span class="fx-bar-row"><span class="fx-track" aria-hidden="true">'
+            + "".join(
+                f'<span class="fx-seg fx-{kind}" style="width:{100 * amount / peak:.2f}%"></span>'
+                for kind, amount in (("current", current), ("capital", capital))
+                if amount > 0
+            )
+            + "</span>"
+            f'<span class="fx-value">{_money_cs(row["total"])}</span></span>'
+            f'<span class="fx-split">běžné {_money_cs(current)} · investice '
+            f"{_money_cs(capital)}</span></li>"
+        )
+    return (
+        f'<figure class="fx-chart" aria-label="Výdaje podle oblastí v roce {year}">'
+        f"<figcaption>Skutečné výdaje podle oblastí v roce {year} (běžné ceny). "
+        '<span class="fx-legend"><span class="fx-key fx-current"></span> běžné výdaje '
+        '<span class="fx-key fx-capital"></span> kapitálové výdaje (investice)</span>'
+        "</figcaption>"
+        f'<ol class="fx-bars">{"".join(items)}</ol></figure>'
+    )
+
+
+def functional_expenditure_csv_export(context):
+    data = functional_expenditure_data(context)
+    if data["status"] != "available":
+        return None
+    rows = []
+    for year, block in data["years"].items():
+        for row in block["rows"]:
+            rows.append(
+                {
+                    "year": year,
+                    "function": row["function"],
+                    "function_label_cs": row["label"],
+                    "current_czk_nominal": row.get("current", ""),
+                    "capital_czk_nominal": row.get("capital", ""),
+                    "total_czk_nominal": row.get("total", ""),
+                    "total_czk_real_per_capita": row.get("per_capita_real", ""),
+                    "price_base_year": data.get("price_base_year") or "",
+                    "evidence_ids": ";".join(sorted(row["ids"].values())),
+                }
+            )
+    return FUNCTIONAL_EXPORT_FIELDS, rows
+
+
+def _functional_table_rows(context, slug, section, year, rows):
+    table = []
+    for row in rows:
+        cells = [row["label"]]
+        for key, unit in (
+            ("current", "CZK"),
+            ("capital", "CZK"),
+            ("total", "CZK"),
+            ("per_capita_real", "CZK per person"),
+        ):
+            value = row.get(key)
+            cells.append(_format_cell(value, 0))
+            if value is not None:
+                context.add_claim(
+                    slug,
+                    section,
+                    f"{row['label']} – {FUNCTIONAL_KEY_CS[key]} ({year})",
+                    evidence_ids=[row["ids"][key]],
+                    value=value,
+                    unit=unit,
+                    status="validated",
+                )
+        table.append(cells)
+    return table
+
+
+FUNCTIONAL_KEY_CS = {
+    "current": "běžné výdaje",
+    "capital": "kapitálové výdaje",
+    "total": "výdaje celkem",
+    "per_capita_real": "výdaje na obyvatele ve stálých cenách",
+}
+
+
+def build_functional_expenditure_section(context, slug):
+    data = functional_expenditure_data(context)
+    title = "Na co obec vydává peníze?"
+    if data["status"] != "available":
+        return _section(
+            title,
+            _unavailable_note(
+                "Výdaje podle oblastí nejsou v tomto ověřeném běhu k dispozici "
+                "(chybí ověřený rozpad nebo nesouhlasí jeho kontrolní součet)."
+            ),
+            anchor="vydaje-podle-oblasti",
+        )
+    years = sorted(data["years"])
+    latest = years[-1]
+    base_year = data.get("price_base_year") or "—"
+    latest_block = data["years"][latest]
+    reconciliation = latest_block["reconciliation"]
+    top = [row for row in latest_block["rows"] if (row.get("total") or 0) > 0][:3]
+    for row in top:
+        context.add_claim(
+            slug,
+            title,
+            f"{row['label']} – výdaje celkem ({latest})",
+            evidence_ids=[row["ids"]["total"]],
+            value=row["total"],
+            unit="CZK",
+            status="validated",
+        )
+    context.add_claim(
+        slug,
+        title,
+        f"Výdaje rozdělené do oblastí celkem ({latest})",
+        evidence_ids=[reconciliation["id"]],
+        value=reconciliation["value"],
+        unit="CZK",
+        status="validated",
+    )
+    top_text = ", ".join(
+        f"{html.escape(row['label'].lower())} ({_money_cs(row['total'])})" for row in top
+    )
+    difference = reconciliation.get("difference_vs_total_expenditure_czk")
+    matches_total = difference is not None and abs(float(difference)) < 0.005
+    answer = (
+        f"<p>V roce {latest} obec vydala na jednotlivé oblasti celkem "
+        f"{_money_cs(reconciliation['value'])}. Nejvíc šlo na {top_text}."
+        + (" Součet oblastí odpovídá celkovým výdajům obce." if matches_total else "")
+        + "</p>"
+    )
+    options = "".join(
+        f'<option value="{year}"' + (" selected" if year == latest else "") + f">{year}</option>"
+        for year in reversed(years)
+    )
+    controls = (
+        '<div class="fx-controls" hidden><label>Rok '
+        f'<select data-fx-year aria-controls="fx-years">{options}</select></label> '
+        f'<span class="fx-status" aria-live="polite">Zobrazen rok {latest} '
+        f"z {len(years)} dostupných let.</span></div>"
+    )
+    blocks = []
+    all_rows = []
+    years_with_difference = []
+    evidence_ids = [reconciliation["id"]]
+    for year in years:
+        block = data["years"][year]
+        rows = block["rows"]
+        zero = [row["label"] for row in rows if row.get("total") == 0]
+        year_difference = block["reconciliation"].get("difference_vs_total_expenditure_czk")
+        difference_note = ""
+        if year_difference is not None and abs(float(year_difference)) >= 0.005:
+            direction = "nižší" if float(year_difference) < 0 else "vyšší"
+            difference_note = (
+                f'<p class="method-note">V roce {year} je součet oblastí o '
+                f"{_money_cs(abs(float(year_difference)))} {direction} než celkové výdaje "
+                "obce v souhrnném výkazu.</p>"
+            )
+            years_with_difference.append(year)
+        table_rows = _functional_table_rows(context, slug, title, year, rows)
+        all_rows.extend([str(year), *cells] for cells in table_rows)
+        if year == latest:
+            evidence_ids.extend(row["ids"].get("total") for row in rows)
+        blocks.append(
+            f'<div class="fx-year" data-year="{year}"' + ("" if year == latest else " hidden") + ">"
+            + _functional_bars_html(year, rows)
+            + difference_note
+            + (
+                f'<p class="method-note">Bez výdajů v roce {year}: '
+                + html.escape(", ".join(zero))
+                + ".</p>"
+                if zero
+                else ""
+            )
+            + _exact_values(
+                table_html(
+                    f"Výdaje podle oblastí v roce {year}",
+                    [
+                        ("Oblast", "text"),
+                        ("Běžné výdaje (Kč)", "num"),
+                        ("Kapitálové výdaje (Kč)", "num"),
+                        ("Celkem (Kč)", "num"),
+                        (f"Na obyvatele (Kč, ceny {base_year})", "num"),
+                    ],
+                    table_rows,
+                ),
+                f"Zobrazit přesné hodnoty za rok {year}",
+            )
+            + "</div>"
+        )
+    all_years = _exact_values(
+        table_html(
+            f"Výdaje podle oblastí {years[0]}–{latest}",
+            [
+                ("Rok", "num"),
+                ("Oblast", "text"),
+                ("Běžné výdaje (Kč)", "num"),
+                ("Kapitálové výdaje (Kč)", "num"),
+                ("Celkem (Kč)", "num"),
+                (f"Na obyvatele (Kč, ceny {base_year})", "num"),
+            ],
+            all_rows,
+        ),
+        f"Zobrazit všechny roky {years[0]}–{latest} v tabulce",
+    )
+    excluded = reconciliation.get("excluded_financing_czk")
+    notes = _method_note(
+        "Oblasti jsou skupiny oficiálních paragrafů rozpočtové skladby podle klasifikace "
+        "frameworku. Zahrnuty jsou jen skutečně utracené peníze, ne schválený ani upravený "
+        "rozpočet. Převody mezi vlastními účty obce (paragraf 6330) jsou jen přesuny peněz, "
+        "ne výdaj na službu, proto nejsou započteny"
+        + (f" (v roce {latest} celkem {_money_cs(excluded)})" if excluded else "")
+        + ". Kapitálové výdaje (investice) se rok od roku výrazně mění, jedna stavba může "
+        "oblast na rok výrazně zvýšit. Částky jsou v běžných cenách; údaj na obyvatele je "
+        f"přepočten na ceny roku {base_year} a vztažen k počtu obyvatel k 31. 12."
+        + (
+            " V letech "
+            + ", ".join(str(year) for year in years_with_difference)
+            + " se součet oblastí liší od celkových výdajů v souhrnném výkazu, ačkoli "
+            "podrobný výkaz podle paragrafů je úplný; rozdíl uvádíme u daného roku "
+            "a nedopočítáváme ho."
+            if years_with_difference
+            else ""
+        ),
+        key="functional-expenditure-method",
+    )
+    context.functional_expenditure_script = True
+    return _section(
+        title,
+        answer
+        + '<div class="fx" data-fx id="fx-years">'
+        + controls
+        + "".join(blocks)
+        + "</div>"
+        + all_years
+        + f'<p class="method-note"><a href="{FUNCTIONAL_EXPORT}">Data (CSV)</a></p>'
+        + _evidence_note([item for item in evidence_ids if item])
+        + notes,
+        anchor="vydaje-podle-oblasti",
+    )
+
+
+def build_functional_expenditure_overview_card(context):
+    """Overview route to the expenditure-by-function section (issue #30)."""
+    data = functional_expenditure_data(context)
+    if data["status"] != "available":
+        return ""
+    years = sorted(data["years"])
+    latest = years[-1]
+    top = next(
+        (row for row in data["years"][latest]["rows"] if (row.get("total") or 0) > 0), None
+    )
+    lead = (
+        f" V roce {latest} šlo nejvíc na oblast {html.escape(top['label'].lower())}."
+        if top
+        else ""
+    )
+    return (
+        '<article class="overview-card functional-expenditure-overview-card">'
+        '<h3><a href="finance.html#vydaje-podle-oblasti">Na co obec vydává peníze?</a></h3>'
+        "<p>Skutečné výdaje obce rozdělené podle oblastí, jako je doprava, školství nebo "
+        f"vodní hospodářství, za roky {years[0]}–{latest}.{lead}</p></article>"
+    )
+
+
 def build_finance_page(context: PublicationContext):
     slug, title = DOMAIN_PAGES["finance"]
     h = context.highlights.get("finance") or {}
@@ -6636,6 +6982,7 @@ def build_finance_page(context: PublicationContext):
                 "zobrazujeme pouze dostupné souhrnné ukazatele."
             )
         )
+    body.append(build_functional_expenditure_section(context, slug))
     # peer comparison
     peer = h.get("peer_comparison") or {}
     if peer.get("available"):
@@ -13502,7 +13849,12 @@ def build_index_page(context: PublicationContext):
         if "fiscal" in context.domains
         else ""
     )
-    if headlines or age_card or fiscal_sensitivity_card:
+    functional_card = (
+        build_functional_expenditure_overview_card(context)
+        if "finance" in context.domains
+        else ""
+    )
+    if headlines or age_card or fiscal_sensitivity_card or functional_card:
         cards = []
         for label, slug_domain, text in headlines:
             page_slug = DOMAIN_PAGES.get(slug_domain, (slug_domain, label))[0]
@@ -13514,6 +13866,8 @@ def build_index_page(context: PublicationContext):
             cards.append(age_card)
         if fiscal_sensitivity_card:
             cards.append(fiscal_sensitivity_card)
+        if functional_card:
+            cards.append(functional_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -13681,6 +14035,9 @@ def _public_data_exports(context):
     age_export = age_csv_export(context)
     if age_export:
         out["data/vekove-slozeni.csv"] = age_export
+    functional_export = functional_expenditure_csv_export(context)
+    if functional_export:
+        out[FUNCTIONAL_EXPORT] = functional_export
     fiscal_sensitivity_export = fiscal_sensitivity_csv_export(context)
     if fiscal_sensitivity_export:
         out[FISCAL_SENSITIVITY_CSV_PATH] = fiscal_sensitivity_export
@@ -14122,10 +14479,12 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
             "assets/lvd.js",
             "assets/age-composition.js",
             "assets/fiscal-sensitivity.js",
+            "assets/functional-expenditure.js",
             "styles.css",
             "software-source/lvd.js",
             "software-source/age-composition.js",
             "software-source/fiscal-sensitivity.js",
+            "software-source/functional-expenditure.js",
             "software-source/styles.css",
             "software-source/README.md",
             "LICENSES/AGPL-3.0-only.txt",
@@ -15206,6 +15565,7 @@ def _effective_horizon_scope_problems(site: Path, context: PublicationContext) -
         "data/domestic-migration-coverage.csv",
         "data/vekove-slozeni.csv",
         "data/fiskalni-citlivosti.csv",
+        FUNCTIONAL_EXPORT,
     ):
         path = site / rel
         if not path.is_file():
@@ -15695,6 +16055,8 @@ def _copy_age_assets(out: Path):
         ("age-composition.js", "software-source/age-composition.js"),
         ("fiscal-sensitivity.js", "assets/fiscal-sensitivity.js"),
         ("fiscal-sensitivity.js", "software-source/fiscal-sensitivity.js"),
+        ("functional-expenditure.js", "assets/functional-expenditure.js"),
+        ("functional-expenditure.js", "software-source/functional-expenditure.js"),
     ):
         path = out / target
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -15968,6 +16330,10 @@ def publish_composition(
             scripts = scripts + ("assets/age-composition.js",)
         if slug == DOMAIN_PAGES["fiscal"][0] and "fiskalni_citlivosti" in datasets:
             scripts = scripts + ("assets/fiscal-sensitivity.js",)
+        if slug == DOMAIN_PAGES["finance"][0] and getattr(
+            context, "functional_expenditure_script", False
+        ):
+            scripts = scripts + ("assets/functional-expenditure.js",)
         title = f"{context.town} · {result.get('title') or slug}"
         _write_text(
             out / f"{slug}.html",
