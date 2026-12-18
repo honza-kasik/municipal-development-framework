@@ -188,6 +188,18 @@ Analytical outputs include `baseline_stock.csv`, `baseline_assumptions.csv`,
 `validation.json`, `parameters.json`, `sources.json`, `run_identity.json`, Czech
 `report.md`, plus execution-only `execution.json` and the workspace `checkpoint.json`.
 
+`evidence.json` admits every conditional horizon row of `horizon_summary.csv` (all
+household profiles × stock scenarios × demographic scenarios) as
+`HDB-SCENARIO-{scenario}-HORIZON-{POPULATION|HOUSEHOLDS|OCCUPIED-DWELLINGS|ADDITIONAL-OCCUPIED|GROSS-CONSTRUCTION|CUMULATIVE-LOSSES}`
+with `demographic_scenario`, `assumption_profile`, `stock_scenario` and the
+`horizon_summary.csv` row key, plus the derived `...-HORIZON-PERSONS-PER-HOUSEHOLD`
+(horizon population / horizon households). Households, occupied dwellings and residents
+stay distinct units; a negative additional requirement means fewer occupied dwellings,
+not demolition. Each horizon sensitivity has a gross-construction delta (`...-DELTA`)
+and an occupied-dwelling delta (`...-OCCUPIED-DELTA`) carrying the dimension, label,
+parameter, changed and base values and the baseline scenario; an unavailable delta stays
+null, never zero (issues #39, #31). Numerical results are unchanged.
+
 ## Validation case
 
 **Mohelnice** (540471, opening 2025, horizon 2040, automatic dependencies):

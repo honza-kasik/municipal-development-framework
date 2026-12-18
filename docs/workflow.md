@@ -307,6 +307,14 @@ cells blank. An evidence-linked municipality explanation, the overview card with
 direct link to the section and the school-age-versus-pupils/service-demand boundary are
 part of the publication and registers.
 
+On `potreba-bydleni.html` the main housing result states which household profile it
+uses and that no dwelling losses are assumed, with a column for smaller households
+(issue #39). The section “Kolik bytů by bylo potřeba, kdyby se domácnosti zmenšovaly?”
+lets the reader step through the validated household profiles with a slider and shows
+all profiles in an exact table and CSV. “Jak výsledek závisí na dalších předpokladech?”
+lists the numerical housing sensitivities, including dwelling losses (issue #31). The
+overview page links to both sections.
+
 On `finance.html` the section “Na co obec vydává peníze?” shows actual municipal
 expenditure by service function (issue #30) for each fully reconciled year: the latest
 year by default with a year selector, current and capital spending as separate bar

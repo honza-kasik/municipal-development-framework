@@ -1677,3 +1677,64 @@ def test_opening_bridge_territorial_break_bounds_and_report_semantics(tmp_path):
         float(reference["required_average_annual_construction"])
         / float(reference["historical_mean_annual_completions"])
     )
+
+
+def test_every_household_profile_and_sensitivity_is_admitted_to_evidence(tmp_path):
+    """Issues #39 and #31: profile rows and sensitivities are published from evidence."""
+    env = _setup(tmp_path)
+    cp, _ = _run(env, "profiles")
+    result = env["workspace"] / "profiles" / cp["result_directory"]
+    evidence = {
+        item["id"]: item
+        for item in json.loads((result / "evidence.json").read_text())["findings"]
+    }
+    horizon = [
+        row
+        for row in csv.DictReader((result / "horizon_summary.csv").open())
+        if row["status"] == "conditional_scenario"
+    ]
+    assert {row["assumption_profile"] for row in horizon} >= {
+        "reference",
+        "declining_household_size",
+    }
+    for row in horizon:
+        prefix = "HDB-SCENARIO-" + housing_demand._stable_slug(row["scenario_id"]) + "-HORIZON-"
+        additional = evidence[prefix + "ADDITIONAL-OCCUPIED"]
+        assert additional["value"] == pytest.approx(float(row["additional_occupied_requirement"]))
+        assert additional["assumption_profile"] == row["assumption_profile"]
+        assert additional["stock_scenario"] == row["stock_scenario"]
+        assert additional["demographic_scenario"] == row["demographic_scenario"]
+        assert additional["row_key"] == row["scenario_id"]
+        households = evidence[prefix + "HOUSEHOLDS"]
+        assert households["value"] == pytest.approx(float(row["horizon_households"]))
+        assert households["unit"] == "households"
+        size = evidence[prefix + "PERSONS-PER-HOUSEHOLD"]
+        assert size["value"] == pytest.approx(
+            float(row["horizon_population"]) / float(row["horizon_households"])
+        )
+        assert size["derived_from"] == [prefix + "POPULATION", prefix + "HOUSEHOLDS"]
+        losses = evidence[prefix + "CUMULATIVE-LOSSES"]
+        assert losses["value"] == pytest.approx(float(row["cumulative_losses"]))
+    sensitivity = [
+        row
+        for row in csv.DictReader((result / "sensitivity.csv").open())
+        if row["is_horizon"] in {"True", "true", "1"} and row["status"] == "conditional_scenario"
+    ]
+    assert sensitivity
+    for row in sensitivity:
+        stem = (
+            "HDB-SENSITIVITY-"
+            + housing_demand._stable_slug(row["sensitivity_dimension"])
+            + "-"
+            + housing_demand._stable_slug(row["sensitivity_label"])
+        )
+        occupied = evidence[stem + "-OCCUPIED-DELTA"]
+        gross = evidence[stem + "-DELTA"]
+        for finding in (occupied, gross):
+            assert finding["sensitivity_dimension"] == row["sensitivity_dimension"]
+            assert finding["parameter"] == row["parameter"]
+            assert finding["demographic_scenario"] == row["demographic_scenario"]
+        assert occupied["value"] == pytest.approx(float(row["occupied_dwellings_delta"]))
+        if row["cumulative_gross_new_construction_delta"] == "":
+            # Unavailable stays null, never zero.
+            assert gross["value"] is None
