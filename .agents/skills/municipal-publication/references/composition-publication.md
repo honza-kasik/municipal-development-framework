@@ -194,6 +194,23 @@ Gated values stay blank, never zero. Hidden years and closed disclosures do not 
 toward the visible word budget. The overview page links to the section with a short
 card naming the covered years and the largest function in the latest year.
 
+For household and dwelling composition (issue #32), `bydleni.html` renders “Jaké
+domácnosti tu žijí a v jakých bytech?” (`#domacnosti-a-byty`) from admitted housing
+`census_observation` findings only, at the Census 2021 reference date. Each chart is one
+complete partition of a validated total: households by composition (persons living alone,
+couples and lone parents with and without dependent children, several families, other
+multi-person households) and by size, and occupied dwellings by legal reason of use, floor
+area and habitable rooms, with the census “nezjištěno” category kept last and included in
+the share denominator. The official household-type hierarchy and the dependent-children
+split are checked against their subtotals and never summed twice; a missing, gated or
+non-reconciling block is withheld with a reason, not zero-filled. Observed zeros stay 0
+and unpublished values stay “—”. Summed categories are registered as `census_aggregate`
+claims (checked against the sum of their findings) and shares as `census_share`. Exact
+tables (including the full type hierarchy with persons and mean size) work without
+JavaScript, `data/domacnosti-a-byty-scitani-2021.csv` holds every value, and Census 2011
+appears only in a collapsed limited view of values side by side, without a calculated
+change, because 2011 detail uses the original territory and different definitions.
+
 For household profiles and dwelling losses (issue #39), the housing-requirement page
 states beside the main result which household profile the numbers use (with its horizon
 persons per household) and, when the stock scenario's annual loss rate is 0, that no

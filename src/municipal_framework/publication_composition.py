@@ -17,6 +17,7 @@ import html
 import json
 import math
 import re
+import urllib.parse
 from collections import Counter, defaultdict
 from importlib.metadata import distribution
 from importlib.resources import files as resource_files
@@ -31,6 +32,21 @@ from municipal_framework.age_composition_publication import (
     age_public_payload,
     build_age_composition_section,
     build_age_overview_card,
+)
+from municipal_framework.census_composition_publication import (
+    CSV_FIELDS as CENSUS_CSV_FIELDS,
+)
+from municipal_framework.census_composition_publication import (
+    CSV_PATH as CENSUS_COMPOSITION_EXPORT,
+)
+from municipal_framework.census_composition_publication import (
+    SECTION_ANCHOR as CENSUS_COMPOSITION_ANCHOR,
+)
+from municipal_framework.census_composition_publication import (
+    census_composition_data,
+)
+from municipal_framework.census_composition_publication import (
+    csv_rows as census_csv_rows,
 )
 from municipal_framework.composition import population_summary_matches_period
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
@@ -1815,6 +1831,18 @@ def _provider_short_cs(provider):
     return None
 
 
+# Official hosts for registry entries that record a pinned URL but no provider name.
+PROVIDER_HOSTS_CS = (("csu.gov.cz", "ČSÚ"), ("czso.cz", "ČSÚ"))
+
+
+def _provider_from_url_cs(url):
+    host = urllib.parse.urlsplit(str(url or "")).hostname or ""
+    for suffix, label in PROVIDER_HOSTS_CS:
+        if host == suffix or host.endswith("." + suffix):
+            return label
+    return None
+
+
 def _source_provider_names(context, evidence_ids):
     entries = getattr(context, "_public_source_entries_cache", None)
     if entries is None:
@@ -1829,7 +1857,8 @@ def _source_provider_names(context, evidence_ids):
             or ([finding["source_id"]] if finding.get("source_id") else [])
         )
         for source_id in source_ids:
-            name = _provider_short_cs((entries.get(str(source_id)) or {}).get("provider"))
+            entry = entries.get(str(source_id)) or {}
+            name = _provider_short_cs(entry.get("provider")) or _provider_from_url_cs(entry.get("url"))
             if name and name not in names:
                 names.append(name)
     return names
@@ -6684,6 +6713,19 @@ def build_functional_expenditure_section(context, slug):
     )
 
 
+def build_census_overview_card(context):
+    """Overview route to the Census 2021 household and dwelling section (issue #32)."""
+    if census_household_dwelling_data(context)["status"] != "available":
+        return ""
+    return (
+        '<article class="overview-card census-composition-overview-card">'
+        f'<h3><a href="bydleni.html#{CENSUS_COMPOSITION_ANCHOR}">Jaké domácnosti tu žijí '
+        "a v jakých bytech?</a></h3>"
+        "<p>Složení a velikost domácností a obydlené byty podle druhu domu, způsobu užívání, "
+        "plochy a počtu místností ze sčítání 2021.</p></article>"
+    )
+
+
 def build_functional_expenditure_overview_card(context):
     """Overview route to the expenditure-by-function section (issue #30)."""
     data = functional_expenditure_data(context)
@@ -7800,6 +7842,9 @@ def build_housing_page(context: PublicationContext):
                     ),
                 )
             )
+    census_section = build_census_composition_section(context, slug)
+    if census_section:
+        body.append(census_section)
     # Construction time series from composition evidence
     fields = {
         "completed_dwellings": ("Dokončené byty", "bytů", 0),
@@ -8146,6 +8191,464 @@ def build_housing_page(context: PublicationContext):
         "body": "".join(body),
         "summary": "Historická výstavba, Census 2021, stáří domovního fondu a popisné srovnání.",
     }
+
+
+def census_household_dwelling_data(context):
+    """Census 2021 household and dwelling blocks from admitted housing findings (#32)."""
+    cached = getattr(context, "_census_composition_cache", None)
+    if cached is not None:
+        return cached
+    findings = (
+        context.findings_for("housing", kind="census_observation", usable=False)
+        if "housing" in context.domains
+        else []
+    )
+    data = census_composition_data(findings)
+    context._census_composition_cache = data
+    return data
+
+
+def census_composition_csv_export(context):
+    data = census_household_dwelling_data(context)
+    if data["status"] != "available":
+        return None
+    return (list(CENSUS_CSV_FIELDS), census_csv_rows(data))
+
+
+def _share_cs(value):
+    """Share for reader text: whole percent from 10 %, one decimal below."""
+    if value is None:
+        return "—"
+    return cz_number(value, 0 if value >= 9.95 else 1) + "\u00a0%"
+
+
+def _census_bars_html(caption, rows, unit_word):
+    """Readable HTML bars for one complete census partition; values written as text."""
+    peak = max((row["value"] for row in rows), default=0) or 1
+    items = []
+    for row in rows:
+        width = 100 * row["value"] / peak
+        extra = ' class="cb-unknown"' if row.get("unknown") else ""
+        items.append(
+            f"<li{extra}>"
+            f'<span class="cb-label">{html.escape(row["label"])}</span>'
+            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
+            f'<span class="cb-bar" style="width:{width:.2f}%"></span></span>'
+            f'<span class="cb-value">{_share_cs(row["share"])}</span></span>'
+            f'<span class="cb-count">{cz_number(row["value"], 0)} {html.escape(unit_word)}</span>'
+            "</li>"
+        )
+    return (
+        f'<figure class="cb-chart"><figcaption>{caption}</figcaption>'
+        f'<ol class="cb-bars">{"".join(items)}</ol></figure>'
+    )
+
+
+def _census_claims(context, slug, section, block, rows):
+    unit = block["unit"]
+    total = block["total"]
+    context.add_claim(
+        slug, section, f"{block['title']} – celkem",
+        evidence_ids=total["ids"], value=total["value"], unit=unit, status=total["status"],
+    )
+    for row in rows:
+        aggregate = len(row["ids"]) > 1
+        context.add_claim(
+            slug, section, f"{block['title']} – {row['label']}",
+            evidence_ids=row["ids"], value=row["value"], unit=unit, status=row["status"],
+            kind="census_aggregate" if aggregate else "finding_value",
+            numeric_check=not aggregate,
+        )
+        if row.get("share") is not None:
+            context.add_claim(
+                slug, section, f"{block['title']} – {row['label']} (podíl)",
+                evidence_ids=[*row["ids"], *total["ids"]], value=round(row["share"], 4),
+                unit="%", status=row["status"], kind="census_share",
+                source_reference=f"housing:census:{block['key']}:share",
+                note="podíl z celku včetně kategorie nezjištěno",
+                numeric_check=False,
+            )
+
+
+def _census_table(block, label_head, extra=None):
+    columns = [(label_head, "text"), (f"Počet ({block['unit']})", "num"), ("Podíl (%)", "num")]
+    rows = []
+    for row in block["rows"]:
+        rows.append([row["label"], cz_number(row["value"], 0), cz_number(row["share"], 1)])
+    if extra:
+        columns.append(extra[0])
+        for target, row in zip(rows, block["rows"]):
+            target.append(extra[1](row))
+    rows.append(["Celkem", cz_number(block["total"]["value"], 0), cz_number(100, 1)]
+                + ([extra[1](None)] if extra else []))
+    return table_html(f"{block['title']} k 26. 3. 2021", columns, rows)
+
+
+def _census_comparison_html(data):
+    blocks = data["comparison_2011"]
+    if not blocks:
+        return ""
+    parts = []
+    for block in blocks:
+        rows = []
+        for entry in block["rows"]:
+            rows.append(
+                [
+                    entry["label"],
+                    cz_number(entry["old"]["value"], 0),
+                    cz_number(entry["old"]["share"], 1),
+                    cz_number(entry["new"]["value"], 0),
+                    cz_number(entry["new"]["share"], 1),
+                ]
+            )
+        old_total = block["old_total"]["value"]
+        rows.append(
+            [
+                "Celkem",
+                cz_number(old_total, 0) if old_total is not None else "—",
+                cz_number(100, 1) if old_total is not None else "—",
+                cz_number(block["new_total"]["value"], 0),
+                cz_number(100, 1),
+            ]
+        )
+        parts.append(
+            table_html(
+                f"{block['title']}: sčítání 2011 a 2021",
+                [
+                    ("Kategorie", "text"),
+                    (f"2011 ({block['unit']})", "num"),
+                    ("2011 podíl (%)", "num"),
+                    (f"2021 ({block['unit']})", "num"),
+                    ("2021 podíl (%)", "num"),
+                ],
+                rows,
+            )
+        )
+        split = block.get("by_building_type") or []
+        if split:
+            order = ["all", "51", "4", "55"]
+            names = {"all": "Všechny domy", "51": "Rodinné domy", "4": "Bytové domy", "55": "Ostatní budovy"}
+            present = [code for code in order if any(code in entry["cells"] for entry in split)]
+            parts.append(
+                table_html(
+                    f"{block['title']} podle druhu domu, sčítání 2011",
+                    [("Kategorie", "text"), *[(f"{names[code]} (bytů)", "num") for code in present]],
+                    [
+                        [entry["label"], *[
+                            cz_number(entry["cells"][code]["value"], 0) if code in entry["cells"] else "—"
+                            for code in present
+                        ]]
+                        for entry in split
+                    ],
+                )
+            )
+        if block.get("new_missing"):
+            parts.append(
+                f'<p class="method-note">{block["title"]}: kategorie z roku 2021 bez obdoby '
+                f"v roce 2011 ({html.escape(', '.join(label.lower() for label in block['new_missing']))}) "
+                "v tabulce nejsou, proto ani řádky za rok 2021 nedávají dohromady celkový počet.</p>"
+            )
+        if not block["complete"]:
+            missing = {
+                "tenure": "byty s jiným nebo nezjištěným důvodem užívání",
+                "rooms": "byty s nezjištěným počtem obytných místností",
+            }.get(block["key"], "zbývající kategorie")
+            parts.append(
+                f'<p class="method-note">{block["title"]}: tabulka z roku 2011 neuvádí '
+                f"{missing} zvlášť, proto součet řádků za rok 2011 nedává celkový počet "
+                "obydlených bytů; podíly jsou ze všech obydlených bytů.</p>"
+            )
+    return _exact_values(
+        '<p>Sčítání 2011 se od roku 2021 liší definicemi a podrobné tabulky z roku 2011 '
+        "používají tehdejší hranice obce. Rozdíly proto mohou být skutečnou změnou "
+        "(například převody družstevních bytů do osobního vlastnictví) i jen jiným "
+        "způsobem sčítání; tato data je nerozliší. Změnu proto nevyčíslujeme.</p>"
+        + "".join(parts),
+        "Srovnání se sčítáním 2011 (jen orientační)",
+    )
+
+
+def build_census_composition_section(context, slug):
+    data = census_household_dwelling_data(context)
+    if data["status"] != "available":
+        return ""
+    blocks = data["blocks"]
+    section = "Domácnosti a byty (sčítání 2021)"
+    body = [
+        "<p>Údaje pocházejí ze sčítání lidu, domů a bytů k <strong>26. 3. 2021</strong>. "
+        "Domácnost a byt nejsou totéž: v jednom bytě může žít i více domácností a část "
+        "bytů je neobydlená. Podíly počítáme vždy ze všech domácností, nebo ze všech "
+        "obydlených bytů, včetně těch, u kterých údaj nebyl zjištěn.</p>"
+    ]
+    evidence = []
+    households = blocks["households"]
+    sizes = blocks["sizes"]
+    if households["status"] == "available" or sizes["status"] == "available":
+        body.append("<h3>Jaké domácnosti tu žijí?</h3>")
+    if households["status"] == "available":
+        ordered = sorted(households["rows"], key=lambda row: -row["value"])
+        first, second = ordered[0], ordered[1]
+        body.append(
+            f"<p>Při sčítání tu bylo <strong>{cz_number(households['total']['value'], 0)} "
+            f"domácností</strong>. Nejčastější skupinou byli {html.escape(first['label'].lower())} "
+            f"({_share_cs(first['share'])}), následovaly {html.escape(second['label'].lower())} "
+            f"({_share_cs(second['share'])}). Závislé děti jsou děti, které ještě nejsou "
+            "ekonomicky samostatné (podle definice sčítání).</p>"
+        )
+        body.append(
+            _census_bars_html(
+                f"Domácnosti podle složení, 26. 3. 2021 (podíl ze všech "
+                f"{cz_number(households['total']['value'], 0)} domácností)",
+                households["rows"],
+                "domácností",
+            )
+        )
+        _census_claims(context, slug, section, households, households["rows"])
+        evidence += households["total"]["ids"]
+        for row in households["rows"]:
+            evidence += row["ids"]
+        body.append(
+            _exact_values(
+                _census_table(
+                    households, "Skupina domácností",
+                    (("Co zahrnuje", "text"), lambda row: row["explanation"] if row else ""),
+                ),
+                "Zobrazit přesné hodnoty o složení domácností",
+            )
+        )
+    if sizes["status"] == "available":
+        body.append(
+            _census_bars_html(
+                f"Domácnosti podle počtu členů, 26. 3. 2021 (podíl ze všech "
+                f"{cz_number(sizes['total']['value'], 0)} domácností)",
+                sizes["rows"],
+                "domácností",
+            )
+        )
+        _census_claims(context, slug, section, sizes, sizes["rows"])
+        evidence += sizes["total"]["ids"]
+        for row in sizes["rows"]:
+            evidence += row["ids"]
+            if row.get("persons"):
+                evidence += row["persons"]["ids"]
+                context.add_claim(
+                    slug, section, f"Osoby v domácnostech – {row['label']}",
+                    evidence_ids=row["persons"]["ids"], value=row["persons"]["value"],
+                    unit="osob", status=row["persons"]["status"],
+                )
+        persons_total = sizes.get("persons_total")
+        body.append(
+            _exact_values(
+                _census_table(
+                    sizes, "Počet členů",
+                    (
+                        ("Osob v těchto domácnostech", "num"),
+                        lambda row: (
+                            cz_number(row["persons"]["value"], 0)
+                            if row and row.get("persons")
+                            else (cz_number(persons_total["value"], 0) if row is None and persons_total else "—")
+                        ),
+                    ),
+                ),
+                "Zobrazit přesné hodnoty o velikosti domácností",
+            )
+        )
+        if persons_total:
+            evidence += persons_total["ids"]
+            context.add_claim(
+                slug, section, "Osoby v domácnostech – celkem",
+                evidence_ids=persons_total["ids"], value=persons_total["value"],
+                unit="osob", status=persons_total["status"],
+            )
+    if data["hierarchy"]:
+        hierarchy_rows = []
+        for row in data["hierarchy"]:
+            indent = "\u00a0\u00a0" * row["level"]
+            hierarchy_rows.append(
+                [
+                    indent + row["label"],
+                    cz_number(row["households"]["value"], 0),
+                    cz_number(row["persons"]["value"], 0) if row["persons"] else "—",
+                    cz_number(row["mean"]["value"], 2) if row["mean"] else "—",
+                ]
+            )
+            for key, unit in (("households", "domácností"), ("persons", "osob"), ("mean", "osob na domácnost")):
+                cell = row[key]
+                if cell:
+                    evidence += cell["ids"]
+                    context.add_claim(
+                        slug, section, f"Typ domácnosti: {row['label']} – {unit}",
+                        evidence_ids=cell["ids"], value=cell["value"], unit=unit, status=cell["status"],
+                    )
+        children_codes = ("0", "1", "2", "00039999")
+        children_rows = []
+        for row in data.get("children_matrix") or []:
+            line = ["\u00a0\u00a0" * max(0, row["level"] - 2) + row["label"]]
+            for code in children_codes:
+                cell = row["cells"].get(code)
+                line.append(cz_number(cell["value"], 0) if cell else "—")
+                if cell:
+                    evidence += cell["ids"]
+                    context.add_claim(
+                        slug, section, f"Rodiny podle závislých dětí: {row['label']} ({code})",
+                        evidence_ids=cell["ids"], value=cell["value"], unit="domácností", status=cell["status"],
+                    )
+            children_rows.append(line)
+        body.append(
+            _exact_values(
+                table_html(
+                    "Domácnosti podle typu v členění sčítání, 26. 3. 2021",
+                    [
+                        ("Typ domácnosti", "text"),
+                        ("Domácností", "num"),
+                        ("Osob", "num"),
+                        ("Průměrně osob na domácnost", "num"),
+                    ],
+                    hierarchy_rows,
+                )
+                + '<p class="method-note">Řádky jsou vnořené: odsazený řádek je částí řádku nad '
+                "ním, proto se jednotlivé řádky nesčítají. Pomlčka znamená, že sčítání "
+                "údaj nezveřejnilo; nejde o nulu.</p>"
+                + (
+                    table_html(
+                        "Domácnosti tvořené jednou rodinou podle počtu závislých dětí, 26. 3. 2021",
+                        [
+                            ("Rodina", "text"),
+                            ("Bez závislých dětí", "num"),
+                            ("1 dítě", "num"),
+                            ("2 děti", "num"),
+                            ("3 a více dětí", "num"),
+                        ],
+                        children_rows,
+                    )
+                    if children_rows
+                    else ""
+                ),
+                "Zobrazit podrobné členění domácností podle sčítání",
+            )
+        )
+    dwelling_blocks = [
+        blocks[key] for key in ("building_type", "tenure", "floor", "rooms") if blocks[key]["status"] == "available"
+    ]
+    if dwelling_blocks:
+        body.append("<h3>V jakých bytech bydlí?</h3>")
+        tenure = blocks["tenure"]
+        if tenure["status"] == "available":
+            by_key = {row["key"]: row for row in tenure["rows"]}
+            pieces = [
+                f"{_share_cs(by_key[code]['share'])} {text}"
+                for code, text in (("1", "ve vlastním domě"), ("2", "v osobním vlastnictví"), ("4", "nájemních"))
+                if code in by_key
+            ]
+            if pieces:
+                listed = pieces[0] if len(pieces) == 1 else ", ".join(pieces[:-1]) + " a " + pieces[-1]
+                building = blocks["building_type"]
+                where = ""
+                if building["status"] == "available":
+                    shares = {row["key"]: row["share"] for row in building["rows"]}
+                    if "51" in shares and "4" in shares:
+                        where = (
+                            f" V rodinných domech je {_share_cs(shares['51'])} z nich, "
+                            f"v bytových domech {_share_cs(shares['4'])}."
+                        )
+                body.append(
+                    f"<p>Z <strong>{cz_number(tenure['total']['value'], 0)} obydlených bytů</strong> "
+                    f"bylo {listed}. Třídění vychází z toho, na základě čeho domácnost v bytě bydlí "
+                    "(vlastní dům, vlastní byt, družstvo, nájem), ne z toho, komu patří celá budova."
+                    f"{where}</p>"
+                )
+        labels = {
+            "building_type": ("Obydlené byty podle druhu domu", "Druh domu"),
+            "tenure": ("Obydlené byty podle právního důvodu užívání", "Důvod užívání"),
+            "floor": ("Obydlené byty podle plochy bytu", "Plocha bytu"),
+            "rooms": ("Obydlené byty podle počtu obytných místností", "Počet obytných místností"),
+        }
+        for block in dwelling_blocks:
+            caption, head = labels[block["key"]]
+            body.append(
+                _census_bars_html(
+                    f"{caption}, 26. 3. 2021 (podíl ze všech "
+                    f"{cz_number(block['total']['value'], 0)} obydlených bytů)",
+                    block["rows"],
+                    "bytů",
+                )
+            )
+            _census_claims(context, slug, section, block, block["rows"])
+            evidence += block["total"]["ids"]
+            for row in block["rows"]:
+                evidence += row["ids"]
+            if block["key"] == "building_type":
+                all_total = block.get("all_dwellings_total")
+                table = _census_table(
+                    block, head,
+                    (
+                        ("Všechny byty včetně neobydlených", "num"),
+                        lambda row: (
+                            cz_number(row["all_dwellings"]["value"], 0)
+                            if row and row.get("all_dwellings")
+                            else (cz_number(all_total["value"], 0) if row is None and all_total else "—")
+                        ),
+                    ),
+                )
+                for row in [*block["rows"], None]:
+                    cell = all_total if row is None else row.get("all_dwellings")
+                    if cell:
+                        evidence += cell["ids"]
+                        context.add_claim(
+                            slug, section,
+                            f"Všechny byty podle druhu domu – {'celkem' if row is None else row['label']}",
+                            evidence_ids=cell["ids"], value=cell["value"], unit="bytů", status=cell["status"],
+                        )
+            else:
+                table = _census_table(block, head)
+            mean = block.get("mean")
+            if mean:
+                evidence += mean["ids"]
+                context.add_claim(
+                    slug, section, "Průměrný počet obytných místností na obydlený byt",
+                    evidence_ids=mean["ids"], value=mean["value"],
+                    unit="obytných místností na byt", status=mean["status"],
+                )
+                table += (
+                    f'<p class="method-note">Průměrně {cz_number(mean["value"], 2)} obytné '
+                    "místnosti na obydlený byt.</p>"
+                )
+            body.append(_exact_values(table, f"Zobrazit přesné hodnoty: {head.lower()}"))
+    body.append(_census_comparison_html(data))
+    for block in data["comparison_2011"]:
+        for entry in block.get("by_building_type") or []:
+            for building, cell in entry["cells"].items():
+                evidence += cell["ids"]
+                context.add_claim(
+                    slug, section, f"Sčítání 2011: {block['title']} – {entry['label']} ({building})",
+                    evidence_ids=cell["ids"], value=cell["value"], unit=block["unit"], status=cell["status"],
+                )
+        if block["old_total"]["ids"]:
+            context.add_claim(
+                slug, section, f"Sčítání 2011: {block['title']} – celkem",
+                evidence_ids=block["old_total"]["ids"], value=block["old_total"]["value"],
+                unit=block["unit"], status=block["old_total"]["status"],
+            )
+    for block in data["comparison_2011"]:
+        for entry in block["rows"]:
+            old = entry["old"]
+            evidence += old["ids"]
+            context.add_claim(
+                slug, section, f"Sčítání 2011: {block['title']} – {entry['label']}",
+                evidence_ids=old["ids"], value=old["value"], unit=block["unit"], status=old["status"],
+            )
+            if block["old_total"]["ids"]:
+                evidence += block["old_total"]["ids"]
+    unavailable = [block for block in blocks.values() if block["status"] != "available"]
+    for block in unavailable:
+        body.append(
+            _unavailable_note(f"{block['title']}: údaj nezobrazujeme, protože {block['reason']}.")
+        )
+    body.append(
+        f'<p class="method-note"><a href="{CENSUS_COMPOSITION_EXPORT}">Data (CSV)</a></p>'
+        + _evidence_note(evidence)
+    )
+    return _section("Jaké domácnosti tu žijí a v jakých bytech?", "".join(body), CENSUS_COMPOSITION_ANCHOR)
 
 
 HOUSING_PROFILE_EXPORT = "data/potreba-bytu-podle-domacnosti.csv"
@@ -14275,7 +14778,14 @@ def _outlook_section(context):
             "kdyby se domácnosti zmenšovaly?</a> · "
             '<a href="potreba-bydleni.html#citlivost-bydleni">Jak výsledek závisí na dalších '
             "předpokladech?</a> · "
-            '<a href="potreba-bydleni.html#predpoklady-bydleni">Výchozí stav a předpoklady bydlení</a></p>'
+            '<a href="potreba-bydleni.html#predpoklady-bydleni">Výchozí stav a předpoklady bydlení</a>'
+            + (
+                f' · <a href="bydleni.html#{CENSUS_COMPOSITION_ANCHOR}">Jaké domácnosti tu dnes žijí '
+                "a v jakých bytech?</a>"
+                if census_household_dwelling_data(context)["status"] == "available"
+                else ""
+            )
+            + "</p>"
             + _outlook_capacity(context, demog, horizon),
             "vyhled-bydleni",
         ))
@@ -14745,7 +15255,8 @@ def build_index_page(context: PublicationContext):
         if "finance" in context.domains
         else ""
     )
-    if headlines or age_card or fiscal_sensitivity_card or functional_card:
+    census_card = build_census_overview_card(context) if "housing" in context.domains else ""
+    if headlines or age_card or fiscal_sensitivity_card or functional_card or census_card:
         cards = []
         for label, slug_domain, text in headlines:
             page_slug = DOMAIN_PAGES.get(slug_domain, (slug_domain, label))[0]
@@ -14759,6 +15270,8 @@ def build_index_page(context: PublicationContext):
             cards.append(fiscal_sensitivity_card)
         if functional_card:
             cards.append(functional_card)
+        if census_card:
+            cards.append(census_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -14929,6 +15442,9 @@ def _public_data_exports(context):
     functional_export = functional_expenditure_csv_export(context)
     if functional_export:
         out[FUNCTIONAL_EXPORT] = functional_export
+    census_export = census_composition_csv_export(context)
+    if census_export:
+        out[CENSUS_COMPOSITION_EXPORT] = census_export
     profile_export = housing_profile_csv_export(context)
     if profile_export:
         out[HOUSING_PROFILE_EXPORT] = profile_export
@@ -16083,6 +16599,8 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
             kind = claim.get("kind")
             if (
                 kind not in {
+                    "census_aggregate",
+                    "census_share",
                     "derived_scenario_linkage",
                     "manifest_highlight",
                     "migration_aggregate",
@@ -16098,6 +16616,19 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     problems.append(
                         f"claim {claim.get('claim_id')} numerical value differs from {finding_id}"
                     )
+        if claim.get("kind") == "census_aggregate":
+            values = [
+                (context.all_findings.get(item) or {}).get("value")
+                for item in str(claim.get("evidence_ids") or "").split(";")
+                if item
+            ]
+            if not values or not all(
+                isinstance(value, (int, float)) and not isinstance(value, bool) for value in values
+            ) or not math.isclose(float(sum(values)), float(claim.get("value") or 0), abs_tol=1e-6):
+                problems.append(
+                    f"claim {claim.get('claim_id')} census aggregate differs from "
+                    "sum of category findings"
+                )
         if claim.get("kind") == "migration_aggregate":
             ids = [
                 item
