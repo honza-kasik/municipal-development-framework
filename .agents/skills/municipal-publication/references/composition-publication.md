@@ -194,6 +194,23 @@ Gated values stay blank, never zero. Hidden years and closed disclosures do not 
 toward the visible word budget. The overview page links to the section with a short
 card naming the covered years and the largest function in the latest year.
 
+For capacity coverage (issue #33), `kapacita.html` renders “Které plochy se do kapacity
+počítají?” (`#plochy-v-kapacite`) from admitted spatial-capacity findings only: the
+`INV-CATEGORY-*` counts with gross area and known-area counts for every category, the
+overlap-allocated unique area only where the allocation applies (never a zero for the
+other categories), the `OPP-COVERAGE-*` breakdown by functional use (names read from the
+published plan-area layer), and one row per modelled area from `RES-AREA-*` findings
+(classification, gross and unique area, central gross new-build capacity, low/high
+scenario capacity, exact additional dwellings or their bounds, area-specific rule status).
+Verified area-specific conditions are listed once per rule with the areas they name,
+including areas outside the model; a verified condition is never presented as satisfied.
+A category sum that differs from the effective plan-area count, a missing category count
+or an unreconciled breakdown is disclosed. The area table enhances to filtering and
+sorting with `assets/capacity-areas.js` but stays complete without JavaScript; area codes
+link to `mapy.html?plocha=CODE`, which selects the area on the map. All values are in
+`data/kapacita-plochy.csv`. Local stylesheets and scripts are referenced with
+`?v=<sha256 prefix>` of the published file.
+
 For household and dwelling composition (issue #32), `bydleni.html` renders “Jaké
 domácnosti tu žijí a v jakých bytech?” (`#domacnosti-a-byty`) from admitted housing
 `census_observation` findings only, at the Census 2021 reference date. Each chart is one

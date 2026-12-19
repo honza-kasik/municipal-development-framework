@@ -152,7 +152,7 @@ def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
         for link in parser.links:
             if link and not link.startswith(("#", "http://", "https://", "mailto:", "tel:")):
                 assert link.split("#", 1)[0] != "tisk.html"
-                assert (first / link.split("#", 1)[0]).exists(), f"{path.name}: {link}"
+                assert (first / link.split("#", 1)[0].split("?", 1)[0]).exists(), f"{path.name}: {link}"
     assert "tisk.html" not in manifest["files"]
     assert set(manifest["published_pages"]) == pages
     assert set(manifest["published_scope"]["pages"]) == pages
@@ -467,6 +467,18 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
     assert "GeoMap.prototype.clientToMap" in lvd_js
     assert "MAP_PROPERTY_LABELS" in lvd_js
     assert "MAP_VALUE_LABELS" in lvd_js
+    # Local stylesheets and scripts carry a content fingerprint so a static host
+    # cannot pair an updated page with a cached outdated asset.
+    from municipal_framework.profile import sha256 as file_sha256
+
+    for name, page_html in pages.items():
+        references = re.findall(
+            r'(?:<link rel="stylesheet" href="|<script src=")([^"]+)"', page_html
+        )
+        assert references, name
+        for reference in references:
+            asset, _, version = reference.partition("?v=")
+            assert version == file_sha256(site / asset)[:12], (name, reference)
     for path in site.glob("*.html"):
         page_html = path.read_text(encoding="utf-8")
         if "<table" not in page_html:

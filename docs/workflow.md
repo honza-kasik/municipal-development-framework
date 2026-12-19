@@ -322,6 +322,19 @@ occupied dwellings including unknown answers, exact tables without JavaScript,
 `data/domacnosti-a-byty-scitani-2021.csv` and a separate, collapsed and only indicative
 comparison with Census 2011. The overview page links to this section.
 
+On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
+counts all effective plan areas by residential opportunity category, with gross area for
+every category and overlap-allocated unique area for the categories that contribute
+capacity, a breakdown by functional use, and a filterable, sortable list of the modelled
+areas with central gross new-build capacity, the low–high scenario range, additional
+dwellings (exact or bounded), the status of area-specific rules and links to the map
+(`mapy.html?plocha=CODE` selects the area) and to the verified area-specific conditions.
+Everything is readable without JavaScript and exported to `data/kapacita-plochy.csv`. The
+spatial-capacity evidence now also carries category areas and per-area classification,
+gross and unique area and low/high scenario capacity. Composition pages reference local
+stylesheets and scripts with a content fingerprint (`styles.css?v=…`) so a static host
+cannot serve an outdated cached asset with an updated page.
+
 On `finance.html` the section “Na co obec vydává peníze?” shows actual municipal
 expenditure by service function (issue #30) for each fully reconciled year: the latest
 year by default with a year selector, current and capital spending as separate bar
