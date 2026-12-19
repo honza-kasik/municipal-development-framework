@@ -1133,3 +1133,22 @@ nav.subnav a[aria-current=page] { color: var(--brand-dark); box-shadow: inset 0 
 /* Tables size to their content; a nominal numeric heading width lets long headings wrap instead
    of widening the table, while cell values keep their natural width. */
 @media (min-width: 48rem) { .composition-publication thead th.num-head { width: 6.5rem; } }
+/* Census category shares (issue #32): one complete partition per chart, values as text. */
+.composition-publication .cb-chart { margin: 12px 0; padding: 14px 16px; border: 1px solid #d9e6f3; border-radius: 16px; background: linear-gradient(180deg,#f4f9ff,#fff); max-width: 60rem; }
+.composition-publication .cb-chart figcaption { font-weight: 650; font-size: .92rem; margin-bottom: 8px; }
+.composition-publication .cb-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.composition-publication .cb-bars > li { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; min-width: 0; }
+.composition-publication .cb-label { font-size: .9rem; overflow-wrap: anywhere; }
+.composition-publication .cb-row { display: grid; grid-template-columns: minmax(0,1fr) 4.2rem; gap: 8px; align-items: center; }
+.composition-publication .cb-track { display: block; height: 14px; min-width: 0; }
+.composition-publication .cb-bar { display: block; height: 100%; background: #1b64be; border: 1px solid #14508f; box-sizing: border-box; }
+.composition-publication .cb-value { font-variant-numeric: tabular-nums; font-weight: 650; font-size: .88rem; text-align: right; white-space: nowrap; }
+.composition-publication .cb-count { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.composition-publication .cb-unknown .cb-bar { background: repeating-linear-gradient(45deg,#6b7280 0 3px,#fff 3px 6px); border-color: #6b7280; }
+.composition-publication .cb-unknown .cb-label { color: var(--muted); }
+@media print { .composition-publication .cb-chart { break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+@media (min-width: 48rem) {
+  .composition-publication .cb-bars { gap: 6px; }
+  .composition-publication .cb-bars > li { grid-template-columns: 15rem minmax(0,1fr); column-gap: 14px; align-items: center; }
+  .composition-publication .cb-label { grid-row: span 2; }
+}

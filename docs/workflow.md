@@ -315,6 +315,13 @@ all profiles in an exact table and CSV. “Jak výsledek závisí na dalších p
 lists the numerical housing sensitivities, including dwelling losses (issue #31). The
 overview page links to both sections.
 
+On `bydleni.html` the section “Jaké domácnosti tu žijí a v jakých bytech?” presents
+household composition and size and occupied dwellings by legal reason of use, floor area
+and habitable rooms from Census 2021 (issue #32), with shares of all households or all
+occupied dwellings including unknown answers, exact tables without JavaScript,
+`data/domacnosti-a-byty-scitani-2021.csv` and a separate, collapsed and only indicative
+comparison with Census 2011. The overview page links to this section.
+
 On `finance.html` the section “Na co obec vydává peníze?” shows actual municipal
 expenditure by service function (issue #30) for each fully reconciled year: the latest
 year by default with a year selector, current and capital spending as separate bar
