@@ -6284,10 +6284,77 @@ def _build_evidence(
             ["spatial_planning_run"],
             "Count of effective/excluded plan areas by residential opportunity classification; no capacity implied for non-development categories",
         )
+        category_rows = [
+            row
+            for row in inventory_rows
+            if str(row.get("residential_opportunity_type") or "") == category
+        ]
+        gross_values = [_number(row.get("gross_area_m2")) for row in category_rows]
+        known_gross = [value for value in gross_values if value is not None]
+        add_finding(
+            f"INV-CATEGORY-{category.upper()}-GROSS-AREA-KNOWN-COUNT",
+            "residential_area_inventory",
+            STATUS_VALIDATED,
+            len(known_gross),
+            "residential_area_inventory.csv",
+            f"category:{category}",
+            "gross_area_known_count",
+            "plan areas",
+            ["spatial_planning_run"],
+            "Number of plan areas in the category with a known gross designated area; a smaller value than the area count means the gross area is a partial sum",
+        )
+        add_finding(
+            f"INV-CATEGORY-{category.upper()}-GROSS-AREA",
+            "residential_area_inventory",
+            (
+                STATUS_UNAVAILABLE
+                if category_rows and not known_gross
+                else STATUS_LIMITED
+                if len(known_gross) < len(category_rows)
+                else STATUS_VALIDATED
+            ),
+            (sum(known_gross) if known_gross or not category_rows else None),
+            "residential_area_inventory.csv",
+            f"category:{category}",
+            "gross_area_m2",
+            "m2",
+            ["spatial_planning_run"],
+            "Sum of gross designated plan-area geometry in the category before overlap allocation; overlapping plan areas may be counted more than once and the area is not available land",
+        )
+        if any(_bool(row.get("capacity_relevant")) for row in category_rows):
+            unique_values = [
+                _number(row.get("unique_allocated_area_m2")) for row in category_rows
+            ]
+            known_unique = [value for value in unique_values if value is not None]
+            add_finding(
+                f"INV-CATEGORY-{category.upper()}-UNIQUE-AREA",
+                "residential_area_inventory",
+                (
+                    STATUS_UNAVAILABLE
+                    if not known_unique
+                    else STATUS_LIMITED
+                    if len(known_unique) < len(category_rows)
+                    else STATUS_VALIDATED
+                ),
+                sum(known_unique) if known_unique else None,
+                "residential_area_inventory.csv",
+                f"category:{category}",
+                "unique_allocated_area_m2",
+                "m2",
+                ["spatial_planning_run"],
+                "Sum of uniquely allocated capacity-area geometry in the category after the documented overlap allocation; not legally available land",
+            )
     central_by_area = {
         (str(row.get("plan_id")), str(row.get("area_id"))): row
         for row in capacity_rows
         if row.get("capacity_scenario_id") == "central"
+    }
+    scenario_by_area = {
+        (
+            str(row.get("capacity_scenario_id")),
+            (str(row.get("plan_id")), str(row.get("area_id"))),
+        ): row
+        for row in capacity_rows
     }
     candidate_areas = sorted(
         [
@@ -6314,6 +6381,92 @@ def _build_evidence(
         ]
         row_key = f"{key[0]}::{key[1]}"
         spatial_ref = f"plan_area:{row_key}"
+        area_reference = str(area.get("effective_date") or "") or reference_date
+        for suffix, field, value, unit, definition in (
+            (
+                "OPPORTUNITY-TYPE",
+                "residential_opportunity_type",
+                area.get("residential_opportunity_type"),
+                "classification",
+                "Residential opportunity classification of the modelled plan area (designated development, redevelopment/transformation or another capacity-relevant designation).",
+            ),
+            (
+                "FUNCTIONAL-USE",
+                "functional_use",
+                area.get("functional_use"),
+                "classification",
+                "Functional use name of the plan area as declared by the effective plan.",
+            ),
+            (
+                "FUNCTIONAL-USE-CODE",
+                "functional_use_code",
+                area.get("functional_use_code"),
+                "classification",
+                "Functional use code of the plan area as declared by the effective plan.",
+            ),
+            (
+                "AREA-SPECIFIC-REGULATION-STATUS",
+                "area_specific_regulation_coverage_status",
+                area.get("area_specific_regulation_coverage_status")
+                or area.get("area_specific_regulation_status"),
+                "status",
+                "Coverage status of area-specific rules for the plan area; a verified rule is not evidence that its condition has been satisfied.",
+            ),
+            (
+                "GROSS-DESIGNATED-AREA",
+                "gross_area_m2",
+                _number(area.get("gross_area_m2")),
+                "m2",
+                "Gross designated plan-area geometry within the municipality before overlap allocation; not available land.",
+            ),
+            (
+                "UNIQUE-ALLOCATED-AREA",
+                "unique_allocated_area_m2",
+                _number(area.get("unique_allocated_area_m2")),
+                "m2",
+                "Plan-area geometry allocated uniquely to this capacity area after the documented overlap allocation; not available land.",
+            ),
+        ):
+            add_finding(
+                f"RES-AREA-{index:05d}-{suffix}",
+                "area_capacity",
+                STATUS_UNAVAILABLE if value in (None, "") else STATUS_LIMITED,
+                None if value in (None, "") else value,
+                "residential_area_inventory.csv",
+                row_key,
+                field,
+                unit,
+                source_ids,
+                definition,
+                spatial_reference=spatial_ref,
+                reference=area_reference,
+            )
+        for scenario_name in ("low", "high"):
+            scenario_row = scenario_by_area.get((scenario_name, key), {})
+            scenario_status_text = str(scenario_row.get("capacity_status") or "")
+            scenario_value = _number(scenario_row.get("gross_new_stock_capacity_dwellings"))
+            add_finding(
+                f"RES-AREA-{index:05d}-GROSS-NEW-STOCK-{scenario_name.upper()}",
+                "area_capacity",
+                (
+                    STATUS_UNAVAILABLE
+                    if scenario_value is None
+                    or scenario_status_text.startswith("unavailable")
+                    else STATUS_LIMITED
+                ),
+                None
+                if scenario_value is None or scenario_status_text.startswith("unavailable")
+                else scenario_value,
+                "area_capacity.csv",
+                f"{row_key}::{scenario_name}",
+                "gross_new_stock_capacity_dwellings",
+                "dwellings",
+                source_ids,
+                f"Conditional gross new-build capacity of the plan area under the {scenario_name} capacity scenario; an analytical sensitivity, not deliverable supply.",
+                reason=str(scenario_row.get("limitations") or "") or None,
+                spatial_reference=spatial_ref,
+                reference=area_reference,
+            )
         for suffix, field, unit, definition in (
             (
                 "GROSS-THEORETICAL-DWELLINGS",

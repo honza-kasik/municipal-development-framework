@@ -33,6 +33,39 @@ from municipal_framework.age_composition_publication import (
     build_age_composition_section,
     build_age_overview_card,
 )
+from municipal_framework.capacity_coverage_publication import (
+    AREA_TABLE_ID as CAPACITY_AREA_TABLE_ID,
+)
+from municipal_framework.capacity_coverage_publication import (
+    AREA_TYPE_LABELS as CAPACITY_AREA_TYPE_LABELS,
+)
+from municipal_framework.capacity_coverage_publication import (
+    CONDITIONS_ANCHOR as CAPACITY_CONDITIONS_ANCHOR,
+)
+from municipal_framework.capacity_coverage_publication import (
+    CSV_FIELDS as CAPACITY_COVERAGE_CSV_FIELDS,
+)
+from municipal_framework.capacity_coverage_publication import (
+    CSV_PATH as CAPACITY_COVERAGE_EXPORT,
+)
+from municipal_framework.capacity_coverage_publication import (
+    REGULATION_STATUS_LABELS as CAPACITY_REGULATION_LABELS,
+)
+from municipal_framework.capacity_coverage_publication import (
+    RULE_CONDITIONALITY_EXPLANATIONS as CAPACITY_RULE_EXPLANATIONS,
+)
+from municipal_framework.capacity_coverage_publication import (
+    RULE_CONDITIONALITY_LABELS as CAPACITY_RULE_LABELS,
+)
+from municipal_framework.capacity_coverage_publication import (
+    SECTION_ANCHOR as CAPACITY_COVERAGE_ANCHOR,
+)
+from municipal_framework.capacity_coverage_publication import (
+    capacity_coverage_data,
+)
+from municipal_framework.capacity_coverage_publication import (
+    csv_rows as capacity_coverage_csv_rows,
+)
 from municipal_framework.census_composition_publication import (
     CSV_FIELDS as CENSUS_CSV_FIELDS,
 )
@@ -10603,6 +10636,424 @@ def build_spatial_planning_page(context: PublicationContext):
     }
 
 
+def _functional_use_names(context):
+    """Functional-use names by plan code, read from the published plan-area layer."""
+    names = {}
+    for layer in (context.map_data or {}).get("layers") or []:
+        if layer.get("id") != "development_areas":
+            continue
+        for feature in layer.get("features") or []:
+            props = feature.get("properties") or {}
+            area_id = str(props.get("area_id") or feature.get("id") or "")
+            name = str(props.get("functional_use") or "")
+            code = area_id.split(".", 1)[0] if "." in area_id else ""
+            if code and name:
+                names.setdefault(code, name)
+    return names
+
+
+def capacity_coverage_publication_data(context):
+    cached = getattr(context, "_capacity_coverage_cache", None)
+    if cached is not None:
+        return cached
+    if "spatial-capacity" not in context.domains:
+        data = {"status": "unavailable"}
+    else:
+        total = None
+        if "spatial-planning" in context.domains:
+            for finding in context.findings_for("spatial-planning", kind="development_area_inventory"):
+                if str(finding.get("original_id")) == "PLAN-EFFECTIVE-GEOMETRY-COUNT":
+                    total = _number(finding.get("value"))
+                    total = int(total) if total is not None else None
+        data = capacity_coverage_data(
+            context.findings_for("spatial-capacity", usable=False),
+            _functional_use_names(context),
+            total,
+        )
+    context._capacity_coverage_cache = data
+    return data
+
+
+def capacity_coverage_csv_export(context):
+    data = capacity_coverage_publication_data(context)
+    if data.get("status") != "available":
+        return None
+    return (list(CAPACITY_COVERAGE_CSV_FIELDS), capacity_coverage_csv_rows(data))
+
+
+def _ha_cs(value_m2, digits=1):
+    number = _number(value_m2)
+    if number is None:
+        return "—"
+    return cz_number(number / 10_000, digits)
+
+
+def _capacity_area_claim(context, slug, section, label, cell, unit):
+    if cell["value"] is None or not cell["ids"]:
+        return
+    context.add_claim(
+        slug, section, label, evidence_ids=cell["ids"], value=cell["value"],
+        unit=unit, status=cell["status"],
+    )
+
+
+def build_capacity_coverage_section(context, slug):
+    data = capacity_coverage_publication_data(context)
+    if data.get("status") != "available":
+        return ""
+    section = "Které plochy se do kapacity počítají?"
+    categories = data["categories"]
+    evidence = []
+    excluded = next(
+        (entry for entry in categories if entry["key"] == "excluded_not_effective_plan"), None
+    )
+    categories = [entry for entry in categories if entry is not excluded]
+    present = [entry for entry in categories if (entry["count"]["value"] or 0) > 0]
+    empty = [entry for entry in categories if entry["count"]["value"] == 0]
+    unavailable = [entry for entry in categories if entry["count"]["value"] is None]
+    counted = [entry for entry in present if entry["counted"]]
+    counted_count = sum(entry["count"]["value"] for entry in counted)
+    counted_area = [entry["unique_area"]["value"] for entry in counted]
+    counted_area_value = sum(counted_area) if counted_area and None not in counted_area else None
+    counted_area_partial = any(
+        entry["unique_area"]["status"] not in ("validated", None) for entry in counted
+    )
+    gross_partial = any(
+        entry["gross_partial"] or entry["gross_area"]["status"] not in ("validated", None)
+        for entry in present
+    )
+    total = data["category_total"]
+    body = []
+    intro = "<p>Kapacitu nepočítáme pro celé území obce, jen pro plochy, kde územní plán dovoluje novou obytnou výstavbu. "
+    if total is not None:
+        intro += (
+            f"Z <strong>{cz_number(total, 0)} ploch</strong> účinného územního plánu se do "
+            f"kapacity počítá <strong>{cz_number(counted_count, 0)}</strong>"
+        )
+        if counted_area_value is not None:
+            intro += (
+                f" o celkové výměře {'nejméně ' if counted_area_partial else ''}"
+                f"<strong>{_area_cs(counted_area_value)}</strong>"
+            )
+        intro += (
+            ". Ostatní plochy buď už jsou zastavěné a plán je nemění, nebo v nich bydlení "
+            "není přípustné, nebo je přípustné jen za podmínek, které nejde převést na počet bytů.</p>"
+        )
+    else:
+        intro += "Počty ploch v některé kategorii nejsou k dispozici, proto celkový počet neuvádíme.</p>"
+    body.append(intro)
+    if not data["totals_consistent"]:
+        body.append(
+            _method_note(
+                f"Součet ploch v kategoriích ({cz_number(total, 0)}) se liší od počtu ploch "
+                f"účinného plánu ({cz_number(data['total_plan_areas'], 0)}); kategorie proto "
+                "nemusí pokrývat celé území plánu."
+            )
+        )
+    # Chart: plan areas by category (count), with gross area as text.
+    peak = max((entry["count"]["value"] for entry in present), default=0) or 1
+    items = []
+    for entry in present:
+        width = 100 * entry["count"]["value"] / peak
+        extra = "" if entry["counted"] else ' class="cb-unknown"'
+        items.append(
+            f"<li{extra}>"
+            f'<span class="cb-label">{html.escape(entry["label"])}'
+            f'{" · počítá se" if entry["counted"] else " · nepočítá se"}</span>'
+            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
+            f'<span class="cb-bar" style="width:{width:.2f}%"></span></span>'
+            f'<span class="cb-value">{cz_number(entry["count"]["value"], 0)}</span></span>'
+            f'<span class="cb-count">{_area_cs(entry["gross_area"]["value"])} hrubé výměry</span>'
+            "</li>"
+        )
+    if items:
+        body.append(
+            '<figure class="cb-chart"><figcaption>Plochy územního plánu podle toho, zda se '
+            "počítají do kapacity (počet ploch; plné pruhy se počítají, šrafované ne)</figcaption>"
+            f'<ol class="cb-bars">{"".join(items)}</ol></figure>'
+        )
+    rows = []
+    for entry in present + unavailable:
+        gross = entry["gross_area"]["value"]
+        unique = entry["unique_area"]["value"]
+        rows.append(
+            [
+                entry["label"],
+                entry["explanation"],
+                cz_number_or_dash(entry["count"]["value"]),
+                (_ha_cs(gross) + (" (část)" if entry["gross_partial"] else "")) if gross is not None else "—",
+                _ha_cs(unique) if unique is not None else "—",
+                "ano" if entry["counted"] else "ne",
+            ]
+        )
+        _capacity_area_claim(context, slug, section, f"{entry['label']} – počet ploch", entry["count"], "ploch")
+        _capacity_area_claim(context, slug, section, f"{entry['label']} – hrubá výměra", entry["gross_area"], "m²")
+        _capacity_area_claim(context, slug, section, f"{entry['label']} – výměra bez překryvů", entry["unique_area"], "m²")
+        evidence.extend(entry["count"]["ids"] + entry["gross_area"]["ids"] + entry["unique_area"]["ids"])
+    if total is not None:
+        gross_values = [entry["gross_area"]["value"] for entry in present + unavailable]
+        rows.append(
+            [
+                "Celkem",
+                "",
+                cz_number(total, 0),
+                (
+                    _ha_cs(sum(gross_values)) + (" (část)" if gross_partial else "")
+                    if gross_values and None not in gross_values
+                    else "—"
+                ),
+                (
+                    _ha_cs(counted_area_value) + (" (část)" if counted_area_partial else "")
+                    if counted_area_value is not None
+                    else "—"
+                ),
+                "",
+            ]
+        )
+    body.append(
+        table_html(
+            "Plochy územního plánu podle kategorie",
+            [
+                ("Kategorie", "text"),
+                ("Co to znamená", "text"),
+                ("Počet ploch", "num"),
+                ("Hrubá výměra (ha)", "num"),
+                ("Výměra bez překryvů (ha)", "num"),
+                ("Počítá se do kapacity", "text"),
+            ],
+            rows,
+        )
+    )
+    note = (
+        "Hrubá výměra sčítá plochy tak, jak jsou v plánu vymezené. Výměra bez překryvů je "
+        "uvedena jen u ploch, které se počítají do kapacity: tam model rozděluje překrývající "
+        "se plochy tak, aby se žádné místo nezapočítalo dvakrát."
+    )
+    if empty:
+        note += " Žádná plocha nespadá do kategorií: " + ", ".join(
+            html.escape(entry["label"].lower()) for entry in empty
+        ) + "."
+    if excluded is not None and excluded["count"]["value"]:
+        note += (
+            f" Dalších {cz_number(excluded['count']['value'], 0)} ploch pochází z neúčinných, "
+            "navržených nebo nahrazených dokumentů; do celku ani do kapacity se nezapočítávají."
+        )
+        _capacity_area_claim(
+            context, slug, section, "Plochy mimo účinný územní plán – počet ploch",
+            excluded["count"], "ploch",
+        )
+    if unavailable:
+        note += " Počet ploch není k dispozici pro: " + ", ".join(
+            html.escape(entry["label"].lower()) for entry in unavailable
+        ) + "; neuvádíme ho jako nulu."
+    body.append(f'<p class="method-note">{note}</p>')
+    # Functional-use breakdown of every category.
+    breakdown = data["breakdown"]
+    if breakdown:
+        breakdown_rows = [
+            [
+                item["category_label"],
+                (f"{item['name']} ({item['code']})" if item["name"] else item["code"] or "—"),
+                cz_number(item["value"], 0),
+            ]
+            for item in breakdown
+        ]
+        body.append(
+            _exact_values(
+                table_html(
+                    "Plochy v kategoriích podle funkčního využití",
+                    [("Kategorie", "text"), ("Funkční využití (kód)", "text"), ("Počet ploch", "num")],
+                    breakdown_rows,
+                ),
+                f"Zobrazit, z jakých funkčních ploch se kategorie skládají ({len(breakdown_rows)} řádků)",
+            )
+        )
+        if not data["breakdown_complete"]:
+            body.append(
+                _method_note(
+                    "Rozpad podle funkčního využití není úplný: u některých skupin chybí ověřený "
+                    "počet, proto se součty nemusí shodovat s počty v kategoriích."
+                )
+            )
+        for item in breakdown:
+            evidence.extend(item["ids"])
+    # Verified area-specific rules, each listed once with the areas it names.
+    rules = {}
+    for area in data["areas"] + data["other_conditions"]:
+        for item in area["conditions"]:
+            rule = rules.setdefault(
+                (item["identifier"], item["text"]),
+                {"identifier": item["identifier"], "text": item["text"], "types": [], "ids": [], "areas": []},
+            )
+            for label in item["types"]:
+                if label not in rule["types"]:
+                    rule["types"].append(label)
+            rule["ids"].extend(item["ids"])
+            if area["area_id"] not in rule["areas"]:
+                rule["areas"].append(area["area_id"])
+    rule_list = sorted(rules.values(), key=lambda rule: (rule["identifier"] or "~", rule["text"]))
+    for number, rule in enumerate(rule_list, start=1):
+        rule["anchor"] = f"{CAPACITY_CONDITIONS_ANCHOR}-{number}"
+        rule["name"] = rule["identifier"] or f"podmínka {number}"
+    # Modelled areas.
+    areas = data["areas"]
+    if areas:
+        body.append(f"<h3>Seznam {cz_number(len(areas), 0)} ploch, pro které model počítá kapacitu</h3>")
+        body.append(
+            "<p>U každé plochy uvádíme hrubou novou kapacitu ve středním scénáři a rozsah mezi "
+            "nízkým a vysokým scénářem. „Dodatečné byty“ odečítají byty, které už na ploše stojí; "
+            "protože stávající byty neznáme u všech budov úplně, uvádíme je jako rozpětí."
+            + (" Odkaz u názvu plochy ji ukáže na mapě." if (context.map_data or {}).get("available") else "")
+            + "</p>"
+        )
+        rules_paragraph_index = len(body)
+        body.append("")
+        uses = {
+            (area["functional_use"]["value"] or "", area["functional_use_code"]["value"] or "")
+            for area in areas
+        }
+        single_use = next(iter(uses)) if len(uses) == 1 and next(iter(uses))[0] else None
+        if single_use:
+            body.append(
+                f"<p>Všechny tyto plochy mají v územním plánu stejné funkční využití: "
+                f"{html.escape(single_use[0])} ({html.escape(single_use[1])}).</p>"
+            )
+        area_rows = []
+        rule_labels_used = set()
+        map_links = bool((context.map_data or {}).get("available"))
+        for area in areas:
+            area_id = area["area_id"]
+            opportunity = area["opportunity_type"]["value"] or ""
+            name = area["functional_use"]["value"] or ""
+            central = area["gross_new_central"]["value"]
+            low = area["gross_new_low"]["value"]
+            high = area["gross_new_high"]["value"]
+            exact = area["additional_exact"]["value"]
+            lower = area["additional_lower"]["value"]
+            upper = area["additional_upper"]["value"]
+            if exact is not None:
+                additional = cz_number(exact, 0)
+            else:
+                additional = _range_cs(
+                    cz_number(lower, 0) if lower is not None else "—",
+                    cz_number(upper, 0) if upper is not None else "—",
+                )
+            rule = area["rule_conditionality"]["value"]
+            regulation = area["regulation_status"]["value"]
+            if rule:
+                rule_text = CAPACITY_RULE_LABELS.get(rule, "jiný stav")
+            else:
+                rule_text = CAPACITY_REGULATION_LABELS.get(regulation, "neuvedeno")
+            rule_labels_used.add(rule_text)
+            area_rules = [rules[(item["identifier"], item["text"])] for item in area["conditions"]]
+            area_rows.append(
+                [
+                    (
+                        f"[{area_id}]({MAP_PAGE}.html?plocha={urllib.parse.quote(area_id)})"
+                        if map_links
+                        else area_id
+                    ),
+                    CAPACITY_AREA_TYPE_LABELS.get(opportunity, opportunity or "—"),
+                    *([] if single_use else [name or "—"]),
+                    _ha_cs(area["unique_area_m2"]["value"], 2),
+                    cz_number_or_dash(central),
+                    _range_cs(
+                        cz_number(low, 0) if low is not None else "—",
+                        cz_number(high, 0) if high is not None else "—",
+                    ),
+                    additional,
+                    rule_text,
+                    ", ".join(f"[{rule['name']}](#{rule['anchor']})" for rule in area_rules)
+                    or "—",
+                ]
+            )
+            for field, label, unit in (
+                ("unique_area_m2", "výměra bez překryvů", "m²"),
+                ("gross_new_central", "hrubá nová kapacita, střední scénář", "bytů"),
+                ("gross_new_low", "hrubá nová kapacita, nízký scénář", "bytů"),
+                ("gross_new_high", "hrubá nová kapacita, vysoký scénář", "bytů"),
+                ("additional_exact", "dodatečné byty", "bytů"),
+                ("additional_lower", "dodatečné byty – dolní mez", "bytů"),
+                ("additional_upper", "dodatečné byty – horní mez", "bytů"),
+            ):
+                _capacity_area_claim(context, slug, section, f"Plocha {area_id} – {label}", area[field], unit)
+                evidence.extend(area[field]["ids"])
+        if data["central_total"] is not None:
+            area_rows.append(
+                ["Celkem", "", *([] if single_use else [""]), "", cz_number(data["central_total"], 0), "", "", "", ""]
+            )
+        explained = [
+            f"<strong>{html.escape(label)}</strong> znamená, že "
+            f"{html.escape(CAPACITY_RULE_EXPLANATIONS[label])}"
+            for label in sorted(rule_labels_used)
+            if label in CAPACITY_RULE_EXPLANATIONS
+        ]
+        body[rules_paragraph_index] = (
+            "<p>Sloupec „Pravidla plochy“ říká, co víme o podmínkách, které územní plán "
+            "stanoví právě pro tuto plochu (například výšku zástavby nebo pořadí výstavby)"
+            + (": " + "; ".join(explained) if explained else "")
+            + ". Ověřená podmínka neznamená, že je splněná.</p>"
+        )
+        context.capacity_area_script = True
+        body.append(
+            _exact_values(
+                table_html(
+                    "Plochy, pro které model počítá kapacitu (byty; střední scénář a rozsah nízký–vysoký)",
+                    [
+                        ("Plocha", "text"),
+                        ("Typ", "text"),
+                        *([] if single_use else [("Funkční využití", "text")]),
+                        ("Výměra (ha)", "num"),
+                        ("Hrubá nová kapacita", "num"),
+                        ("Rozsah nízký–vysoký", "text"),
+                        ("Dodatečné byty", "text"),
+                        ("Pravidla plochy", "text"),
+                        ("Podmínky ke konkrétní ploše", "text"),
+                    ],
+                    area_rows,
+                    ident=CAPACITY_AREA_TABLE_ID,
+                ),
+                f"Zobrazit všech {cz_number(len(areas), 0)} ploch s kapacitou",
+            )
+        )
+    # Verified area-specific conditions, one entry per rule.
+    if rule_list:
+        modelled_ids = {area["area_id"] for area in areas}
+        items = []
+        for rule in rule_list:
+            named = ", ".join(
+                html.escape(area_id) + ("" if area_id in modelled_ids else " (mimo model)")
+                for area_id in rule["areas"]
+            )
+            items.append(
+                f'<li id="{rule["anchor"]}"><strong>{html.escape(rule["name"])}</strong> '
+                f'– {html.escape(", ".join(rule["types"]))}. '
+                f"<span class=\"ca-areas\">Plochy: {named}.</span>"
+                f"<p>{html.escape(rule['text'])}</p></li>"
+            )
+            evidence.extend(rule["ids"])
+        body.append(
+            f'<details class="exact-values" id="{CAPACITY_CONDITIONS_ANCHOR}"><summary>'
+            f"Zobrazit ověřené podmínky ke konkrétním plochám ({cz_number(len(rule_list), 0)} pravidel)"
+            "</summary>"
+            "<p>Text podmínek je převzatý z územního plánu. Model je do počtu bytů nepřevádí "
+            "a jejich splnění neověřuje. Plochy označené „mimo model“ se do kapacity nepočítají.</p>"
+            f'<ol class="ca-conditions">{"".join(items)}</ol></details>'
+        )
+    limitation_text = (
+        "Kapacita je podmíněný odhad, ne volný pozemek ani jistá výstavba. Model neví, komu "
+        "pozemky patří, zda jsou zasíťované, zda se na nich vyplatí stavět ani zda o ně má "
+        "někdo zájem. Obrysy budov a omezení (například záplavová území) jsou k dispozici jen "
+        "zčásti a zdroje mají různá data, proto jsou odhady u jednotlivých ploch orientační."
+    )
+    body.append(_caveat_box(limitation_text))
+    body.append(
+        f'<p class="method-note"><a href="{CAPACITY_COVERAGE_EXPORT}">Data (CSV)</a></p>'
+    )
+    body.append(_evidence_note(sorted(set(evidence))))
+    return _section(section, "".join(body), CAPACITY_COVERAGE_ANCHOR)
+
+
 def build_spatial_capacity_page(context: PublicationContext):
     slug, title = DOMAIN_PAGES["spatial-capacity"]
     h = context.highlights.get("spatial-capacity") or {}
@@ -10961,18 +11412,22 @@ def build_spatial_capacity_page(context: PublicationContext):
             ),
         )
     )
-    # opportunity coverage summary from gated highlights
-    coverage = h.get("opportunity_coverage_summary") or {}
-    if coverage.get("rows") is not None:
-        body.append(
-            _method_note(
-                f"Pokrytí příležitostí: {coverage.get('rows')} řádků; celkem "
-                f"{cz_number_or_dash(coverage.get('total_count'))} ploch a "
-                f"{_area_cs(coverage.get('total_gross_area_m2'))} hrubé výměry. "
-                "Některé plochy nejsou z kapacitního modelu vyloučeny jako nulové; jsou "
-                "uvedeny jako nemodelované nebo částečně pokryté."
+    # reader inventory of plan-area categories and the modelled areas (#33)
+    coverage_section = build_capacity_coverage_section(context, slug)
+    if coverage_section:
+        body.append(coverage_section)
+    else:
+        coverage = h.get("opportunity_coverage_summary") or {}
+        if coverage.get("rows") is not None:
+            body.append(
+                _method_note(
+                    f"Pokrytí příležitostí: {coverage.get('rows')} řádků; celkem "
+                    f"{cz_number_or_dash(coverage.get('total_count'))} ploch a "
+                    f"{_area_cs(coverage.get('total_gross_area_m2'))} hrubé výměry. "
+                    "Některé plochy nejsou z kapacitního modelu vyloučeny jako nulové; jsou "
+                    "uvedeny jako nemodelované nebo částečně pokryté."
+                )
             )
-        )
     # compatible demand comparison: only when composition manifest admits consumable rows
     comparison_count = h.get("comparison_row_count") or 0
     comparison_rows = []
@@ -14099,6 +14554,11 @@ def _outlook_capacity(context, demographic_scenario, horizon):
         )
         text += "</p>"
     links = '<a href="kapacita.html">Předpoklady kapacity a další varianty</a>'
+    if capacity_coverage_publication_data(context).get("status") == "available":
+        links += (
+            f' · <a href="kapacita.html#{CAPACITY_COVERAGE_ANCHOR}">Které plochy se do '
+            "kapacity počítají</a>"
+        )
     if context.map_data.get("available"):
         links += ' · <a href="mapy.html#geo-map">Mapa územního plánu a posuzovaných ploch</a>'
     return f"<h3>{title}</h3>{text}<p>{links}</p>"
@@ -15445,6 +15905,9 @@ def _public_data_exports(context):
     census_export = census_composition_csv_export(context)
     if census_export:
         out[CENSUS_COMPOSITION_EXPORT] = census_export
+    capacity_coverage_export = capacity_coverage_csv_export(context)
+    if capacity_coverage_export:
+        out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
     profile_export = housing_profile_csv_export(context)
     if profile_export:
         out[HOUSING_PROFILE_EXPORT] = profile_export
@@ -15894,12 +16357,14 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
             "assets/fiscal-sensitivity.js",
             "assets/functional-expenditure.js",
             "assets/housing-profiles.js",
+            "assets/capacity-areas.js",
             "styles.css",
             "software-source/lvd.js",
             "software-source/age-composition.js",
             "software-source/fiscal-sensitivity.js",
             "software-source/functional-expenditure.js",
             "software-source/housing-profiles.js",
+            "software-source/capacity-areas.js",
             "software-source/styles.css",
             "software-source/README.md",
             "LICENSES/AGPL-3.0-only.txt",
@@ -16293,6 +16758,7 @@ def _html_link_problems(site: Path) -> list[str]:
                     problems.append(f"{rel}: broken same-page anchor {target}")
                 continue
             file_part, _, anchor = target.partition("#")
+            file_part = file_part.partition("?")[0]
             target_path = (base_dir / file_part).resolve()
             try:
                 target_path.relative_to(site.resolve())
@@ -17480,6 +17946,28 @@ def _build_page_html(context, slug, title, body, scripts=()):
     )
 
 
+ASSET_REFERENCE_PATTERN = re.compile(
+    r'(<link rel="stylesheet" href="|<script src=")([^"?#:]+\.(?:css|js))(")'
+)
+
+
+def _versioned_asset_references(out: Path, page_html: str) -> str:
+    """Append a content fingerprint to local stylesheet and script URLs.
+
+    Static hosts cache assets by URL; without a version a browser can pair a
+    new page with an outdated stylesheet or script after the site is updated.
+    """
+
+    def replace(match):
+        path = out / match.group(2)
+        if not path.is_file():
+            return match.group(0)
+        version = sha256(path)[:12]
+        return f"{match.group(1)}{match.group(2)}?v={version}{match.group(3)}"
+
+    return ASSET_REFERENCE_PATTERN.sub(replace, page_html)
+
+
 def _copy_age_assets(out: Path):
     assets = resource_files("municipal_framework").joinpath("assets")
     for name, target in (
@@ -17491,6 +17979,8 @@ def _copy_age_assets(out: Path):
         ("functional-expenditure.js", "software-source/functional-expenditure.js"),
         ("housing-profiles.js", "assets/housing-profiles.js"),
         ("housing-profiles.js", "software-source/housing-profiles.js"),
+        ("capacity-areas.js", "assets/capacity-areas.js"),
+        ("capacity-areas.js", "software-source/capacity-areas.js"),
     ):
         path = out / target
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -17772,10 +18262,16 @@ def publish_composition(
             context, "housing_profile_script", False
         ):
             scripts = scripts + ("assets/housing-profiles.js",)
+        if slug == DOMAIN_PAGES["spatial-capacity"][0] and getattr(
+            context, "capacity_area_script", False
+        ):
+            scripts = scripts + ("assets/capacity-areas.js",)
         title = f"{context.town} · {result.get('title') or slug}"
         _write_text(
             out / f"{slug}.html",
-            _build_page_html(context, slug, title, result["body"], scripts),
+            _versioned_asset_references(
+                out, _build_page_html(context, slug, title, result["body"], scripts)
+            ),
         )
     if context.interpretation_text is not None:
         _write_text(out / "interpretation.md", context.interpretation_text)

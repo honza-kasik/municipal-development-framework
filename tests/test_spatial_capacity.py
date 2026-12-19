@@ -755,6 +755,37 @@ def test_capacity_overlapping_areas_and_dissolved_constraints(tmp_path, monkeypa
     }
     assert checks["capacity_scenario_bounds"]["status"] == "passed"
     assert checks["capacity_arithmetic_reconciliation"]["status"] == "passed"
+    # Reader inventory evidence (#33): gross category area keeps the overlap,
+    # the unique area uses the overlap allocation, and each modelled area
+    # carries its classification, areas and low/high scenario capacity.
+    evidence = json.loads((base / "evidence.json").read_text(encoding="utf-8"))
+    findings = {
+        item["id"]: item
+        for item in (evidence["findings"] if isinstance(evidence, dict) else evidence)
+    }
+    category = inventory["D1"]["residential_opportunity_type"]
+    prefix = f"INV-CATEGORY-{category.upper()}"
+    assert findings[prefix]["value"] == 2
+    assert findings[f"{prefix}-GROSS-AREA"]["value"] == pytest.approx(40_000.0)
+    assert findings[f"{prefix}-GROSS-AREA-KNOWN-COUNT"]["value"] == 2
+    assert findings[f"{prefix}-UNIQUE-AREA"]["value"] == pytest.approx(30_000.0)
+    assert "INV-CATEGORY-NOT_RESIDENTIAL_ELIGIBLE-UNIQUE-AREA" not in findings
+    assert findings["INV-CATEGORY-NOT_RESIDENTIAL_ELIGIBLE-GROSS-AREA"]["value"] == 0
+    areas = {
+        item["spatial_reference"]: item
+        for item in findings.values()
+        if item["id"].endswith("-UNIQUE-ALLOCATED-AREA")
+    }
+    d2 = next(value for key, value in areas.items() if key.endswith("::D2"))
+    assert d2["value"] == pytest.approx(10_000.0)
+    index = d2["id"].split("-")[2]
+    assert findings[f"RES-AREA-{index}-OPPORTUNITY-TYPE"]["value"] == category
+    assert findings[f"RES-AREA-{index}-GROSS-DESIGNATED-AREA"]["value"] == pytest.approx(20_000.0)
+    low = findings[f"RES-AREA-{index}-GROSS-NEW-STOCK-LOW"]["value"]
+    high = findings[f"RES-AREA-{index}-GROSS-NEW-STOCK-HIGH"]["value"]
+    assert low == pytest.approx(float(capacity["D2", "low"]["gross_new_stock_capacity_dwellings"]))
+    assert high == pytest.approx(float(capacity["D2", "high"]["gross_new_stock_capacity_dwellings"]))
+    assert low <= findings[f"RES-AREA-{index}-GROSS-NEW-STOCK"]["value"] <= high
 
 
 def test_capacity_missing_regulations_and_constraint_coverage_unavailable(tmp_path, monkeypatch):
