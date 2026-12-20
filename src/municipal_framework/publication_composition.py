@@ -25,7 +25,12 @@ from pathlib import Path
 from shutil import copyfile
 from unicodedata import normalize
 
-from municipal_framework import dependencies, publication_release, services_publication
+from municipal_framework import (
+    commuting_publication,
+    dependencies,
+    publication_release,
+    services_publication,
+)
 from municipal_framework.age_composition_publication import (
     _finding_for as _age_finding_for,
 )
@@ -177,6 +182,7 @@ DOMAIN_ORDER = (
     "spatial-planning",
     "spatial-capacity",
     "services",
+    "commuting",
 )
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
@@ -194,6 +200,7 @@ DOMAIN_PAGES = {
     "spatial-planning": ("uzemni-plany", "Územní plány a omezení"),
     "spatial-capacity": ("kapacita", "Rozvojová kapacita"),
     "services": ("sluzby", "Školy, lékaři a lékárny"),
+    "commuting": ("dojizdka", "Dojížďka"),
 }
 
 UNIT_CS = {
@@ -11267,6 +11274,240 @@ def build_services_page(context: PublicationContext):
     }
 
 
+COMMUTING_PURPOSE_COLUMNS = (
+    ("work", "Do zaměstnání"),
+    ("school", "Do školy"),
+    ("total", "Celkem"),
+    ("daily", "Z toho denně"),
+)
+
+
+def commuting_publication_data(context):
+    """Census 2021 commuting (#46), cached on the context."""
+    cached = getattr(context, "_commuting_cache", None)
+    if cached is not None:
+        return cached
+    if "commuting" not in context.domains:
+        data = {"status": "unavailable"}
+    else:
+        data = commuting_publication.commuting_data(context.highlights.get("commuting"))
+    context._commuting_cache = data
+    return data
+
+
+def commuting_csv_export(context):
+    data = commuting_publication_data(context)
+    if data.get("status") != "available":
+        return None
+    return (list(commuting_publication.CSV_FIELDS), commuting_publication.csv_rows(data))
+
+
+def build_commuting_overview_card(context):
+    data = commuting_publication_data(context)
+    if data.get("status") != "available":
+        return ""
+    net = data["net"]["total"]["value"]
+    text = "Kolik lidí z obce dojíždí za prací a do školy, kam, a kolik jich do obce přijíždí."
+    if net is not None:
+        text = (
+            f"Při sčítání 2021 do obce přijíždělo o {cz_number(abs(net), 0)} lidí "
+            + ("více" if net > 0 else "méně")
+            + " než z ní odjíždělo do jiných obcí."
+            if net
+            else "Při sčítání 2021 do obce přijíždělo stejně lidí, kolik z ní odjíždělo."
+        )
+    return (
+        '<article class="overview-card commuting-overview-card">'
+        f'<h3><a href="{commuting_publication.PAGE_SLUG}.html#'
+        f'{commuting_publication.SECTION_ANCHOR}">Kam se dojíždí do práce a do školy?</a></h3>'
+        f"<p>{html.escape(text)}</p></article>"
+    )
+
+
+def _commuting_claim(context, slug, section, label, cell):
+    if cell["value"] is None or not cell["ids"]:
+        return
+    aggregate = len(cell["ids"]) > 1
+    context.add_claim(
+        slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit="osob",
+        status=cell["status"], kind="commuting_aggregate" if aggregate else "finding_value",
+        numeric_check=not aggregate,
+    )
+
+
+def _commuting_row(context, slug, section, label, cells, *, signed=False):
+    row = [label]
+    for purpose, column in COMMUTING_PURPOSE_COLUMNS:
+        cell = cells[purpose]
+        if cell["value"] is None:
+            row.append("—")
+            continue
+        row.append(cz_number(cell["value"], 0, signed=signed))
+        _commuting_claim(context, slug, section, f"{label} – {column.lower()}", cell)
+    return row
+
+
+def _commuting_flow_block(context, slug, section, data, direction):
+    items = data["flows"][direction]
+    if not items:
+        return ""
+    top = items[: commuting_publication.TOP_FLOWS]
+    peak = max((item["cells"]["total"]["value"] or 0) for item in top) or 1
+    if direction == "outbound":
+        heading = "Kam obyvatelé nejčastěji vyjíždějí"
+        caption = "Obyvatelé obce pracující nebo studující v jiné obci, nejčastější cíle"
+        first = "Obec, kam vyjíždějí"
+    else:
+        heading = "Odkud lidé do obce nejčastěji přijíždějí"
+        caption = "Lidé z jiných obcí pracující nebo studující v obci, nejčastější obce bydliště"
+        first = "Obec bydliště"
+    bars, rows = [], []
+    for item in top:
+        total = item["cells"]["total"]["value"]
+        label = item["name"] + (f" ({item['district']})" if item["district"] and item["district"] != item["name"] else "")
+        if total is not None:
+            bars.append(
+                f'<li><span class="cb-label">{html.escape(label)}</span>'
+                '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
+                f'<span class="cb-bar" style="width:{100 * total / peak:.2f}%"></span></span>'
+                f'<span class="cb-value">{cz_number(total, 0)}</span></span></li>'
+            )
+        rows.append(_commuting_row(context, slug, section, label, item["cells"]))
+    rest = data["rest"][direction]
+    if rest["count"]:
+        rows.append(
+            _commuting_row(
+                context, slug, section, f"Ostatní obce ({cz_number(rest['count'], 0)})", rest["cells"]
+            )
+        )
+    columns = [(first, "text")] + [(column, "num") for _purpose, column in COMMUTING_PURPOSE_COLUMNS]
+    return (
+        f"<h3>{heading}</h3>"
+        f'<figure class="cb-chart"><figcaption>{html.escape(caption)} '
+        "(zaměstnaní, žáci a studenti celkem)</figcaption>"
+        f'<ol class="cb-bars">{"".join(bars)}</ol></figure>'
+        + _exact_values(table_html(caption, columns, rows), "Zobrazit přesné počty")
+    )
+
+
+def build_commuting_page(context: PublicationContext):
+    slug, title = DOMAIN_PAGES["commuting"]
+    data = commuting_publication_data(context)
+    body = [f"<h1>{html.escape(title)}</h1>", _scope_box(context, "commuting")]
+    if data.get("status") != "available":
+        body.append(
+            _unavailable_note("Ověřená data o dojížďce nejsou v této edici k dispozici.")
+        )
+        return {"slug": slug, "title": title, "body": "".join(body), "summary": title}
+    section = "Dojížďka do práce a do školy při sčítání 2021"
+    outbound, inbound, net = data["outbound"], data["inbound"], data["net"]
+    content = []
+    total = outbound["all"]["total"]
+    local = commuting_publication._sum(
+        [outbound["at_home"]["total"], outbound["within_municipality"]["total"]]
+    )
+    leaving = outbound["other_municipality"]["total"]
+    arriving = inbound["total"]
+    balance = net["total"]
+    intro = []
+    if total["value"] is not None:
+        _commuting_claim(context, slug, section, "Zaměstnaní, žáci a studenti s bydlištěm v obci", total)
+        intro.append(
+            f"Při sčítání 26. 3. 2021 bydlelo v obci <strong>{cz_number(total['value'], 0)}</strong> "
+            "zaměstnaných, žáků a studentů."
+        )
+    if local["value"] is not None and leaving["value"] is not None:
+        _commuting_claim(context, slug, section, "Pracující nebo studující přímo v obci", local)
+        _commuting_claim(context, slug, section, "Vyjíždějící do jiných obcí", leaving)
+        intro.append(
+            f"{cz_number(local['value'], 0)} z nich pracovalo nebo studovalo přímo v obci "
+            f"a {cz_number(leaving['value'], 0)} vyjíždělo do jiné obce v Česku."
+        )
+    if arriving["value"] is not None and balance["value"] is not None:
+        _commuting_claim(context, slug, section, "Přijíždějící z jiných obcí", arriving)
+        _commuting_claim(context, slug, section, "Saldo dojížďky mezi obcemi", balance)
+        if balance["value"] > 0:
+            verdict = (
+                "Do obce tedy přijíždělo víc lidí, než z ní odjíždělo: obec je pro okolí "
+                "spíš místem práce a škol."
+            )
+        elif balance["value"] < 0:
+            verdict = (
+                "Z obce tedy odjíždělo víc lidí, než do ní přijíždělo: část obyvatel "
+                "pracuje nebo studuje jinde."
+            )
+        else:
+            verdict = "Příjezdy a odjezdy byly vyrovnané."
+        intro.append(
+            f"Naopak <strong>{cz_number(arriving['value'], 0)}</strong> lidí z jiných obcí do obce "
+            f"dojíždělo (saldo {cz_number(balance['value'], 0, signed=True)}). {verdict}"
+        )
+    if intro:
+        content.append("<p>" + " ".join(intro) + "</p>")
+    # Where residents work or study.
+    columns = [("Kde pracují nebo studují", "text")] + [
+        (column, "num") for _purpose, column in COMMUTING_PURPOSE_COLUMNS
+    ]
+    rows = [
+        _commuting_row(context, slug, section, label, outbound[key])
+        for key, label in commuting_publication.CATEGORIES
+    ]
+    content.append("<h3>Kde obyvatelé pracují a studují</h3>")
+    content.append(
+        table_html(
+            "Zaměstnaní, žáci a studenti s bydlištěm v obci podle místa práce nebo školy",
+            columns,
+            rows,
+        )
+    )
+    content.append(
+        _method_note(
+            "„Z toho denně“ jsou lidé, kteří uvedli, že do práce nebo školy jezdí denně. "
+            "U práce z domova, bez stálého pracoviště a u nezjištěného místa sčítání denní "
+            "dojížďku neuvádí, proto je tam pomlčka."
+        )
+    )
+    # Balance.
+    content.append("<h3>Příjezdy a odjezdy</h3>")
+    content.append(
+        table_html(
+            "Dojížďka mezi obcí a jinými obcemi v Česku",
+            [("Směr", "text")] + [(column, "num") for _purpose, column in COMMUTING_PURPOSE_COLUMNS],
+            [
+                _commuting_row(context, slug, section, "Odjíždějí do jiných obcí", outbound["other_municipality"]),
+                _commuting_row(context, slug, section, "Přijíždějí z jiných obcí", inbound),
+                _commuting_row(context, slug, section, "Saldo (příjezdy minus odjezdy)", net, signed=True),
+            ],
+        )
+    )
+    content.append(_commuting_flow_block(context, slug, section, data, "outbound"))
+    content.append(_commuting_flow_block(context, slug, section, data, "inbound"))
+    content.append(
+        _caveat_box(
+            "Údaje platí k 26. 3. 2021 a mohly je ovlivnit pandemická opatření. Počítají lidi "
+            "podle bydliště, ne pracovní místa ani místa ve školách. Lidé, kteří bydlí v "
+            "zahraničí a do obce dojíždějí, ve sčítání nejsou. Dojížďka sama nevysvětluje, "
+            "proč se lidé stěhují."
+        )
+    )
+    note = (
+        "Zdroj: Český statistický úřad, Sčítání lidu, domů a bytů 2021, otevřená data "
+        "„Dojížďka mezi obcemi“."
+    )
+    if data["reconciled"]:
+        note += " Součty souhlasí s tabulkou sčítání podle místa pracoviště a školy."
+    else:
+        note += " Součty se nepodařilo ověřit proti tabulce sčítání podle místa pracoviště a školy."
+    content.append(_method_note(note))
+    body.append(_section(section, "".join(content), commuting_publication.SECTION_ANCHOR))
+    return {
+        "slug": slug,
+        "title": title,
+        "body": "".join(body),
+        "summary": "Kam obyvatelé dojíždějí do práce a do školy a kolik lidí do obce přijíždí.",
+    }
+
+
 CONSTRAINT_LAYER_LABELS_CS = {
     "flood_active_zone": "aktivní záplavová zóna",
     "flood_q5": "záplavová zóna Q5",
@@ -16590,6 +16831,7 @@ def build_index_page(context: PublicationContext):
     census_card = build_census_overview_card(context) if "housing" in context.domains else ""
     territorial_card = build_territorial_stock_overview_card(context)
     services_card = build_services_overview_card(context)
+    commuting_card = build_commuting_overview_card(context)
     if (
         headlines
         or age_card
@@ -16598,6 +16840,7 @@ def build_index_page(context: PublicationContext):
         or census_card
         or territorial_card
         or services_card
+        or commuting_card
     ):
         cards = []
         for label, slug_domain, text in headlines:
@@ -16618,6 +16861,8 @@ def build_index_page(context: PublicationContext):
             cards.append(territorial_card)
         if services_card:
             cards.append(services_card)
+        if commuting_card:
+            cards.append(commuting_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -16797,6 +17042,9 @@ def _public_data_exports(context):
     services_export = services_csv_export(context)
     if services_export:
         out[services_publication.CSV_PATH] = services_export
+    commuting_export = commuting_csv_export(context)
+    if commuting_export:
+        out[commuting_publication.CSV_PATH] = commuting_export
     capacity_coverage_export = capacity_coverage_csv_export(context)
     if capacity_coverage_export:
         out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
@@ -17980,6 +18228,7 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     "census_share",
                     "spatial_aggregate",
                     "services_aggregate",
+                    "commuting_aggregate",
                     "spatial_share",
                     "derived_scenario_linkage",
                     "manifest_highlight",
@@ -17996,7 +18245,12 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     problems.append(
                         f"claim {claim.get('claim_id')} numerical value differs from {finding_id}"
                     )
-        if claim.get("kind") in {"census_aggregate", "spatial_aggregate", "services_aggregate"}:
+        if claim.get("kind") in {
+            "census_aggregate",
+            "spatial_aggregate",
+            "services_aggregate",
+            "commuting_aggregate",
+        }:
             values = [
                 (context.all_findings.get(item) or {}).get("value")
                 for item in str(claim.get("evidence_ids") or "").split(";")
@@ -18577,7 +18831,7 @@ def _write_text(path: Path, text: str):
 # grouped under a handful of questions a resident recognises.
 TOPIC_GROUPS = (
     ("Přehled", ("index", CROSS_PAGE)),
-    ("Lidé", ("obyvatelstvo", "sluzby")),
+    ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka")),
     ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
     ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
     ("Území", ("uzemi", "uzemni-plany", MAP_PAGE)),
@@ -18588,6 +18842,7 @@ SUBPAGE_LABELS = {
     CROSS_PAGE: "Jak témata souvisejí",
     "obyvatelstvo": "Obyvatelé",
     "sluzby": "Školy, lékaři a lékárny",
+    "dojizdka": "Dojížďka",
     "bydleni": "Byty a výstavba",
     "potreba-bydleni": "Možná potřeba bytů",
     "kapacita": "Kapacita rozvojových ploch",
@@ -18602,6 +18857,7 @@ SUBPAGE_LABELS = {
 PAGE_QUESTIONS = {
     "obyvatelstvo": "Kolik lidí v obci žije a jak se to může změnit?",
     "sluzby": "Jak daleko je do školy, k lékaři a do lékárny?",
+    "dojizdka": "Kam lidé dojíždějí do práce a do školy?",
     "finance": "Jak obec hospodaří?",
     "rud": "Jaký podíl ze sdílených daní obci patří?",
     "fiskalni-scenare": "Co by změna počtu obyvatel znamenala pro příjmy obce?",
@@ -19164,6 +19420,7 @@ def publish_composition(
         "spatial-planning": build_spatial_planning_page,
         "spatial-capacity": build_spatial_capacity_page,
         "services": build_services_page,
+        "commuting": build_commuting_page,
         CROSS_PAGE: build_cross_domain_page,
         MAP_PAGE: build_maps_page,
         METHOD_PAGE: build_method_page,

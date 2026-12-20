@@ -2254,6 +2254,11 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             and candidate.get("upstream_spatial_fingerprint") == spatial.get("fingerprint")
             else "not_satisfied",
         }
+    elif kind == "commuting":
+        dependency_min = {
+            "purpose": "independent_census_commuting_domain",
+            "status": "not_applicable",
+        }
     elif kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
@@ -3147,6 +3152,13 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             offline=False,
             refresh=refresh,
         )
+    elif kind == "commuting":
+        from municipal_framework import commuting
+
+        commuting_cache = Path(options["commuting_cache"])
+        out = _auto_run_directory(runs_root, kind, "census-2021")
+        invocation = {"cache": _execution_path(commuting_cache)}
+        commuting.run(query, district=district, out=out, cache=commuting_cache, refresh=refresh)
     elif kind == "spatial-capacity":
         from municipal_framework import spatial_capacity_workflow
 
@@ -3889,7 +3901,9 @@ def _load_services_data(candidate):
     }
 
 
-def _gate_services_rows(policy, rows, *, dataset, field, row_key, dependent_fields=()):
+def _gate_services_rows(
+    policy, rows, *, dataset, field, row_key, dependent_fields=(), domain="services"
+):
     """Gate one numeric services field per row through the composition evidence policy.
 
     ``dependent_fields`` describe the same observation (nearest service, places outside
@@ -3902,7 +3916,7 @@ def _gate_services_rows(policy, rows, *, dataset, field, row_key, dependent_fiel
         raw = row.get(field)
         gate = _gate_value(
             policy,
-            "services",
+            domain,
             _float(raw) if raw not in (None, "") else None,
             raw_status=status,
             default_consumption="limited",
@@ -3973,6 +3987,12 @@ def _load_domain_data(selected, code):
         loaded["spatial-capacity"] = _load_spatial_capacity_data(selected["spatial-capacity"])
     if "services" in selected:
         loaded["services"] = _load_services_data(selected["services"])
+    if "commuting" in selected:
+        result_dir = selected["commuting"]["result_dir"]
+        loaded["commuting"] = {
+            name: _read_csv_optional(result_dir / f"{name}.csv")
+            for name in ("commuting_summary", "commuting_flows")
+        }
     return loaded
 
 
@@ -8017,6 +8037,53 @@ def _domain_highlights(
                 "travel times; school capacity belongs to the whole facility"
             ),
         }
+    if kind == "commuting":
+        commuting_data = data["commuting"]
+
+        def gate_all(rows, dataset, row_key):
+            # Gate every purpose column separately; rows stay in their original order.
+            # A value without its own finding (e.g. daily commuting that the census does
+            # not define for a category) carries no evidence and is never consumable.
+            rows = list(rows or [])
+            gated = [dict(row, metric_status={}) for row in rows]
+            for purpose in ("work", "school", "total", "daily"):
+                step = _gate_services_rows(
+                    policy,
+                    rows,
+                    dataset=dataset,
+                    field=purpose,
+                    row_key=row_key,
+                    domain="commuting",
+                )
+                for target, source in zip(gated, step, strict=True):
+                    entry = dict(source["metric_status"][purpose])
+                    value = source[purpose]
+                    if not entry.get("evidence_id"):
+                        value = None
+                        entry.update(usable=False, reason="no_finding_for_value")
+                    target[purpose] = value
+                    target["metric_status"][purpose] = entry
+            return gated
+
+        return {
+            "reference_dates": candidate.get("reference_dates") or {},
+            "census_totals_reconciled": candidate.get("census_totals_reconciled"),
+            "summary": gate_all(
+                commuting_data.get("commuting_summary"),
+                "commuting_summary.csv",
+                lambda row: f"{row.get('direction')}:{row.get('category')}",
+            ),
+            "flows": gate_all(
+                commuting_data.get("commuting_flows"),
+                "commuting_flows.csv",
+                lambda row: f"{row.get('direction')}:{row.get('municipality_code')}",
+            ),
+            "interpretation_boundary": (
+                "census day 26 March 2021; employed persons and pupils by usual residence, "
+                "not jobs or school places; inbound commuters living abroad are not covered; "
+                "flows are not causal evidence for migration"
+            ),
+        }
     return {}
 
 
@@ -11455,6 +11522,7 @@ def run(
     capacity_demand_comparison=False,
     spatial_cache=None,
     services_cache=None,
+    commuting_cache=None,
     grid_size_m=None,
     grid_min_buildings=None,
     grid_min_dwelling_coverage=None,
@@ -11595,6 +11663,9 @@ def run(
         "services_cache": Path(services_cache)
         if services_cache is not None
         else cache_root / "cz-services",
+        "commuting_cache": Path(commuting_cache)
+        if commuting_cache is not None
+        else cache_root / "cz-commuting",
         "demography_cache": Path(demography_cache)
         if demography_cache is not None
         else cache_root / "cz-demography",
@@ -11725,6 +11796,7 @@ def run(
             "capacity_demand_comparison": capacity_demand_requested,
             "spatial_cache": _execution_path(options["spatial_cache"]),
             "services_cache": _execution_path(options["services_cache"]),
+            "commuting_cache": _execution_path(options["commuting_cache"]),
             "spatial_settings": requested_spatial_settings,
         },
         "dependency_resolution": decisions,
@@ -12127,6 +12199,8 @@ def run(
             start, end = (
                 (service_dates[0], service_dates[-1]) if service_dates else (None, None)
             )
+        elif kind == "commuting":
+            start = end = (scope.get("reference_dates") or {}).get("census")
         elif kind == "spatial-capacity":
             start = end = scope.get("planning_as_of")
         else:

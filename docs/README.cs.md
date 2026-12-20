@@ -35,7 +35,7 @@ modely řídí postup a vysvětlují výsledky. **Čísla nikdy nevytvářejí.*
 
 ## Na co odpovídá
 
-Deset analytických oblastí. Každá je samostatný automatizovaný postup, který si sám
+Jedenáct analytických oblastí. Každá je samostatný automatizovaný postup, který si sám
 získá a ověří data:
 
 | Oblast | Na jakou otázku odpovídá | Příkaz |
@@ -50,6 +50,7 @@ získá a ověří data:
 | Územní plány | Které plochy účinný plán vymezuje a jaká záplavová, přírodní, půdní a vodní omezení na nich platí? | `spatial-planning` |
 | Kapacita výstavby | Kolik bytů by se do vymezených ploch vešlo za výslovně uvedených předpokladů a jak to odpovídá potřebě podle scénářů? | `spatial-capacity` |
 | Základní služby | Kde jsou registrované školy, lékaři a lékárny a jak daleko je to k nejbližším z každé části obce? | `services` |
+| Dojížďka | Kam obyvatelé dojíždějí do práce a do školy a kdo do obce přijíždí? | `commuting` |
 
 Příkaz `compose` spojí libovolnou kombinaci oblastí do jedné konzistentní analýzy
 a `publish-composition` z ní vytvoří web.
@@ -151,10 +152,10 @@ zveřejní. Všechny volby popisuje [průvodce postupy](workflow.md).
 
 ## Stav a plány
 
-Všech deset oblastí funguje od začátku do konce na skutečných obcích a referenčním
+Všech jedenáct oblastí funguje od začátku do konce na skutečných obcích a referenčním
 případem je Litovel. Plánované nebo otevřené:
 
-- dojížďka a spojení veřejnou dopravou ([#46](https://github.com/honza-kasik/municipal-development-framework/issues/46))
+- spojení veřejnou dopravou ([#55](https://github.com/honza-kasik/municipal-development-framework/issues/55))
 - počty zahraničního stěhování a srovnání s podobně velkými obcemi v okolí
 - strategická práce nad ověřenými daty, s výslovnými hodnotovými volbami a variantou
   „nic nedělat“
@@ -182,6 +183,7 @@ Podrobná dokumentace je v angličtině:
   - [územní plány](autonomous-planning.md)
   - [kapacita výstavby](autonomous-spatial-capacity.md)
   - [základní služby](autonomous-services.md)
+  - [dojížďka](autonomous-commuting.md)
   - [kompozice](autonomous-composition.md)
 - [Stav komponent](extraction-status.md): převzetí z původního projektu pro Litovel
 

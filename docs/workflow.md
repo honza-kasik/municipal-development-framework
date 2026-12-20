@@ -30,7 +30,9 @@ layers, field-level temporal metadata, evidence and Czech report; install option
 [autonomous spatial structure](autonomous-spatial.md). `services` locates registered
 schools, doctors and pharmacies by official RÚIAN address codes and measures
 straight-line distances from each municipality part; see
-[basic services](autonomous-services.md). `spatial-capacity` consumes
+[basic services](autonomous-services.md). `commuting` reads Census 2021 commuting
+to work and school between municipalities; see [commuting](autonomous-commuting.md).
+`spatial-capacity` consumes
 validated spatial, spatial-planning and optional housing-demand runs to preserve
 declared/upstream eligibility, classify effective-plan opportunities with
 area-specific coverage/conditionality, assign existing building IDs uniquely, perform
@@ -239,7 +241,7 @@ describes that process.
 ### Build a site from autonomous demography
 
 `publish-demography` is deprecated. Prefer a demography-only composition run (composition
-contract 2.1.0 supports any meaningful subset of the ten domains, including demography
+contract 2.1.0 supports any meaningful subset of the eleven domains, including demography
 alone and history-only demography) published with `publish-composition`:
 
 ```sh
@@ -344,6 +346,14 @@ kindergarten and basic-school age next to that capacity as context only. The map
 the services in the municipality as point layers; health-provider names are not
 published. Values are in `data/skoly-lekari-lekarny-podle-casti-obce.csv`.
 
+When the composition includes `commuting` (issue #46), `dojizdka.html` (topic „Lidé“)
+shows where the employed residents, pupils and students worked or studied on the census
+day 26 March 2021 (at home, elsewhere in the municipality, another municipality,
+abroad, without a fixed workplace, unknown), the inbound commuters from other Czech
+municipalities and the inter-municipal balance, and the ten most frequent destinations
+and origins as charts with exact tables (the rest as one aggregate row, withheld when
+any value is unavailable). Values are in `data/dojizdka-do-prace-a-skol-2021.csv`.
+
 On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
 counts all effective plan areas by residential opportunity category, with gross area for
 every category and overlap-allocated unique area for the categories that contribute
@@ -419,7 +429,7 @@ municipal-framework publish-composition runs/composition --out site/composition
 ```
 
 `publish-composition RUN --out SITE` builds a local Czech website from a
-validated `compose` run supporting any meaningful subset of the ten analytical domains.
+validated `compose` run supporting any meaningful subset of the eleven analytical domains.
 Pass the composition run directory containing `checkpoint.json`, not its fingerprinted
 result directory. The publication verifies the composition contract `2.1.0`, checkpoint
 and analytical hashes/fingerprint, selected domain identities, geospatial contracts and

@@ -31,6 +31,7 @@ DOMAIN_ORDER = (
     "spatial-planning",
     "spatial-capacity",
     "services",
+    "commuting",
 )
 DOMAIN_CONTRACTS = {
     "demography": {
@@ -100,6 +101,13 @@ DOMAIN_CONTRACTS = {
         "optional_dependencies": (),
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Registered schools, doctors and pharmacies, school capacities and straight-line distances from municipality parts.",
+    },
+    "commuting": {
+        "analytical_contract_version": "1.0.0",
+        "dependencies": (),
+        "optional_dependencies": (),
+        "accepted_states": {"complete", "complete_with_limitations"},
+        "description": "Census 2021 commuting to work and school between municipalities.",
     },
 }
 DOMAIN_ALIASES = {
@@ -360,6 +368,8 @@ def detect_domain(result_dir, files=None):
         return "composition"
     if {"service_accessibility.csv", "service_counts_by_part.csv", "school_capacity.csv"} <= names:
         return "services"
+    if {"commuting_summary.csv", "commuting_flows.csv"} <= names:
+        return "commuting"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -431,6 +441,8 @@ def preview_kind(run_dir):
         return "composition"
     if {"service_accessibility.csv", "service_counts_by_part.csv", "school_capacity.csv"} <= names:
         return "services"
+    if {"commuting_summary.csv", "commuting_flows.csv"} <= names:
+        return "commuting"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -1219,32 +1231,31 @@ def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
     return candidate
 
 
-def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
-    from municipal_framework import services as contract
-
+def _validate_standalone_candidate(kind, contract, run_dir, checkpoint, result_dir, files):
+    """Shared checks for single-family domain runs (services, commuting)."""
     required = set(contract.ANALYTICAL_OUTPUT_FILES)
     missing = required - set(files)
     if missing:
-        raise ValueError(f"services run lacks required analytical outputs {sorted(missing)}")
+        raise ValueError(f"{kind} run lacks required analytical outputs {sorted(missing)}")
     extras = set(files) - required - {EXECUTION_METADATA_FILE}
     if extras:
-        raise ValueError(f"services run has unsupported output files {sorted(extras)}")
+        raise ValueError(f"{kind} run has unsupported output files {sorted(extras)}")
     state = checkpoint.get("state")
-    accepted = DOMAIN_CONTRACTS["services"]["accepted_states"]
+    accepted = DOMAIN_CONTRACTS[kind]["accepted_states"]
     if state not in accepted:
-        raise ValueError(f"services run state {state!r} is not reusable")
+        raise ValueError(f"{kind} run state {state!r} is not reusable")
     validation = read_json(result_dir / "validation.json")
     if validation.get("status") != state:
         raise ValueError(
-            f"services checkpoint state {state!r} conflicts with validation status "
+            f"{kind} checkpoint state {state!r} conflicts with validation status "
             f"{validation.get('status')!r}"
         )
     evidence = read_json(result_dir / "evidence.json")
     if evidence.get("status") not in (None, state):
-        raise ValueError("services evidence status conflicts with checkpoint state")
+        raise ValueError(f"{kind} evidence status conflicts with checkpoint state")
     parameters = read_json(result_dir / "parameters.json")
     identity = read_json(result_dir / "run_identity.json")
-    municipality = _municipality_identity("services", result_dir)
+    municipality = _municipality_identity(kind, result_dir)
     for name, payload in (
         ("parameters.json", parameters),
         ("validation.json", validation),
@@ -1253,23 +1264,20 @@ def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
     ):
         other = payload.get("municipality") if isinstance(payload, dict) else None
         if not isinstance(other, dict) or not _same_municipality(other, municipality):
-            raise ValueError(f"services run {name} municipality identity mismatch")
+            raise ValueError(f"{kind} run {name} municipality identity mismatch")
     if identity.get("analytical_fingerprint") != (
         checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint")
     ):
-        raise ValueError(f"services run identity differs from checkpoint: {run_dir}")
-    supported = DOMAIN_CONTRACTS["services"]["analytical_contract_version"]
+        raise ValueError(f"{kind} run identity differs from checkpoint: {run_dir}")
+    supported = DOMAIN_CONTRACTS[kind]["analytical_contract_version"]
     for name, payload in (("checkpoint.json", checkpoint), ("run_identity.json", identity)):
         if payload.get("contract_version") != supported:
             raise ValueError(
-                f"services run {name} contract version {payload.get('contract_version')!r} "
+                f"{kind} run {name} contract version {payload.get('contract_version')!r} "
                 f"is not supported (expected {supported})"
             )
-    upstream = (identity.get("dependencies") or {}).get("spatial") or {}
-    if not isinstance(upstream, dict) or not upstream.get("fingerprint"):
-        raise ValueError(f"services run lacks spatial dependency identity: {run_dir}")
     return {
-        "kind": "services",
+        "kind": kind,
         "path": Path(run_dir),
         "result_dir": result_dir,
         "checkpoint": checkpoint,
@@ -1282,13 +1290,39 @@ def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
         "fingerprint": checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint"),
         "state": state,
         "validation_status": validation.get("status"),
-        "dependencies_recorded": {"spatial": upstream["fingerprint"]},
-        "upstream_spatial_fingerprint": upstream["fingerprint"],
-        "upstream_spatial_analytical_files": upstream.get("analytical_files") or {},
+        "dependencies_recorded": {},
         "reference_dates": validation.get("reference_dates") or {},
         "unavailable_sources": validation.get("unavailable_sources") or [],
-        "contract_version": DOMAIN_CONTRACTS["services"]["analytical_contract_version"],
+        "contract_version": supported,
     }
+
+
+def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
+    from municipal_framework import services as contract
+
+    candidate = _validate_standalone_candidate(
+        "services", contract, run_dir, checkpoint, result_dir, files
+    )
+    upstream = (candidate["identity"].get("dependencies") or {}).get("spatial") or {}
+    if not isinstance(upstream, dict) or not upstream.get("fingerprint"):
+        raise ValueError(f"services run lacks spatial dependency identity: {run_dir}")
+    candidate.update(
+        dependencies_recorded={"spatial": upstream["fingerprint"]},
+        upstream_spatial_fingerprint=upstream["fingerprint"],
+        upstream_spatial_analytical_files=upstream.get("analytical_files") or {},
+    )
+    return candidate
+
+
+def _validate_commuting_candidate(run_dir, checkpoint, result_dir, files):
+    from municipal_framework import commuting as contract
+
+    candidate = _validate_standalone_candidate(
+        "commuting", contract, run_dir, checkpoint, result_dir, files
+    )
+    validation = candidate["validation"]
+    candidate["census_totals_reconciled"] = validation.get("census_totals_reconciled")
+    return candidate
 
 
 def _recorded_dependencies(kind, parameters, result_dir):
@@ -1459,6 +1493,12 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             unavailable_sources=candidate.get("unavailable_sources") or [],
             upstream_spatial_fingerprint=candidate.get("upstream_spatial_fingerprint"),
         )
+    elif kind == "commuting":
+        scope.update(
+            reference_dates=candidate.get("reference_dates") or {},
+            unavailable_sources=candidate.get("unavailable_sources") or [],
+            census_totals_reconciled=candidate.get("census_totals_reconciled"),
+        )
     elif kind == "spatial-capacity":
         summary = candidate.get("capacity_summary") or {}
         scope.update(
@@ -1535,6 +1575,8 @@ def validate_candidate(run_dir, runs_root=None):
         )
     elif kind == "services":
         candidate = _validate_services_candidate(run_dir, checkpoint, result_dir, files)
+    elif kind == "commuting":
+        candidate = _validate_commuting_candidate(run_dir, checkpoint, result_dir, files)
     else:
         candidate = _validate_composite(kind, run_dir, checkpoint, result_dir, files)
         candidate["analytical_fingerprint"] = checkpoint.get("analytical_fingerprint") or candidate[
