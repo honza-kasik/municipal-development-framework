@@ -118,6 +118,27 @@ from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_edition_interactive import write as write_data
 from municipal_framework.publication_readability import page_readability_problems
 from municipal_framework.publication_render import cz_compact, cz_number, markdown_body
+from municipal_framework.territorial_stock_publication import (
+    BUILDING_TYPES as TERRITORIAL_BUILDING_TYPES,
+)
+from municipal_framework.territorial_stock_publication import (
+    CSV_FIELDS as TERRITORIAL_CSV_FIELDS,
+)
+from municipal_framework.territorial_stock_publication import (
+    CSV_PATH as TERRITORIAL_STOCK_EXPORT,
+)
+from municipal_framework.territorial_stock_publication import (
+    SECTION_ANCHOR as TERRITORIAL_STOCK_ANCHOR,
+)
+from municipal_framework.territorial_stock_publication import (
+    attribute_coverage_cells as territorial_attribute_coverage_cells,
+)
+from municipal_framework.territorial_stock_publication import (
+    csv_rows as territorial_csv_rows,
+)
+from municipal_framework.territorial_stock_publication import (
+    territorial_stock_data,
+)
 
 PUBLICATION_CONTRACT_VERSION = "1.0.0"
 COMPOSITION_CONTRACT_VERSION = "2.1.0"
@@ -10126,6 +10147,331 @@ def _spatial_dates_text(dates):
     return "; ".join(bits)
 
 
+def territorial_stock_publication_data(context):
+    """Registered buildings and dwellings by municipality part (issue #34), cached."""
+    cached = getattr(context, "_territorial_stock_cache", None)
+    if cached is not None:
+        return cached
+    if "spatial" not in context.domains:
+        data = {"status": "unavailable"}
+    else:
+        h = context.highlights.get("spatial") or {}
+        data = territorial_stock_data(
+            h.get("registered_building_statistics"),
+            h.get("registered_building_statistics_by_part"),
+            territorial_attribute_coverage_cells(context.findings_for("spatial")),
+        )
+    context._territorial_stock_cache = data
+    return data
+
+
+def territorial_stock_csv_export(context):
+    data = territorial_stock_publication_data(context)
+    if data.get("status") != "available":
+        return None
+    return (list(TERRITORIAL_CSV_FIELDS), territorial_csv_rows(data))
+
+
+def build_territorial_stock_overview_card(context):
+    """Overview route to the municipality-part comparison (issue #34)."""
+    if territorial_stock_publication_data(context).get("status") != "available":
+        return ""
+    return (
+        '<article class="overview-card territorial-stock-overview-card">'
+        f'<h3><a href="uzemi.html#{TERRITORIAL_STOCK_ANCHOR}">Kolik budov a bytů je '
+        "v jednotlivých částech obce?</a></h3>"
+        "<p>Registrované budovy podle druhu a registrované byty v každé části obce, "
+        "se součtem za celou obec.</p></article>"
+    )
+
+
+def _stock_share_cs(value):
+    """Share for the part table: never rounds a non-zero share to 0 or a partial one to 100."""
+    if value is None:
+        return "—"
+    if value == 0 or value == 100:
+        return cz_number(value, 0) + "\u00a0%"
+    if value < 0.05:
+        return "méně než 0,1\u00a0%"
+    if value >= 99.95:
+        return "více než 99,9\u00a0%"
+    digits = 1 if value < 9.95 or value >= 99.5 else 0
+    return cz_number(value, digits) + "\u00a0%"
+
+
+def _stock_claim(context, slug, section, label, cell, unit):
+    if cell["value"] is None or not cell["ids"]:
+        return
+    aggregate = len(cell["ids"]) > 1
+    context.add_claim(
+        slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
+        status=cell["status"],
+        kind="spatial_aggregate" if aggregate else "finding_value",
+        numeric_check=not aggregate,
+    )
+
+
+def build_territorial_stock_section(context, slug):
+    data = territorial_stock_publication_data(context)
+    if data.get("status") != "available":
+        return ""
+    section = "Kolik budov a bytů je v jednotlivých částech obce?"
+    parts = data["parts"]
+    unofficial = data.get("unofficial") or []
+    unassigned = data["unassigned"]
+    total = data["total"]
+    reconciliation = data["reconciliation"]
+    dates = data["reference_dates"]
+    date_text = (
+        "k " + " a ".join(publication_release.cz_date(value) for value in dates)
+        if dates
+        else "k neuvedenému datu"
+    )
+    body = []
+    biggest = parts[0] if parts and parts[0]["dwelling_share"] is not None else None
+    count = len(parts)
+    noun = "část" if count == 1 else ("části" if 2 <= count <= 4 else "částí")
+    intro = (
+        f"<p>Obec má <strong>{cz_number(count, 0)} {noun} obce</strong>. Tabulka ukazuje, "
+        "kolik budov a bytů v nich eviduje registr budov (RÚIAN, stav "
+        f"{date_text}). "
+    )
+    if biggest is not None:
+        intro += (
+            f"Nejvíc bytů je v části <strong>{html.escape(biggest['name'])}</strong>: "
+            f"{cz_number(biggest['dwellings']['value'], 0)}, tedy "
+            f"{_stock_share_cs(biggest['dwelling_share'])} všech registrovaných bytů v obci. "
+        )
+    intro += (
+        "Jde o byty zapsané v registru, ne o obydlené byty, domácnosti ani počet "
+        "obyvatel.</p>"
+    )
+    body.append(intro)
+    # Chart: registered dwellings per named part.
+    charted = [part for part in parts if part["dwellings"]["value"] is not None]
+    peak = max((part["dwellings"]["value"] for part in charted), default=0) or 1
+    items = []
+    for part in charted:
+        width = 100 * part["dwellings"]["value"] / peak
+        items.append(
+            "<li>"
+            f'<span class="cb-label">{html.escape(part["name"])}</span>'
+            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
+            f'<span class="cb-bar" style="width:{width:.2f}%"></span></span>'
+            f'<span class="cb-value">{cz_number(part["dwellings"]["value"], 0)}</span></span>'
+            '<span class="cb-count">'
+            + (
+                f'{_stock_share_cs(part["dwelling_share"])} bytů obce · '
+                if part["dwelling_share"] is not None
+                else ""
+            )
+            + f'{cz_number_or_dash(part["buildings"]["value"])} budov</span>'
+            "</li>"
+        )
+    if items:
+        body.append(
+            '<figure class="cb-chart"><figcaption>Registrované byty podle částí obce '
+            + (
+                "(počet bytů; podíl na všech registrovaných bytech v obci)"
+                if data["shares_available"]
+                else "(počet bytů)"
+            )
+            + "</figcaption>"
+            f'<ol class="cb-bars">{"".join(items)}</ol></figure>'
+        )
+    # Main table: one row per part, the unassigned buildings and the municipal total.
+    show_missing = data["missing_by_part_available"]
+    columns = [
+        ("Část obce", "text"),
+        ("Budovy celkem", "num"),
+        ("Obytné budovy", "num"),
+        ("Registrované byty", "num"),
+    ]
+    shares = data["shares_available"]
+    if shares:
+        columns.append(("Podíl na bytech obce", "num"))
+    if show_missing:
+        columns.append(("Budovy bez údaje o počtu bytů", "num"))
+    rows = []
+    units = list(parts) + list(unofficial) + ([unassigned] if unassigned else [])
+    for unit in units:
+        row = [
+            unit["name"],
+            cz_number_or_dash(unit["buildings"]["value"]),
+            cz_number_or_dash(unit["residential_buildings"]["value"]),
+            cz_number_or_dash(unit["dwellings"]["value"]),
+        ]
+        if shares:
+            row.append(_stock_share_cs(unit["dwelling_share"]))
+            if unit["dwelling_share"] is not None:
+                context.add_claim(
+                    slug, section, f"{unit['name']} – podíl na registrovaných bytech obce",
+                    evidence_ids=[*unit["dwellings"]["ids"], *total["dwellings"]["ids"]],
+                    value=round(unit["dwelling_share"], 4), unit="%",
+                    status=unit["dwellings"]["status"], kind="spatial_share",
+                    note="podíl z registrovaných bytů obce; součet částí odpovídá celku",
+                    numeric_check=False,
+                )
+        if show_missing:
+            row.append(cz_number_or_dash(unit["dwellings_missing"]["value"]))
+        rows.append(row)
+        name = unit["name"]
+        _stock_claim(context, slug, section, f"{name} – budovy celkem", unit["buildings"], "budov")
+        _stock_claim(context, slug, section, f"{name} – obytné budovy", unit["residential_buildings"], "budov")
+        _stock_claim(context, slug, section, f"{name} – registrované byty", unit["dwellings"], "bytů")
+        _stock_claim(context, slug, section, f"{name} – budovy bez údaje o počtu bytů", unit["dwellings_missing"], "budov")
+    if total is not None:
+        row = [
+            "Obec celkem",
+            cz_number_or_dash(total["buildings"]["value"]),
+            cz_number_or_dash(total["residential_buildings"]["value"]),
+            cz_number_or_dash(total["dwellings"]["value"]),
+        ]
+        if shares:
+            row.append(_stock_share_cs(100.0))
+        if show_missing:
+            row.append(cz_number_or_dash(total["dwellings_missing"]["value"]))
+        rows.append(row)
+        _stock_claim(context, slug, section, "Obec celkem – budovy", total["buildings"], "budov")
+        _stock_claim(context, slug, section, "Obec celkem – obytné budovy", total["residential_buildings"], "budov")
+        _stock_claim(context, slug, section, "Obec celkem – registrované byty", total["dwellings"], "bytů")
+        _stock_claim(context, slug, section, "Obec celkem – budovy bez údaje o počtu bytů", total["dwellings_missing"], "budov")
+    body.append(table_html("Registrované budovy a byty podle částí obce", columns, rows))
+    # Reconciliation and coverage notes.
+    notes = []
+    building_check = reconciliation["buildings"]
+    dwelling_check = reconciliation["dwellings"]
+    if building_check["status"] == "consistent" and dwelling_check["status"] == "consistent":
+        notes.append(
+            "Součet všech částí obce včetně budov bez uvedené části přesně odpovídá celku obce "
+            f"({cz_number(building_check['total'], 0)} budov, "
+            f"{cz_number(dwelling_check['total'], 0)} bytů)."
+        )
+    else:
+        for label, check in (("budov", building_check), ("bytů", dwelling_check)):
+            if check["status"] == "inconsistent":
+                notes.append(
+                    f"Součet částí obce ({cz_number(check['parts_sum'], 0)} {label}) se liší od "
+                    f"celku obce ({cz_number(check['total'], 0)} {label}); části proto "
+                    "nepokrývají celou obec přesně."
+                )
+            elif check["status"] == "unavailable":
+                notes.append(
+                    f"Součet {label} za části obce nelze ověřit proti celku obce, protože "
+                    "některý údaj chybí."
+                )
+    if unassigned and unassigned["buildings"]["value"]:
+        non_residential = unassigned["types"]["non_residential"]["value"]
+        residential = unassigned["residential_buildings"]["value"]
+        text = (
+            f"Řádek „Bez uvedené části obce“ tvoří {cz_number(unassigned['buildings']['value'], 0)} "
+            "budov, které registr nepřiřazuje k žádné části obce"
+        )
+        if non_residential is not None and residential is not None:
+            text += (
+                f"; {cz_number(non_residential, 0)} z nich jsou nebytové budovy a "
+                f"{cz_number(residential, 0)} obytné"
+            )
+        text += ". Mezi části je nerozpočítáváme."
+        notes.append(text)
+    if unofficial:
+        notes.append(
+            f"{cz_number(len(unofficial), 0)} "
+            + ("řádek" if len(unofficial) == 1 else "řádky" if len(unofficial) <= 4 else "řádků")
+            + " „mimo seznam částí obce“ patří budovám, u kterých registr budov uvádí kód části "
+            "obce, jenž v aktuálním seznamu částí obce chybí (registry mají různé datum). Mezi "
+            "části obce je nepočítáme."
+        )
+    if not data["shares_available"]:
+        notes.append(
+            "Podíly částí na bytech obce neuvádíme, protože součet částí nelze ověřit proti "
+            "celku obce."
+        )
+    if not show_missing:
+        coverage = data["attribute_coverage"]
+        all_cov = coverage.get("all_buildings")
+        res_cov = coverage.get("residential_buildings")
+        text = (
+            "Počet bytů je součet za budovy, které ho mají v registru uvedený. Kolik budov "
+            "údaj nemá, evidence po částech obce neuvádí"
+        )
+        if all_cov and res_cov:
+            text += (
+                f"; za celou obec ho má uvedený {_stock_share_cs(all_cov['value'])} všech budov a "
+                f"{_stock_share_cs(res_cov['value'])} obytných budov"
+            )
+            evidence_cells = [all_cov, res_cov]
+            for key, cell in (("všechny budovy", all_cov), ("obytné budovy", res_cov)):
+                _stock_claim(
+                    context, slug, section,
+                    f"Budovy s uvedeným počtem bytů – {key}", cell, "%",
+                )
+        else:
+            evidence_cells = []
+        text += "."
+        notes.append(text)
+    else:
+        evidence_cells = []
+    body.append(_method_note(" ".join(notes)))
+    # Exact building types per part, collapsed.
+    type_columns = [("Část obce", "text")] + [
+        (label, "num") for _key, label, _res in TERRITORIAL_BUILDING_TYPES
+    ] + [("Budovy celkem", "num"), ("Kód části obce", "text")]
+    type_rows = []
+    for unit in units + ([total] if total else []):
+        type_rows.append(
+            [unit["name"]]
+            + [
+                cz_number_or_dash(unit["types"][key]["value"])
+                for key, _label, _res in TERRITORIAL_BUILDING_TYPES
+            ]
+            + [cz_number_or_dash(unit["buildings"]["value"]), unit["code"] or "—"]
+        )
+        for key, label, _res in TERRITORIAL_BUILDING_TYPES:
+            _stock_claim(
+                context, slug, section, f"{unit['name']} – {label.lower()}",
+                unit["types"][key], "budov",
+            )
+    body.append(
+        _exact_values(
+            table_html("Registrované budovy podle druhu a části obce", type_columns, type_rows),
+            "Zobrazit budovy podle druhu",
+        )
+    )
+    incomplete = [unit["name"] for unit in units if not unit["types_complete"]]
+    if incomplete:
+        body.append(
+            _method_note(
+                "U částí " + ", ".join(html.escape(name) for name in incomplete)
+                + " nedávají druhy budov dohromady celkový počet, protože některý údaj chybí."
+            )
+        )
+    body.append(
+        _caveat_box(
+            "Registr budov eviduje budovy a byty podle správních údajů. Registrovaný byt není "
+            "obydlený byt, domácnost ani počet obyvatel a počty obyvatel podle částí obce zde "
+            "neodvozujeme. Části obce nejsou totéž co katastrální území ani základní sídelní "
+            "jednotky; pro ty registr budov v ověřených datech počty nečlení."
+        )
+    )
+    ids = []
+    for unit in units + ([total] if total else []):
+        ids.extend(unit["buildings"]["ids"] + unit["dwellings"]["ids"])
+    for cell in evidence_cells:
+        ids.extend(cell["ids"])
+    body.append(_evidence_note(sorted(set(ids))))
+    map_link = (
+        ' · <a href="mapy.html">Budovy a sídelní jednotky na mapě</a>'
+        if (getattr(context, "map_data", None) or {}).get("available")
+        else ""
+    )
+    body.append(
+        f'<p class="method-note"><a href="{TERRITORIAL_STOCK_EXPORT}">Data (CSV)</a>'
+        f"{map_link}</p>"
+    )
+    return _section(section, "".join(body), TERRITORIAL_STOCK_ANCHOR)
+
+
 def build_spatial_page(context: PublicationContext):
     slug, title = DOMAIN_PAGES["spatial"]
     h = context.highlights.get("spatial") or {}
@@ -10310,6 +10656,9 @@ def build_spatial_page(context: PublicationContext):
                 ),
             )
         )
+    territorial_section = build_territorial_stock_section(context, slug)
+    if territorial_section:
+        body.append(territorial_section)
     # residential density rows
     density_rows = []
     density_ids = []
@@ -15716,7 +16065,15 @@ def build_index_page(context: PublicationContext):
         else ""
     )
     census_card = build_census_overview_card(context) if "housing" in context.domains else ""
-    if headlines or age_card or fiscal_sensitivity_card or functional_card or census_card:
+    territorial_card = build_territorial_stock_overview_card(context)
+    if (
+        headlines
+        or age_card
+        or fiscal_sensitivity_card
+        or functional_card
+        or census_card
+        or territorial_card
+    ):
         cards = []
         for label, slug_domain, text in headlines:
             page_slug = DOMAIN_PAGES.get(slug_domain, (slug_domain, label))[0]
@@ -15732,6 +16089,8 @@ def build_index_page(context: PublicationContext):
             cards.append(functional_card)
         if census_card:
             cards.append(census_card)
+        if territorial_card:
+            cards.append(territorial_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -15905,6 +16264,9 @@ def _public_data_exports(context):
     census_export = census_composition_csv_export(context)
     if census_export:
         out[CENSUS_COMPOSITION_EXPORT] = census_export
+    territorial_export = territorial_stock_csv_export(context)
+    if territorial_export:
+        out[TERRITORIAL_STOCK_EXPORT] = territorial_export
     capacity_coverage_export = capacity_coverage_csv_export(context)
     if capacity_coverage_export:
         out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
@@ -17067,6 +17429,8 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                 kind not in {
                     "census_aggregate",
                     "census_share",
+                    "spatial_aggregate",
+                    "spatial_share",
                     "derived_scenario_linkage",
                     "manifest_highlight",
                     "migration_aggregate",
@@ -17082,7 +17446,7 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     problems.append(
                         f"claim {claim.get('claim_id')} numerical value differs from {finding_id}"
                     )
-        if claim.get("kind") == "census_aggregate":
+        if claim.get("kind") in {"census_aggregate", "spatial_aggregate"}:
             values = [
                 (context.all_findings.get(item) or {}).get("value")
                 for item in str(claim.get("evidence_ids") or "").split(";")
@@ -17092,8 +17456,33 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                 isinstance(value, (int, float)) and not isinstance(value, bool) for value in values
             ) or not math.isclose(float(sum(values)), float(claim.get("value") or 0), abs_tol=1e-6):
                 problems.append(
-                    f"claim {claim.get('claim_id')} census aggregate differs from "
-                    "sum of category findings"
+                    f"claim {claim.get('claim_id')} {claim.get('kind').split('_')[0]} "
+                    "aggregate differs from sum of category findings"
+                )
+        if claim.get("kind") == "spatial_share":
+            values = [
+                (context.all_findings.get(item) or {}).get("value")
+                for item in str(claim.get("evidence_ids") or "").split(";")
+                if item
+            ]
+            numeric = [
+                float(value)
+                for value in values
+                if isinstance(value, (int, float)) and not isinstance(value, bool)
+            ]
+            claim_value = claim.get("value")
+            if (
+                len(values) != 2
+                or len(numeric) != 2
+                or max(numeric) <= 0
+                or not isinstance(claim_value, (int, float))
+                or not math.isclose(
+                    100 * min(numeric) / max(numeric), float(claim_value), abs_tol=1e-3
+                )
+            ):
+                problems.append(
+                    f"claim {claim.get('claim_id')} spatial share differs from its part and "
+                    "municipal findings"
                 )
         if claim.get("kind") == "migration_aggregate":
             ids = [

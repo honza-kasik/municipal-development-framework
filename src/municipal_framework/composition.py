@@ -7384,6 +7384,23 @@ def _domain_highlights(
                     original_prefix="building",
                 )
             )
+        # Municipality-part rows (issue #34): same gate as the municipal rows, so names,
+        # official codes and every count stay traceable to the upstream spatial evidence.
+        gated_part_building_rows = []
+        for row in spatial_data.get("registered_building_statistics") or []:
+            if row.get("geography_level") != "municipality_part":
+                continue
+            geocode = row.get("geography_code") or "municipality"
+            group = row.get("residential_type")
+            gated_part_building_rows.append(
+                gate_spatial_row(
+                    row,
+                    dataset="registered_building_statistics.csv",
+                    row_key=f"municipality_part:{geocode}:{group}",
+                    numeric_fields=building_numeric_fields,
+                    original_prefix="building",
+                )
+            )
         gated_territory = dict(territory)
         for metric, _evidence_key in metric_specs:
             gated_territory[metric] = highlight.get(metric)
@@ -7445,6 +7462,7 @@ def _domain_highlights(
                 "land_categories": gated_land_categories,
                 "residential_density_context": gated_density_rows,
                 "registered_building_statistics": gated_building_rows,
+                "registered_building_statistics_by_part": gated_part_building_rows,
                 "geospatial_artifacts": _geospatial_artifacts(candidate),
                 "metric_status": metric_status,
                 "interpretation_boundary": (

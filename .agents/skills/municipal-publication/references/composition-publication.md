@@ -194,6 +194,20 @@ Gated values stay blank, never zero. Hidden years and closed disclosures do not 
 toward the visible word budget. The overview page links to the section with a short
 card naming the covered years and the largest function in the latest year.
 
+For registered stock by municipality part (issue #34), `uzemi.html` renders “Kolik budov
+a bytů je v jednotlivých částech obce?” (`#budovy-podle-casti-obce`) from the gated
+composition highlight `registered_building_statistics_by_part` (official part codes and
+names) and its `SPATIAL-BUILDING-municipality_part-*` findings. Only the municipality-part
+level is used; cadastral districts and ZSJ are distinct geographies without building
+statistics. Buildings without a registered part form their own row. Parts plus that row
+are reconciled with the municipal row and a difference or an unverifiable sum is
+disclosed. Residential buildings are an aggregate claim (`spatial_aggregate`, checked as
+the sum of the family, apartment and other residential findings). The per-part count of
+buildings without a dwelling count is shown only when its own finding exists; otherwise
+the municipal `building_attribute_coverage.csv` coverage is cited. Shares never round a
+non-zero value to 0 % or a partial one to 100 %. All values are in
+`data/budovy-a-byty-podle-casti-obce.csv`; the overview links to the section.
+
 For capacity coverage (issue #33), `kapacita.html` renders “Které plochy se do kapacity
 počítají?” (`#plochy-v-kapacite`) from admitted spatial-capacity findings only: the
 `INV-CATEGORY-*` counts with gross area and known-area counts for every category, the

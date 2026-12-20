@@ -7659,6 +7659,8 @@ def _build_evidence(
         for field, unit in (
             ("building_count", "buildings"),
             ("dwelling_count_sum", "registered_dwellings"),
+            ("dwelling_count_observed_count", "buildings"),
+            ("dwelling_count_missing_count", "buildings"),
             ("completion_year_median", "year"),
             ("registered_footprint_area_sum_m2", "m2"),
             ("mapped_footprint_sum_m2", "m2"),
@@ -7669,7 +7671,13 @@ def _build_evidence(
             add(
                 f"SPATIAL-BUILDING-{_slug(level)}-{_slug(geocode)}-{_slug(group)}-{field.upper()}",
                 kind="observed_registered"
-                if field in {"building_count", "dwelling_count_sum"}
+                if field
+                in {
+                    "building_count",
+                    "dwelling_count_sum",
+                    "dwelling_count_observed_count",
+                    "dwelling_count_missing_count",
+                }
                 else "calculated_spatial",
                 dataset="registered_building_statistics.csv",
                 row_key=row_key,

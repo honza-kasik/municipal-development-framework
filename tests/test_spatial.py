@@ -883,6 +883,20 @@ def test_missing_building_attributes_are_preserved_not_zero(tmp_path, monkeypatc
         "validated",
         "validated_with_limitations",
     ]
+    # Dwelling-count coverage per row is evidence too (issue #34), so publications can
+    # say how many buildings lack the attribute in each municipality part.
+    building_rows = {
+        (row["geography_level"], row["geography_code"] or "municipality", row["residential_type"]): row
+        for row in _read_csv(destination / "registered_building_statistics.csv")
+    }
+    findings = {item["id"]: item for item in evidence["findings"]}
+    for (level, code, group), row in building_rows.items():
+        for field in ("dwelling_count_observed_count", "dwelling_count_missing_count"):
+            if row.get(field) in (None, ""):
+                continue
+            finding = findings[f"SPATIAL-BUILDING-{level}-{code}-{group}-{field.upper()}"]
+            assert float(finding["value"]) == pytest.approx(float(row[field]))
+            assert finding["kind"] == "observed_registered"
 
 
 def test_duplicate_parcel_ids_are_quarantined(tmp_path, monkeypatch):

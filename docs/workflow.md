@@ -322,6 +322,17 @@ occupied dwellings including unknown answers, exact tables without JavaScript,
 `data/domacnosti-a-byty-scitani-2021.csv` and a separate, collapsed and only indicative
 comparison with Census 2011. The overview page links to this section.
 
+On `uzemi.html` the section “Kolik budov a bytů je v jednotlivých částech obce?” (issue
+#34) compares registered buildings and dwellings across the official municipality parts:
+dwellings per part as a chart, a table with buildings, residential buildings, registered
+dwellings and their share of the municipal total, buildings by type behind a disclosure,
+and `data/budovy-a-byty-podle-casti-obce.csv`. Buildings the register assigns to no part
+are a separate row, never distributed between parts, and the parts are reconciled with the
+municipal totals. Registered dwellings are not occupied dwellings or population. Spatial
+evidence now also carries dwelling-count observed and missing counts per building
+statistics row; with older spatial runs the per-part missing count is stated as
+unavailable and only the municipal attribute coverage is shown.
+
 On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
 counts all effective plan areas by residential opportunity category, with gross area for
 every category and overlap-allocated unique area for the categories that contribute
