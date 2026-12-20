@@ -34,8 +34,10 @@ Two values must equal the tag without the leading `v`:
 
 ## Procedure
 
-1. **Check that `main` is ready.** The CI run on the latest `main` commit is green, and
-   no merged change is waiting for a follow-up fix.
+1. **Check that `main` is ready.** CI runs on pull requests, so the pull request of every
+   change merged since the last tag must have passed, and no merged change may be waiting
+   for a follow-up fix. The release pull request in step 3 runs CI on the exact state that
+   will be tagged.
 2. **Choose the version** from the merged changes since the last tag:
 
    ```sh
