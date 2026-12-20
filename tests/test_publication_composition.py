@@ -91,6 +91,54 @@ def test_owner_release_record_is_bound_to_the_reviewed_build(tmp_path, monkeypat
     assert ai_component["rights_decision"].endswith("_approved_by_owner")
     assert "pending human approval" not in " ".join(inventory["license_obligations"])
 
+    # The approval statement is a plain paragraph, so it never pushes the methodology page
+    # over the caveat-box limit (an approved Litovel edition failed on that before #50).
+    method = (approved / "zdroje-metodika-a-omezeni.html").read_text(encoding="utf-8")
+    assert '<p class="release-scope">Vydání schválil(a) Example Reviewer' in method
+    assert method.count("caveat") == (candidate / "zdroje-metodika-a-omezeni.html").read_text(
+        encoding="utf-8"
+    ).count("caveat")
+    # Footer credit and independence (issue #50): every page names the framework, the
+    # publisher with an optional profile link and states that it is not a municipal document.
+    for path in approved.glob("*.html"):
+        page = path.read_text(encoding="utf-8")
+        assert "Vytvořeno nástrojem <a href=" in page and "Municipal Development Framework</a>" in page
+        assert "Nezávislé zpracování veřejných dat, nikoli oficiální dokument ani stanovisko obce" in page
+    for path in candidate.glob("*.html"):
+        page = path.read_text(encoding="utf-8")
+        assert "Municipal Development Framework</a>" in page
+        assert "Nezávislé zpracování" not in page
+    linked = dict(record, publisher_url="https://example.org/profile")
+    record_path.write_text(json.dumps(linked), encoding="utf-8")
+    linked_site = tmp_path / "linked"
+    publish_composition(run, linked_site, release_record=record_path, **options)
+    assert '<a href="https://example.org/profile">Example Publisher</a>' in (
+        linked_site / "index.html"
+    ).read_text(encoding="utf-8")
+    assert release_gate(linked_site) == []
+    municipal = dict(record, publisher_is_municipality=True)
+    record_path.write_text(json.dumps(municipal), encoding="utf-8")
+    municipal_site = tmp_path / "municipal"
+    publish_composition(run, municipal_site, release_record=record_path, **options)
+    assert "Nezávislé zpracování" not in (municipal_site / "index.html").read_text(encoding="utf-8")
+    assert release_gate(municipal_site) == []
+    for bad in ({"publisher_url": "http://example.org"}, {"publisher_is_municipality": "yes"}):
+        record_path.write_text(json.dumps(dict(record, **bad)), encoding="utf-8")
+        with pytest.raises(ValueError, match="Release record refused"):
+            publish_composition(run, tmp_path / f"bad-{len(bad)}-{sorted(bad)[0]}", release_record=record_path, **options)
+    # The gate notices a page that lost its credit or independence statement.
+    index = linked_site / "index.html"
+    index.write_text(
+        index.read_text(encoding="utf-8").replace("Vytvořeno nástrojem", "Hotovo").replace(
+            "Nezávislé zpracování", "Zpracování"
+        ),
+        encoding="utf-8",
+    )
+    problems = release_gate(linked_site)
+    assert "index.html does not credit Municipal Development Framework" in problems
+    assert "index.html does not state that the edition is independent" in problems
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
     (approved / "manifest.json").write_text("{", encoding="utf-8")
     assert release_gate(approved)
 

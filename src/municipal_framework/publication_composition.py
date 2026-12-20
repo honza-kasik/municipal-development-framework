@@ -13349,7 +13349,12 @@ def build_method_page(context: PublicationContext):
                 ],
             )
             + "</details>"
-            + (_caveat_box(_release_scope_note(context)) if context.release else ""),
+            # An approval statement, not a caveat: it must not count toward the caveat limit.
+            + (
+                f'<p class="release-scope">{_release_scope_note(context)}</p>'
+                if context.release
+                else ""
+            ),
             anchor="rozsah",
         ),
         _section(
@@ -16527,18 +16532,33 @@ def _repository_url(context):
 
 
 def _release_footer_note(context):
+    """Footer of every page: publisher and contact of an approved edition, its
+    independence from the municipality and the framework credit (issue #50)."""
     release = getattr(context, "release", None)
-    repository = publication_release.link(_repository_url(context), "zdrojový kód")
+    framework = (
+        "Vytvořeno nástrojem "
+        + publication_release.link(_repository_url(context), publication_release.FRAMEWORK_NAME)
+        + " (otevřený zdrojový kód)."
+    )
     if not release:
-        return f"Veřejný {repository}."
+        return framework
     contact = release["correction_contact"]
-    return (
-        f"Vydává {html.escape(release['publisher'])}. Opravy a připomínky: "
+    publisher = (
+        publication_release.link(release["publisher_url"], release["publisher"])
+        if release.get("publisher_url")
+        else html.escape(release["publisher"])
+    )
+    parts = [
+        f"Vydává {publisher}. Opravy a připomínky: "
         + publication_release.link(
             publication_release.contact_href(contact), publication_release.contact_label(contact)
         )
-        + f". Veřejný {repository}."
-    )
+        + "."
+    ]
+    if not release.get("publisher_is_municipality"):
+        parts.append(publication_release.independence_note(context.town))
+    parts.append(framework)
+    return " ".join(parts)
 
 
 def _release_scope_note(context):
@@ -16547,8 +16567,12 @@ def _release_scope_note(context):
         f"Vydání schválil(a) {html.escape(release['approved_by'])} dne "
         f"{publication_release.cz_date(release['approved_on'])}; odpovědný vydavatel: "
         f"{html.escape(release['publisher'])}. Schválení se týká znění a rozsahu vydání. "
-        "Podmíněné scénáře tím nepřestávají být podmíněné a omezení uvedená na webu platí dál. "
-        "Nejde o oficiální dokument ani stanovisko obce, pokud to vydavatel výslovně neuvádí."
+        "Podmíněné scénáře tím nepřestávají být podmíněné a omezení uvedená na webu platí dál."
+        + (
+            ""
+            if release.get("publisher_is_municipality")
+            else " Nejde o oficiální dokument ani stanovisko obce."
+        )
     )
 
 
