@@ -27,7 +27,10 @@ boundary-clipped building stock and
 configurable objective residential density structure with validated GeoParquet/GeoJSON
 layers, field-level temporal metadata, evidence and Czech report; install optional
 `".[spatial]"` extras when needed; see
-[autonomous spatial structure](autonomous-spatial.md). `spatial-capacity` consumes
+[autonomous spatial structure](autonomous-spatial.md). `services` locates registered
+schools, doctors and pharmacies by official RÚIAN address codes and measures
+straight-line distances from each municipality part; see
+[basic services](autonomous-services.md). `spatial-capacity` consumes
 validated spatial, spatial-planning and optional housing-demand runs to preserve
 declared/upstream eligibility, classify effective-plan opportunities with
 area-specific coverage/conditionality, assign existing building IDs uniquely, perform

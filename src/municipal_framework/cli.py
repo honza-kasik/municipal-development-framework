@@ -289,6 +289,27 @@ def main(argv=None):
                          help="Use verified cached objects only")
     housing.add_argument("--refresh", action="store_true",
                          help="Fetch new source vintages")
+    services = commands.add_parser(
+        "services",
+        help="Registered schools, doctors and pharmacies and distances from municipality parts",
+    )
+    services.add_argument("municipality", help="Official name or six-digit municipality code")
+    services.add_argument("--district", help="Resolve equally named municipalities")
+    services.add_argument("--spatial-run", type=Path, help="Validated spatial run to use")
+    services.add_argument(
+        "--runs-root", type=Path, default=Path("runs"),
+        help="Where to discover a validated spatial run (default: runs)",
+    )
+    services.add_argument(
+        "--out", type=Path, default=Path("runs/services"),
+        help="Run workspace (default: runs/services)",
+    )
+    services.add_argument(
+        "--cache", type=Path, default=Path(".municipal-cache/cz-services"),
+        help="Service register cache (default: .municipal-cache/cz-services)",
+    )
+    services.add_argument("--offline", action="store_true", help="Use verified cached objects only")
+    services.add_argument("--refresh", action="store_true", help="Fetch new register snapshots")
     spatial = commands.add_parser(
         "spatial",
         help="Autonomous spatial analysis of existing municipal land and settlement structure",
@@ -895,6 +916,24 @@ def main(argv=None):
                 peer_min=args.peer_min,
                 peer_max=args.peer_max,
                 periods=args.periods,
+                offline=args.offline,
+                refresh=args.refresh,
+            )
+        except (ValueError, KeyError, OSError) as error:
+            parser.exit(2, f"{error}\n")
+        print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
+    elif args.command == "services":
+        from municipal_framework.services import run as services_run
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        try:
+            result, reused = services_run(
+                args.municipality,
+                district=args.district,
+                spatial_run=args.spatial_run,
+                runs_root=args.runs_root,
+                out=args.out,
+                cache=args.cache,
                 offline=args.offline,
                 refresh=args.refresh,
             )
