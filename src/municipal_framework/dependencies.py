@@ -1258,6 +1258,13 @@ def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
         checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint")
     ):
         raise ValueError(f"services run identity differs from checkpoint: {run_dir}")
+    supported = DOMAIN_CONTRACTS["services"]["analytical_contract_version"]
+    for name, payload in (("checkpoint.json", checkpoint), ("run_identity.json", identity)):
+        if payload.get("contract_version") != supported:
+            raise ValueError(
+                f"services run {name} contract version {payload.get('contract_version')!r} "
+                f"is not supported (expected {supported})"
+            )
     upstream = (identity.get("dependencies") or {}).get("spatial") or {}
     if not isinstance(upstream, dict) or not upstream.get("fingerprint"):
         raise ValueError(f"services run lacks spatial dependency identity: {run_dir}")

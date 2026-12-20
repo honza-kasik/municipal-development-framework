@@ -336,6 +336,14 @@ evidence now also carries dwelling-count observed and missing counts per buildin
 statistics row; with older spatial runs the per-part missing count is stated as
 unavailable and only the municipal attribute coverage is shown.
 
+When the composition includes `services` (issue #47), `sluzby.html` shows how many
+registered schools, doctors' surgeries and pharmacies each municipality part has, the
+straight-line distance to the nearest one (inside or outside the municipality), school
+capacity per school and, with demography scenarios, the scenario number of children of
+kindergarten and basic-school age next to that capacity as context only. The map shows
+the services in the municipality as point layers; health-provider names are not
+published. Values are in `data/skoly-lekari-lekarny-podle-casti-obce.csv`.
+
 On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
 counts all effective plan areas by residential opportunity category, with gross area for
 every category and overlap-allocated unique area for the categories that contribute

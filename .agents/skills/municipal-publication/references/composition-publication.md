@@ -208,6 +208,22 @@ the municipal `building_attribute_coverage.csv` coverage is cited. Shares never 
 non-zero value to 0 % or a partial one to 100 %. All values are in
 `data/budovy-a-byty-podle-casti-obce.csv`; the overview links to the section.
 
+For basic services (issue #47), a composition that includes `services` gets the page
+`sluzby.html` (topic „Lidé“) with “Školy, ordinace a lékárny podle částí obce”
+(`#skoly-lekari-lekarny`) from the gated composition highlight `services` (`counts`,
+`accessibility`, `capacity`) and its `SERVICES-COUNT-*`, `SERVICES-DISTANCE-*` and
+`SERVICES-CAPACITY-*` findings. Observed zero counts stay zero; a rejected or missing
+distance is a dash and never takes part in “farthest part”. Distances are straight-line
+from the dwelling-weighted part centroid and marked when the nearest service lies
+outside the municipality. School capacity belongs to the whole school and is never split
+between parts; the municipal total per school type is a `services_aggregate` claim
+checked as the sum of the school findings and is withheld when any school lacks a
+capacity. School capacity may be set next to the reference-scenario children aged 3–5
+and 6–14 at the end of the first scenario year and the effective horizon, labelled as a
+conditional context and never as unmet need. The map gets one point layer per service
+type; health-provider names are never shown. All values are in
+`data/skoly-lekari-lekarny-podle-casti-obce.csv`; the overview links to the section.
+
 For capacity coverage (issue #33), `kapacita.html` renders “Které plochy se do kapacity
 počítají?” (`#plochy-v-kapacite`) from admitted spatial-capacity findings only: the
 `INV-CATEGORY-*` counts with gross area and known-area counts for every category, the

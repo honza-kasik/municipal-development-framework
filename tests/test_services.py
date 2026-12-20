@@ -90,6 +90,7 @@ def _nrpzs(path):
         "DruhZarizeni",
         "OborPece",
         "RUIANKod",
+        "Obec",
     ]
     stream = io.StringIO()
     writer = csv.DictWriter(stream, fieldnames=fields, delimiter=";")
@@ -119,6 +120,7 @@ def _nrpzs(path):
             "DruhZarizeni": "Samostatná ordinace PL - gynekologa",
             "OborPece": "gynekologie a porodnictví",
             "RUIANKod": "999",
+            "Obec": "Testov",
         }
     )
     writer.writerow(
@@ -319,3 +321,24 @@ def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
     dependencies._verify_checkpoint(out)
     validation = json.loads((Path(out) / third["result_directory"] / "validation.json").read_text())
     assert validation["reference_dates"]["address"] == "2026-11-30"
+    # The unlocated gynaecology record names Testov: health counts are only a lower bound.
+    with open(Path(out) / third["result_directory"] / "service_counts_by_part.csv") as handle:
+        rows = list(csv.DictReader(handle))
+    statuses = {(row["geography_level"], row["service_type"]): row["status"] for row in rows}
+    assert statuses[("municipality", "gynaecology")] == services.STATUS_LIMITED
+    assert statuses[("municipality", "pharmacy")] == services.STATUS_LIMITED
+    assert statuses[("municipality", "kindergarten")] == services.STATUS_VALIDATED
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2026-12-20", "2026-12-20"),
+        ("2026-12-20T03:00:00", "2026-12-20"),
+        ("20.12.2026", None),
+        ("2026-13-40", None),
+        (None, None),
+    ],
+)
+def test_register_output_date_is_normalised_or_unavailable(raw, expected):
+    assert services._iso_date(raw) == expected

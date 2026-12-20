@@ -36,7 +36,7 @@ numbers.**
 
 ## What it answers
 
-Nine analytical domains, each an autonomous workflow that acquires and validates its own
+Ten analytical domains, each an autonomous workflow that acquires and validates its own
 data:
 
 | Domain | Question it answers | Command |
@@ -50,6 +50,7 @@ data:
 | Spatial structure | How is the territory divided, what is registered on it, and how dense is it? | `spatial` |
 | Land-use plans | Which areas does the effective plan designate, and which flood, nature, soil and water constraints apply? | `spatial-planning` |
 | Development capacity | How many dwellings could the designated areas hold, under explicit assumptions, compared with the scenario need? | `spatial-capacity` |
+| Basic services | Where are the registered schools, doctors and pharmacies, and how far is the nearest one from each part of the municipality? | `services` |
 
 `compose` combines any subset of domains into one consistent analysis.
 `publish-composition` turns that analysis into a website.
@@ -148,11 +149,10 @@ and the other domains are still published. See the [workflow guide](docs/workflo
 
 ## Status and roadmap
 
-The nine domains above work end to end on real municipalities. Litovel is the reference
+The ten domains above work end to end on real municipalities. Litovel is the reference
 case. Planned or open:
 
 - commuting and public-transport connections ([#46](https://github.com/honza-kasik/municipal-development-framework/issues/46))
-- access to schools, doctors and other basic services ([#47](https://github.com/honza-kasik/municipal-development-framework/issues/47))
 - international migration counts and comparison with nearby similar-sized municipalities
 - strategy work built on the evidence base, with explicit value choices and a
   "no intervention" option
@@ -178,6 +178,7 @@ generated site.
   - [spatial structure](docs/autonomous-spatial.md)
   - [land-use plans](docs/autonomous-planning.md)
   - [development capacity](docs/autonomous-spatial-capacity.md)
+  - [basic services](docs/autonomous-services.md)
   - [composition](docs/autonomous-composition.md)
 - [Component status](docs/extraction-status.md): extraction from the original Litovel
   project

@@ -29,6 +29,7 @@ import io
 import json
 import math
 import platform
+import re
 import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -452,7 +453,18 @@ def parse_school_register(path):
                     "places": places,
                 }
             )
-    return output_date, facilities
+    return _iso_date(output_date), facilities
+
+
+def _iso_date(value):
+    """Return the YYYY-MM-DD date of a register output, or None when it is not one."""
+    match = re.match(r"^\s*(\d{4}-\d{2}-\d{2})(?:$|[T ])", str(value or ""))
+    if not match:
+        return None
+    try:
+        return date.fromisoformat(match.group(1)).isoformat()
+    except ValueError:
+        return None
 
 
 def _health_types(row):
@@ -1115,6 +1127,16 @@ def run(
         )
     if health_path is not None:
         coverage.append(_coverage(locations, "nrpzs", "health", municipality.get("name")))
+    # Register records that name the municipality but cannot be located make the counts of
+    # that family a lower bound: never publish them as observed complete counts or zeros.
+    incomplete_families = {
+        row["service_family"]
+        for row in coverage
+        if row["unlocated_records_naming_municipality"] > 0
+    }
+    for row in counts:
+        if SERVICE_TYPES[row["service_type"]]["family"] in incomplete_families:
+            row["status"] = STATUS_LIMITED
 
     source_records = {
         name: record

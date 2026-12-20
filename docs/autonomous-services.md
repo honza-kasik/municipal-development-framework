@@ -76,5 +76,17 @@ rejected with `no_compatible_run` while the spatial domain stays usable. Pass an
 explicit run with `--services-run` and a cache with `--services-cache` (default
 `CACHE/cz-services`). Counts and capacities are consumed as validated findings;
 distances stay limited, because they are straight-line distances from a
-dwelling-weighted centroid. Web publication of this domain follows in a separate
-change.
+dwelling-weighted centroid.
+
+## Web publication
+
+`publish-composition` adds a page `sluzby.html` (topic „Lidé“) when the composition
+includes `services`: counts of registered places per part (observed zeros stay zero),
+a chart of the distance to the nearest general practitioner for adults, a table of
+distances per part and service with a mark for services outside the municipality,
+school capacity per school, and, when the demography scenarios are composed, school
+capacity next to the number of children aged 3–5 and 6–14 at the end of the first
+scenario year and the effective horizon. That comparison is labelled as context: it is
+neither unmet need nor surplus. The map gets one point layer per service type for the
+services in the municipality; health-provider names are never shown. The table export
+is `data/skoly-lekari-lekarny-podle-casti-obce.csv`.

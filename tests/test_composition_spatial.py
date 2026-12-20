@@ -1341,8 +1341,12 @@ def _float(value):
         return None
 
 
-def make_services_run(run_dir, *, spatial_run, fingerprint="s" * 64, municipality=None):
+def make_services_run(
+    run_dir, *, spatial_run, fingerprint="s" * 64, municipality=None, contract_version=None
+):
     from municipal_framework import services
+
+    contract_version = contract_version or services.CONTRACT_VERSION
 
     municipality = municipality or MUNICIPALITY
     spatial_checkpoint = json.loads((Path(spatial_run) / "checkpoint.json").read_text())
@@ -1379,6 +1383,7 @@ def make_services_run(run_dir, *, spatial_run, fingerprint="s" * 64, municipalit
     state = "complete_with_limitations"
     identity = {
         "analytical_fingerprint": fingerprint,
+        "contract_version": contract_version,
         "municipality": municipality,
         "dependencies": {
             "spatial": {"fingerprint": spatial_fp, "analytical_files": spatial_files}
@@ -1418,14 +1423,21 @@ def make_services_run(run_dir, *, spatial_run, fingerprint="s" * 64, municipalit
                 "rejected_or_unavailable": {},
                 "dependency_fingerprints": {"spatial": {"fingerprint": spatial_fp}},
             },
-            "service_counts_by_part.csv": "geography_level,service_type,registered_places\n",
-            "service_accessibility.csv": "municipality_part_code,service_type,distance_m\n",
+            "service_counts_by_part.csv": (
+                "geography_level,geography_code,service_type,registered_places,status\n"
+                f"municipality,{code},pharmacy,2,validated\n"
+            ),
+            "service_accessibility.csv": (
+                "municipality_part_code,service_type,distance_m,status\n"
+                f"{code}01,pharmacy,850.0,validated_with_limitations\n"
+                f"{code}02,pharmacy,,unavailable\n"
+            ),
             "school_capacity.csv": "izo,service_type,capacity\n",
             "service_points.geojson": {"type": "FeatureCollection", "features": []},
         }
     )
     files.pop("execution.json", None)
-    return _write_run(
+    run_dir, result = _write_run(
         run_dir,
         fingerprint[:12],
         files,
@@ -1433,6 +1445,11 @@ def make_services_run(run_dir, *, spatial_run, fingerprint="s" * 64, municipalit
         state,
         execution_metadata={"mode": "test"},
     )
+    checkpoint_path = Path(run_dir) / "checkpoint.json"
+    checkpoint = json.loads(checkpoint_path.read_text())
+    checkpoint["contract_version"] = contract_version
+    checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n")
+    return run_dir, result
 
 
 def make_nine_domain_workspace(
@@ -3581,6 +3598,18 @@ def test_services_composition_selects_run_and_namespaces_evidence(tmp_path):
     assert summary["services"]["horizon_start"] == "2026-11-30"
     assert summary["services"]["horizon_end"] == "2026-12-20"
     assert json.loads(summary["services"]["dependency_fingerprints"]) == {"spatial": "a" * 64}
+    highlight = manifest["domains"]["services"]["highlights"]
+    distances = {row["municipality_part_code"]: row for row in highlight["accessibility"]}
+    gated = distances[f"{CODE}01"]
+    assert gated["distance_m"] == 850.0
+    assert gated["metric_status"]["distance_m"]["evidence_id"] == distance["id"]
+    assert gated["metric_status"]["distance_m"]["consumption_status"] == "limited"
+    missing = distances[f"{CODE}02"]
+    assert missing["distance_m"] is None
+    assert missing["metric_status"]["distance_m"]["usable"] is False
+    count = highlight["counts"][0]
+    assert count["registered_places"] == 2.0
+    assert count["metric_status"]["registered_places"]["usable"] is True
 
 
 def test_services_bound_to_another_spatial_run_is_rejected(tmp_path):
@@ -3616,6 +3645,39 @@ def test_tampered_services_run_is_not_consumed(tmp_path):
     manifest = json.loads((_result(out, checkpoint) / "manifest.json").read_text())
     assert "services" not in manifest["domains"]
     assert "services" in manifest["failed_domains"]
+
+
+def test_services_run_with_unknown_contract_is_rejected(tmp_path):
+    runs = _services_workspace(tmp_path, contract_version="2.0.0")
+    with pytest.raises(ValueError, match="contract version"):
+        dependencies.validate_candidate(runs / "services")
+
+
+def test_services_terminal_gate_clears_dependent_fields():
+    rows = [
+        {
+            "municipality_part_code": "1001",
+            "service_type": "pharmacy",
+            "distance_m": 850.0,
+            "nearest_in_municipality": "true",
+            "nearest_service_id": "pharmacy:1",
+            "services_within_part": 3,
+            "status": "validated_with_limitations",
+        }
+    ]
+    dependent = ("nearest_in_municipality", "nearest_service_id", "services_within_part")
+    gated = composition._gate_services_rows(
+        {"terminal": True, "findings": {}},
+        rows,
+        dataset="service_accessibility.csv",
+        field="distance_m",
+        row_key=lambda row: f"municipality_part:{row['municipality_part_code']}:pharmacy",
+        dependent_fields=dependent,
+    )
+    row = gated[0]
+    assert row["distance_m"] is None
+    assert row["metric_status"]["distance_m"]["usable"] is False
+    assert all(row[name] is None for name in dependent)
 
 
 def test_compose_cli_forwards_services_run_and_cache(tmp_path, monkeypatch):
