@@ -349,8 +349,16 @@ To build an approved edition locally, the owner supplies a separate JSON record 
 website's manifest, `publisher`, `correction_contact` (HTTPS or email),
 `approved_by` and `approved_on` (YYYY-MM-DD). The `decisions` object records `approved`
 for `ai_disclosure`, `principal_findings`, `rights_and_distribution` and `final_release`.
-Optional public fields are `source_repository` and `human_check_statement`. The approver
-name and correction contact appear in the generated edition.
+Optional public fields are `source_repository`, `human_check_statement`, `publisher_url`
+(an https link on the publisher's name, for example a profile page) and
+`publisher_is_municipality` (`true` only when the municipality itself publishes). The
+approver name and correction contact appear in the generated edition.
+
+Every page footer credits the tool: „Vytvořeno nástrojem Municipal Development Framework“
+with a link to the source repository. An approved edition also names the publisher and
+the correction contact and, unless `publisher_is_municipality` is `true`, states in fixed
+wording that it is an independent processing of public data and not an official document
+or position of the municipality. The release gate checks both on every page.
 
 Use the same run and publication options and add `--release-record FILE` with a new
 output directory. Changes to package code, analytical inputs, available verified

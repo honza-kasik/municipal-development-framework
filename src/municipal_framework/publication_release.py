@@ -10,6 +10,8 @@ from datetime import date
 from pathlib import Path
 
 SOURCE_REPOSITORY_URL = "https://github.com/honza-kasik/municipal-development-framework"
+FRAMEWORK_NAME = "Municipal Development Framework"
+INDEPENDENCE_MARKER = "Nezávislé zpracování veřejných dat"
 STATE_GENERATED = "generated"
 STATE_APPROVED = "approved_public_edition"
 REQUIRED_DECISIONS = (
@@ -111,6 +113,13 @@ def release_record_problems(record, expected_digest: str | None = None) -> list[
         isinstance(repository, str) and re.match(r"^https://\S+$", repository.strip())
     ):
         problems.append("source_repository must be an https URL")
+    publisher_url = record.get("publisher_url")
+    if publisher_url is not None and not (
+        isinstance(publisher_url, str) and re.match(r"^https://\S+$", publisher_url.strip())
+    ):
+        problems.append("publisher_url must be an https URL or omitted")
+    if not isinstance(record.get("publisher_is_municipality", False), bool):
+        problems.append("publisher_is_municipality must be true or false")
     statement = record.get("human_check_statement")
     if statement is not None and not _filled(statement):
         problems.append("human_check_statement must be text supplied by the owner or omitted")
@@ -140,6 +149,10 @@ def public_release_record(record: dict) -> dict:
         "release_state": STATE_APPROVED,
         "build_digest": record.get("build_digest", record.get("candidate_digest")).strip(),
         "publisher": record["publisher"].strip(),
+        "publisher_url": (
+            record["publisher_url"].strip() if record.get("publisher_url") else None
+        ),
+        "publisher_is_municipality": record.get("publisher_is_municipality", False) is True,
         "correction_contact": record["correction_contact"].strip(),
         "source_repository": (record.get("source_repository") or SOURCE_REPOSITORY_URL).strip(),
         "approved_by": record["approved_by"].strip(),
@@ -162,6 +175,14 @@ def load_release_record(path: Path, expected_digest: str) -> dict:
     if problems:
         raise ValueError("Release record refused: " + "; ".join(problems))
     return public_release_record(record)
+
+
+def independence_note(municipality: str) -> str:
+    """Fixed wording, so an edition cannot use it to imply municipal endorsement."""
+    return (
+        f"{INDEPENDENCE_MARKER}, nikoli oficiální dokument ani stanovisko obce "
+        f"{html.escape(municipality)}."
+    )
 
 
 def contact_href(contact: str) -> str:
@@ -241,4 +262,12 @@ def release_gate(site: Path) -> list[str]:
             problems.append("index.html does not name the responsible publisher")
         if contact_label(record["correction_contact"]) not in footer:
             problems.append("index.html does not show the correction contact")
+    # Every page credits the framework and, unless the municipality itself publishes,
+    # states that the website is not an official municipal document.
+    for page in sorted(site.glob("*.html")):
+        text = _visible_text(page)
+        if f"Vytvořeno nástrojem {FRAMEWORK_NAME}" not in text:
+            problems.append(f"{page.name} does not credit {FRAMEWORK_NAME}")
+        if record.get("publisher_is_municipality") is not True and INDEPENDENCE_MARKER not in text:
+            problems.append(f"{page.name} does not state that the edition is independent")
     return sorted(set(problems))
