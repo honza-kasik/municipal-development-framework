@@ -1452,6 +1452,68 @@ def make_services_run(
     return run_dir, result
 
 
+def make_commuting_run(run_dir, *, fingerprint="c" * 64, municipality=None):
+    from municipal_framework import commuting
+
+    municipality = municipality or MUNICIPALITY
+    state = "complete_with_limitations"
+    finding = {
+        "id": "COMMUTING-NET-OTHER_MUNICIPALITY-TOTAL",
+        "dataset": "commuting_summary.csv",
+        "row_key": "net:other_municipality",
+        "field": "total",
+        "value": 5,
+        "unit": "persons",
+        "status": "validated_with_limitations",
+        "source_ids": ["csu_commuting_flows_2021"],
+        "kind": "derived",
+        "reference_date": commuting.CENSUS_DATE,
+    }
+    files = {name: "" for name in commuting.ANALYTICAL_OUTPUT_FILES}
+    files.update(
+        {
+            "parameters.json": {"municipality": municipality},
+            "run_identity.json": {
+                "analytical_fingerprint": fingerprint,
+                "contract_version": commuting.CONTRACT_VERSION,
+                "municipality": municipality,
+            },
+            "validation.json": {
+                "status": state,
+                "municipality": municipality,
+                "reference_dates": {"census": commuting.CENSUS_DATE},
+                "census_totals_reconciled": True,
+                "unavailable_sources": [],
+            },
+            "evidence.json": {"status": state, "municipality": municipality, "findings": [finding]},
+            "sources.json": {
+                "verified_objects": {
+                    "csu_commuting_flows_2021": {
+                        "sha256": "3" * 64,
+                        "url": commuting.FLOWS_URL,
+                        "provider": "Český statistický úřad",
+                        "status": "available",
+                    }
+                },
+                "rejected_or_unavailable": {},
+            },
+            "commuting_summary.csv": (
+                "direction,category,work,school,total,daily,status\n"
+                "net,other_municipality,4,1,5,3,validated_with_limitations\n"
+            ),
+            "commuting_flows.csv": "direction,municipality_code,total,status\n",
+        }
+    )
+    run_dir, result = _write_run(
+        run_dir, fingerprint[:12], files, fingerprint, state, execution_metadata={"mode": "test"}
+    )
+    checkpoint_path = Path(run_dir) / "checkpoint.json"
+    checkpoint = json.loads(checkpoint_path.read_text())
+    checkpoint["contract_version"] = commuting.CONTRACT_VERSION
+    checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n")
+    return run_dir, result
+
+
 def make_nine_domain_workspace(
     tmp_path,
     *,
@@ -1487,6 +1549,7 @@ def make_nine_domain_workspace(
     capacity_options.update(capacity_kwargs or {})
     make_capacity_run(runs / "spatial-capacity", **capacity_options)
     make_services_run(runs / "services", spatial_run=runs / "spatial")
+    make_commuting_run(runs / "commuting")
     return runs
 
 

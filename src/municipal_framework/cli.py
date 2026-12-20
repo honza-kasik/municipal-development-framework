@@ -310,6 +310,24 @@ def main(argv=None):
     )
     services.add_argument("--offline", action="store_true", help="Use verified cached objects only")
     services.add_argument("--refresh", action="store_true", help="Fetch new register snapshots")
+    commuting = commands.add_parser(
+        "commuting",
+        help="Census 2021 commuting to work and school between municipalities",
+    )
+    commuting.add_argument("municipality", help="Official name or six-digit municipality code")
+    commuting.add_argument("--district", help="Resolve equally named municipalities")
+    commuting.add_argument(
+        "--out", type=Path, default=Path("runs/commuting"),
+        help="Run workspace (default: runs/commuting)",
+    )
+    commuting.add_argument(
+        "--cache", type=Path, default=Path(".municipal-cache/cz-commuting"),
+        help="Census commuting cache (default: .municipal-cache/cz-commuting)",
+    )
+    commuting.add_argument(
+        "--offline", action="store_true", help="Use verified cached objects only"
+    )
+    commuting.add_argument("--refresh", action="store_true", help="Fetch the census tables again")
     spatial = commands.add_parser(
         "spatial",
         help="Autonomous spatial analysis of existing municipal land and settlement structure",
@@ -557,7 +575,8 @@ def main(argv=None):
         default=None,
         help=(
             "Comma-separated domains: demography,finance,rud,housing,fiscal,housing-demand,"
-            "spatial,spatial-planning,spatial-capacity,services or all (default: all). Required "
+            "spatial,spatial-planning,spatial-capacity,services,commuting or all (default: all). "
+            "Required "
             "dependencies are added automatically."
         ),
     )
@@ -649,6 +668,11 @@ def main(argv=None):
         "--services-cache",
         type=Path,
         help="Service register cache override (default: CACHE/cz-services)",
+    )
+    compose.add_argument(
+        "--commuting-cache",
+        type=Path,
+        help="Census commuting cache override (default: CACHE/cz-commuting)",
     )
     compose.add_argument(
         "--snapshot",
@@ -750,6 +774,7 @@ def main(argv=None):
         "--spatial-capacity-run", type=Path, help="Explicit validated phase 8C spatial-capacity run"
     )
     compose.add_argument("--services-run", type=Path, help="Explicit validated services run")
+    compose.add_argument("--commuting-run", type=Path, help="Explicit validated commuting run")
     paper = commands.add_parser("publish")
     paper.add_argument("profile", type=Path)
     paper.add_argument("--analysis", type=Path, required=True)
@@ -946,6 +971,22 @@ def main(argv=None):
         except (ValueError, KeyError, OSError) as error:
             parser.exit(2, f"{error}\n")
         print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
+    elif args.command == "commuting":
+        from municipal_framework.commuting import run as commuting_run
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        try:
+            result, reused = commuting_run(
+                args.municipality,
+                district=args.district,
+                out=args.out,
+                cache=args.cache,
+                offline=args.offline,
+                refresh=args.refresh,
+            )
+        except (ValueError, KeyError, OSError) as error:
+            parser.exit(2, f"{error}\n")
+        print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
     elif args.command == "spatial":
         from municipal_framework.spatial import run as spatial_run
 
@@ -1066,6 +1107,7 @@ def main(argv=None):
             "spatial-planning": args.spatial_planning_run,
             "spatial-capacity": args.spatial_capacity_run,
             "services": args.services_run,
+            "commuting": args.commuting_run,
         }
         try:
             result, reused = compose_run(
@@ -1100,6 +1142,7 @@ def main(argv=None):
                 capacity_demand_comparison=args.capacity_demand_comparison,
                 spatial_cache=args.spatial_cache,
                 services_cache=args.services_cache,
+                commuting_cache=args.commuting_cache,
                 grid_size_m=args.grid_size_m,
                 grid_min_buildings=args.grid_min_buildings,
                 grid_min_dwelling_coverage=args.grid_min_dwelling_coverage,

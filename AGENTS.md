@@ -21,7 +21,7 @@ When the user requests a web presentation, read municipal-publication and prefer
 `municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
 followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the ten domains, including demography alone and history-only demography);
+subset of the eleven domains, including demography alone and history-only demography);
 `municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
 publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
 separate AI narrative where supported. Use the actual AI tool name. Publication must consume
@@ -321,6 +321,19 @@ never export health-provider names and keep missing capacity unavailable rather 
 zero. Compose it with `--domains services`. Report the workflows and checks actually
 executed.
 
+When a user asks where residents commute to work or school, who commutes into the
+municipality or whether it is a commuter suburb or a local employment centre, read
+municipal-analysis and run `municipal-framework commuting` from a separate municipality
+workspace (see docs/autonomous-commuting.md). It uses the ČSÚ Census 2021 open dataset of
+commuting between municipalities, reconciled with the census totals by place of work and
+school. Keep the census day (26 March 2021) explicit and never extrapolate it, keep the
+categories at home, elsewhere in the municipality, another municipality, abroad, without
+a fixed workplace and unknown distinct, treat daily commuting as undefined (not zero)
+where the census does not report it, state that inbound commuters living abroad are not
+covered, and never present flows as causes of migration. Public-transport connections
+are not part of this domain. Compose it with `--domains commuting`. Report the workflows
+and checks actually executed.
+
 When a user asks about residential development capacity or a comparison with
 conditional housing demand, read municipal-analysis and carry the analysis through to a
 local, source-linked result in the current turn. Run
@@ -411,7 +424,7 @@ capacity, read municipal-analysis and carry the analysis through to a local,
 source-linked result in the current turn. Run `municipal-framework compose` (alias
 `cross-domain`) from a separate municipality workspace, selecting any meaningful subset
 of demography, finance, rud, housing, fiscal, housing-demand, spatial,
-spatial-planning, spatial-capacity and services domains or `all`; the required analytical
+spatial-planning, spatial-capacity, services and commuting domains or `all`; the required analytical
 dependency closure is added automatically (services requires spatial; spatial-capacity requires spatial and
 spatial-planning; housing-demand is an optional dependency included when a
 capacity-demand comparison is requested or housing-demand is explicitly composed) and

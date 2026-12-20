@@ -208,6 +208,17 @@ the municipal `building_attribute_coverage.csv` coverage is cited. Shares never 
 non-zero value to 0 % or a partial one to 100 %. All values are in
 `data/budovy-a-byty-podle-casti-obce.csv`; the overview links to the section.
 
+For commuting (issue #46), a composition that includes `commuting` gets the page
+`dojizdka.html` (topic „Lidé“) with “Dojížďka do práce a do školy při sčítání 2021”
+(`#dojizdka-do-prace-a-skol`) from the gated composition highlight `commuting`
+(`summary`, `flows`) and its `COMMUTING-*` findings. State the census day 26 March 2021
+and never extrapolate it. Daily commuting is a dash where the census does not define it.
+Inbound commuters living abroad are not covered, so the inbound total and the balance
+stay limited. The ten most frequent destinations and origins are charts with exact
+tables; the remainder is one `commuting_aggregate` row checked as the sum of its
+findings and withheld per purpose when any value is unavailable. Flows are not jobs or
+school places and never explain migration.
+
 For basic services (issue #47), a composition that includes `services` gets the page
 `sluzby.html` (topic „Lidé“) with “Školy, ordinace a lékárny podle částí obce”
 (`#skoly-lekari-lekarny`) from the gated composition highlight `services` (`counts`,
