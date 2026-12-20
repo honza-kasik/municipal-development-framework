@@ -1341,6 +1341,100 @@ def _float(value):
         return None
 
 
+def make_services_run(run_dir, *, spatial_run, fingerprint="s" * 64, municipality=None):
+    from municipal_framework import services
+
+    municipality = municipality or MUNICIPALITY
+    spatial_checkpoint = json.loads((Path(spatial_run) / "checkpoint.json").read_text())
+    spatial_fp = spatial_checkpoint["analytical_fingerprint"]
+    spatial_files = spatial_checkpoint["analytical_files"]
+    code = municipality["code"]
+    dates = {"address": "2026-11-30", "health": "2026-12", "school": "2026-12-20"}
+    findings = [
+        {
+            "id": f"SERVICES-COUNT-MUNICIPALITY-{code}-PHARMACY",
+            "dataset": "service_counts_by_part.csv",
+            "row_key": f"municipality:{code}:pharmacy",
+            "field": "registered_places",
+            "value": 2,
+            "unit": "registered_places",
+            "status": "validated",
+            "source_ids": ["nrpzs_places_2026-12", "ruian_addresses_20261130"],
+            "kind": "observed_registered",
+            "reference_date": "2026-12",
+        },
+        {
+            "id": f"SERVICES-DISTANCE-{code}01-PHARMACY",
+            "dataset": "service_accessibility.csv",
+            "row_key": f"municipality_part:{code}01:pharmacy",
+            "field": "distance_m",
+            "value": 850.0,
+            "unit": "metres_straight_line_epsg5514",
+            "status": "validated_with_limitations",
+            "source_ids": ["nrpzs_places_2026-12", "ruian_addresses_20261130"],
+            "kind": "derived",
+            "reference_date": "2026-12",
+        },
+    ]
+    state = "complete_with_limitations"
+    identity = {
+        "analytical_fingerprint": fingerprint,
+        "municipality": municipality,
+        "dependencies": {
+            "spatial": {"fingerprint": spatial_fp, "analytical_files": spatial_files}
+        },
+    }
+    files = {name: "" for name in services.ANALYTICAL_OUTPUT_FILES}
+    files.update(
+        {
+            "parameters.json": {"municipality": municipality},
+            "run_identity.json": identity,
+            "validation.json": {
+                "status": state,
+                "municipality": municipality,
+                "reference_dates": dates,
+                "unavailable_sources": [],
+            },
+            "evidence.json": {
+                "status": state,
+                "municipality": municipality,
+                "findings": findings,
+            },
+            "sources.json": {
+                "verified_objects": {
+                    "nrpzs_places_2026-12": {
+                        "sha256": "1" * 64,
+                        "url": "https://nrpzs.uzis.cz/res/file/export/export-2026-12.csv",
+                        "provider": "ÚZIS ČR",
+                        "status": "available",
+                    },
+                    "ruian_addresses_20261130": {
+                        "sha256": "2" * 64,
+                        "url": "https://vdp.cuzk.gov.cz/vymenny_format/csv/20261130_OB_ADR_csv.zip",
+                        "provider": "ČÚZK",
+                        "status": "available",
+                    },
+                },
+                "rejected_or_unavailable": {},
+                "dependency_fingerprints": {"spatial": {"fingerprint": spatial_fp}},
+            },
+            "service_counts_by_part.csv": "geography_level,service_type,registered_places\n",
+            "service_accessibility.csv": "municipality_part_code,service_type,distance_m\n",
+            "school_capacity.csv": "izo,service_type,capacity\n",
+            "service_points.geojson": {"type": "FeatureCollection", "features": []},
+        }
+    )
+    files.pop("execution.json", None)
+    return _write_run(
+        run_dir,
+        fingerprint[:12],
+        files,
+        fingerprint,
+        state,
+        execution_metadata={"mode": "test"},
+    )
+
+
 def make_nine_domain_workspace(
     tmp_path,
     *,
@@ -1375,6 +1469,7 @@ def make_nine_domain_workspace(
     }
     capacity_options.update(capacity_kwargs or {})
     make_capacity_run(runs / "spatial-capacity", **capacity_options)
+    make_services_run(runs / "services", spatial_run=runs / "spatial")
     return runs
 
 
@@ -3449,3 +3544,109 @@ def test_assemble_evidence_planning_summary_row_key_gates_constraint_overlap(tmp
     assert accepted["PRECEDING-AREA-FINDING"]["usable"] is True
     assert accepted["PLAN-REGISTRY-COUNT"]["value"] == 3.0
     assert accepted["PLAN-REGISTRY-COUNT"]["usable"] is True
+
+
+# ---------------------------------------------------------------------------
+# Services domain
+# ---------------------------------------------------------------------------
+
+
+def _services_workspace(tmp_path, **services_kwargs):
+    runs = tmp_path / "runs"
+    make_spatial_run(runs / "spatial")
+    make_services_run(runs / "services", spatial_run=runs / "spatial", **services_kwargs)
+    return runs
+
+
+def test_services_composition_selects_run_and_namespaces_evidence(tmp_path):
+    assert dependencies.dependency_closure(("services",)) == ("spatial", "services")
+    runs = _services_workspace(tmp_path)
+    out = tmp_path / "out"
+    checkpoint, _ = composition.run(
+        NAME, district=ct.DISTRICT, domains="services", runs_root=runs, out=out, offline=True
+    )
+    result = _result(out, checkpoint)
+    manifest = json.loads((result / "manifest.json").read_text())
+    evidence = json.loads((result / "evidence.json").read_text())
+    assert checkpoint["state"] == "complete_with_limitations"
+    assert set(manifest["domains"]) == {"services", "spatial"}
+    assert manifest["failed_domains"] == {}
+    findings = {f["original_id"]: f for f in evidence["findings"] if f["domain"] == "services"}
+    distance = findings[f"SERVICES-DISTANCE-{CODE}01-PHARMACY"]
+    assert distance["id"] == f"services:SERVICES-DISTANCE-{CODE}01-PHARMACY"
+    assert distance["consumption_status"] == "limited" and distance["usable"] is True
+    count = findings[f"SERVICES-COUNT-MUNICIPALITY-{CODE}-PHARMACY"]
+    assert count["consumption_status"] == "validated"
+    summary = {row["domain"]: row for row in _read_csv(result / "domain_summary.csv")}
+    assert summary["services"]["horizon_start"] == "2026-11-30"
+    assert summary["services"]["horizon_end"] == "2026-12-20"
+    assert json.loads(summary["services"]["dependency_fingerprints"]) == {"spatial": "a" * 64}
+
+
+def test_services_bound_to_another_spatial_run_is_rejected(tmp_path):
+    runs = _services_workspace(tmp_path)
+    # Replace the spatial run after the services run recorded its identity.
+    shutil.rmtree(runs / "spatial")
+    make_spatial_run(runs / "spatial", fingerprint="c" * 64)
+    out = tmp_path / "out"
+    checkpoint, _ = composition.run(
+        NAME,
+        district=ct.DISTRICT,
+        domains="spatial,services",
+        runs_root=runs,
+        out=out,
+        offline=True,
+    )
+    manifest = json.loads((_result(out, checkpoint) / "manifest.json").read_text())
+    assert checkpoint["state"] == "partial_failure"
+    assert "spatial" in manifest["domains"]
+    assert manifest["failed_domains"]["services"]["code"] == "no_compatible_run"
+
+
+def test_tampered_services_run_is_not_consumed(tmp_path):
+    runs = _services_workspace(tmp_path)
+    result_dir = next((runs / "services" / "results").iterdir())
+    (result_dir / "service_accessibility.csv").write_text("tampered", encoding="utf-8")
+    with pytest.raises(ValueError):
+        dependencies.validate_candidate(runs / "services")
+    out = tmp_path / "out"
+    checkpoint, _ = composition.run(
+        NAME, district=ct.DISTRICT, domains="services", runs_root=runs, out=out, offline=True
+    )
+    manifest = json.loads((_result(out, checkpoint) / "manifest.json").read_text())
+    assert "services" not in manifest["domains"]
+    assert "services" in manifest["failed_domains"]
+
+
+def test_compose_cli_forwards_services_run_and_cache(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_compose(query, **kwargs):
+        captured.update(kwargs)
+        return {"state": "complete", "fingerprint": "a" * 64}, False
+
+    monkeypatch.setattr(composition, "run", fake_compose)
+    assert (
+        cli.main(
+            [
+                "compose",
+                NAME,
+                "--domains",
+                "spatial,services",
+                "--domain",
+                "demography",
+                "--services-run",
+                str(tmp_path / "services"),
+                "--services-cache",
+                str(tmp_path / "cache"),
+            ]
+        )
+        == 0
+    )
+    assert captured["overrides"]["services"] == tmp_path / "services"
+    assert captured["services_cache"] == tmp_path / "cache"
+    assert dependencies.normalize_domains(captured["domains"]) == (
+        "demography",
+        "spatial",
+        "services",
+    )

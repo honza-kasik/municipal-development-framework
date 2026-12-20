@@ -11,7 +11,7 @@ Start from authoritative outputs and an explicit publication scope. Prefer a
 demography-only composition run (`municipal-framework compose <municipality> --domains
 demography ... --out COMPOSITION_RUN`) published with
 `municipal-framework publish-composition RUN --out SITE`; composition contract 2.1.0
-supports any meaningful subset of the nine domains, including demography alone and
+supports any meaningful subset of the ten domains, including demography alone and
 history-only demography. `publish-demography RUN --out SITE` is a deprecated
 compatibility publisher for existing autonomous runs. Both accept `--interpretation FILE
 --ai-tool NAME` for a separate AI narrative. Use the

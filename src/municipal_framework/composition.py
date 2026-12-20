@@ -2241,6 +2241,19 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             "purpose": "independent_spatial_base_domain",
             "status": "not_applicable",
         }
+    elif kind == "services":
+        spatial = selected.get("spatial")
+        dependency_min = {
+            "required_upstream_spatial_fingerprint": spatial.get("fingerprint")
+            if spatial is not None
+            else None,
+            "actual_upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
+            "purpose": "municipality_part_and_building_point_dependency",
+            "status": "satisfied"
+            if spatial is not None
+            and candidate.get("upstream_spatial_fingerprint") == spatial.get("fingerprint")
+            else "not_satisfied",
+        }
     elif kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
@@ -2754,6 +2767,23 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 "spatial-planning local plan/regulation/constraint adapter identities differ "
                 "from requested adapter inputs"
             )
+    elif kind == "services":
+        spatial = selected.get("spatial")
+        if spatial is None:
+            reasons.append("services requires a selected spatial run")
+        else:
+            if candidate.get("upstream_spatial_fingerprint") != spatial.get("fingerprint"):
+                reasons.append(
+                    "services upstream spatial fingerprint "
+                    f"{candidate.get('upstream_spatial_fingerprint')!r} differs from selected "
+                    f"spatial {spatial.get('fingerprint')!r}"
+                )
+            recorded_inventory = candidate.get("upstream_spatial_analytical_files") or {}
+            if recorded_inventory and not _recorded_inventory_matches(recorded_inventory, spatial):
+                reasons.append(
+                    "services recorded spatial analytical file inventory differs from "
+                    "selected analytical files"
+                )
     elif kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
@@ -3092,6 +3122,28 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             plan_data=Path(plan_data) if plan_data is not None else None,
             regulations=Path(regulations) if regulations is not None else None,
             constraint_data=[Path(path) for path in constraint_data] or None,
+            offline=False,
+            refresh=refresh,
+        )
+    elif kind == "services":
+        from municipal_framework import services
+
+        spatial = selected.get("spatial")
+        if spatial is None:
+            raise ValueError("services execution requires a selected spatial run")
+        services_cache = Path(options["services_cache"])
+        out = _auto_run_directory(runs_root, kind, f"spatial-{spatial['fingerprint'][:12]}")
+        invocation = {
+            "spatial_run": _execution_path(spatial["path"]),
+            "cache": _execution_path(services_cache),
+        }
+        services.run(
+            query,
+            district=district,
+            spatial_run=spatial["path"],
+            runs_root=Path(runs_root),
+            out=out,
+            cache=services_cache,
             offline=False,
             refresh=refresh,
         )
@@ -11303,6 +11355,7 @@ def run(
     capacity_assumptions=None,
     capacity_demand_comparison=False,
     spatial_cache=None,
+    services_cache=None,
     grid_size_m=None,
     grid_min_buildings=None,
     grid_min_dwelling_coverage=None,
@@ -11440,6 +11493,9 @@ def run(
         "spatial_cache": Path(spatial_cache)
         if spatial_cache is not None
         else cache_root / "cz-spatial",
+        "services_cache": Path(services_cache)
+        if services_cache is not None
+        else cache_root / "cz-services",
         "demography_cache": Path(demography_cache)
         if demography_cache is not None
         else cache_root / "cz-demography",
@@ -11569,6 +11625,7 @@ def run(
             else None,
             "capacity_demand_comparison": capacity_demand_requested,
             "spatial_cache": _execution_path(options["spatial_cache"]),
+            "services_cache": _execution_path(options["services_cache"]),
             "spatial_settings": requested_spatial_settings,
         },
         "dependency_resolution": decisions,
@@ -11964,6 +12021,13 @@ def run(
             )
         elif kind == "spatial-planning":
             start = end = scope.get("as_of")
+        elif kind == "services":
+            service_dates = sorted(
+                str(value) for value in (scope.get("reference_dates") or {}).values() if value
+            )
+            start, end = (
+                (service_dates[0], service_dates[-1]) if service_dates else (None, None)
+            )
         elif kind == "spatial-capacity":
             start = end = scope.get("planning_as_of")
         else:

@@ -280,6 +280,7 @@ def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
         "fingerprint": "f" * 64,
         "contract_version": "1.2.0",
         "path": tmp_path / "spatial",
+        "analytical_files": {"building_points.parquet": "0" * 64},
     }
     monkeypatch.setattr(services, "_resolve_spatial", lambda *args: candidate)
     sources = {

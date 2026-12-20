@@ -65,4 +65,16 @@ reuses the verified result.
 
 Registration is not proof of operation. Registered capacity is not free places or
 demand. Catchment areas and attendance across municipal borders are not modelled.
-Composition and web publication of this domain follow in separate changes.
+
+## Composition
+
+`municipal-framework compose ... --domains services` (or `all`) adds the domain to a
+composed analysis; the closure adds `spatial` automatically. A services run is only
+consumed when the spatial fingerprint and analytical file inventory it recorded match
+the selected spatial run, so services measured from another spatial snapshot are
+rejected with `no_compatible_run` while the spatial domain stays usable. Pass an
+explicit run with `--services-run` and a cache with `--services-cache` (default
+`CACHE/cz-services`). Counts and capacities are consumed as validated findings;
+distances stay limited, because they are straight-line distances from a
+dwelling-weighted centroid. Web publication of this domain follows in a separate
+change.

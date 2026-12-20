@@ -896,7 +896,6 @@ def build_evidence(municipality, counts, accessibility, capacity, centroids, sou
                 [
                     source_ids["school" if family == "school" else "health"],
                     source_ids["address"],
-                    source_ids["spatial"],
                 ],
                 "derived",
                 "Straight-line distance from the dwelling-weighted part centroid to the "
@@ -1126,11 +1125,13 @@ def run(
         )
         if record is not None
     }
+    specs = {school_name: school_spec, address_name: address_spec_}
+    if health_name:
+        specs[health_name] = health_spec
     source_ids = {
         "school": school_name,
         "health": health_name or "nrpzs_unavailable",
         "address": address_name,
-        "spatial": f"spatial_run:{spatial['fingerprint']}",
     }
     dates = {"school": school_date, "health": health_date, "address": address_date}
     unavailable = sorted(failures)
@@ -1236,7 +1237,12 @@ def run(
         "parameters": parameters,
         "sources": {name: record["sha256"] for name, record in sorted(source_records.items())},
         "unavailable_sources": {name: failures[name]["reason_class"] for name in unavailable},
-        "dependencies": {"spatial": spatial["fingerprint"]},
+        "dependencies": {
+            "spatial": {
+                "fingerprint": spatial["fingerprint"],
+                "analytical_files": dict(sorted(spatial["analytical_files"].items())),
+            }
+        },
         "code": _code_hashes(),
         "framework_version": _framework_version(),
     }
@@ -1260,17 +1266,19 @@ def run(
     _write_json(
         result_dir / "sources.json",
         {
-            "source_state": {
+            "verified_objects": {
                 name: {
                     "sha256": record["sha256"],
                     "url": record["url"],
+                    "provider": specs[name]["provider"],
+                    "license": specs[name]["license"],
+                    "reference_period": specs[name]["reference_period"],
                     "status": "available",
-                    "license": record.get("license"),
                 }
                 for name, record in sorted(source_records.items())
             },
             "rejected_or_unavailable": {name: failures[name] for name in unavailable},
-            "dependencies": {
+            "dependency_fingerprints": {
                 "spatial": {
                     "fingerprint": spatial["fingerprint"],
                     "contract_version": spatial["contract_version"],

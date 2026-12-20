@@ -557,7 +557,7 @@ def main(argv=None):
         default=None,
         help=(
             "Comma-separated domains: demography,finance,rud,housing,fiscal,housing-demand,"
-            "spatial,spatial-planning,spatial-capacity or all (default: all). Required "
+            "spatial,spatial-planning,spatial-capacity,services or all (default: all). Required "
             "dependencies are added automatically."
         ),
     )
@@ -644,6 +644,11 @@ def main(argv=None):
         "--spatial-cache",
         type=Path,
         help="Spatial source cache override (default: CACHE/cz-spatial)",
+    )
+    compose.add_argument(
+        "--services-cache",
+        type=Path,
+        help="Service register cache override (default: CACHE/cz-services)",
     )
     compose.add_argument(
         "--snapshot",
@@ -744,6 +749,7 @@ def main(argv=None):
     compose.add_argument(
         "--spatial-capacity-run", type=Path, help="Explicit validated phase 8C spatial-capacity run"
     )
+    compose.add_argument("--services-run", type=Path, help="Explicit validated services run")
     paper = commands.add_parser("publish")
     paper.add_argument("profile", type=Path)
     paper.add_argument("--analysis", type=Path, required=True)
@@ -1059,6 +1065,7 @@ def main(argv=None):
             "spatial": args.spatial_run,
             "spatial-planning": args.spatial_planning_run,
             "spatial-capacity": args.spatial_capacity_run,
+            "services": args.services_run,
         }
         try:
             result, reused = compose_run(
@@ -1092,6 +1099,7 @@ def main(argv=None):
                 capacity_assumptions=args.capacity_assumptions,
                 capacity_demand_comparison=args.capacity_demand_comparison,
                 spatial_cache=args.spatial_cache,
+                services_cache=args.services_cache,
                 grid_size_m=args.grid_size_m,
                 grid_min_buildings=args.grid_min_buildings,
                 grid_min_dwelling_coverage=args.grid_min_dwelling_coverage,
