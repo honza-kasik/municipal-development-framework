@@ -2605,7 +2605,15 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
                     "residential_type": "all",
                     "building_count": "25",
                     "status": "validated_with_limitations",
-                }
+                },
+                {
+                    "geography_level": "municipality_part",
+                    "geography_code": "100",
+                    "geography_name": "Město",
+                    "residential_type": "all",
+                    "building_count": "20",
+                    "status": "validated_with_limitations",
+                },
             ],
         }
     }
@@ -2630,6 +2638,12 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
     assert spatial_highlight["land_categories"][0]["registered_area_m2"] is None
     assert spatial_highlight["residential_density_context"][0]["median"] is None
     assert spatial_highlight["registered_building_statistics"][0]["building_count"] is None
+    # Municipality-part rows (issue #34) pass the same terminal gate and keep their names.
+    assert len(spatial_highlight["registered_building_statistics"]) == 1
+    part_row = spatial_highlight["registered_building_statistics_by_part"][0]
+    assert part_row["geography_name"] == "Město"
+    assert part_row["building_count"] is None
+    assert part_row["metric_status"]["building_count"]["usable"] is False
     indicators = composition._integrated_indicators(
         {"spatial": spatial_candidate},
         {"spatial": spatial_highlight},
