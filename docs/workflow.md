@@ -27,7 +27,10 @@ boundary-clipped building stock and
 configurable objective residential density structure with validated GeoParquet/GeoJSON
 layers, field-level temporal metadata, evidence and Czech report; install optional
 `".[spatial]"` extras when needed; see
-[autonomous spatial structure](autonomous-spatial.md). `spatial-capacity` consumes
+[autonomous spatial structure](autonomous-spatial.md). `services` locates registered
+schools, doctors and pharmacies by official RÚIAN address codes and measures
+straight-line distances from each municipality part; see
+[basic services](autonomous-services.md). `spatial-capacity` consumes
 validated spatial, spatial-planning and optional housing-demand runs to preserve
 declared/upstream eligibility, classify effective-plan opportunities with
 area-specific coverage/conditionality, assign existing building IDs uniquely, perform
@@ -236,7 +239,7 @@ describes that process.
 ### Build a site from autonomous demography
 
 `publish-demography` is deprecated. Prefer a demography-only composition run (composition
-contract 2.1.0 supports any meaningful subset of the nine domains, including demography
+contract 2.1.0 supports any meaningful subset of the ten domains, including demography
 alone and history-only demography) published with `publish-composition`:
 
 ```sh
@@ -333,6 +336,14 @@ evidence now also carries dwelling-count observed and missing counts per buildin
 statistics row; with older spatial runs the per-part missing count is stated as
 unavailable and only the municipal attribute coverage is shown.
 
+When the composition includes `services` (issue #47), `sluzby.html` shows how many
+registered schools, doctors' surgeries and pharmacies each municipality part has, the
+straight-line distance to the nearest one (inside or outside the municipality), school
+capacity per school and, with demography scenarios, the scenario number of children of
+kindergarten and basic-school age next to that capacity as context only. The map shows
+the services in the municipality as point layers; health-provider names are not
+published. Values are in `data/skoly-lekari-lekarny-podle-casti-obce.csv`.
+
 On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
 counts all effective plan areas by residential opportunity category, with gross area for
 every category and overlap-allocated unique area for the categories that contribute
@@ -408,7 +419,7 @@ municipal-framework publish-composition runs/composition --out site/composition
 ```
 
 `publish-composition RUN --out SITE` builds a local Czech website from a
-validated `compose` run supporting any meaningful subset of the nine analytical domains.
+validated `compose` run supporting any meaningful subset of the ten analytical domains.
 Pass the composition run directory containing `checkpoint.json`, not its fingerprinted
 result directory. The publication verifies the composition contract `2.1.0`, checkpoint
 and analytical hashes/fingerprint, selected domain identities, geospatial contracts and

@@ -2241,6 +2241,19 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             "purpose": "independent_spatial_base_domain",
             "status": "not_applicable",
         }
+    elif kind == "services":
+        spatial = selected.get("spatial")
+        dependency_min = {
+            "required_upstream_spatial_fingerprint": spatial.get("fingerprint")
+            if spatial is not None
+            else None,
+            "actual_upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
+            "purpose": "municipality_part_and_building_point_dependency",
+            "status": "satisfied"
+            if spatial is not None
+            and candidate.get("upstream_spatial_fingerprint") == spatial.get("fingerprint")
+            else "not_satisfied",
+        }
     elif kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
@@ -2754,6 +2767,23 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 "spatial-planning local plan/regulation/constraint adapter identities differ "
                 "from requested adapter inputs"
             )
+    elif kind == "services":
+        spatial = selected.get("spatial")
+        if spatial is None:
+            reasons.append("services requires a selected spatial run")
+        else:
+            if candidate.get("upstream_spatial_fingerprint") != spatial.get("fingerprint"):
+                reasons.append(
+                    "services upstream spatial fingerprint "
+                    f"{candidate.get('upstream_spatial_fingerprint')!r} differs from selected "
+                    f"spatial {spatial.get('fingerprint')!r}"
+                )
+            recorded_inventory = candidate.get("upstream_spatial_analytical_files") or {}
+            if recorded_inventory and not _recorded_inventory_matches(recorded_inventory, spatial):
+                reasons.append(
+                    "services recorded spatial analytical file inventory differs from "
+                    "selected analytical files"
+                )
     elif kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
@@ -3092,6 +3122,28 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             plan_data=Path(plan_data) if plan_data is not None else None,
             regulations=Path(regulations) if regulations is not None else None,
             constraint_data=[Path(path) for path in constraint_data] or None,
+            offline=False,
+            refresh=refresh,
+        )
+    elif kind == "services":
+        from municipal_framework import services
+
+        spatial = selected.get("spatial")
+        if spatial is None:
+            raise ValueError("services execution requires a selected spatial run")
+        services_cache = Path(options["services_cache"])
+        out = _auto_run_directory(runs_root, kind, f"spatial-{spatial['fingerprint'][:12]}")
+        invocation = {
+            "spatial_run": _execution_path(spatial["path"]),
+            "cache": _execution_path(services_cache),
+        }
+        services.run(
+            query,
+            district=district,
+            spatial_run=spatial["path"],
+            runs_root=Path(runs_root),
+            out=out,
+            cache=services_cache,
             offline=False,
             refresh=refresh,
         )
@@ -3824,6 +3876,53 @@ def _load_spatial_data(candidate):
     }
 
 
+def _load_services_data(candidate):
+    result_dir = candidate["result_dir"]
+    return {
+        name: _read_csv_optional(result_dir / f"{name}.csv")
+        for name in (
+            "service_counts_by_part",
+            "service_accessibility",
+            "school_capacity",
+            "source_coverage",
+        )
+    }
+
+
+def _gate_services_rows(policy, rows, *, dataset, field, row_key, dependent_fields=()):
+    """Gate one numeric services field per row through the composition evidence policy.
+
+    ``dependent_fields`` describe the same observation (nearest service, places outside
+    the municipality, ...); they are cleared together with the gated value, so a rejected
+    row or a terminal composition never leaves consumable values behind.
+    """
+    gated_rows = []
+    for row in rows or []:
+        status = str(row.get("status") or "").strip() or "unavailable"
+        raw = row.get(field)
+        gate = _gate_value(
+            policy,
+            "services",
+            _float(raw) if raw not in (None, "") else None,
+            raw_status=status,
+            default_consumption="limited",
+            default_status=status,
+            dataset=dataset,
+            field=field,
+            row_key=row_key(row),
+        )
+        gated = {key: value for key, value in row.items() if key != field}
+        gated[field] = gate["value"]
+        if not gate["usable"]:
+            for name in dependent_fields:
+                if name in gated:
+                    gated[name] = None
+        gated["metric_status"] = {field: _status_entry(gate)}
+        gated["upstream_row_status"] = row.get("status")
+        gated_rows.append(gated)
+    return gated_rows
+
+
 def _load_spatial_planning_data(candidate):
     result_dir = candidate["result_dir"]
     summary_rows = _read_csv_optional(result_dir / "planning_summary.csv")
@@ -3872,6 +3971,8 @@ def _load_domain_data(selected, code):
         loaded["spatial-planning"] = _load_spatial_planning_data(selected["spatial-planning"])
     if "spatial-capacity" in selected:
         loaded["spatial-capacity"] = _load_spatial_capacity_data(selected["spatial-capacity"])
+    if "services" in selected:
+        loaded["services"] = _load_services_data(selected["services"])
     return loaded
 
 
@@ -7866,6 +7967,56 @@ def _domain_highlights(
         ):
             highlight[f"central_{field}"] = central.get(field)
         return highlight
+    if kind == "services":
+        services_data = data["services"]
+        return {
+            "reference_dates": candidate.get("reference_dates") or {},
+            "unavailable_sources": candidate.get("unavailable_sources") or [],
+            "counts": _gate_services_rows(
+                policy,
+                services_data.get("service_counts_by_part"),
+                dataset="service_counts_by_part.csv",
+                field="registered_places",
+                dependent_fields=("unique_addresses",),
+                row_key=lambda row: (
+                    f"{row.get('geography_level')}:{row.get('geography_code')}:"
+                    f"{row.get('service_type')}"
+                ),
+            ),
+            "accessibility": _gate_services_rows(
+                policy,
+                services_data.get("service_accessibility"),
+                dataset="service_accessibility.csv",
+                field="distance_m",
+                dependent_fields=(
+                    "nearest_service_id",
+                    "nearest_in_municipality",
+                    "nearest_municipality_code",
+                    "nearest_part_code",
+                    "services_within_part",
+                ),
+                row_key=lambda row: (
+                    f"municipality_part:{row.get('municipality_part_code')}:"
+                    f"{row.get('service_type')}"
+                ),
+            ),
+            "capacity": _gate_services_rows(
+                policy,
+                services_data.get("school_capacity"),
+                dataset="school_capacity.csv",
+                field="capacity",
+                dependent_fields=("places_in_municipality", "places_outside_municipality"),
+                row_key=lambda row: (
+                    f"facility:{row.get('service_type')}:{row.get('facility_id')}"
+                ),
+            ),
+            "source_coverage": services_data.get("source_coverage") or [],
+            "interpretation_boundary": (
+                "registered places are not physicians, opening hours or free capacity; "
+                "distances are straight-line from dwelling-weighted part centroids, not "
+                "travel times; school capacity belongs to the whole facility"
+            ),
+        }
     return {}
 
 
@@ -11303,6 +11454,7 @@ def run(
     capacity_assumptions=None,
     capacity_demand_comparison=False,
     spatial_cache=None,
+    services_cache=None,
     grid_size_m=None,
     grid_min_buildings=None,
     grid_min_dwelling_coverage=None,
@@ -11440,6 +11592,9 @@ def run(
         "spatial_cache": Path(spatial_cache)
         if spatial_cache is not None
         else cache_root / "cz-spatial",
+        "services_cache": Path(services_cache)
+        if services_cache is not None
+        else cache_root / "cz-services",
         "demography_cache": Path(demography_cache)
         if demography_cache is not None
         else cache_root / "cz-demography",
@@ -11569,6 +11724,7 @@ def run(
             else None,
             "capacity_demand_comparison": capacity_demand_requested,
             "spatial_cache": _execution_path(options["spatial_cache"]),
+            "services_cache": _execution_path(options["services_cache"]),
             "spatial_settings": requested_spatial_settings,
         },
         "dependency_resolution": decisions,
@@ -11964,6 +12120,13 @@ def run(
             )
         elif kind == "spatial-planning":
             start = end = scope.get("as_of")
+        elif kind == "services":
+            service_dates = sorted(
+                str(value) for value in (scope.get("reference_dates") or {}).values() if value
+            )
+            start, end = (
+                (service_dates[0], service_dates[-1]) if service_dates else (None, None)
+            )
         elif kind == "spatial-capacity":
             start = end = scope.get("planning_as_of")
         else:

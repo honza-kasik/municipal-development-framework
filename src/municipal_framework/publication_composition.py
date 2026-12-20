@@ -25,7 +25,13 @@ from pathlib import Path
 from shutil import copyfile
 from unicodedata import normalize
 
-from municipal_framework import dependencies, publication_release
+from municipal_framework import dependencies, publication_release, services_publication
+from municipal_framework.age_composition_publication import (
+    _finding_for as _age_finding_for,
+)
+from municipal_framework.age_composition_publication import (
+    _value_at as _age_value_at,
+)
 from municipal_framework.age_composition_publication import (
     age_composition_data,
     age_csv_export,
@@ -170,6 +176,7 @@ DOMAIN_ORDER = (
     "spatial",
     "spatial-planning",
     "spatial-capacity",
+    "services",
 )
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
@@ -186,6 +193,7 @@ DOMAIN_PAGES = {
     "spatial": ("uzemi", "Území a parcely"),
     "spatial-planning": ("uzemni-plany", "Územní plány a omezení"),
     "spatial-capacity": ("kapacita", "Rozvojová kapacita"),
+    "services": ("sluzby", "Školy, lékaři a lékárny"),
 }
 
 UNIT_CS = {
@@ -3827,6 +3835,12 @@ def _map_ui_config(layers, catalog, search_index):
             "groups": ["plan", "housing", "capacity"],
         },
         {
+            "key": "services",
+            "title": "Školy, lékaři a lékárny",
+            "primary": True,
+            "groups": ["services"],
+        },
+        {
             "key": "flood_primary",
             "title": "Záplavová území",
             "primary": True,
@@ -4109,6 +4123,103 @@ def _layer_source_meta(context, domain, layer_name, artifact):
     return source_meta
 
 
+SERVICE_MAP_COLORS = {
+    "kindergarten": "#d1495b",
+    "basic_school": "#8f2d56",
+    "gp_adult": "#1b64be",
+    "gp_child": "#3a86c8",
+    "dentist": "#007a68",
+    "gynaecology": "#6a4c93",
+    "pharmacy": "#c05a1b",
+}
+
+
+def _service_map_layers(context, payload, skipped):
+    """One point layer per service type from the verified services GeoJSON (#47)."""
+    if payload is None:
+        skipped.append({"domain": "services", "layer": "service_points", "reason": "web_layer_file_missing"})
+        return []
+    data = services_publication_data(context)
+    if data.get("status") != "available":
+        # The map follows the same gate as the page: no usable services data, no points.
+        skipped.append({"domain": "services", "layer": "service_points", "reason": "domain_values_not_consumable"})
+        return []
+    dates = data.get("reference_dates") or {}
+    dates_text = _services_dates_text(dates)
+    source_meta = _layer_source_meta(context, "services", "service_points", {})
+    by_type = {}
+    for index, feature in enumerate(payload.get("features") or []):
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties") or {}
+        key = props.get("service_type")
+        if key not in services_publication.SERVICE_KEYS:
+            continue
+        geometry = feature.get("geometry")
+        points = [_validate_coordinate(pt, "services/service_points") for pt in _iter_points(geometry)]
+        if not points:
+            continue
+        family = dict((k, fam) for k, _c, _l, fam in services_publication.SERVICE_TYPES)[key]
+        safe_props = {"service_label": _safe_text(props.get("service_label"))}
+        # Health-provider names can identify physicians and are never published.
+        if family == "school" and props.get("name"):
+            safe_props["name"] = _safe_text(props.get("name"))
+        by_type.setdefault(key, []).append(
+            {
+                "id": _safe_text(props.get("service_id") or f"service-{index + 1}"),
+                "geometry": geometry,
+                "points": points,
+                "properties": safe_props,
+            }
+        )
+    layers = []
+    for order, (key, column, label, _family) in enumerate(services_publication.SERVICE_TYPES):
+        features = by_type.get(key)
+        if not features:
+            continue
+        color = SERVICE_MAP_COLORS[key]
+        style = {**_map_style(color, width=1.6, opacity=0.85), "point_radius": 5}
+        layers.append(
+            {
+                "id": f"service_{key}",
+                "domain": "services",
+                "title": column,
+                "kind": "point",
+                "default_visible": key in {"basic_school", "gp_adult", "pharmacy"},
+                "color": color,
+                "style": style,
+                "legend": [
+                    {
+                        "key": "layer",
+                        "label": column,
+                        "style": style,
+                        "pattern_label": _style_pattern_label(style),
+                    }
+                ],
+                "description": (
+                    f"Registrovaná místa – {label} – v obci, umístěná podle kódu adresního "
+                    f"místa RÚIAN. V této ověřené edici je zobrazeno {len(features)} míst."
+                ),
+                "validity_note": (
+                    "Stav registrů: " + dates_text + "." if dates_text
+                    else "Vrstva nemá v ověřených datech uvedené datum."
+                ),
+                "validity_short": dates_text or "—",
+                "features": features,
+                "source": source_meta,
+                "source_reference_dates": dates,
+                "snapshot_or_as_of": None,
+                "coverage_note": (
+                    "Zobrazena jsou jen místa v obci; nejbližší služba za hranicí obce se "
+                    "počítá ve vzdálenostech, ale v mapě není."
+                ),
+                "ui_group": "services",
+                "ui_order": 20 + order,
+            }
+        )
+    return layers
+
+
 def build_map_presentation(context: PublicationContext):
     """Build presentation-only map paths from verified upstream EPSG:4326 web layers."""
     layers = []
@@ -4359,6 +4470,14 @@ def build_map_presentation(context: PublicationContext):
                     "ui_order": ui_order,
                 }
             )
+    if "services" in context.domains and context.upstream_available("services"):
+        try:
+            service_payload = _upstream_geojson(
+                context.upstream, "services", "service_points.geojson"
+            )
+        except (ValueError, KeyError, json.JSONDecodeError, OSError) as error:
+            raise ValueError(f"Invalid geospatial asset for services: {error}") from error
+        layers.extend(_service_map_layers(context, service_payload, skipped))
     if spatial_planning_included and not constraint_layer_rendered:
         limitations.append(
             "Vrstvy omezení nejsou v tomto ověřeném běhu k dispozici; záplavová území ani "
@@ -10749,6 +10868,405 @@ def build_spatial_page(context: PublicationContext):
     }
 
 
+# ---------------------------------------------------------------------- services (#47)
+
+SERVICES_SOURCE_LABELS = {
+    "school": "Rejstřík škol a školských zařízení (MŠMT)",
+    "health": "Národní registr poskytovatelů zdravotních služeb (ÚZIS ČR)",
+    "address": "adresní místa RÚIAN (ČÚZK)",
+}
+SERVICES_COUNT_NOUNS = {
+    "kindergarten": ("místo mateřské školy", "místa mateřských škol", "míst mateřských škol"),
+    "basic_school": ("místo základní školy", "místa základních škol", "míst základních škol"),
+    "gp_adult": (
+        "ordinaci praktického lékaře pro dospělé",
+        "ordinace praktických lékařů pro dospělé",
+        "ordinací praktických lékařů pro dospělé",
+    ),
+    "gp_child": (
+        "ordinaci praktického lékaře pro děti",
+        "ordinace praktických lékařů pro děti",
+        "ordinací praktických lékařů pro děti",
+    ),
+    "dentist": ("zubní ordinaci", "zubní ordinace", "zubních ordinací"),
+    "gynaecology": ("gynekologickou ordinaci", "gynekologické ordinace", "gynekologických ordinací"),
+    "pharmacy": ("lékárnu", "lékárny", "lékáren"),
+}
+SERVICES_CHILD_GROUPS = {
+    "kindergarten": ("preschool_3_5", "dětí ve věku 3–5 let"),
+    "basic_school": ("school_6_14", "dětí ve věku 6–14 let"),
+}
+_CZ_ORDER = "aábcčdďeéěfghchiíjklmnňoópqrřsštťuúůvwxyýzž"
+
+
+def _cz_sort_key(text):
+    text = str(text).casefold()
+    key = []
+    index = 0
+    while index < len(text):
+        if text.startswith("ch", index):
+            key.append(_CZ_ORDER.index("ch"))
+            index += 2
+            continue
+        char = text[index]
+        position = _CZ_ORDER.find(char)
+        key.append(position if position >= 0 else 100 + ord(char))
+        index += 1
+    return key
+
+
+def services_publication_data(context):
+    """Registered schools, doctors and pharmacies by municipality part (#47), cached."""
+    cached = getattr(context, "_services_cache", None)
+    if cached is not None:
+        return cached
+    if "services" not in context.domains:
+        data = {"status": "unavailable"}
+    else:
+        data = services_publication.services_data(context.highlights.get("services"))
+        if data.get("status") == "available":
+            town = str(context.town or "").casefold()
+            data["parts"].sort(
+                key=lambda unit: (unit["name"].casefold() != town, _cz_sort_key(unit["name"]))
+            )
+    context._services_cache = data
+    return data
+
+
+def services_csv_export(context):
+    data = services_publication_data(context)
+    if data.get("status") != "available":
+        return None
+    return (list(services_publication.CSV_FIELDS), services_publication.csv_rows(data))
+
+
+def build_services_overview_card(context):
+    if services_publication_data(context).get("status") != "available":
+        return ""
+    slug = DOMAIN_PAGES["services"][0]
+    return (
+        '<article class="overview-card services-overview-card">'
+        f'<h3><a href="{slug}.html#{services_publication.SECTION_ANCHOR}">Jak daleko je '
+        "do školy, k lékaři a do lékárny?</a></h3>"
+        "<p>Registrované školy, ordinace a lékárny v jednotlivých částech obce a "
+        "vzdálenost k nejbližší z nich.</p></article>"
+    )
+
+
+def _km_cs(metres):
+    if metres is None:
+        return "—"
+    return cz_number(metres / 1000, 1) + "\u00a0km"
+
+
+def _services_claim(context, slug, section, label, cell, unit):
+    if cell["value"] is None or not cell["ids"]:
+        return
+    aggregate = len(cell["ids"]) > 1
+    context.add_claim(
+        slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
+        status=cell["status"], kind="services_aggregate" if aggregate else "finding_value",
+        numeric_check=not aggregate,
+    )
+
+
+def _services_dates_text(dates):
+    bits = []
+    if dates.get("school"):
+        bits.append("rejstřík škol " + publication_release.cz_date(dates["school"]))
+    if dates.get("health"):
+        health = dates["health"]
+        if len(health) == 7:
+            year, month = health.split("-")
+            health = f"{int(month)}/{year}"
+        else:
+            health = publication_release.cz_date(health)
+        bits.append("registr zdravotních služeb " + health)
+    if dates.get("address"):
+        bits.append("adresní místa " + publication_release.cz_date(dates["address"]))
+    return "; ".join(bits)
+
+
+def _services_children_context(context, slug, section, data):
+    """School capacity next to scenario children counts: context, never unmet need."""
+    presentation = age_composition_data(context)
+    years = presentation.get("years") or []
+    if presentation.get("status") != "available" or not years:
+        return ""
+    scenario = presentation.get("reference_scenario")
+    first_year = years[0]
+    horizon = _year_from_value(context.effective_horizon) or years[-1]
+    last_year = horizon if horizon in years else years[-1]
+    rows = []
+    for key, (group_id, noun) in SERVICES_CHILD_GROUPS.items():
+        total = data["capacity_totals"].get(key) or {}
+        if total.get("value") is None:
+            continue
+        values = []
+        for year in (first_year, last_year):
+            value = _age_value_at(presentation, group_id, scenario, year)
+            finding = _age_finding_for(context, group_id, scenario, year)
+            if value is None or finding is None:
+                values.append(None)
+                continue
+            values.append(value)
+            context.add_claim(
+                slug, section, f"{noun} v roce {year} (scénář {SCENARIOS_CS.get(scenario, scenario)})",
+                evidence_ids=[finding["id"]], value=value, unit="osob",
+                status=finding.get("consumption_status"), kind="finding_value",
+                numeric_check=False,
+            )
+        if all(value is None for value in values):
+            continue
+        label = dict((k, full) for k, _c, full, _f in services_publication.SERVICE_TYPES)[key]
+        rows.append(
+            [
+                label[0].upper() + label[1:],
+                cz_number(total["value"], 0),
+                cz_number_or_dash(values[0]),
+                cz_number_or_dash(values[1]),
+            ]
+        )
+    if not rows:
+        return ""
+    scenario_label = SCENARIOS_CS.get(scenario, scenario)
+    table = table_html(
+        f"Kapacita škol v obci a děti v obci na konci roku (scénář „{scenario_label}“)",
+        [
+            ("Druh školy", "text"),
+            ("Kapacita", "num"),
+            (f"Děti {first_year}", "num"),
+            (f"Děti {last_year}", "num"),
+        ],
+        rows,
+    )
+    return (
+        "<h3>Kapacita škol a počet dětí</h3>"
+        + table
+        + _method_note(
+            "Kapacita je nejvyšší povolený počet dětí nebo žáků zapsaný v rejstříku škol, "
+            "ne počet volných míst. Děti ve věku 3–5 a 6–14 let jsou obyvatelé obce na konci "
+            f"roku {first_year} a {last_year} podle demografického scénáře "
+            f"„{html.escape(scenario_label)}“; jde o podmíněný výhled, ne o předpověď. "
+            "Školy navštěvují i děti z okolních obcí a ne "
+            "všechny děti z obce chodí do školy v obci, takže rozdíl mezi čísly neukazuje "
+            "nedostatek ani přebytek míst."
+        )
+    )
+
+
+def build_services_page(context: PublicationContext):
+    slug, title = DOMAIN_PAGES["services"]
+    data = services_publication_data(context)
+    body = [f"<h1>{html.escape(title)}</h1>", _scope_box(context, "services")]
+    if data.get("status") != "available":
+        body.append(
+            _unavailable_note(
+                "Ověřená data o školách, lékařích a lékárnách nejsou v této edici k dispozici."
+            )
+        )
+        return {"slug": slug, "title": title, "body": "".join(body), "summary": title}
+    section = "Školy, ordinace a lékárny podle částí obce"
+    types = services_publication.SERVICE_TYPES
+    full = {key: label for key, _column, label, _family in types}
+    parts = data["parts"]
+    municipality = data["municipality"]
+    content = []
+    # Intro sentence from verified counts.
+    counted = [
+        (key, municipality[key]["value"]) for key, *_rest in types
+        if municipality[key]["value"] is not None
+    ]
+    count_bits = []
+    for key, value in counted:
+        _services_claim(context, slug, section, f"Obec – {full[key]} (registrovaná místa)", municipality[key], "míst")
+        one, few, many = SERVICES_COUNT_NOUNS[key]
+        noun = one if value == 1 else few if 2 <= value <= 4 else many
+        count_bits.append(f"{cz_number(value, 0)}&nbsp;{noun}")
+    intro = "<p>Úřední registry evidují v obci "
+    intro += (", ".join(count_bits[:-1]) + " a " + count_bits[-1]) if len(count_bits) > 1 else "".join(count_bits)
+    intro += ". "
+    chart_key = services_publication.CHART_SERVICE
+    farthest = max(
+        (unit for unit in parts if unit["distances"][chart_key]["value"] is not None),
+        key=lambda unit: unit["distances"][chart_key]["value"],
+        default=None,
+    )
+    if farthest is not None:
+        intro += (
+            f"Nejdál k praktickému lékaři pro dospělé to má část <strong>"
+            f"{html.escape(farthest['name'])}</strong>: "
+            f"{_km_cs(farthest['distances'][chart_key]['value'])} vzdušnou čarou. "
+        )
+    intro += "Vzdálenost je vzdušná čára od středu zástavby části obce, ne délka cesty.</p>"
+    content.append(intro)
+    if data.get("counts_lower_bound"):
+        content.append(
+            '<p class="note">Některé záznamy registrů, které uvádějí tuto obec, nešlo umístit '
+            "podle kódu adresy. Počty míst jsou proto nejméně uvedené hodnoty, skutečný počet "
+            "může být vyšší.</p>"
+        )
+    # Chart: distance to the nearest general practitioner for adults.
+    charted = sorted(
+        (unit for unit in parts if unit["distances"][chart_key]["value"] is not None),
+        key=lambda unit: -unit["distances"][chart_key]["value"],
+    )
+    peak = max((unit["distances"][chart_key]["value"] for unit in charted), default=0) or 1
+    items = []
+    for unit in charted:
+        value = unit["distances"][chart_key]["value"]
+        where = "nejbližší je mimo obec" if unit["outside"][chart_key] else "nejbližší je v obci"
+        items.append(
+            "<li>"
+            f'<span class="cb-label">{html.escape(unit["name"])}</span>'
+            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
+            f'<span class="cb-bar" style="width:{100 * value / peak:.2f}%"></span></span>'
+            f'<span class="cb-value">{_km_cs(value)}</span></span>'
+            f'<span class="cb-count">{where}</span>'
+            "</li>"
+        )
+    if items:
+        content.append(
+            '<figure class="cb-chart"><figcaption>Vzdálenost k nejbližšímu praktickému '
+            "lékaři pro dospělé (km vzdušnou čarou od středu zástavby části obce)"
+            f'</figcaption><ol class="cb-bars">{"".join(items)}</ol></figure>'
+        )
+    # Distance table: parts x service types.
+    columns = [("Část obce", "text")] + [(column, "num") for _key, column, _f, _fam in types]
+    rows = []
+    any_outside = False
+    for unit in parts:
+        row = [unit["name"]]
+        for key, *_rest in types:
+            cell = unit["distances"][key]
+            text = _km_cs(cell["value"]).replace("\u00a0km", "")
+            if cell["value"] is not None and unit["outside"][key]:
+                text += "*"
+                any_outside = True
+            row.append(text)
+            _services_claim(context, slug, section, f"{unit['name']} – vzdálenost: {full[key]}", cell, "m")
+        rows.append(row)
+    content.append("<h3>Vzdálenost k nejbližší službě podle částí obce</h3>")
+    content.append(
+        table_html(
+            "Km vzdušnou čarou od středu zástavby části obce k nejbližšímu registrovanému místu"
+            + ("; * nejbližší místo je mimo obec" if any_outside else ""),
+            columns,
+            rows,
+        )
+    )
+    content.append(
+        _method_note(
+            "Nejbližší místo se hledá ve všech obcích, ne jen v této, protože lidé "
+            "běžně jezdí i do sousední obce. Střed zástavby je průměr poloh obytných budov "
+            "vážený počtem registrovaných bytů; počet obyvatel na adresu veřejně dostupný není."
+        )
+    )
+    # Count table, collapsed. Observed zeros stay zero.
+    count_rows = []
+    for unit in parts + [{"name": "Obec celkem", "counts": municipality}]:
+        row = [unit["name"]]
+        for key, *_rest in types:
+            cell = unit["counts"][key]
+            row.append(cz_number_or_dash(cell["value"]))
+            if unit is not None and unit.get("code"):
+                _services_claim(context, slug, section, f"{unit['name']} – {full[key]} (registrovaná místa)", cell, "míst")
+        count_rows.append(row)
+    content.append(
+        _exact_values(
+            table_html("Registrovaná místa poskytování nebo výuky podle částí obce", columns, count_rows),
+            "Zobrazit počet registrovaných míst podle částí obce",
+        )
+    )
+    # School capacity.
+    facilities = data["facilities"]
+    if facilities:
+        cap_rows = []
+        for item in facilities:
+            cell = item["capacity"]
+            unit_label = {"dítě": "dětí", "žák": "žáků"}.get(item["unit"], item["unit"])
+            short_name = re.sub(r",\s*okres\s+[^,]+$", "", item["name"])
+            short_name = re.sub(r",\s*příspěvková organizace$", "", short_name)
+            cap_rows.append(
+                [
+                    short_name,
+                    (cz_number(cell["value"], 0) + f"\u00a0{unit_label}") if cell["value"] is not None else "—",
+                    ", ".join(item["part_names"]) or "—",
+                ]
+            )
+            _services_claim(context, slug, section, f"{item['name']} – kapacita ({full[item['service_type']]})", cell, unit_label)
+        for key, total in data["capacity_totals"].items():
+            if total["value"] is not None:
+                _services_claim(context, slug, section, f"Obec – kapacita: {full[key]}", total, "míst")
+        content.append("<h3>Registrovaná kapacita škol</h3>")
+        content.append(
+            table_html(
+                "Nejvyšší povolený počet podle rejstříku škol: děti u mateřských škol, žáci u základních",
+                [("Škola", "text"), ("Kapacita", "num"), ("Části obce", "text")],
+                cap_rows,
+            )
+        )
+        shared = [item["name"] for item in facilities if len(item["part_names"]) > 1]
+        if shared:
+            content.append(
+                _method_note(
+                    "Kapacita patří celé škole. U škol s místy výuky ve více částech obce ("
+                    + ", ".join(
+                        html.escape(re.sub(r",\s*příspěvková organizace$", "", name))
+                        for name in shared
+                    )
+                    + ") ji mezi části nerozdělujeme."
+                )
+            )
+        beyond = [item["name"] for item in facilities if item["places_outside"] != 0]
+        if beyond:
+            content.append(
+                _method_note(
+                    "Tyto školy mají místa výuky i mimo obec nebo místo, které nešlo umístit: "
+                    + ", ".join(
+                        html.escape(re.sub(r",\s*příspěvková organizace$", "", name))
+                        for name in beyond
+                    )
+                    + ". Jejich kapacita patří celé škole, proto ji nesčítáme do kapacity obce."
+                )
+            )
+        content.append(_services_children_context(context, slug, section, data))
+    content.append(
+        _caveat_box(
+            "Registrované místo neznamená, že služba skutečně funguje, kolik má lékař "
+            "pacientů ani jaké má ordinační hodiny. Kapacita školy není počet volných míst. "
+            "Vzdálenost vzdušnou čarou není délka ani doba cesty a nezohledňuje spádovost."
+        )
+    )
+    dates_text = _services_dates_text(data["reference_dates"])
+    content.append(
+        _method_note(
+            "Zdroje: " + "; ".join(SERVICES_SOURCE_LABELS.values())
+            + (f". Stav dat: {html.escape(dates_text)}." if dates_text else ".")
+            + " Jména poskytovatelů zdravotních služeb nezveřejňujeme, protože mohou "
+            "identifikovat konkrétní lékaře."
+        )
+    )
+    if data["unavailable_sources"]:
+        content.append(
+            _unavailable_note(
+                "Některý registr nebyl v ověřeném běhu dostupný; odpovídající služby se "
+                "nezobrazují a nejsou nahrazeny nulou."
+            )
+        )
+    if context.map_data.get("available") and any(
+        layer.get("domain") == "services" for layer in context.map_data.get("layers") or []
+    ):
+        content.append(f'<p><a href="{MAP_PAGE}.html">Zobrazit školy, ordinace a lékárny na mapě</a></p>')
+    body.append(_section(section, "".join(content), services_publication.SECTION_ANCHOR))
+    return {
+        "slug": slug,
+        "title": title,
+        "body": "".join(body),
+        "summary": "Registrované školy, ordinace a lékárny a vzdálenost k nim z částí obce.",
+    }
+
+
 CONSTRAINT_LAYER_LABELS_CS = {
     "flood_active_zone": "aktivní záplavová zóna",
     "flood_q5": "záplavová zóna Q5",
@@ -16071,6 +16589,7 @@ def build_index_page(context: PublicationContext):
     )
     census_card = build_census_overview_card(context) if "housing" in context.domains else ""
     territorial_card = build_territorial_stock_overview_card(context)
+    services_card = build_services_overview_card(context)
     if (
         headlines
         or age_card
@@ -16078,6 +16597,7 @@ def build_index_page(context: PublicationContext):
         or functional_card
         or census_card
         or territorial_card
+        or services_card
     ):
         cards = []
         for label, slug_domain, text in headlines:
@@ -16096,6 +16616,8 @@ def build_index_page(context: PublicationContext):
             cards.append(census_card)
         if territorial_card:
             cards.append(territorial_card)
+        if services_card:
+            cards.append(services_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -16272,6 +16794,9 @@ def _public_data_exports(context):
     territorial_export = territorial_stock_csv_export(context)
     if territorial_export:
         out[TERRITORIAL_STOCK_EXPORT] = territorial_export
+    services_export = services_csv_export(context)
+    if services_export:
+        out[services_publication.CSV_PATH] = services_export
     capacity_coverage_export = capacity_coverage_csv_export(context)
     if capacity_coverage_export:
         out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
@@ -17454,6 +17979,7 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     "census_aggregate",
                     "census_share",
                     "spatial_aggregate",
+                    "services_aggregate",
                     "spatial_share",
                     "derived_scenario_linkage",
                     "manifest_highlight",
@@ -17470,7 +17996,7 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     problems.append(
                         f"claim {claim.get('claim_id')} numerical value differs from {finding_id}"
                     )
-        if claim.get("kind") in {"census_aggregate", "spatial_aggregate"}:
+        if claim.get("kind") in {"census_aggregate", "spatial_aggregate", "services_aggregate"}:
             values = [
                 (context.all_findings.get(item) or {}).get("value")
                 for item in str(claim.get("evidence_ids") or "").split(";")
@@ -18051,7 +18577,7 @@ def _write_text(path: Path, text: str):
 # grouped under a handful of questions a resident recognises.
 TOPIC_GROUPS = (
     ("Přehled", ("index", CROSS_PAGE)),
-    ("Lidé", ("obyvatelstvo",)),
+    ("Lidé", ("obyvatelstvo", "sluzby")),
     ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
     ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
     ("Území", ("uzemi", "uzemni-plany", MAP_PAGE)),
@@ -18061,6 +18587,7 @@ SUBPAGE_LABELS = {
     "index": "Shrnutí",
     CROSS_PAGE: "Jak témata souvisejí",
     "obyvatelstvo": "Obyvatelé",
+    "sluzby": "Školy, lékaři a lékárny",
     "bydleni": "Byty a výstavba",
     "potreba-bydleni": "Možná potřeba bytů",
     "kapacita": "Kapacita rozvojových ploch",
@@ -18074,6 +18601,7 @@ SUBPAGE_LABELS = {
 }
 PAGE_QUESTIONS = {
     "obyvatelstvo": "Kolik lidí v obci žije a jak se to může změnit?",
+    "sluzby": "Jak daleko je do školy, k lékaři a do lékárny?",
     "finance": "Jak obec hospodaří?",
     "rud": "Jaký podíl ze sdílených daní obci patří?",
     "fiskalni-scenare": "Co by změna počtu obyvatel znamenala pro příjmy obce?",
@@ -18635,6 +19163,7 @@ def publish_composition(
         "spatial": build_spatial_page,
         "spatial-planning": build_spatial_planning_page,
         "spatial-capacity": build_spatial_capacity_page,
+        "services": build_services_page,
         CROSS_PAGE: build_cross_domain_page,
         MAP_PAGE: build_maps_page,
         METHOD_PAGE: build_method_page,

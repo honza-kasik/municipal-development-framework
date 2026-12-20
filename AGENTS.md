@@ -21,7 +21,7 @@ When the user requests a web presentation, read municipal-publication and prefer
 `municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
 followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the nine domains, including demography alone and history-only demography);
+subset of the ten domains, including demography alone and history-only demography);
 `municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
 publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
 separate AI narrative where supported. Use the actual AI tool name. Publication must consume
@@ -310,6 +310,17 @@ workspace.
 
 For PDF-backed planning assertions, follow the shared [regulation citation review procedure](.agents/shared/regulation-citation-review.md). Continue the autonomous workflow and report affected capacity and open questions.
 
+When a user asks about schools, kindergartens, doctors, pharmacies or how far residents
+of municipality parts are from them, read municipal-analysis and run
+`municipal-framework services` from a separate municipality workspace with a validated
+spatial run (see docs/autonomous-services.md). Locate services only by official RÚIAN
+address codes, keep registered places distinct from physicians, opening hours or free
+capacity, report straight-line distances from dwelling-weighted part centroids (never
+travel times or population weighting), never split school capacity between parts,
+never export health-provider names and keep missing capacity unavailable rather than
+zero. Compose it with `--domains services`. Report the workflows and checks actually
+executed.
+
 When a user asks about residential development capacity or a comparison with
 conditional housing demand, read municipal-analysis and carry the analysis through to a
 local, source-linked result in the current turn. Run
@@ -400,8 +411,8 @@ capacity, read municipal-analysis and carry the analysis through to a local,
 source-linked result in the current turn. Run `municipal-framework compose` (alias
 `cross-domain`) from a separate municipality workspace, selecting any meaningful subset
 of demography, finance, rud, housing, fiscal, housing-demand, spatial,
-spatial-planning and spatial-capacity domains or `all`; the required analytical
-dependency closure is added automatically (spatial-capacity requires spatial and
+spatial-planning, spatial-capacity and services domains or `all`; the required analytical
+dependency closure is added automatically (services requires spatial; spatial-capacity requires spatial and
 spatial-planning; housing-demand is an optional dependency included when a
 capacity-demand comparison is requested or housing-demand is explicitly composed) and
 missing compatible domain runs are acquired through the standard domain workflows with
