@@ -1,152 +1,199 @@
 # Municipal Development Framework
 
 [![CI](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/honza-kasik/municipal-development-framework)](https://github.com/honza-kasik/municipal-development-framework/releases/latest)
+![Python 3.12–3.14](https://img.shields.io/badge/python-3.12%E2%80%933.14-blue)
+![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-green)
 
-[English README](../README.md)
+[English](../README.md)
 
-**Analýza rozvoje měst a obcí by měla být dostupná každému.**
+**Analýza českých obcí založená na datech: od obyčejné otázky po zveřejněný web, kde má
+každé číslo uvedený zdroj.**
 
-Municipal Development Framework je otevřený analytický framework pro česká města a obce, navržený primárně pro práci s AI agenty.
+Zeptejte se AI agenta třeba *„Jak se do roku 2040 změní počet obyvatel Telče a co to
+znamená pro bydlení a rozpočet města?“*. Framework najde oficiální veřejná data, ověří
+je, provede deterministické a otestované výpočty a vytvoří statický web, na kterém
+každé číslo odkazuje na svůj zdroj.
 
-Podívejte se na ukázkovou publikovanou analýzu: [Litovel 2040](https://litovle.cz/vyhled-2040/) (externí ukázka). Ukázka zobrazuje data v rané fázi publikace; její vzhled a prezentace se dále vyvíjejí a mohou se změnit.
+**Ukázka:** [Litovel 2040](https://litovle.cz/vyhled-2040/), kompletní výhled pro město
+s 9 400 obyvateli vytvořený tímto frameworkem.
 
-Umožňuje občanům, zastupitelům, novinářům, výzkumníkům i samosprávám vytvářet vlastní analýzy založené na veřejných datech, transparentní metodice a reprodukovatelných výpočtech.
+<p align="center">
+  <a href="https://litovle.cz/vyhled-2040/"><img src="images/litovel-overview.jpg" alt="Přehled Litovel 2040: skutečný vývoj počtu obyvatel a podmíněné scénáře do roku 2040" width="49%"></a>
+  <a href="https://litovle.cz/vyhled-2040/mapy.html"><img src="images/litovel-map.jpg" alt="Offline mapa územního plánu s plochami posuzovanými pro výstavbu" width="49%"></a>
+</p>
 
-Položte otázku o obci v přirozeném jazyce a nechte framework získat, ověřit a analyzovat potřebná data.
+## Proč
 
-## Proč projekt vznikl
+Porozumět tomu, jak se obec mění, by nemělo vyžadovat placenou analytickou platformu ani
+smlouvu s poradenskou firmou. Data jsou veřejná: registr obyvatel, rozpočty obcí,
+pravidla rozpočtového určení daní, sčítání, katastr a územní plány. Chybí jen způsob, jak
+je správně propojit a výsledek ukázat tak, aby si ho mohl kdokoli ověřit.
 
-Porozumění rozvoji měst a obcí by nemělo být podmíněno přístupem k proprietárním analytickým platformám nebo nákladným poradenským službám.
+Framework je určený občanům, zastupitelům, novinářům, výzkumníkům i úřadům. Jazykové
+modely řídí postup a vysvětlují výsledky. **Čísla nikdy nevytvářejí.**
 
-Veřejná data mají umožňovat veřejnou kontrolu. Analytické výsledky mají být nezávisle ověřitelné, metodické předpoklady transparentní a alternativní scénáře rozvoje dostupné každému.
+## Na co odpovídá
 
-Municipal Development Framework se toho snaží dosáhnout kombinací:
+Devět analytických oblastí. Každá je samostatný automatizovaný postup, který si sám
+získá a ověří data:
 
-- Otevřeného zdrojového kódu.
-- Otevřené a zdokumentované metodiky.
-- Automatizovaného získávání veřejných dat.
-- Deterministických a reprodukovatelných výpočtů.
-- Analýzy a interpretace s využitím umělé inteligence.
-- Nezávislosti na konkrétním poskytovateli AI.
-
-Framework poskytuje autonomní postupy pro demografii, obecní finance, RUD, bydlení, podmíněné fiskální a bytové scénáře, stávající územní strukturu a mezidoménové skládání analýz.
-
-Samotný framework je bezplatný a má otevřený zdrojový kód. Použití externího AI agenta může vyžadovat samostatné předplatné nebo být zpoplatněno podle využití.
-
-## Začněte otázkou
-
-Naklonujte tento repozitář a v jeho adresáři spusťte Codex nebo Claude Code. Poté zadejte například:
-
-> Analyzuj vývoj obyvatelstva Telče a vytvoř projekci do roku 2040. Vysvětli výsledky, dolož zdroje a popiš předpoklady.
-
-Agent by měl samostatně získat a ověřit potřebná veřejná data, provést analýzu, zkontrolovat podklady a předložit interpretaci s odkazy na zdroje.
-
-Autonomní demografická analýza nevyžaduje ruční přípravu profilu obce, datových souborů ani parametrů projekce.
-
-Metodické instrukce pro AI agenty lze také [nainstalovat do jiného projektu](skills.md).
-
-## Co framework umožňuje
-
-| Úloha | Nástroj | Výsledek |
+| Oblast | Na jakou otázku odpovídá | Příkaz |
 | --- | --- | --- |
-| Analyzovat obec podle názvu nebo kódu | `municipal-framework demography` | Vyhledání oficiálních zdrojů, analýza demografického vývoje, volitelné projekce a dohledatelné podklady |
-| Analyzovat hospodaření obce podle názvu nebo kódu | `municipal-framework finance` | Ověření obce a účetní jednotky MONITOR, historické příjmy, výdaje, dluh, investiční ukazatele a popisné srovnání s vybranými obcemi s dohledatelnými podklady a validací |
-| Vypočítat podíl obce na rozpočtovém určení daní (RUD) | `municipal-framework rud` | Verzované legislativní parametry, ověření proti zveřejněným podílům vyhlášky, zákonné podíly, modelový výnos ze statutárních hrubých výnosů a pozorovaný výnos a marginální efekt změny obyvatel |
-| Posoudit podmíněné fiskální důsledky demografických scénářů | `municipal-framework fiscal` | Využití ověřených vstupních běhů, plný přepočet RUD podílu pro každou projektovanou populaci, baseline s konstantní populací, roční a kumulativní rozdíly a oddělené demografické, legislativní a makroekonomické citlivosti |
-| Analyzovat historickou bytovou výstavbu a bydlení | `municipal-framework housing` | Bytová výstavba MOS/BVZ, sčítání 2021 a SLDB 2011, domácnosti, stáří domů, technická vybavenost, harmonizovaná historická srovnání a normalizované srovnání s obcemi |
-| Modelovat podmíněnou potřebu bydlení a rozvojové scénáře | `municipal-framework housing-demand` | Podmíněné scénáře domácností a obydlených bytů, požadavky na výstavbu, náhrady/aktivace, migrační kapacitní diagnostika, populační cíle a citlivosti z ověřených demografických a bytových běhů |
-| Analyzovat stávající územní a sídelní strukturu obce | `municipal-framework spatial` | Autonomní získání RÚIAN, katastru, VFR a ÚHDP; území, katastrální území, ZSJ/části obce, parcely, registrované druhy pozemků, atributy a stopy staveb, objektivní hustota bydlení, validované GeoParquet/GeoJSON vrstvy, podklady, validace a česká zpráva |
-| Analyzovat rezidenční rozvojovou kapacitu a srovnání s poptávkou | `municipal-framework spatial-capacity` | Klasifikace příležitostí pouze z účinných plánů se zachováním deklarované/upstream způsobilosti a konfliktů, plošně specifické pokrytí a podmíněnost, jedinečné přidělení budov a překryvů, práce s použitelnými omezeními, explicitní tok zásoby s mezemi při částečné evidenci, pokrytí příležitostí, ověřené podmínky oddělené od připravenosti, časově sladěné srovnání s potřebou bydlení v bytových jednotkách s lineárním plněním a oddělenými hrubými/čistými/ztrátovými pojmy, GeoParquet/GeoJSON, podklady, validace a česká zpráva |
-| Analyzovat územní plány a prostorová rozvojová omezení | `municipal-framework spatial-planning` (aliasy `spatial-plans`, `spatial-constraints`) | Metadata NGÚP s řešením rozporů a překonaných verzí, dokumentované místní adaptéry plánů, regulací a omezení, oficiální záplavové a vodní vrstvy VÚV, BPEJ podle tříd ochrany RÚIAN k rozhodnému datu, vrstvy ochrany přírody AOPK a lesní pozemky z fáze 8A, uzavřená politika pokrytí omezení a průniky podle deskriptorů s rozpouštěným kombinovaným pokrytím, GeoParquet/GeoJSON, validace, podklady a česká zpráva |
-| Složit mezidoménovou analýzu obce | `municipal-framework compose` (alias `cross-domain`) | Libovolný výběr nebo všech devět domén (demografie, finance, RUD, bydlení, fiskální a bytové scénáře, prostorová struktura, územní plány a kapacita; kontrakt `2.1.0`) s automatickým doplněním a využitím závislostí, přenosem prostorových voleb a přesných inventářů lokálních adaptérů, validací spotřebních kontraktů závislostí, mezidoménovými kontrolami konzistence, uzavřeným gateováním spotřebních hodnot a srovnání podle efektivního horizontu, zachováním geoprostorových artefaktů, konsolidovanými podklady a řetězci zdrojů, provázáním scénářů s ID podkladů a českou zprávou |
-| Reprodukovat existující analýzu | `municipal-framework analyse` | Analýza z ověřených vstupů, srovnání obcí a podmíněné populační projekce |
-| Připravit analýzu k připomínkám | `municipal-framework compose ...` + `publish-composition` (nebo `publish` pro připravený profil; `publish-demography` je zastaralá kompatibilní cesta pro starší běhy) | Lokální statický web k připomínkám s přehledným responzivním českým rozvržením, grafy a daty scénářů oříznutými na efektivní horizont, přesnými tabulkovými alternativami bez JavaScriptu, ověřeným katalogem scénářů a slovníkem pojmů, tiskovou verzí, ověřenými mapami, registry tvrzení/důkazů a práv distribuce, podklady ke stažení a samostatnou interpretací AI |
-| Prověřit zdrojové dokumenty | `municipal-framework audit-extract` nebo `audit-compare` | Extrahovaná tvrzení nebo shody textových pasáží s odkazy na jejich umístění v dokumentech |
-| Připravit širší analýzu rozvoje obce nebo strategii | Python moduly a metodické instrukce pro agenty | Výpočty v oblastech bydlení, veřejných financí a územních kapacit, kontrola strategií a jejich implementace |
+| Obyvatelstvo | Jak se měnil počet obyvatel, kdo se stěhuje a jaké jsou možné scénáře do zvoleného roku? | `demography` |
+| Finance obce | Kolik obec vybírá a utrácí, za jaké služby a jak si stojí proti podobným obcím? | `finance` |
+| Rozpočtové určení daní (RUD) | Jaký podíl na celostátních daních obec podle platného zákona dostává a proč? | `rud` |
+| Fiskální scénáře | Jak by se příjmy z RUD změnily v jednotlivých demografických scénářích? | `fiscal` |
+| Bydlení | Kolik se postavilo, jaký je bytový fond a kdo v něm bydlí? | `housing` |
+| Potřeba bydlení | Kolik obydlených bytů by jednotlivé scénáře vyžadovaly a kolik výstavby? | `housing-demand` |
+| Území | Jak je území členěné, co je na něm evidované a jak hustě je zastavěné? | `spatial` |
+| Územní plány | Které plochy účinný plán vymezuje a jaká záplavová, přírodní, půdní a vodní omezení na nich platí? | `spatial-planning` |
+| Kapacita výstavby | Kolik bytů by se do vymezených ploch vešlo za výslovně uvedených předpokladů a jak to odpovídá potřebě podle scénářů? | `spatial-capacity` |
 
-Demografie je první plně autonomní analytickou oblastí. Revizi strategií a dokumentů lze provádět samostatně. Širší analýzy rozvoje obcí zatím vyžadují přípravu specifických podkladů.
+Příkaz `compose` spojí libovolnou kombinaci oblastí do jedné konzistentní analýzy
+a `publish-composition` z ní vytvoří web.
 
-## Principy frameworku
+## Jak to funguje
 
-- **Primárně pro AI agenty:** uživatel formuluje otázky namísto ručního sestavování analytických postupů.
-- **Deterministické výpočty:** kvantitativní výsledky vznikají pomocí testovatelného programového kódu, nikoliv generováním jazykovým modelem.
-- **Analýza podložená daty:** zdroje, předpoklady, omezení dat a metodická rizika jsou výslovně dokumentovány.
-- **Reprodukovatelnost:** kontrolní součty vstupů, ukládání zdrojových dat a možnost opakování výpočtů bez připojení k internetu umožňují nezávislé ověření výsledků.
-- **Interpretace s využitím AI:** agent vysvětluje výsledky a hodnotí podklady, ale nenahrazuje deterministické výpočty.
-- **Lidská kontrola:** výpočty, interpretace a schválení zveřejnění jsou samostatné kroky.
-- **Nezávislost na poskytovateli AI:** analytické jádro lze používat bez AI agenta nebo konkrétního jazykového modelu.
+```mermaid
+flowchart LR
+    Q["Otázka<br/>v přirozeném jazyce"] --> A["AI agent<br/>(Codex, Claude Code)"]
+    A --> W["Postupy oblastí<br/>získat · ověřit · spočítat"]
+    S[("Oficiální zdroje<br/>ČSÚ · MONITOR · ČÚZK<br/>NGÚP · VÚV · AOPK")] --> W
+    W --> C["Kompozice<br/>kontrola konzistence<br/>propouštění evidence"]
+    C --> P["Statický web<br/>grafy · mapy · přesné tabulky"]
+    C --> I["Samostatná<br/>interpretace AI"]
+    P --> H["Kontrola<br/>a schválení člověkem"]
+    I --> H
+```
+
+- **Deterministické jádro:** každé číslo pochází z otestovaného kódu v Pythonu s pevně
+  danými vstupy. Agent volí postup a výsledky vykládá. Nepočítá.
+- **Evidence ke každému číslu:** každá zveřejněná hodnota má identifikátor zjištění,
+  zdroj a stav použitelnosti. Pokud se zobrazená hodnota liší od své evidence,
+  publikační nástroj stránku nevytvoří.
+- **Při pochybnosti nic:** odmítnuté, nedostupné nebo rozporné vstupy se nikdy
+  nenahrazují nulou ani odhadem. Zůstávají viditelně nedostupné a výsledky, které na nich
+  závisejí, se nezveřejní.
+- **Scénáře, ne předpovědi:** projekce jsou označené jako podmíněné uvedenými
+  předpoklady. Domácnosti, obydlené byty, registrované byty a obyvatelé se nikdy
+  nezaměňují.
+- **Reprodukovatelnost:** mezipaměť zdrojů adresovaná obsahem, opakované spuštění offline,
+  analytická identita oddělená od záznamu o spuštění a detekce neoprávněných změn
+  u znovu použitých výsledků.
+- **Přístupný výstup:** web funguje offline i bez JavaScriptu. Každý graf má tabulku
+  přesných hodnot a zobrazení se kontroluje ve skutečném prohlížeči na mobilu, tabletu
+  i počítači.
+- **Rozhoduje člověk:** deterministické výsledky, text od AI a schválení člověkem jsou
+  oddělené záznamy. Zveřejnění navenek vyžaduje výslovný souhlas.
+
+## Rychlý start s agentem
+
+Naklonujte repozitář a otevřete v něm [Codex](https://openai.com/codex/) nebo
+[Claude Code](https://claude.com/claude-code). Pak se zeptejte:
+
+> Analyzuj, jak se měnil počet obyvatel Telče, a vytvoř projekci do roku 2040. Vysvětli
+> výsledky, uveď zdroje a popiš předpoklady.
+
+Agent připraví prostředí, spustí postupy v samostatném pracovním adresáři, zkontroluje
+validaci a evidenci a odpoví výkladem s odkazy na zdroje. Žádná data nemusíte
+připravovat. Analytické postupy jsou popsané v [agentních dovednostech](skills.md), které
+lze nainstalovat i do jiných projektů.
+
+Framework je zdarma. Komerční AI agent může mít vlastní předplatné nebo poplatky za
+použití.
 
 ## Použití z příkazové řádky
 
-Framework lze používat také přímo, bez AI agenta.
-
-Vyžaduje Python 3.12–3.14. Následující příkazy nainstalují framework do virtuálního prostředí v systémech macOS nebo Linux. Spusťte je z adresáře naklonovaného repozitáře.
+Všechny postupy fungují i bez AI agenta. Potřebujete Python 3.12–3.14.
 
 ```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+git clone https://github.com/honza-kasik/municipal-development-framework.git
+cd municipal-development-framework
+python3.12 -m venv .venv && . .venv/bin/activate
+python -m pip install ".[spatial]"
 
-# Vytvoření samostatného pracovního adresáře obce.
-mkdir -p ~/municipal-analysis/telc
-cd ~/municipal-analysis/telc
+# Pracujte v samostatném adresáři pro danou obec.
+mkdir -p ~/municipal-analysis/telc && cd ~/municipal-analysis/telc
 
-municipal-framework demography Telč --to 2040 --out runs/telc
-municipal-framework compose Telč --domains demography --to 2040 --runs-root runs --out runs/composition-telc
-municipal-framework publish-composition runs/composition-telc --out site/telc
-
-# Nebo publikujte validovaný cross-domain composition běh.
-municipal-framework compose Telč --domains all --to 2040 --out runs/composition
-municipal-framework publish-composition runs/composition --out site/composition
+municipal-framework compose Telč --domains all --to 2040 --runs-root runs --out runs/composition
+municipal-framework publish-composition runs/composition --out site/telc
+# pak otevřete site/telc/index.html v prohlížeči
 ```
 
-Otevřete `site/telc/index.html` pro lokální web v češtině. Generování webu
-nevyžaduje připravený profil ani přístup k síti. Agent může zahrnout i svou samostatnou
-interpretaci; viz [postup publikace](workflow.md#build-a-site-from-autonomous-demography).
-Veřejné vydání nadále vyžaduje lidské schválení.
+`compose` si chybějící běhy jednotlivých oblastí získá sám a kompatibilní existující
+použije znovu. Jednotlivé oblasti lze spustit i samostatně, například
+`municipal-framework demography Telč --to 2040`. Přepínač `--offline` zopakuje výpočet
+z ověřených dat v mezipaměti. Územní plány, které nejsou zveřejněné ve strojově čitelné
+podobě, se načítají přes zdokumentované lokální adaptéry (`--plan-data`, `--regulations`).
+Bez adaptéru jsou výsledky závislé na plánu označené jako nedostupné a ostatní oblasti se
+zveřejní. Všechny volby popisuje [průvodce postupy](workflow.md).
 
-Volitelné závislosti:
-
-| Rozšíření | Účel |
+| Volitelné rozšíření | K čemu slouží |
 | --- | --- |
-| `".[audit]"` | Extrakce textu z PDF |
-| `".[economy]"` | Podpora starších formátů Excelu |
-| `".[spatial]"` | Nástroje pro analýzu prostorových dat a příkaz `spatial` |
+| `".[spatial]"` | Prostorové oblasti (území, územní plány, kapacita) a mapy |
+| `".[audit]"` | Vytěžování PDF pro audit dokumentů |
+| `".[economy]"` | Podpora starších souborů Excel |
 
-Rozšíření lze nainstalovat stejným příkazem `python -m pip install`. Základní instalace zahrnuje demografickou analýzu a generátor lokálního webu pro podporované výstupy.
+## Kvalita
 
-Analýzy spouštějte z pracovního adresáře obce, aby zdrojová data a výsledky zůstaly mimo repozitář frameworku.
+- Při každé změně běží v CI zhruba 440 automatických testů. Pokrývají mimo jiné
+  zablokování výsledků po fatální chybě, detekci neoprávněných změn a opakované spuštění
+  offline.
+- Každý web musí před zápisem projít 13 publikačními kontrolami. U webu Litovle to
+  znamená asi 5 000 zobrazených čísel ověřených proti evidenci. Kontroly hlídají také,
+  že se na stránky nedostane žádná nedostupná hodnota, že scénářová data končí
+  v platném horizontu, že mapové vrstvy jsou platné, že odkazy a offline soubory
+  existují, že text je srozumitelný a že web neobsahuje soukromé údaje o spuštění.
+- Nové prvky publikace se před vydáním kontrolují ve vykresleném prohlížeči
+  s JavaScriptem i bez něj.
 
-Framework zaznamenává stav zpracování a uchovává stažená data v lokální cache indexované podle kontrolních součtů. Při prvním spuštění může objem stažených dat dosahovat několika gigabajtů. Uložené podklady lze využívat při dalších analýzách.
+## Stav a plány
 
-Další možnosti:
+Všech devět oblastí funguje od začátku do konce na skutečných obcích a referenčním
+případem je Litovel. Plánované nebo otevřené:
 
-- `--from 2016` – omezení historického období.
-- `--offline` – opakování analýzy z ověřených lokálně uložených dat.
-- `--backtest` – retrospektivní ověření populačních projekcí na historických datech.
+- dojížďka a spojení veřejnou dopravou ([#46](https://github.com/honza-kasik/municipal-development-framework/issues/46))
+- dostupnost škol, lékařů a dalších základních služeb ([#47](https://github.com/honza-kasik/municipal-development-framework/issues/47))
+- počty zahraničního stěhování a srovnání s podobně velkými obcemi v okolí
+- strategická práce nad ověřenými daty, s výslovnými hodnotovými volbami a variantou
+  „nic nedělat“
 
-Pro přesnou reprodukci existující analýzy použijte [průvodce pracovním postupem](workflow.md).
+Framework nemodeluje ceny ani dostupnost bydlení. Neposuzuje vlastnictví pozemků,
+kapacitu infrastruktury ani ekonomickou proveditelnost výstavby a nedává strategická
+doporučení. Tato omezení jsou záměrná a každý vygenerovaný web je uvádí.
 
 ## Dokumentace
 
-- [Autonomní demografie](autonomous-demography.md) – průběh autonomní analýzy, validace a zbývající omezení.
-- [Autonomní obecní finance](autonomous-finance.md) – průběh analýzy hospodaření obce nad daty MONITOR, validace a zbývající omezení.
-- [Autonomní RUD](autonomous-rud.md) – verzované legislativní parametry, zákonné podíly, modelový výnos ze statutárních hrubých výnosů versus pozorovaný výnos, ověření vymezení daňového základu, marginální efekty a validace.
-- [Autonomní historické bydlení](autonomous-housing.md) – bytová výstavba, sčítací údaje 2021 a SLDB 2011 o bydlení a domech, oficiální dokončené byty 2025, historická srovnání, normalizované srovnání s obcemi a validační záruky.
-- [Autonomní územní plány a prostorová omezení](autonomous-planning.md) – metadata NGÚP, dokumentované místní adaptéry plánů, regulací a omezení, oficiální záplavové, půdní, přírodní, vodní a lesní vrstvy, oddělení právně závazných a poradních/analytických omezení, odlišení nedostupného pokrytí od ověřené absence, rozpouštěné kombinované pokrytí, výstupy a reprodukovatelnost.
-- [Autonomní územní struktura](autonomous-spatial.md) – oficiální zdroje RÚIAN, katastru, VFR (včetně ověření verze a data platnosti ISUI) a ÚHDP, stávající územní, sídelní, parcelní, kategoriální a stavební struktura, validace geometrie a souřadnic, mezidistriktní konflikty ID_2 rozhodované nad původními inventáři před lokální validací, párování parcelních atributů jedna-na-jednoho po karanténě, oddělené surové a přijaté inventáře s propagací částečné úplnosti, rozpouštěné oříznuté stopy, konfigurovatelné nastavení hustoty, časová kompatibilita po jednotlivých polích, výstupy a reprodukovatelnost.
-- [Podmíněná potřeba bydlení](autonomous-housing-demand.md) – scénáře domácností a bytů z ověřeného základu, požadavky na výstavbu, náhrady a aktivace, migrační kapacitní diagnostika, populační cíle, citlivosti a validační záruky.
-- [Složitelná mezidoménová analýza](autonomous-composition.md) – skládání domén, uzavření a přepisy závislostí, vyloučení vnořených interních běhů, mezidoménová konzistence, částečné selhání, konsolidované podklady a řetězce zdrojů a reprodukovatelnost.
-- [Podmíněné fiskální důsledky demografických scénářů](autonomous-fiscal.md) – využití ověřených vstupů, plný přepočet RUD, předpoklady, baseline, citlivosti, validace a omezení.
-- [Průvodce pracovním postupem](workflow.md) – dostupné příkazy, vstupní formáty, výstupy a reprodukovatelnost.
-- [Architektura projektu](architecture.md) – struktura zdrojového kódu, jednotlivé komponenty a ověřování změn.
-- [Metodické instrukce pro AI agenty (skills)](skills.md) – analytické postupy a instalace pro Codex nebo Claude Code.
-- [Stav jednotlivých komponent](extraction-status.md) – převod z původního projektu Litovel v datech, ověření přenositelnosti a zbývající vývojové práce.
+Podrobná dokumentace je v angličtině:
+
+- [Průvodce postupy](workflow.md): příkazy, vstupy, výstupy, publikace
+- [Architektura](architecture.md): struktura kódu, komponenty, ověřování
+- [Vydávání verzí](releasing.md): číslování verzí a postup vydání
+- [Agentní dovednosti](skills.md): postupy pro Codex a Claude Code
+- Smlouvy jednotlivých oblastí:
+  - [obyvatelstvo](autonomous-demography.md)
+  - [finance](autonomous-finance.md)
+  - [RUD](autonomous-rud.md)
+  - [fiskální scénáře](autonomous-fiscal.md)
+  - [bydlení](autonomous-housing.md)
+  - [potřeba bydlení](autonomous-housing-demand.md)
+  - [území](autonomous-spatial.md)
+  - [územní plány](autonomous-planning.md)
+  - [kapacita výstavby](autonomous-spatial-capacity.md)
+  - [kompozice](autonomous-composition.md)
+- [Stav komponent](extraction-status.md): převzetí z původního projektu pro Litovel
+
+## Zapojení
+
+Chyby, opravy datových zdrojů i dotazy můžete hlásit jako
+[GitHub issues](https://github.com/honza-kasik/municipal-development-framework/issues).
+Pokud se vám některé zveřejněné číslo nezdá, uveďte adresu stránky a sekci. Každý
+vygenerovaný web má registr tvrzení (`claim-register.csv`), který ke každému zobrazenému
+číslu uvádí jeho evidenci.
 
 ## Licence
 
-Software je dostupný pod licencí AGPL-3.0-only. Původní dokumentace, metodika a textové instrukce pro AI agenty jsou dostupné pod licencí CC BY-SA 4.0.
-
-Závislosti třetích stran a nezávisle získaná vstupní data podléhají vlastním licenčním podmínkám.
-
-Viz [licence jednotlivých komponent](../LICENSES/COMPONENTS.md) a [informace o součástech třetích stran](../THIRD-PARTY-NOTICES.md).
+Software je licencován AGPL-3.0-only. Původní dokumentace, metodika a agentní dovednosti
+jsou pod CC BY-SA 4.0. Závislosti třetích stran a získaná data mají vlastní podmínky. Viz
+[práva komponent](../LICENSES/COMPONENTS.md) a [oznámení třetích stran](../THIRD-PARTY-NOTICES.md).

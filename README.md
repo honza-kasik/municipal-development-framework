@@ -1,150 +1,197 @@
 # Municipal Development Framework
 
 [![CI](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/honza-kasik/municipal-development-framework/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/honza-kasik/municipal-development-framework)](https://github.com/honza-kasik/municipal-development-framework/releases/latest)
+![Python 3.12–3.14](https://img.shields.io/badge/python-3.12%E2%80%933.14-blue)
+![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-green)
 
-[České README](docs/README.cs.md)
+[Česky](docs/README.cs.md)
 
-**Municipal analysis should be accessible to everyone.**
+**Evidence-based analysis of Czech municipalities from a plain question to a published,
+source-linked website.**
 
-Municipal Development Framework is an open-source, agent-first analytical framework for Czech municipalities.
+Ask an AI agent something like *"How will the population of Telč change by 2040, and what
+does it mean for housing and the town budget?"*. The framework finds the official public
+data, validates it, runs deterministic and tested calculations, and builds a static website
+where every number links back to its source.
 
-See an example published analysis: [Litovel 2040](https://litovle.cz/vyhled-2040/) (external demo). The demo presents data from an early stage of publication; its visual design and presentation are still being improved and may change.
+**Live example:** [Litovel 2040](https://litovle.cz/vyhled-2040/), a complete outlook for a
+town of 9,400 people, generated with this framework (in Czech).
 
-It enables citizens, elected representatives, journalists, researchers and municipal authorities to conduct their own evidence-based analyses using public data, transparent methodology and reproducible calculations.
+<p align="center">
+  <a href="https://litovle.cz/vyhled-2040/"><img src="docs/images/litovel-overview.jpg" alt="Litovel 2040 overview: observed population and conditional scenarios to 2040" width="49%"></a>
+  <a href="https://litovle.cz/vyhled-2040/mapy.html"><img src="docs/images/litovel-map.jpg" alt="Offline map of the land-use plan with areas assessed for residential development" width="49%"></a>
+</p>
 
-Ask a question about a municipality in natural language and let the framework acquire, validate and analyse the relevant data.
+## Why
 
-## Why this project exists
+Understanding how a municipality is changing shouldn't take a proprietary analytics platform
+or a consultancy contract. The data is public: population registers, municipal budgets,
+tax-sharing rules, censuses, the cadastre and land-use plans. What's missing is a way to
+combine it correctly and show the result so that anyone can check it.
 
-Understanding municipal development should not require access to proprietary analytical platforms or expensive consultancy services.
+This framework is meant for citizens, elected representatives, journalists, researchers
+and municipal offices. Language models orchestrate and explain. **They never produce the
+numbers.**
 
-Public data should enable public scrutiny. Analytical results should be independently verifiable, methodological assumptions should be transparent, and alternative development scenarios should be accessible to everyone.
+## What it answers
 
-Municipal Development Framework aims to make this possible by combining:
+Nine analytical domains, each an autonomous workflow that acquires and validates its own
+data:
 
-- Open-source analytical software.
-- Open and documented methodology.
-- Autonomous public data acquisition.
-- Deterministic and reproducible calculations.
-- AI-assisted analysis and interpretation.
-- Independence from specific AI providers.
-
-The framework provides autonomous workflows for demography, municipal finance, RUD, housing, conditional fiscal/housing scenarios, existing spatial structure and cross-domain composition.
-
-The framework itself is free and open-source. Using an external AI agent may require a separate subscription or incur usage costs.
-
-## Start with a question
-
-Clone this repository and open Codex or Claude Code from the checkout. Then ask:
-
-> Analyse how the population of Telč has changed and project it to 2040. Explain the results, cite the sources and describe the assumptions.
-
-The agent should execute the workflow, acquire and validate the required public data, review the evidence and deliver a source-linked interpretation.
-
-No manually prepared municipal profile, dataset or projection parameters are required for the autonomous demographic workflow.
-
-You can also [install the agent skills in another project](docs/skills.md).
-
-## What you can do
-
-| Task | How to use the framework | Result |
+| Domain | Question it answers | Command |
 | --- | --- | --- |
-| Analyse a municipality from its name or code | `municipal-framework demography` | Official source lookup, historical population analysis, optional projections and traceable evidence |
-| Analyse municipal finances from its name or code | `municipal-framework finance` | Official municipality and MONITOR entity resolution, historical revenue, expenditure, debt and investment indicators, descriptive peer comparisons, provenance and validation |
-| Calculate municipal tax-sharing (RUD) shares | `municipal-framework rud` | Versioned legal parameters, official published-share validation, statutory shares, statutory gross-revenue model versus observed revenue, marginal population effects and Czech report |
-| Assess conditional fiscal implications of demographic scenarios | `municipal-framework fiscal` | Verified dependency reuse, full RUD share recalculation per projected population, constant-population baseline, annual and cumulative differences, separated demographic/legislative/macroeconomic sensitivities and Czech report |
-| Analyse historical housing and residential development | `municipal-framework housing` | MOS/BVZ residential construction, Census 2021 housing stock, households, building age, infrastructure, integrated SLDB 2011/RSO06 historical comparisons and normalized municipal peers |
-| Model conditional housing demand and development scenarios | `municipal-framework housing-demand` | Conditional household/occupied-dwelling scenarios, construction requirements, replacement/activation, migration-capacity diagnostics, population targets and sensitivities from validated demography and housing runs |
-| Analyse existing municipal land and settlement structure | `municipal-framework spatial` | Official RÚIAN, cadastral, VFR and ÚHDP acquisition; territory, cadastral districts, ZSJ/parts, parcels (original-inventory cross-district conflict quarantine, raw-versus-accepted completeness), registered land categories, building attributes/footprints and objective residential density with validated GeoParquet/GeoJSON layers, evidence, validation and Czech report |
-| Analyse residential development capacity and demand comparison | `municipal-framework spatial-capacity` | Effective-plan residential opportunity classification with preserved eligibility/conflicts and area-specific coverage, unique building-ID and overlap allocation, applicable-constraint gating, explicit stock-flow capacity with partial-stock bounds, opportunity coverage, verified conditions versus readiness unknowns, time-matched compatible dwelling-unit demand comparison with prorated linear schedule and separate gross/net/loss concepts, GeoParquet/GeoJSON, evidence, validation and Czech report |
-| Analyse land-use plans and spatial development constraints | `municipal-framework spatial-planning` (aliases `spatial-plans`, `spatial-constraints`) | NGÚP plan-document metadata with conflict/supersession resolution, documented local plan/regulation/constraint adapters, official VÚV flood/water, RÚIAN BPEJ classification by as-of date, AOPK nature and phase 8A forest-land overlays, fail-closed constraint coverage policy and descriptor-level intersections with dissolved combined coverage, GeoParquet/GeoJSON, validation, evidence and Czech report |
-| Compose cross-domain municipal analysis | `municipal-framework compose` (alias `cross-domain`) | Any subset or all of demography, finance, RUD, housing, fiscal, housing-demand, spatial, spatial-planning and spatial-capacity domains (contract `2.1.0`) with automatic dependency acquisition/reuse, spatial options and exact local adapter inventory propagation, dependency consumption-contract validation, cross-domain consistency checks, fail-closed spatial/planning/capacity consumer and effective-horizon comparison gating, preserved geospatial artifact metadata, consolidated evidence/source lineage, scenario linkage with evidence IDs and Czech report |
-| Reproduce an existing analysis | `municipal-framework analyse` | Pinned input profile, peer comparisons and conditional population projections |
-| Present an analysis for review | `municipal-framework compose ...` + `publish-composition` (or `publish` for a prepared profile; `publish-demography` is a deprecated compatibility path for older runs) | Local static review site with a responsive legible Czech layout, horizon-clipped scenario charts/data with exact non-script tables, verified scenario catalogues and glossary, print edition, verified maps, claim/finding and distribution-rights registers, evidence downloads and optional separate AI interpretation |
-| Review source documents | `municipal-framework audit-extract` or `audit-compare` | Statements or passage matches with source locations for independent verification |
-| Build a wider municipal study or strategy | Python modules and agent skills | Reusable calculations for housing, finance and spatial capacity, plus checks for strategy and implementation registers |
+| Demography | How has the population changed, who moves in and out, and what are plausible scenarios to a horizon year? | `demography` |
+| Municipal finance | What does the municipality collect and spend, on which services, and how does it compare with similar municipalities? | `finance` |
+| Tax sharing (RUD) | What share of national tax revenue does the municipality receive under the law in force, and why? | `rud` |
+| Fiscal scenarios | How would tax-sharing revenue change under each demographic scenario? | `fiscal` |
+| Housing | How much has been built, what is the housing stock like, and who lives in it? | `housing` |
+| Housing need | How many occupied dwellings would each scenario require, and how much construction? | `housing-demand` |
+| Spatial structure | How is the territory divided, what is registered on it, and how dense is it? | `spatial` |
+| Land-use plans | Which areas does the effective plan designate, and which flood, nature, soil and water constraints apply? | `spatial-planning` |
+| Development capacity | How many dwellings could the designated areas hold, under explicit assumptions, compared with the scenario need? | `spatial-capacity` |
 
-Demography and historical municipal finance are autonomous analytical workflows. Strategy and document review can start independently. Wider municipal studies still require domain-specific preparation.
+`compose` combines any subset of domains into one consistent analysis.
+`publish-composition` turns that analysis into a website.
 
-## Design principles
+## How it works
 
-- **Agent-first:** users describe analytical questions rather than manually assembling data pipelines.
-- **Deterministic calculations:** quantitative results are produced by testable code, not generated by language models.
-- **Evidence-based analysis:** source provenance, assumptions, data limitations and methodological risks are explicitly documented.
-- **Reproducibility:** pinned inputs, content-addressed caching and offline execution support independent verification.
-- **AI-assisted interpretation:** agents explain results and evaluate evidence without replacing deterministic calculations.
-- **Human oversight:** analytical outputs and AI interpretations remain distinguishable, with explicit review and publication approval.
-- **Model independence:** the analytical core can run without an AI agent or a specific LLM provider.
+```mermaid
+flowchart LR
+    Q["Question in<br/>natural language"] --> A["AI agent<br/>(Codex, Claude Code)"]
+    A --> W["Domain workflows<br/>acquire · validate · calculate"]
+    S[("Official sources<br/>ČSÚ · MONITOR · ČÚZK<br/>NGÚP · VÚV · AOPK")] --> W
+    W --> C["Composition<br/>consistency checks<br/>evidence gating"]
+    C --> P["Static website<br/>charts · maps · exact tables"]
+    C --> I["Separate AI<br/>interpretation"]
+    P --> H["Human review<br/>and approval"]
+    I --> H
+```
+
+- **Deterministic core:** every figure comes from tested Python code with pinned inputs. The
+  agent picks the workflow and interprets the results. It does not calculate.
+- **Evidence for every number:** each published value has a finding ID, a source and a
+  consumption status. The publisher refuses to build a page if a displayed value differs
+  from its evidence.
+- **Fail-closed:** rejected, unavailable or contradictory inputs are never replaced by
+  zero or a guess. They stay visibly unavailable, and dependent results are withheld.
+- **Scenarios, not forecasts:** projections are labelled as conditional on stated
+  assumptions. Households, occupied dwellings, registered dwellings and residents are
+  never mixed up.
+- **Reproducible:** content-addressed source cache, offline replay, analytical identity
+  kept separate from execution metadata, and tamper detection on reused checkpoints.
+- **Accessible output:** the website works offline and without JavaScript. Every chart
+  has an exact-value table, and rendering is checked in a real browser at mobile, tablet
+  and desktop widths.
+- **Human in charge:** deterministic results, AI narrative and human approval are kept as
+  separate records. External publication requires explicit approval.
+
+## Quick start with an agent
+
+Clone the repository and open [Codex](https://openai.com/codex/) or
+[Claude Code](https://claude.com/claude-code) in the checkout. Then ask:
+
+> Analyse how the population of Telč has changed and project it to 2040. Explain the
+> results, cite the sources and describe the assumptions.
+
+The agent sets up the environment, runs the workflows in a separate workspace, checks the
+validation and evidence, and answers with a source-linked interpretation. You don't need
+to prepare any data. The analytical procedures live in [agent skills](docs/skills.md),
+which you can also install into other projects.
+
+The framework is free. A commercial AI agent may have its own subscription or usage
+costs.
 
 ## Command-line usage
 
-The framework can also be used directly, without an AI agent.
-
-Use Python 3.12–3.14. Run these commands from the framework checkout to install the toolkit in a virtual environment on macOS or Linux.
+Every workflow also runs without an AI agent. Requires Python 3.12–3.14.
 
 ```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+git clone https://github.com/honza-kasik/municipal-development-framework.git
+cd municipal-development-framework
+python3.12 -m venv .venv && . .venv/bin/activate
+python -m pip install ".[spatial]"
 
-# Choose a separate municipality workspace.
-mkdir -p ~/municipal-analysis/telc
-cd ~/municipal-analysis/telc
+# Work in a separate municipality workspace.
+mkdir -p ~/municipal-analysis/telc && cd ~/municipal-analysis/telc
 
-municipal-framework demography Telč --to 2040 --out runs/telc
-municipal-framework compose Telč --domains demography --to 2040 --runs-root runs --out runs/composition-telc
-municipal-framework publish-composition runs/composition-telc --out site/telc
+municipal-framework compose Telč --domains all --to 2040 --runs-root runs --out runs/composition
+municipal-framework publish-composition runs/composition --out site/telc
+# then open site/telc/index.html in a browser
 ```
 
-Open `site/telc/index.html` for a local Czech review website. No prepared profile
-or network access is needed for publication. For a validated cross-domain composition
-run use `municipal-framework publish-composition runs/composition --out site/composition`;
-see the [publication workflow](docs/workflow.md#publish-a-composition-review-candidate).
-The agent can also include its separate AI interpretation; external release remains
-subject to human approval.
+`compose` acquires the missing domain runs itself and reuses compatible existing ones.
+Single domains run directly, for example `municipal-framework demography Telč --to 2040`.
+Add `--offline` to replay verified cached inputs. Land-use plans that are not published in
+machine-readable form are read through documented local adapters (`--plan-data`,
+`--regulations`). Without an adapter, plan-dependent results are reported as unavailable
+and the other domains are still published. See the [workflow guide](docs/workflow.md) for all options.
 
-Optional dependencies:
-
-| Extra | Purpose |
+| Optional extra | Purpose |
 | --- | --- |
-| `".[audit]"` | PDF extraction |
+| `".[spatial]"` | Geospatial domains (spatial structure, land-use plans, capacity) and maps |
+| `".[audit]"` | PDF extraction for document audits |
 | `".[economy]"` | Legacy Excel support |
-| `".[spatial]"` | Geospatial tools and the autonomous `spatial` command |
 
-Install extras using the same `python -m pip install` command. The base installation covers demographic analysis and the review site.
+## Quality
 
-Run from the municipality workspace so that the source cache and outputs stay outside the framework checkout.
+- Around 440 automated tests run in CI on every change, including terminal-failure gating,
+  tamper detection and offline replay.
+- Every generated website passes 13 publication checks before it is written. For the
+  Litovel site that means about 5,000 displayed numbers checked against their evidence.
+  The checks also cover that no unavailable value leaks into a page, that scenario data
+  is clipped to the effective horizon, that map layers are valid, that links and offline
+  assets resolve, that reader text is plain, and that no private execution metadata is
+  included.
+- New publication features are checked in a rendered browser with JavaScript enabled and
+  disabled before release.
 
-The run writes a checkpoint to the requested directory and retains the data in a local content-addressed cache.
+## Status and roadmap
 
-Additional options include:
+The nine domains above work end to end on real municipalities. Litovel is the reference
+case. Planned or open:
 
-- `--from 2016` for a shorter historical window.
-- `--offline` for a replay of verified cached inputs.
-- `--backtest` for held-out historical checks of population projections.
+- commuting and public-transport connections ([#46](https://github.com/honza-kasik/municipal-development-framework/issues/46))
+- access to schools, doctors and other basic services ([#47](https://github.com/honza-kasik/municipal-development-framework/issues/47))
+- international migration counts and comparison with nearby similar-sized municipalities
+- strategy work built on the evidence base, with explicit value choices and a
+  "no intervention" option
 
-Use the [profile guide](docs/workflow.md) for exact reproduction of an existing profile.
+The framework doesn't model housing prices or affordability. It doesn't assess land
+ownership, infrastructure capacity or the economic feasibility of development, and it
+gives no strategic recommendations. These limits are deliberate and stated on every
+generated site.
 
 ## Documentation
 
-- [Autonomous demography](docs/autonomous-demography.md) — execution contract, validation and remaining limitations.
-- [Autonomous municipal finance](docs/autonomous-finance.md) — MONITOR-based execution contract, validation and remaining limitations.
-- [Autonomous RUD calculations](docs/autonomous-rud.md) — versioned legislative parameters, statutory shares, statutory gross-revenue model versus observed revenue, tax-base scope verification, marginal effects and validation.
-- [Autonomous historical housing](docs/autonomous-housing.md) — residential construction, Census 2021 and SLDB 2011 housing and building characteristics, official 2025 BVZ completions, historical comparisons, normalized peer benchmarks and validation safeguards.
-- [Autonomous land-use plans and spatial constraints](docs/autonomous-planning.md) — NGÚP plan-document metadata, documented local plan/regulation/constraint adapters, official flood/soil/nature/water/forest overlays, legal-status separation, unavailable-versus-verified-absence semantics, dissolved constraint coverage, outputs and reproducibility.
-- [Autonomous spatial structure](docs/autonomous-spatial.md) — official RÚIAN/cadastral/VFR/ÚHDP discovery and caching, existing territory/settlement/parcel/land-category/building-structure analysis, geometry validation, density definitions, outputs and reproducibility.
-- [Conditional housing demand scenarios](docs/autonomous-housing-demand.md) — validated-baseline household/dwelling scenarios, construction requirements, replacement/activation, migration-capacity diagnostics, population targets, sensitivities and validation safeguards.
-- [Conditional fiscal implications of demographic scenarios](docs/autonomous-fiscal.md) — dependency reuse, full RUD recalculation, assumptions, baseline, sensitivities, validation and limitations.
-- [Composable cross-domain analysis](docs/autonomous-composition.md) — domain composition, dependency closure and overrides, nested-run exclusion, cross-domain consistency, partial failure, consolidated evidence/source lineage and reproducibility.
-- [Workflow guide](docs/workflow.md) — available commands, input formats, outputs and reproducibility.
-- [Project architecture](docs/architecture.md) — source tree, component architecture and verification procedures.
-- [Agent skills](docs/skills.md) — analytical procedures and installation for Codex or Claude Code.
-- [Component status](docs/extraction-status.md) — extraction from the original Litovel project, portability checks and remaining development work.
+- [Workflow guide](docs/workflow.md): commands, inputs, outputs, publication
+- [Architecture](docs/architecture.md): source tree, components, verification
+- [Releasing](docs/releasing.md): versioning and release procedure
+- [Agent skills](docs/skills.md): procedures for Codex and Claude Code
+- Domain contracts:
+  - [demography](docs/autonomous-demography.md)
+  - [finance](docs/autonomous-finance.md)
+  - [RUD](docs/autonomous-rud.md)
+  - [fiscal scenarios](docs/autonomous-fiscal.md)
+  - [housing](docs/autonomous-housing.md)
+  - [housing need](docs/autonomous-housing-demand.md)
+  - [spatial structure](docs/autonomous-spatial.md)
+  - [land-use plans](docs/autonomous-planning.md)
+  - [development capacity](docs/autonomous-spatial-capacity.md)
+  - [composition](docs/autonomous-composition.md)
+- [Component status](docs/extraction-status.md): extraction from the original Litovel
+  project
 
-## Licences
+## Contributing
 
-Software is AGPL-3.0-only. Original documentation, methodology and textual skills are CC BY-SA 4.0.
+Bug reports, data-source corrections and questions are welcome as
+[GitHub issues](https://github.com/honza-kasik/municipal-development-framework/issues).
+If a published number looks wrong, include the page address and section. Each generated
+site has a claim register (`claim-register.csv`) that links every displayed number to its
+evidence.
 
-Third-party dependencies and independently acquired inputs retain their own terms.
+## Licence
 
-See [component rights](LICENSES/COMPONENTS.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
+Software is AGPL-3.0-only. Original documentation, methodology and agent skills are
+CC BY-SA 4.0. Third-party dependencies and acquired data keep their own terms. See
+[component rights](LICENSES/COMPONENTS.md) and [third-party notices](THIRD-PARTY-NOTICES.md).
