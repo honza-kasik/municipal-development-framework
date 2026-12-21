@@ -32,6 +32,9 @@ schools, doctors and pharmacies by official RÚIAN address codes and measures
 straight-line distances from each municipality part; see
 [basic services](autonomous-services.md). `commuting` reads Census 2021 commuting
 to work and school between municipalities; see [commuting](autonomous-commuting.md).
+`transport` counts scheduled bus and train connections from the municipality and its
+parts to a few destinations on a representative working day and Sunday; see
+[public transport](autonomous-transport.md).
 `spatial-capacity` consumes
 validated spatial, spatial-planning and optional housing-demand runs to preserve
 declared/upstream eligibility, classify effective-plan opportunities with
@@ -241,7 +244,7 @@ describes that process.
 ### Build a site from autonomous demography
 
 `publish-demography` is deprecated. Prefer a demography-only composition run (composition
-contract 2.1.0 supports any meaningful subset of the eleven domains, including demography
+contract 2.1.0 supports any meaningful subset of the twelve domains, including demography
 alone and history-only demography) published with `publish-composition`:
 
 ```sh
@@ -354,6 +357,13 @@ municipalities and the inter-municipal balance, and the ten most frequent destin
 and origins as charts with exact tables (the rest as one aggregate row, withheld when
 any value is unavailable). Values are in `data/dojizdka-do-prace-a-skol-2021.csv`.
 
+When the composition includes `transport` (issue #55), `spojeni.html` (topic „Lidé“)
+shows for the representative working day and Sunday the number of scheduled
+connections (direct and with one transfer), the first and last departure and the
+shortest travel time from the municipality to each destination and back, and from each
+municipality part. Parts without a mapped stop show a dash. Values are in
+`data/spojeni-verejnou-dopravou.csv`.
+
 On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
 counts all effective plan areas by residential opportunity category, with gross area for
 every category and overlap-allocated unique area for the categories that contribute
@@ -429,7 +439,7 @@ municipal-framework publish-composition runs/composition --out site/composition
 ```
 
 `publish-composition RUN --out SITE` builds a local Czech website from a
-validated `compose` run supporting any meaningful subset of the eleven analytical domains.
+validated `compose` run supporting any meaningful subset of the twelve analytical domains.
 Pass the composition run directory containing `checkpoint.json`, not its fingerprinted
 result directory. The publication verifies the composition contract `2.1.0`, checkpoint
 and analytical hashes/fingerprint, selected domain identities, geospatial contracts and

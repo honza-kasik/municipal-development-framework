@@ -32,6 +32,7 @@ DOMAIN_ORDER = (
     "spatial-capacity",
     "services",
     "commuting",
+    "transport",
 )
 DOMAIN_CONTRACTS = {
     "demography": {
@@ -108,6 +109,13 @@ DOMAIN_CONTRACTS = {
         "optional_dependencies": (),
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Census 2021 commuting to work and school between municipalities.",
+    },
+    "transport": {
+        "analytical_contract_version": "1.0.0",
+        "dependencies": (),
+        "optional_dependencies": (),
+        "accepted_states": {"complete", "complete_with_limitations"},
+        "description": "Scheduled public-transport connections from the municipality and its parts on representative days.",
     },
 }
 DOMAIN_ALIASES = {
@@ -370,6 +378,8 @@ def detect_domain(result_dir, files=None):
         return "services"
     if {"commuting_summary.csv", "commuting_flows.csv"} <= names:
         return "commuting"
+    if {"transport_connections.csv", "transport_stops.csv"} <= names:
+        return "transport"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -443,6 +453,8 @@ def preview_kind(run_dir):
         return "services"
     if {"commuting_summary.csv", "commuting_flows.csv"} <= names:
         return "commuting"
+    if {"transport_connections.csv", "transport_stops.csv"} <= names:
+        return "transport"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -1325,6 +1337,25 @@ def _validate_commuting_candidate(run_dir, checkpoint, result_dir, files):
     return candidate
 
 
+def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
+    from municipal_framework import transport as contract
+
+    candidate = _validate_standalone_candidate(
+        "transport", contract, run_dir, checkpoint, result_dir, files
+    )
+    validation = candidate["validation"]
+    candidate["representative_days"] = validation.get("representative_days") or {}
+    # Default destinations taken from a commuting run tie the run to that run.
+    uses_commuting = any(
+        (item or {}).get("role") == "top_commuting_destination"
+        for item in validation.get("destinations") or []
+    )
+    candidate["upstream_commuting_fingerprint"] = (
+        validation.get("commuting_run_fingerprint") if uses_commuting else None
+    )
+    return candidate
+
+
 def _recorded_dependencies(kind, parameters, result_dir):
     """Normalize recorded upstream dependency fingerprints for composite runs."""
     recorded = {}
@@ -1499,6 +1530,12 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             unavailable_sources=candidate.get("unavailable_sources") or [],
             census_totals_reconciled=candidate.get("census_totals_reconciled"),
         )
+    elif kind == "transport":
+        scope.update(
+            reference_dates=candidate.get("reference_dates") or {},
+            unavailable_sources=candidate.get("unavailable_sources") or [],
+            representative_days=candidate.get("representative_days") or {},
+        )
     elif kind == "spatial-capacity":
         summary = candidate.get("capacity_summary") or {}
         scope.update(
@@ -1577,6 +1614,8 @@ def validate_candidate(run_dir, runs_root=None):
         candidate = _validate_services_candidate(run_dir, checkpoint, result_dir, files)
     elif kind == "commuting":
         candidate = _validate_commuting_candidate(run_dir, checkpoint, result_dir, files)
+    elif kind == "transport":
+        candidate = _validate_transport_candidate(run_dir, checkpoint, result_dir, files)
     else:
         candidate = _validate_composite(kind, run_dir, checkpoint, result_dir, files)
         candidate["analytical_fingerprint"] = checkpoint.get("analytical_fingerprint") or candidate[

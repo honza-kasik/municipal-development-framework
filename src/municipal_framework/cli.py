@@ -328,6 +328,36 @@ def main(argv=None):
         "--offline", action="store_true", help="Use verified cached objects only"
     )
     commuting.add_argument("--refresh", action="store_true", help="Fetch the census tables again")
+    transport = commands.add_parser(
+        "transport",
+        help="Scheduled public-transport connections from the municipality and its parts",
+    )
+    transport.add_argument("municipality", help="Official name or six-digit municipality code")
+    transport.add_argument("--district", help="Resolve equally named municipalities")
+    transport.add_argument(
+        "--destination", action="append", default=[], metavar="CODE",
+        help="Destination municipality code (repeatable; default: regional capital, district "
+        "town and top commuting destinations)",
+    )
+    transport.add_argument(
+        "--commuting-run", type=Path,
+        help="Validated commuting run for default destinations (default: discover under runs)",
+    )
+    transport.add_argument("--runs-root", type=Path, default=Path("runs"))
+    transport.add_argument("--working-day", help="Representative working day YYYY-MM-DD")
+    transport.add_argument("--sunday", help="Representative Sunday YYYY-MM-DD")
+    transport.add_argument(
+        "--out", type=Path, default=Path("runs/transport"),
+        help="Run workspace (default: runs/transport)",
+    )
+    transport.add_argument(
+        "--cache", type=Path, default=Path(".municipal-cache/cz-transport"),
+        help="Timetable cache (default: .municipal-cache/cz-transport)",
+    )
+    transport.add_argument(
+        "--offline", action="store_true", help="Use verified cached objects only"
+    )
+    transport.add_argument("--refresh", action="store_true", help="Fetch the timetables again")
     spatial = commands.add_parser(
         "spatial",
         help="Autonomous spatial analysis of existing municipal land and settlement structure",
@@ -575,8 +605,8 @@ def main(argv=None):
         default=None,
         help=(
             "Comma-separated domains: demography,finance,rud,housing,fiscal,housing-demand,"
-            "spatial,spatial-planning,spatial-capacity,services,commuting or all (default: all). "
-            "Required "
+            "spatial,spatial-planning,spatial-capacity,services,commuting,transport or all "
+            "(default: all). Required "
             "dependencies are added automatically."
         ),
     )
@@ -673,6 +703,11 @@ def main(argv=None):
         "--commuting-cache",
         type=Path,
         help="Census commuting cache override (default: CACHE/cz-commuting)",
+    )
+    compose.add_argument(
+        "--transport-cache",
+        type=Path,
+        help="Timetable cache override (default: CACHE/cz-transport)",
     )
     compose.add_argument(
         "--snapshot",
@@ -775,6 +810,7 @@ def main(argv=None):
     )
     compose.add_argument("--services-run", type=Path, help="Explicit validated services run")
     compose.add_argument("--commuting-run", type=Path, help="Explicit validated commuting run")
+    compose.add_argument("--transport-run", type=Path, help="Explicit validated transport run")
     paper = commands.add_parser("publish")
     paper.add_argument("profile", type=Path)
     paper.add_argument("--analysis", type=Path, required=True)
@@ -987,6 +1023,27 @@ def main(argv=None):
         except (ValueError, KeyError, OSError) as error:
             parser.exit(2, f"{error}\n")
         print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
+    elif args.command == "transport":
+        from municipal_framework.transport import run as transport_run
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        try:
+            result, reused = transport_run(
+                args.municipality,
+                district=args.district,
+                destinations=args.destination,
+                commuting_run=args.commuting_run,
+                runs_root=args.runs_root,
+                working_day=args.working_day,
+                sunday=args.sunday,
+                out=args.out,
+                cache=args.cache,
+                offline=args.offline,
+                refresh=args.refresh,
+            )
+        except (ValueError, KeyError, OSError) as error:
+            parser.exit(2, f"{error}\n")
+        print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
     elif args.command == "spatial":
         from municipal_framework.spatial import run as spatial_run
 
@@ -1108,6 +1165,7 @@ def main(argv=None):
             "spatial-capacity": args.spatial_capacity_run,
             "services": args.services_run,
             "commuting": args.commuting_run,
+            "transport": args.transport_run,
         }
         try:
             result, reused = compose_run(
@@ -1143,6 +1201,7 @@ def main(argv=None):
                 spatial_cache=args.spatial_cache,
                 services_cache=args.services_cache,
                 commuting_cache=args.commuting_cache,
+                transport_cache=args.transport_cache,
                 grid_size_m=args.grid_size_m,
                 grid_min_buildings=args.grid_min_buildings,
                 grid_min_dwelling_coverage=args.grid_min_dwelling_coverage,

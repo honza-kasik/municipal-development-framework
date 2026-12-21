@@ -108,7 +108,7 @@ compatibility publisher for older autonomous runs: it calls
 `publication_demography.publish_demography` on a verified autonomous checkpoint and
 shares static assets and renderers without changing the model. `publish-composition`
 calls `publication_composition.publish_composition` on a validated composition run
-(contract 2.1.0) and any meaningful subset of the eleven domains: it verifies the
+(contract 2.1.0) and any meaningful subset of the twelve domains: it verifies the
 composition checkpoint, fingerprints, inventory, domain identities, geospatial contracts
 and located upstream validated runs; consumes only gated public analytical values;
 renders Czech overview/domain/cross-domain/map/methodology/print pages with a wide

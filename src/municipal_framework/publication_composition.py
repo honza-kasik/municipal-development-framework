@@ -19,6 +19,7 @@ import math
 import re
 import urllib.parse
 from collections import Counter, defaultdict
+from datetime import date
 from importlib.metadata import distribution
 from importlib.resources import files as resource_files
 from pathlib import Path
@@ -30,6 +31,7 @@ from municipal_framework import (
     dependencies,
     publication_release,
     services_publication,
+    transport_publication,
 )
 from municipal_framework.age_composition_publication import (
     _finding_for as _age_finding_for,
@@ -183,6 +185,7 @@ DOMAIN_ORDER = (
     "spatial-capacity",
     "services",
     "commuting",
+    "transport",
 )
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
@@ -201,6 +204,7 @@ DOMAIN_PAGES = {
     "spatial-capacity": ("kapacita", "Rozvojová kapacita"),
     "services": ("sluzby", "Školy, lékaři a lékárny"),
     "commuting": ("dojizdka", "Dojížďka"),
+    "transport": ("spojeni", "Spojení veřejnou dopravou"),
 }
 
 UNIT_CS = {
@@ -11508,6 +11512,264 @@ def build_commuting_page(context: PublicationContext):
     }
 
 
+def transport_publication_data(context):
+    """Scheduled public-transport connections (#55), cached on the context."""
+    cached = getattr(context, "_transport_cache", None)
+    if cached is not None:
+        return cached
+    if "transport" not in context.domains:
+        data = {"status": "unavailable"}
+    else:
+        data = transport_publication.transport_data(context.highlights.get("transport"))
+    context._transport_cache = data
+    return data
+
+
+def transport_csv_export(context):
+    data = transport_publication_data(context)
+    if data.get("status") != "available":
+        return None
+    return (list(transport_publication.CSV_FIELDS), transport_publication.csv_rows(data))
+
+
+def _cz_day(text):
+    try:
+        day = date.fromisoformat(str(text))
+    except ValueError:
+        return str(text or "")
+    weekdays = ("pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle")
+    return f"{weekdays[day.weekday()]} {day.day}. {day.month}. {day.year}"
+
+
+def _cz_date(text):
+    try:
+        day = date.fromisoformat(str(text))
+    except ValueError:
+        return str(text or "")
+    return f"{day.day}. {day.month}. {day.year}"
+
+
+def build_transport_overview_card(context):
+    data = transport_publication_data(context)
+    if data.get("status") != "available" or not data["destinations"]:
+        return ""
+    first = data["destinations"][0]
+    row = transport_publication.find(
+        data, "working", "to", "municipality", None, first["code"]
+    )
+    cell = row["cells"]["connections"] if row else {"value": None}
+    text = "Kolik spojů autobusem a vlakem jede z obce do okolních měst a zpět."
+    if cell["value"] is not None:
+        text = (
+            f"Ve všední den jede podle jízdního řádu do obce {first['name']} "
+            f"{cz_number(cell['value'], 0)} spojení."
+        )
+    return (
+        '<article class="overview-card transport-overview-card">'
+        f'<h3><a href="{transport_publication.PAGE_SLUG}.html#'
+        f'{transport_publication.SECTION_ANCHOR}">Jak se odsud dostanu veřejnou dopravou?</a>'
+        f"</h3><p>{html.escape(text)}</p></article>"
+    )
+
+
+def _transport_value(context, slug, section, label, cell, metric):
+    if cell["value"] is None:
+        return "—"
+    if metric in {"first_departure", "last_departure"}:
+        shown, unit = transport_publication.hhmm(cell["value"]), "minut od půlnoci"
+    elif metric == "shortest_minutes":
+        shown, unit = transport_publication.duration(cell["value"]), "minut"
+    else:
+        shown, unit = cz_number(cell["value"], 0), "spojení"
+    if cell["ids"]:
+        context.add_claim(
+            slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
+            status=cell["status"],
+        )
+    return shown
+
+
+TRANSPORT_COLUMNS = (
+    ("connections", "Spojení"),
+    ("direct", "Z toho přímá"),
+    ("first_departure", "První odjezd"),
+    ("last_departure", "Poslední odjezd"),
+    ("shortest_minutes", "Nejkratší cesta"),
+)
+
+
+def _transport_table(context, slug, section, data, caption, first_column, items):
+    """items: (row label, connection row or None)."""
+    columns = [(first_column, "text")] + [
+        (label, "text" if metric in {"first_departure", "last_departure", "shortest_minutes"}
+         else "num")
+        for metric, label in TRANSPORT_COLUMNS
+    ]
+    rows = []
+    for label, row in items:
+        cells = [label]
+        for metric, column in TRANSPORT_COLUMNS:
+            cell = row["cells"][metric] if row else {"value": None, "ids": []}
+            cells.append(
+                _transport_value(context, slug, section, f"{label} – {column.lower()}", cell,
+                                 metric)
+            )
+        rows.append(cells)
+    return table_html(caption, columns, rows)
+
+
+def build_transport_page(context: PublicationContext):
+    slug, title = DOMAIN_PAGES["transport"]
+    data = transport_publication_data(context)
+    body = [f"<h1>{html.escape(title)}</h1>", _scope_box(context, "transport")]
+    if data.get("status") != "available" or not data["destinations"]:
+        body.append(
+            _unavailable_note("Ověřená data o spojích veřejné dopravy nejsou v této edici k dispozici.")
+        )
+        return {"slug": slug, "title": title, "body": "".join(body), "summary": title}
+    section = "Spojení veřejnou dopravou podle jízdních řádů"
+    days = data["days"]
+    content = []
+    first = data["destinations"][0]
+    head = transport_publication.find(data, "working", "to", "municipality", None, first["code"])
+    if head and head["cells"]["connections"]["value"] is not None:
+        cells = head["cells"]
+        sentence = (
+            f"Podle celostátních jízdních řádů jede v {_cz_day(days.get('working'))} "
+            f"z obce do obce {html.escape(first['name'])} <strong>"
+            f"{_transport_value(context, slug, section, 'Spojení do ' + first['name'] + ' v pracovní den', cells['connections'], 'connections')}"
+            "</strong> spojení autobusem nebo vlakem"
+        )
+        if cells["direct"]["value"] is not None:
+            sentence += (
+                ", z toho "
+                f"{_transport_value(context, slug, section, 'Přímá spojení do ' + first['name'], cells['direct'], 'direct')}"
+                " přímých"
+            )
+        sentence += "."
+        if cells["shortest_minutes"]["value"] is not None:
+            sentence += (
+                " Nejrychlejší cesta trvá "
+                f"{_transport_value(context, slug, section, 'Nejkratší cesta do ' + first['name'], cells['shortest_minutes'], 'shortest_minutes')}"
+                "."
+            )
+        content.append(f"<p>{sentence}</p>")
+    content.append(
+        "<p>Spojení je cesta autobusem nebo vlakem s nejvýš jedním přestupem, z kterékoli "
+        "zastávky nebo stanice v obci do kterékoli zastávky nebo stanice v cílové obci. "
+        "Počítá se jen takové, které nepředjede jiné s pozdějším odjezdem a stejným nebo "
+        "dřívějším příjezdem.</p>"
+    )
+    for day_type in ("working", "sunday"):
+        label = transport_publication.DAY_LABELS[day_type]
+        for direction, caption, first_column in (
+            ("to", f"Z obce do okolních měst – {label} {_cz_day(days.get(day_type))}", "Cíl"),
+            ("from", f"Z okolních měst zpět do obce – {label} {_cz_day(days.get(day_type))}",
+             "Odkud"),
+        ):
+            items = []
+            for destination in data["destinations"]:
+                role = transport_publication.ROLE_LABELS.get(destination["role"], "")
+                items.append((
+                    f"{destination['name']} ({role})" if role else destination["name"],
+                    transport_publication.find(
+                        data, day_type, direction, "municipality", None, destination["code"]
+                    ),
+                ))
+            block = _transport_table(context, slug, section, data, caption, first_column, items)
+            if day_type == "working":
+                content.append(f"<h3>{html.escape(caption.split(' – ')[0])} ({label})</h3>")
+                content.append(block)
+            else:
+                content.append(_exact_values(block, html.escape(caption.split(" – ")[0]) + " v neděli"))
+    # Municipality parts.
+    parts = sorted(
+        {(row["origin_code"], row["origin_name"]) for row in data["rows"]
+         if row["origin_type"] == "part"},
+        key=lambda item: item[1],
+    )
+    if parts:
+        content.append(f"<h3>Z jednotlivých částí obce do obce {html.escape(first['name'])}</h3>")
+        content.append(
+            "<p>Spojení počítáme ze zastávek a stanic, které leží v dané části obce. Část bez "
+            "vlastní zastávky má pomlčku.</p>"
+        )
+        for day_type in ("working", "sunday"):
+            label = transport_publication.DAY_LABELS[day_type]
+            caption = f"Z částí obce do obce {first['name']} – {label} {_cz_day(days.get(day_type))}"
+            items = [
+                (name, transport_publication.find(data, day_type, "to", "part", code, first["code"]))
+                for code, name in parts
+            ]
+            block = _transport_table(context, slug, section, data, caption, "Část obce", items)
+            content.append(block if day_type == "working" else _exact_values(block, "V neděli"))
+        others = data["destinations"][1:]
+        for destination in others:
+            for day_type in ("working", "sunday"):
+                label = transport_publication.DAY_LABELS[day_type]
+                caption = (
+                    f"Z částí obce do obce {destination['name']} – {label} "
+                    f"{_cz_day(days.get(day_type))}"
+                )
+                items = [
+                    (name, transport_publication.find(
+                        data, day_type, "to", "part", code, destination["code"]))
+                    for code, name in parts
+                ]
+                content.append(_exact_values(
+                    _transport_table(context, slug, section, data, caption, "Část obce", items),
+                    f"Z částí obce do obce {html.escape(destination['name'])} ({label})",
+                ))
+    notes = []
+    coverage = data["coverage"]
+    invalid = sorted({line for item in coverage.values()
+                      for line in item.get("bus_lines_not_valid_on_day") or []})
+    if invalid:
+        notes.append(
+            f"{len(invalid)} autobusových linek, které obcí nebo cíli projíždějí, v daný den "
+            "nemá platný jízdní řád. Jejich spoje nejsou započítané, počty jsou proto nejmenší "
+            "možné."
+        )
+    if data.get("excluded_journeys"):
+        notes.append(
+            f"{data['excluded_journeys']} spojů má v jízdním řádu nesouvislé časy a nejsou "
+            "započítané."
+        )
+    if data["rail_status"] != "available":
+        notes.append("Jízdní řád železnice nebo seznam stanic nebyl k dispozici, vlaky chybí.")
+    if data["stops_without_part"]:
+        notes.append(
+            f"{data['stops_without_part']} zastávek v obci nejde přiřadit k části obce. Do "
+            "spojení z obce se počítají, do spojení z jednotlivých částí ne."
+        )
+    content.append(
+        _caveat_box(
+            "Čísla ukazují, co jede podle jízdního řádu v jeden vybraný všední den a jednu "
+            "neděli. Neříkají nic o zpoždění, obsazenosti, ceně jízdenky ani o tom, jak daleko "
+            "je to na zastávku. Přestup počítáme nejméně 3 minuty na stejné zastávce a 10 minut "
+            "mezi zastávkami a stanicemi jedné obce, bez ohledu na skutečnou docházkovou "
+            "vzdálenost. Omezení nástupu a výstupu u dálkových autobusů nejsou zohledněna."
+            + (" " + " ".join(notes) if notes else "")
+        )
+    )
+    content.append(
+        _method_note(
+            "Zdroj: Ministerstvo dopravy, Celostátní informační systém o jízdních řádech (CIS "
+            f"JŘ), export ze dne {_cz_date(data.get('export_date'))}: autobusové linky (JDF a NeTEx) a "
+            "celostátní jízdní řád železnice (NeTEx) včetně změn. Polohy železničních stanic "
+            "z číselníku SR70 Správy železnic, části obce z adresních míst RÚIAN. Zastávky, "
+            "které nejde jednoznačně přiřadit k obci, se nepoužívají."
+        )
+    )
+    body.append(_section(section, "".join(content), transport_publication.SECTION_ANCHOR))
+    return {
+        "slug": slug,
+        "title": title,
+        "body": "".join(body),
+        "summary": "Kolik spojů autobusem a vlakem jede z obce a jejích částí do okolních měst.",
+    }
+
+
 CONSTRAINT_LAYER_LABELS_CS = {
     "flood_active_zone": "aktivní záplavová zóna",
     "flood_q5": "záplavová zóna Q5",
@@ -16832,6 +17094,7 @@ def build_index_page(context: PublicationContext):
     territorial_card = build_territorial_stock_overview_card(context)
     services_card = build_services_overview_card(context)
     commuting_card = build_commuting_overview_card(context)
+    transport_card = build_transport_overview_card(context)
     if (
         headlines
         or age_card
@@ -16841,6 +17104,7 @@ def build_index_page(context: PublicationContext):
         or territorial_card
         or services_card
         or commuting_card
+        or transport_card
     ):
         cards = []
         for label, slug_domain, text in headlines:
@@ -16863,6 +17127,8 @@ def build_index_page(context: PublicationContext):
             cards.append(services_card)
         if commuting_card:
             cards.append(commuting_card)
+        if transport_card:
+            cards.append(transport_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -17045,6 +17311,9 @@ def _public_data_exports(context):
     commuting_export = commuting_csv_export(context)
     if commuting_export:
         out[commuting_publication.CSV_PATH] = commuting_export
+    transport_export = transport_csv_export(context)
+    if transport_export:
+        out[transport_publication.CSV_PATH] = transport_export
     capacity_coverage_export = capacity_coverage_csv_export(context)
     if capacity_coverage_export:
         out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
@@ -18831,7 +19100,7 @@ def _write_text(path: Path, text: str):
 # grouped under a handful of questions a resident recognises.
 TOPIC_GROUPS = (
     ("Přehled", ("index", CROSS_PAGE)),
-    ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka")),
+    ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka", "spojeni")),
     ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
     ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
     ("Území", ("uzemi", "uzemni-plany", MAP_PAGE)),
@@ -18843,6 +19112,7 @@ SUBPAGE_LABELS = {
     "obyvatelstvo": "Obyvatelé",
     "sluzby": "Školy, lékaři a lékárny",
     "dojizdka": "Dojížďka",
+    "spojeni": "Spojení veřejnou dopravou",
     "bydleni": "Byty a výstavba",
     "potreba-bydleni": "Možná potřeba bytů",
     "kapacita": "Kapacita rozvojových ploch",
@@ -18858,6 +19128,7 @@ PAGE_QUESTIONS = {
     "obyvatelstvo": "Kolik lidí v obci žije a jak se to může změnit?",
     "sluzby": "Jak daleko je do školy, k lékaři a do lékárny?",
     "dojizdka": "Kam lidé dojíždějí do práce a do školy?",
+    "spojeni": "Kolik spojů jede z obce autobusem a vlakem?",
     "finance": "Jak obec hospodaří?",
     "rud": "Jaký podíl ze sdílených daní obci patří?",
     "fiskalni-scenare": "Co by změna počtu obyvatel znamenala pro příjmy obce?",
@@ -19421,6 +19692,7 @@ def publish_composition(
         "spatial-capacity": build_spatial_capacity_page,
         "services": build_services_page,
         "commuting": build_commuting_page,
+        "transport": build_transport_page,
         CROSS_PAGE: build_cross_domain_page,
         MAP_PAGE: build_maps_page,
         METHOD_PAGE: build_method_page,

@@ -219,6 +219,16 @@ tables; the remainder is one `commuting_aggregate` row checked as the sum of its
 findings and withheld per purpose when any value is unavailable. Flows are not jobs or
 school places and never explain migration.
 
+For public transport (issue #55), a composition that includes `transport` gets the page
+`spojeni.html` (topic „Lidé“) with “Spojení veřejnou dopravou podle jízdních řádů”
+(`#spojeni-verejnou-dopravou`) from the gated composition highlight `transport`
+(`connections`, `destinations`, `representative_days`) and its `TRANSPORT-*` findings.
+Name the representative days, show direct and transfer connections, first and last
+departure and shortest time per destination and direction, and per municipality part;
+a part without a mapped stop is a dash, never zero. Every value is one finding; times are
+checked as minutes after midnight. State that scheduled supply on one day is not service
+quality, punctuality, ridership or fares, the transfer rule, and any lines not counted.
+
 For basic services (issue #47), a composition that includes `services` gets the page
 `sluzby.html` (topic „Lidé“) with “Školy, ordinace a lékárny podle částí obce”
 (`#skoly-lekari-lekarny`) from the gated composition highlight `services` (`counts`,
