@@ -2259,6 +2259,11 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             "purpose": "independent_census_commuting_domain",
             "status": "not_applicable",
         }
+    elif kind == "transport":
+        dependency_min = {
+            "purpose": "independent_timetable_domain",
+            "status": "not_applicable",
+        }
     elif kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
@@ -3159,6 +3164,22 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
         out = _auto_run_directory(runs_root, kind, "census-2021")
         invocation = {"cache": _execution_path(commuting_cache)}
         commuting.run(query, district=district, out=out, cache=commuting_cache, refresh=refresh)
+    elif kind == "transport":
+        from municipal_framework import transport
+
+        transport_cache = Path(options["transport_cache"])
+        out = _auto_run_directory(runs_root, kind, "timetable")
+        invocation = {"cache": _execution_path(transport_cache)}
+        commuting_selected = selected.get("commuting")
+        transport.run(
+            query,
+            district=district,
+            commuting_run=commuting_selected["path"] if commuting_selected else None,
+            runs_root=runs_root,
+            out=out,
+            cache=transport_cache,
+            refresh=refresh,
+        )
     elif kind == "spatial-capacity":
         from municipal_framework import spatial_capacity_workflow
 
@@ -3992,6 +4013,12 @@ def _load_domain_data(selected, code):
         loaded["commuting"] = {
             name: _read_csv_optional(result_dir / f"{name}.csv")
             for name in ("commuting_summary", "commuting_flows")
+        }
+    if "transport" in selected:
+        result_dir = selected["transport"]["result_dir"]
+        loaded["transport"] = {
+            name: _read_csv_optional(result_dir / f"{name}.csv")
+            for name in ("transport_connections", "transport_stops")
         }
     return loaded
 
@@ -8037,23 +8064,23 @@ def _domain_highlights(
                 "travel times; school capacity belongs to the whole facility"
             ),
         }
-    if kind == "commuting":
-        commuting_data = data["commuting"]
+    if kind in {"commuting", "transport"}:
+        domain_data = data[kind]
 
-        def gate_all(rows, dataset, row_key):
+        def gate_all(rows, dataset, row_key, fields=("work", "school", "total", "daily")):
             # Gate every purpose column separately; rows stay in their original order.
             # A value without its own finding (e.g. daily commuting that the census does
             # not define for a category) carries no evidence and is never consumable.
             rows = list(rows or [])
             gated = [dict(row, metric_status={}) for row in rows]
-            for purpose in ("work", "school", "total", "daily"):
+            for purpose in fields:
                 step = _gate_services_rows(
                     policy,
                     rows,
                     dataset=dataset,
                     field=purpose,
                     row_key=row_key,
-                    domain="commuting",
+                    domain=kind,
                 )
                 for target, source in zip(gated, step, strict=True):
                     entry = dict(source["metric_status"][purpose])
@@ -8065,6 +8092,39 @@ def _domain_highlights(
                     target["metric_status"][purpose] = entry
             return gated
 
+        if kind == "transport":
+            from municipal_framework import transport
+
+            validation = candidate.get("validation") or {}
+            return {
+                "reference_dates": candidate.get("reference_dates") or {},
+                "representative_days": validation.get("representative_days") or {},
+                "export_date": validation.get("export_date"),
+                "destinations": validation.get("destinations") or [],
+                "transfer_rule": validation.get("transfer_rule") or {},
+                "rail_status": (validation.get("rail") or {}).get("status"),
+                "coverage": validation.get("coverage") or {},
+                "unmapped_stops": validation.get(
+                    "unmapped_stops_named_like_a_relevant_municipality"
+                ),
+                "stops_without_part": validation.get("stops_of_the_municipality_without_part"),
+                "journey_times": validation.get("journey_times") or {},
+                "connections": gate_all(
+                    domain_data.get("transport_connections"),
+                    "transport_connections.csv",
+                    lambda row: (
+                        f"{row.get('day_type')}:{row.get('direction')}:"
+                        f"{row.get('origin_type')}:{row.get('origin_code')}:"
+                        f"{row.get('destination_code')}"
+                    ),
+                    fields=transport.METRICS,
+                ),
+                "interpretation_boundary": (
+                    "scheduled supply on one representative working day and one Sunday; not "
+                    "service quality, punctuality, ridership or fares; at most one transfer"
+                ),
+            }
+        commuting_data = domain_data
         return {
             "reference_dates": candidate.get("reference_dates") or {},
             "census_totals_reconciled": candidate.get("census_totals_reconciled"),
@@ -11523,6 +11583,7 @@ def run(
     spatial_cache=None,
     services_cache=None,
     commuting_cache=None,
+    transport_cache=None,
     grid_size_m=None,
     grid_min_buildings=None,
     grid_min_dwelling_coverage=None,
@@ -11666,6 +11727,9 @@ def run(
         "commuting_cache": Path(commuting_cache)
         if commuting_cache is not None
         else cache_root / "cz-commuting",
+        "transport_cache": Path(transport_cache)
+        if transport_cache is not None
+        else cache_root / "cz-transport",
         "demography_cache": Path(demography_cache)
         if demography_cache is not None
         else cache_root / "cz-demography",
@@ -11797,6 +11861,7 @@ def run(
             "spatial_cache": _execution_path(options["spatial_cache"]),
             "services_cache": _execution_path(options["services_cache"]),
             "commuting_cache": _execution_path(options["commuting_cache"]),
+            "transport_cache": _execution_path(options["transport_cache"]),
             "spatial_settings": requested_spatial_settings,
         },
         "dependency_resolution": decisions,
@@ -12201,6 +12266,10 @@ def run(
             )
         elif kind == "commuting":
             start = end = (scope.get("reference_dates") or {}).get("census")
+        elif kind == "transport":
+            days = scope.get("representative_days") or {}
+            start = (scope.get("reference_dates") or {}).get("timetable_export")
+            end = days.get("sunday") or days.get("working")
         elif kind == "spatial-capacity":
             start = end = scope.get("planning_as_of")
         else:

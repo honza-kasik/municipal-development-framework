@@ -21,7 +21,7 @@ When the user requests a web presentation, read municipal-publication and prefer
 `municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
 followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the eleven domains, including demography alone and history-only demography);
+subset of the twelve domains, including demography alone and history-only demography);
 `municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
 publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
 separate AI narrative where supported. Use the actual AI tool name. Publication must consume
@@ -334,6 +334,20 @@ covered, and never present flows as causes of migration. Public-transport connec
 are not part of this domain. Compose it with `--domains commuting`. Report the workflows
 and checks actually executed.
 
+When a user asks how well a municipality or its parts are connected by bus or train, how
+many connections run to the district town or regional capital, or when the first and
+last connections leave, read municipal-analysis and run `municipal-framework transport`
+from a separate municipality workspace (see docs/autonomous-transport.md). It uses the
+CIS JŘ national bus (JDF and NeTEx) and rail (NeTEx with updates) timetables, the Správa
+železnic SR70 station list and RÚIAN address points. Match bus stops only by JDF
+municipality name and district code against the official register and railway stations
+only by SR70 coordinates and unanimous nearby address points; report unmapped stops and
+never guess. State the representative working day and Sunday, report lines whose
+timetable is not valid on the day as lower bounds, keep verified zero connections
+distinct from unavailable data, and state on every surface that scheduled supply on one
+day is not service quality, punctuality, ridership or fares. Compose it with
+`--domains transport`. Report the workflows and checks actually executed.
+
 When a user asks about residential development capacity or a comparison with
 conditional housing demand, read municipal-analysis and carry the analysis through to a
 local, source-linked result in the current turn. Run
@@ -424,7 +438,7 @@ capacity, read municipal-analysis and carry the analysis through to a local,
 source-linked result in the current turn. Run `municipal-framework compose` (alias
 `cross-domain`) from a separate municipality workspace, selecting any meaningful subset
 of demography, finance, rud, housing, fiscal, housing-demand, spatial,
-spatial-planning, spatial-capacity, services and commuting domains or `all`; the required analytical
+spatial-planning, spatial-capacity, services, commuting and transport domains or `all`; the required analytical
 dependency closure is added automatically (services requires spatial; spatial-capacity requires spatial and
 spatial-planning; housing-demand is an optional dependency included when a
 capacity-demand comparison is requested or housing-demand is explicitly composed) and

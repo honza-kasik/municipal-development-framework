@@ -1514,6 +1514,106 @@ def make_commuting_run(run_dir, *, fingerprint="c" * 64, municipality=None):
     return run_dir, result
 
 
+def make_transport_run(run_dir, *, fingerprint="d" * 64, municipality=None):
+    from municipal_framework import transport
+
+    municipality = municipality or MUNICIPALITY
+    state = "complete_with_limitations"
+    code = str(municipality["code"])
+    row_key = f"working:to:municipality:{code}:500496"
+    findings = [
+        {
+            "id": f"TRANSPORT-WORKING-TO-M{code}-500496-{metric.upper()}",
+            "dataset": "transport_connections.csv",
+            "row_key": row_key,
+            "field": metric,
+            "value": value,
+            "unit": "connections",
+            "status": "validated_with_limitations",
+            "source_ids": ["cisjr_netex_bus"],
+            "kind": "derived",
+            "reference_date": "2027-01-07",
+        }
+        for metric, value in (("connections", 12), ("direct", 9), ("first_departure", 290))
+    ]
+    days = {"working": "2027-01-07", "sunday": "2027-01-10"}
+    files = {name: "" for name in transport.ANALYTICAL_OUTPUT_FILES}
+    header = ",".join(transport.CSV_FIELDS["transport_connections.csv"])
+    files.update(
+        {
+            "parameters.json": {"municipality": municipality},
+            "run_identity.json": {
+                "analytical_fingerprint": fingerprint,
+                "contract_version": transport.CONTRACT_VERSION,
+                "municipality": municipality,
+            },
+            "validation.json": {
+                "status": state,
+                "municipality": municipality,
+                "representative_days": days,
+                "export_date": "2026-12-18",
+                "destinations": [{"code": "500496", "role": "regional_capital",
+                                  "name": "Olomouc"}],
+                "rail": {"status": "available"},
+                "coverage": {},
+                "reference_dates": {"timetable_export": "2026-12-18", **days},
+                "unavailable_sources": [],
+            },
+            "evidence.json": {"status": state, "municipality": municipality,
+                              "findings": findings},
+            "sources.json": {
+                "verified_objects": {
+                    "cisjr_netex_bus": {
+                        "sha256": "4" * 64,
+                        "url": transport.BUS_NETEX_URL,
+                        "provider": "Ministerstvo dopravy, CIS JŘ",
+                        "status": "available",
+                    }
+                },
+                "rejected_or_unavailable": {},
+            },
+            "transport_connections.csv": (
+                header + "\n"
+                f"working,2027-01-07,to,municipality,{code},Obec,500496,Olomouc,"
+                "regional_capital,12,9,3,290,1310,,1,2,validated_with_limitations,\n"
+            ),
+            "transport_stops.csv": ",".join(transport.CSV_FIELDS["transport_stops.csv"]) + "\n",
+        }
+    )
+    run_dir, result = _write_run(
+        run_dir, fingerprint[:12], files, fingerprint, state, execution_metadata={"mode": "test"}
+    )
+    checkpoint_path = Path(run_dir) / "checkpoint.json"
+    checkpoint = json.loads(checkpoint_path.read_text())
+    checkpoint["contract_version"] = transport.CONTRACT_VERSION
+    checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n")
+    return run_dir, result
+
+
+def test_transport_composition_gates_every_metric(tmp_path):
+    runs = tmp_path / "runs"
+    make_transport_run(runs / "transport")
+    out = tmp_path / "out"
+    checkpoint, _ = composition.run(
+        NAME, district=ct.DISTRICT, domains="transport", runs_root=runs, out=out, offline=True
+    )
+    result = _result(out, checkpoint)
+    manifest = json.loads((result / "manifest.json").read_text())
+    assert checkpoint["state"] == "complete_with_limitations"
+    assert manifest["failed_domains"] == {}
+    highlight = manifest["domains"]["transport"]["highlights"]
+    assert highlight["representative_days"]["working"] == "2027-01-07"
+    (row,) = highlight["connections"]
+    assert row["connections"] == 12.0 and row["direct"] == 9.0
+    assert row["metric_status"]["connections"]["usable"] is True
+    # Values without their own finding are never consumable, even when the CSV has them.
+    assert row["with_transfer"] is None and row["last_departure"] is None
+    assert row["metric_status"]["last_departure"]["usable"] is False
+    summary = {r["domain"]: r for r in _read_csv(result / "domain_summary.csv")}
+    assert summary["transport"]["horizon_start"] == "2026-12-18"
+    assert summary["transport"]["horizon_end"] == "2027-01-10"
+
+
 def make_nine_domain_workspace(
     tmp_path,
     *,
@@ -1550,6 +1650,7 @@ def make_nine_domain_workspace(
     make_capacity_run(runs / "spatial-capacity", **capacity_options)
     make_services_run(runs / "services", spatial_run=runs / "spatial")
     make_commuting_run(runs / "commuting")
+    make_transport_run(runs / "transport")
     return runs
 
 

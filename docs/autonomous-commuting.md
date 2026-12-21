@@ -78,4 +78,4 @@ the composition consumption policy per purpose, and a value without its own find
 unavailable. `publish-composition` adds the page `dojizdka.html` (topic „Lidé“); see the
 workflow guide.
 
-Scheduled public-transport connections are a separate planned domain (#55).
+Scheduled public-transport connections are a separate domain; see [public transport](autonomous-transport.md).

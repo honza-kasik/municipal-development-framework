@@ -1,0 +1,158 @@
+"""Scheduled public-transport connections for the composed website (issue #55).
+
+Pure data layer: it arranges the gated ``transport`` composition highlight into one
+table per day type and destination.  Every value comes from one usable finding; a value
+without evidence is unavailable, never zero.
+"""
+
+from __future__ import annotations
+
+import math
+
+PAGE_SLUG = "spojeni"
+SECTION_ANCHOR = "spojeni-verejnou-dopravou"
+CSV_PATH = "data/spojeni-verejnou-dopravou.csv"
+METRICS = (
+    "connections",
+    "direct",
+    "with_transfer",
+    "first_departure",
+    "last_departure",
+    "shortest_minutes",
+)
+DAY_LABELS = {"working": "pracovní den", "sunday": "neděle"}
+ROLE_LABELS = {
+    "regional_capital": "krajské město",
+    "district_town": "okresní město",
+    "top_commuting_destination": "častý cíl dojížďky",
+    "requested": "zvolený cíl",
+}
+CSV_FIELDS = (
+    "day_type",
+    "day",
+    "direction",
+    "origin_type",
+    "origin_code",
+    "origin_name",
+    "destination_code",
+    "destination_name",
+    "destination_role",
+    *METRICS,
+    "status",
+    "limitations",
+)
+
+
+def _number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _cell(row, field):
+    entry = (row.get("metric_status") or {}).get(field) or {}
+    value = _number(row.get(field))
+    evidence_id = entry.get("evidence_id")
+    if value is None or entry.get("usable") is False or not evidence_id:
+        return {"value": None, "ids": [], "status": entry.get("consumption_status")}
+    return {
+        "value": value,
+        "ids": [evidence_id],
+        "status": entry.get("consumption_status") or entry.get("status"),
+    }
+
+
+def hhmm(minutes):
+    if minutes is None:
+        return None
+    hours, rest = divmod(int(minutes), 60)
+    suffix = " (+1 den)" if hours >= 24 else ""
+    return f"{hours % 24}:{rest:02d}{suffix}"
+
+
+def duration(minutes):
+    if minutes is None:
+        return None
+    hours, rest = divmod(int(minutes), 60)
+    return f"{hours} h {rest:02d} min" if hours else f"{rest} min"
+
+
+def transport_data(highlight):
+    """Arrange gated connection rows for the page, the overview card and the CSV."""
+    highlight = highlight or {}
+    rows = []
+    for row in highlight.get("connections") or []:
+        rows.append(
+            {
+                "day_type": str(row.get("day_type") or ""),
+                "day": str(row.get("day") or ""),
+                "direction": str(row.get("direction") or ""),
+                "origin_type": str(row.get("origin_type") or ""),
+                "origin_code": str(row.get("origin_code") or ""),
+                "origin_name": str(row.get("origin_name") or ""),
+                "destination_code": str(row.get("destination_code") or ""),
+                "destination_name": str(row.get("destination_name") or ""),
+                "destination_role": str(row.get("destination_role") or ""),
+                "status": str(row.get("status") or ""),
+                "limitations": [
+                    item for item in str(row.get("limitations") or "").split(";") if item
+                ],
+                "cells": {metric: _cell(row, metric) for metric in METRICS},
+            }
+        )
+    available = any(
+        row["cells"]["connections"]["value"] is not None
+        for row in rows
+        if row["origin_type"] == "municipality"
+    )
+    destinations = []
+    for item in highlight.get("destinations") or []:
+        destinations.append(
+            {
+                "code": str(item.get("code") or ""),
+                "name": str(item.get("name") or ""),
+                "role": str(item.get("role") or ""),
+            }
+        )
+    return {
+        "status": "available" if available else "unavailable",
+        "days": highlight.get("representative_days") or {},
+        "export_date": highlight.get("export_date"),
+        "destinations": destinations,
+        "rail_status": highlight.get("rail_status"),
+        "coverage": highlight.get("coverage") or {},
+        "transfer_rule": highlight.get("transfer_rule") or {},
+        "unmapped_stops": highlight.get("unmapped_stops"),
+        "stops_without_part": highlight.get("stops_without_part"),
+        "excluded_journeys": sum(
+            int((counts or {}).get("inconsistent") or 0)
+            for counts in (highlight.get("journey_times") or {}).values()
+        ),
+        "rows": rows,
+    }
+
+
+def find(data, day_type, direction, origin_type, origin_code, destination_code):
+    for row in data["rows"]:
+        if (
+            row["day_type"] == day_type
+            and row["direction"] == direction
+            and row["origin_type"] == origin_type
+            and (origin_code is None or row["origin_code"] == origin_code)
+            and row["destination_code"] == destination_code
+        ):
+            return row
+    return None
+
+
+def csv_rows(data):
+    out = []
+    for row in data["rows"]:
+        record = {field: row.get(field) for field in CSV_FIELDS}
+        for metric in METRICS:
+            record[metric] = row["cells"][metric]["value"]
+        record["limitations"] = ";".join(row["limitations"])
+        out.append(record)
+    return out

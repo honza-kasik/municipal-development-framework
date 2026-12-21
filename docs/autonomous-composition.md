@@ -33,6 +33,8 @@ into:
     municipality parts → `services` (auto-adds `spatial`);
   - Census 2021 commuting to work and school between municipalities → `commuting`
     (independent, no dependencies);
+  - scheduled public-transport connections on representative days → `transport`
+    (independent; uses a validated commuting run for default destinations when present);
 - requested observation window and final horizon `--to YEAR`, plus relevant spatial
   options and local adapters when spatial domains are involved.
 
@@ -56,19 +58,19 @@ municipal-framework compose Mohelnice --domains fiscal --to 2040 --offline
 ```
 
 `--domains`/`--domain` select any meaningful subset (including independent `spatial`,
-`spatial-planning`, `spatial-capacity`, `services`, `commuting` or meaningful combinations); closure adds
+`spatial-planning`, `spatial-capacity`, `services`, `commuting`, `transport` or meaningful combinations); closure adds
 required analytical dependencies automatically. In a clean workspace run online (or with
 available verified caches) so `compose` can execute missing dependencies through the
 standard domain workflows. Known caches can be supplied with `--cache`,
 `--demography-cache`, `--finance-cache`, `--housing-cache`, `--spatial-cache`,
-`--services-cache`, `--commuting-cache`;
+`--services-cache`, `--commuting-cache`, `--transport-cache`;
 `--peers auto|none|CODE,CODE` and `--peer-min`/`--peer-max` control peers for an
 automatically acquired finance run; `--offline` reuses only existing validated runs and
 verified cached sources and does not acquire missing domains.
 `--no-execute-missing` disables automatic execution. Explicit validated overrides can be
 passed with `--demography-run`, `--finance-run`, `--rud-run`, `--housing-run`,
 `--fiscal-run`, `--housing-demand-run`, `--spatial-run`, `--spatial-planning-run`,
-`--spatial-capacity-run`, `--services-run` and `--commuting-run`. Do not override with failed, tampered, wrong-municipality or
+`--spatial-capacity-run`, `--services-run`, `--commuting-run` and `--transport-run`. Do not override with failed, tampered, wrong-municipality or
 incompatible runs; they are rejected with a reason.
 
 Spatial options and local adapters are propagated through `compose` and into
