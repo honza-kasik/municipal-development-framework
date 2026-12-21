@@ -388,6 +388,11 @@ def sr70_spec(oid, label):
     )
 
 
+def _stop_name(text):
+    """Stop label for comparing NeTEx and JDF names: case, spacing around commas."""
+    return re.sub(r"\s*,\s*", ",", _norm(text))
+
+
 def _norm(text):
     text = unicodedata.normalize("NFC", str(text or ""))
     return re.sub(r"\s+", " ", text).strip().casefold()
@@ -798,6 +803,12 @@ def _minutes(time_text, offset_text):
     return offset * 1440 + hours * 60 + minutes + (1 if seconds and seconds[0] >= 30 else 0)
 
 
+def _update_order(archive, member):
+    """Order of rail updates: the update archive's period, then the member's export date."""
+    stamp = re.search(r"_(\d{8})\.xml$", member)
+    return (archive, stamp.group(1) if stamp else "", member)
+
+
 def _active(periods, day):
     for start, bits in periods:
         index = (day - start).days
@@ -1041,6 +1052,21 @@ def _fetch(url, timeout=60):
         return response.read()
 
 
+def timetable_change_day(year):
+    """First day of the national timetable that starts in December of the year.
+
+    The European timetable changes at midnight after the second Saturday of December.
+    """
+    first = date(year, 12, 1)
+    second_saturday = first + timedelta(days=(5 - first.weekday()) % 7 + 7)
+    return second_saturday + timedelta(days=1)
+
+
+def timetable_year(day):
+    """The GVD year (named after the year it mostly covers) in force on the day."""
+    return day.year + 1 if day >= timetable_change_day(day.year) else day.year
+
+
 def discover_rail_files(year, listing=None):
     text = listing if listing is not None else _fetch(NETEX_DIRECTORY_URL).decode("latin-1")
     names = re.findall(r"(NeTEx_GVD\d{4}(?:_updates_[\d-]+)?\.zip)", text)
@@ -1061,17 +1087,22 @@ def discover_sr70(day, page=None):
         oid, label = match.group(1), re.sub(r"\s+", " ", match.group(2)).strip()
         if not re.search(r"Číselník (SR70|DVM)", label):
             continue
-        period = re.search(r"od (\d+)\. (\w+) (\d{4})(?: do (\d+)\. (\w+) (\d{4}))?", label)
-        if not period:
-            continue
-        try:
-            start = _czech_date(*period.group(1, 2, 3))
-            end = _czech_date(*period.group(4, 5, 6)) if period.group(4) else None
-        except (KeyError, ValueError):
-            continue
-        if start <= day and (end is None or day < end):
+        if sr70_covers(label, day):
             best = (oid, label)
     return best
+
+
+def sr70_covers(label, day):
+    """Whether an SR70 list label ('… od D. měsíce RRRR [do …]') covers the day."""
+    period = re.search(r"od (\d+)\. (\w+) (\d{4})(?: do (\d+)\. (\w+) (\d{4}))?", label or "")
+    if not period:
+        return False
+    try:
+        start = _czech_date(*period.group(1, 2, 3))
+        end = _czech_date(*period.group(4, 5, 6)) if period.group(4) else None
+    except (KeyError, ValueError):
+        return False
+    return start <= day and (end is None or day < end)
 
 
 # --------------------------------------------------------------------------- run
@@ -1199,16 +1230,18 @@ def run(
     if sunday:
         days["sunday"] = date.fromisoformat(sunday)
 
-    # Rail timetable for the timetable year of the working day, with its updates.
-    year = days["working"].year + (
-        1 if days["working"] >= date(days["working"].year, 12, 13) else 0
-    )
+    # Rail timetable of every timetable year a representative day falls in, with updates.
+    rail_years = sorted({timetable_year(day) for day in days.values()})
     rail_names = []
-    if offline:
-        rail_names = [n for n in _pinned_names(cache, f"cisjr_netex_rail_gvd{year}")]
-    else:
+    listing = None
+    for year in rail_years:
+        if offline:
+            rail_names += _pinned_names(cache, f"cisjr_netex_rail_gvd{year}")
+            continue
         try:
-            base, updates = discover_rail_files(year)
+            if listing is None:
+                listing = _fetch(NETEX_DIRECTORY_URL).decode("latin-1")
+            base, updates = discover_rail_files(year, listing)
         except OSError as error:
             base, updates = None, []
             failures["cisjr_netex_rail_listing"] = {
@@ -1222,13 +1255,27 @@ def run(
     for name in rail_names:
         spec = specs.get(name) or _spec_from_pin(cache, name)
         _acquire(name, spec, cache, offline, refresh, records, paths, failures, specs)
-    rail_base = next((n for n in rail_names if "updates" not in n and n in paths), None)
+    rail_bases = [
+        f"cisjr_netex_rail_gvd{year}"
+        for year in rail_years
+        if f"cisjr_netex_rail_gvd{year}" in paths
+    ]
+    rail_base = rail_bases if len(rail_bases) == len(rail_years) else None
 
     # SR70 station list covering the working day.
     sr70_path = None
     if offline:
-        pinned = _pinned_names(cache, "sz_sr70_")
-        if pinned:
+        pinned = [
+            name
+            for name in _pinned_names(cache, "sz_sr70_")
+            if sr70_covers(_spec_from_pin(cache, name).get("reference_period"), days["working"])
+        ]
+        if not pinned:
+            failures["sz_sr70"] = {
+                "reason_class": "unavailable_offline",
+                "message": "no pinned SR70 list covers the working day",
+            }
+        else:
             sr70_path = _acquire(
                 pinned[-1],
                 _spec_from_pin(cache, pinned[-1]),
@@ -1282,7 +1329,12 @@ def run(
     flow_codes, commuting_fingerprint = _commuting_destinations(
         municipality, commuting_run, runs_root
     )
-    chosen = [(c, "requested") for c in (destinations or [])] or default_destinations(
+    requested = list(dict.fromkeys(str(c) for c in (destinations or [])))
+    if str(code) in requested:
+        raise ValueError("The municipality itself cannot be a destination")
+    if len(requested) > MAX_DESTINATIONS:
+        raise ValueError(f"At most {MAX_DESTINATIONS} destinations are supported")
+    chosen = [(c, "requested") for c in requested] or default_destinations(
         municipality, register, flow_codes
     )
     for dest, _role in chosen:
@@ -1308,6 +1360,7 @@ def run(
                 if muni == code:
                     part, part_how = map_part(stop, municipality["name"], parts)
                 stop_rows[key] = {
+                    "jdf_municipality": stop["municipality"],
                     "mode": "bus",
                     "stop": stop_label(stop) + f" [{stop['district_code']}]",
                     "municipality_code": muni,
@@ -1347,6 +1400,7 @@ def run(
     LOGGER.info("transport: reading %d relevant bus lines", len(relevant_lines))
     time_quality = {"bus": Counter(), "rail": Counter()}
     trips = {day_type: [] for day_type in days}
+    mismatched_calls = Counter()
     with ZipFile(paths["cisjr_netex_bus"]) as archive:
         members = {
             m.group(1): name
@@ -1367,7 +1421,14 @@ def run(
                 for place, arrival, departure in journey["calls"]:
                     number = (place or "").rsplit(":", 1)[-1]
                     stop = line["stops"].get(number)
-                    if stop is None or places.get(place, "") != stop_label(stop):
+                    if stop is None or _stop_name(places.get(place, "")) != _stop_name(
+                        stop_label(stop)
+                    ):
+                        if (
+                            stop is not None
+                            and node_municipality.get(bus_stop_key(stop)) in relevant
+                        ):
+                            mismatched_calls[line["line"]] += 1
                         calls.append((None, arrival, departure))
                         continue
                     calls.append((bus_stop_key(stop), arrival, departure))
@@ -1382,13 +1443,14 @@ def run(
     # Rail: stations located through SR70 and the RÚIAN address points around them.
     for item in coverage.values():
         item["bus_lines_without_netex"] = sorted(set(missing_netex))
+        item["bus_lines_with_unmatched_stop_names"] = sorted(mismatched_calls)
     rail_status = "available" if rail_base and sr70_path else "unavailable"
     station_count = 0
     if rail_status == "available":
         sr70 = read_sr70(sr70_path)
         train_files = []
         station_names = {}
-        for name in [rail_base] + [n for n in rail_names if "updates" in n and n in paths]:
+        for name in rail_base + [n for n in rail_names if "updates" in n and n in paths]:
             with ZipFile(paths[name]) as archive:
                 for member in sorted(archive.namelist()):
                     train_files.append((name, member))
@@ -1448,7 +1510,7 @@ def run(
                         calls.append((None, arrival, departure))
                     else:
                         calls.append((f"rail:{number}", arrival, departure))
-                item = (journey, calls, member)
+                item = (journey, calls, _update_order(name, member))
                 target = update_by_train if "updates" in name else base_by_train
                 target[journey["train"] or member].append(item)
         for day_type, day in days.items():
@@ -1513,6 +1575,7 @@ def run(
         lower_bound = bool(
             coverage[day_type]["bus_lines_not_valid_on_day"]
             or coverage[day_type]["bus_lines_without_netex"]
+            or coverage[day_type]["bus_lines_with_unmatched_stop_names"]
         )
         for dest, role in chosen:
             dest_nodes = nodes_of.get(dest, set())
@@ -1579,7 +1642,10 @@ def run(
             if row["used_for"]
             or (
                 row["mapping"] == "unmapped"
-                and row["stop"].split(",")[0] in {register.names[c]["name"] for c in relevant}
+                and any(
+                    name_matches(row.get("jdf_municipality"), register.names[c]["name"])
+                    for c in relevant
+                )
             )
         ),
         key=lambda row: (row["mode"], row["stop"]),

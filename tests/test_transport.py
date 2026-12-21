@@ -263,8 +263,9 @@ def _jdf_archive(path, lines):
                 archive.writestr(
                     "Zastavky.txt",
                     "".join(
-                        f'"{i}","{m}","{p}","{pl}","OL","CZ","","","","","","";\r\n'
-                        for i, (m, p, pl) in stops.items()
+                        f'"{i}","{stop[0]}","{stop[1]}","{stop[2]}",'
+                        f'"{stop[3] if len(stop) > 3 else "OL"}","CZ","","","","","","";\r\n'
+                        for i, stop in stops.items()
                     ).encode("cp1250"),
                 )
             outer.writestr(f"{index}.zip", inner.getvalue())
@@ -324,6 +325,8 @@ def make_sources(tmp_path):
                     "2": ("Testov", "Horní Ves", "náves"),
                     "3": ("Olomouc", "", "hl.n."),
                     "4": ("Neznámov", "", "x"),
+                    "5": ("Olomouc", "", "Nová", "XX"),
+                    "6": ("Testov", "", "škola"),
                 },
                 "31122027",
             ),
@@ -344,9 +347,10 @@ def make_sources(tmp_path):
                     "2": "Testov,Horní Ves,náves",
                     "3": "Olomouc,,hl.n.",
                     "4": "Neznámov,,x",
+                    "6": "Testov,,Škola Nová",
                 },
                 [
-                    [("2", "06:00"), ("1", "06:10"), ("3", "06:40")],
+                    [("2", "06:00"), ("6", "06:05"), ("1", "06:10"), ("3", "06:40")],
                     [("3", "15:00"), ("1", "15:30"), ("2", "15:40")],
                 ],
             ),
@@ -367,7 +371,7 @@ def make_sources(tmp_path):
     }
 
 
-def make_run(tmp_path, monkeypatch, *, out=None, destinations=("500002",)):
+def make_run(tmp_path, monkeypatch, *, out=None, destinations=("500002",), **options):
     sources = make_sources(tmp_path)
 
     def acquire(name, spec, cache, *, offline=False, refresh=False):
@@ -378,7 +382,8 @@ def make_run(tmp_path, monkeypatch, *, out=None, destinations=("500002",)):
     monkeypatch.setattr(transport.spatial_sources, "acquire_one", acquire)
     monkeypatch.setattr(transport.services.spatial_sources, "acquire_one", acquire)
     monkeypatch.setattr(transport.services, "_month_end_candidates", lambda today: ["20261130"])
-    monkeypatch.setattr(transport, "discover_rail_files", lambda year: (None, []))
+    monkeypatch.setattr(transport, "_fetch", lambda url, **_kw: b"")
+    monkeypatch.setattr(transport, "discover_rail_files", lambda year, listing=None: (None, []))
     monkeypatch.setattr(transport, "discover_sr70", lambda day: None)
     out = out or tmp_path / "runs" / "transport"
     return out, *transport.run(
@@ -387,6 +392,7 @@ def make_run(tmp_path, monkeypatch, *, out=None, destinations=("500002",)):
         out=out,
         cache=tmp_path / "cache",
         runs_root=tmp_path / "runs",
+        **options,
     )
 
 
@@ -419,14 +425,17 @@ def test_full_run_counts_connections_and_reports_coverage(tmp_path, monkeypatch)
         (Path(out) / result["result_directory"] / "validation.json").read_text()
     )
     assert validation["coverage"]["working"]["bus_lines_not_valid_on_day"] == ["100002"]
-    assert validation["unmapped_stops_named_like_a_relevant_municipality"] == 0
+    # A stop named like a destination but with an unknown district is reported, not guessed.
+    assert validation["unmapped_stops_named_like_a_relevant_municipality"] == 1
+    # A NeTEx stop name that differs from its JDF stop is counted and makes rows lower bounds.
+    assert validation["coverage"]["working"]["bus_lines_with_unmatched_stop_names"] == ["100001"]
     evidence = json.loads((Path(out) / result["result_directory"] / "evidence.json").read_text())
     ids = [f["id"] for f in evidence["findings"]]
     assert len(ids) == len(set(ids))
     assert f"TRANSPORT-WORKING-TO-M{CODE}-500002-CONNECTIONS" in ids
     # A part without any mapped stop is unavailable, not zero.
     stops = _rows(out, result, "transport_stops.csv")
-    assert {s["mapping"] for s in stops} == {"mapped"}
+    assert [s["stop"] for s in stops if s["mapping"] == "unmapped"] == ["Olomouc,,Nová [XX]"]
 
 
 def test_run_is_reused_validated_and_tamper_detected(tmp_path, monkeypatch):
@@ -538,3 +547,78 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     context.domains = []
     context._transport_cache = None
     assert "nejsou v této edici k dispozici" in pc.build_transport_page(context)["body"]
+
+
+def test_timetable_year_follows_the_december_change():
+    assert transport.timetable_change_day(2026) == date(2026, 12, 13)
+    assert transport.timetable_change_day(2029) == date(2029, 12, 9)
+    assert transport.timetable_year(date(2026, 12, 12)) == 2026
+    assert transport.timetable_year(date(2026, 12, 13)) == 2027
+    assert transport.timetable_year(date(2029, 12, 11)) == 2030
+
+
+def test_rail_timetables_cover_every_representative_day(tmp_path, monkeypatch):
+    years = []
+
+    def discover(year, listing=None):
+        years.append(year)
+        return None, []
+
+    sources = make_sources(tmp_path)
+    monkeypatch.setattr(
+        transport.spatial_sources,
+        "acquire_one",
+        lambda name, spec, cache, **_kw: (
+            ({"sha256": transport._sha256(sources[name]), "url": spec["url"]}, sources[name], None)
+            if name in sources
+            else (None, None, {"reason_class": "unreachable", "message": name})
+        ),
+    )
+    monkeypatch.setattr(
+        transport.services.spatial_sources, "acquire_one", transport.spatial_sources.acquire_one
+    )
+    monkeypatch.setattr(transport.services, "_month_end_candidates", lambda today: ["20261130"])
+    monkeypatch.setattr(transport, "_fetch", lambda url, **_kw: b"")
+    monkeypatch.setattr(transport, "discover_rail_files", discover)
+    monkeypatch.setattr(transport, "discover_sr70", lambda day: None)
+    transport.run(
+        CODE,
+        destinations=["500002"],
+        out=tmp_path / "runs" / "transport",
+        cache=tmp_path / "cache",
+        runs_root=tmp_path / "runs",
+        working_day="2026-12-09",
+        sunday="2026-12-13",
+    )
+    assert years == [2026, 2027]
+
+
+def test_latest_rail_update_is_chosen_by_archive_then_export_date():
+    older = transport._update_order("cisjr_netex_rail_gvd2027_updates_2026-12", "Z_20261210.xml")
+    newer = transport._update_order("cisjr_netex_rail_gvd2027_updates_2027-01", "A_20270105.xml")
+    same_archive = transport._update_order(
+        "cisjr_netex_rail_gvd2027_updates_2026-12", "A_20261215.xml"
+    )
+    assert newer > older and same_archive > older
+
+
+def test_sr70_coverage_is_shared_by_online_and_offline_selection():
+    label = "Číselník SR70 platný od 14. prosince 2026 do 12. prosince 2027"
+    assert transport.sr70_covers(label, date(2027, 1, 7))
+    assert not transport.sr70_covers(label, date(2026, 12, 1))
+    assert not transport.sr70_covers("bez období", date(2027, 1, 7))
+
+
+def test_stop_names_compare_without_spacing_around_commas():
+    assert transport._stop_name("Litovel , nám. ") == transport._stop_name("Litovel,nám.")
+    assert transport._stop_name("Litovel,,nám.") != transport._stop_name("Litovel,nám.")
+
+
+def test_requested_destinations_are_deduplicated_and_never_the_municipality(tmp_path, monkeypatch):
+    out, result, _ = make_run(tmp_path, monkeypatch, destinations=("500002", "500002"))
+    validation = json.loads(
+        (Path(out) / result["result_directory"] / "validation.json").read_text()
+    )
+    assert [d["code"] for d in validation["destinations"]] == ["500002"]
+    with pytest.raises(ValueError, match="itself"):
+        make_run(tmp_path, monkeypatch, out=tmp_path / "other", destinations=(CODE,))

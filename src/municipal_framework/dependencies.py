@@ -1343,7 +1343,16 @@ def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
     candidate = _validate_standalone_candidate(
         "transport", contract, run_dir, checkpoint, result_dir, files
     )
-    candidate["representative_days"] = candidate["validation"].get("representative_days") or {}
+    validation = candidate["validation"]
+    candidate["representative_days"] = validation.get("representative_days") or {}
+    # Default destinations taken from a commuting run tie the run to that run.
+    uses_commuting = any(
+        (item or {}).get("role") == "top_commuting_destination"
+        for item in validation.get("destinations") or []
+    )
+    candidate["upstream_commuting_fingerprint"] = (
+        validation.get("commuting_run_fingerprint") if uses_commuting else None
+    )
     return candidate
 
 

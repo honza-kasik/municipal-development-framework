@@ -2794,6 +2794,17 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                     "services recorded spatial analytical file inventory differs from "
                     "selected analytical files"
                 )
+    elif kind == "transport":
+        recorded = candidate.get("upstream_commuting_fingerprint")
+        commuting_selected = selected.get("commuting")
+        if recorded and commuting_selected is not None and (
+            recorded != commuting_selected.get("fingerprint")
+        ):
+            reasons.append(
+                "transport destinations come from commuting run "
+                f"{recorded!r}, not the selected commuting run "
+                f"{commuting_selected.get('fingerprint')!r}"
+            )
     elif kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")

@@ -3876,3 +3876,25 @@ def test_compose_cli_forwards_services_run_and_cache(tmp_path, monkeypatch):
         "spatial",
         "services",
     )
+
+
+def test_transport_run_from_another_commuting_run_is_not_reused():
+    from municipal_framework import composition
+
+    options = {"closure": ["commuting", "transport"]}
+    candidate = {"kind": "transport", "upstream_commuting_fingerprint": "A"}
+    mismatch = composition._compatibility(
+        "transport", candidate, {"commuting": {"fingerprint": "B"}}, options, None
+    )
+    assert any("commuting run" in reason for reason in mismatch)
+    assert not composition._compatibility(
+        "transport", candidate, {"commuting": {"fingerprint": "A"}}, options, None
+    )
+    # Requested destinations do not depend on commuting at all.
+    assert not composition._compatibility(
+        "transport",
+        {"kind": "transport", "upstream_commuting_fingerprint": None},
+        {"commuting": {"fingerprint": "B"}},
+        options,
+        None,
+    )
