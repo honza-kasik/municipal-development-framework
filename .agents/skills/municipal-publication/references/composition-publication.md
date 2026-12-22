@@ -24,7 +24,15 @@ raw upstream CSV rows that could contain rejected values not admitted by composi
 Generate a coherent Czech static site only for selected domains, plus overview, optional
 cross-domain scenario page, maps when verified geospatial layers exist, and methodology. Use the shared page/table/explorer/static-SVG/browser assets; no external
 framework, tiles, CDN or network service is needed. Every chart and map has an exact
-numerical or text alternative. Label observations, reconstructed inputs, conditional
+numerical or text alternative. Every explorer states below the chart how many
+indicators (and, for scenario explorers, how many scenarios shown out of how many) it
+offers, computed from its dataset. Single-municipality explorers render their exact
+tables from the same dataset with `_dataset_exact_tables`, one collapsed
+`Zobrazit přesné hodnoty` disclosure per topic group; rendering fails when a chart
+indicator has no table group, so a new metric cannot ship without exact values. The
+finance page adds a plain-language guide to its metrics with links to each group, and
+the overview links to the domestic origin/destination migration section when it has
+coverage. Label observations, reconstructed inputs, conditional
 scenarios, bounds and contextual comparisons distinctly. Do not list thousands of raw
 findings in the reading flow; provide summaries, claim and finding registers and a usable
 evidence subset download.

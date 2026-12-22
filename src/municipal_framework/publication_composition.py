@@ -2400,6 +2400,96 @@ def _range_cs(lower, upper):
     return f"{lower}–{upper}"
 
 
+def _cz_count(count, one, few, many):
+    """Czech noun form for a count: 1 ukazatel, 2 ukazatele, 5 ukazatelů."""
+    if count == 1:
+        return f"{count} {one}"
+    if 2 <= count <= 4:
+        return f"{count} {few}"
+    return f"{count} {many}"
+
+
+def _explorer_scope_note(data, indicators, title, entity_forms=None):
+    """Visible statement of what an explorer offers, computed from its dataset.
+
+    Readers see the number and names of the available indicators and, for scenario
+    explorers, how many scenarios are shown first out of how many, before touching a
+    selector and also without JavaScript (issue #35).
+    """
+    labels = [data["indicators"][key]["label"] for key in indicators]
+    offered = [_cz_count(len(labels), "ukazatel", "ukazatele", "ukazatelů")]
+    shown = ["první ukazatel" if len(labels) > 1 else "tento ukazatel"]
+    entities = data.get("entities") or {}
+    if entity_forms and len(entities) > 1:
+        featured = [key for key in data.get("featured") or [] if key in entities]
+        featured_count = len(featured) or 1
+        offered.append(_cz_count(len(entities), *entity_forms))
+        if featured_count >= len(entities):
+            every = "všechny" if 2 <= len(entities) <= 4 else "všech"
+            shown.append(f"{every} {_cz_count(len(entities), *entity_forms)}")
+        else:
+            shown.append(f"{featured_count} z {_cz_count(len(entities), *entity_forms)}")
+    return (
+        '<p class="explorer-scope">'
+        f"Graf „{html.escape(title)}“ nabízí {' a '.join(offered)}; zobrazen je nejprve "
+        f"{' a '.join(shown)}. Ukazatele: {html.escape(', '.join(labels))}. Přesné "
+        f"hodnoty grafu „{html.escape(title)}“ jsou v tabulkách pod ním.</p>"
+    )
+
+
+def _dataset_exact_tables(data, groups, summary):
+    """Complete exact tables for a single-municipality explorer dataset (issue #35).
+
+    The cells are read from the dataset itself, so every chart value appears in a table
+    with the same rounding. ``groups`` is a sequence of ``(title, keys)`` or
+    ``(title, keys, anchor)``; each group becomes its own collapsed, script-free
+    disclosure. Every indicator of the dataset must belong to exactly one group,
+    otherwise rendering is refused, so a newly added chart metric cannot be left
+    without its exact values.
+    """
+    indicators = data["indicators"]
+    grouped = [key for group in groups for key in group[1] if key in indicators]
+    if len(grouped) != len(set(grouped)):
+        raise ValueError("An explorer indicator is assigned to more than one table")
+    missing = [key for key in indicators if key not in grouped]
+    if missing:
+        raise ValueError(f"Explorer indicators without an exact table: {missing}")
+    code = data.get("highlight") or next(iter(data.get("entities") or {}), None)
+    years = data["years"]
+    blocks = []
+    for group in groups:
+        title, keys = group[0], [key for key in group[1] if key in indicators]
+        anchor = group[2] if len(group) > 2 else ""
+        if not keys:
+            continue
+        columns = [("Rok", "num")]
+        series = []
+        for key in keys:
+            variant = indicators[key]["variants"]["abs"]
+            unit = unit_cs(variant.get("unit") or "")
+            label = indicators[key]["label"]
+            columns.append((f"{label} ({unit})" if unit else label, "num"))
+            series.append(((variant.get("values") or {}).get(code) or [], variant.get("digits", 0)))
+        rows = []
+        for index, year in enumerate(years):
+            row = [year]
+            for values, digits in series:
+                row.append(_format_cell(values[index] if index < len(values) else None, digits))
+            rows.append(row)
+        count = _cz_count(len(keys), "ukazatel", "ukazatele", "ukazatelů")
+        lowered = title[:1].lower() + title[1:]
+        label = f"{summary}: {lowered} ({count})" if len(groups) > 1 else f"{summary} ({count})"
+        block = _exact_values(table_html(title, columns, rows), label)
+        if anchor:
+            block = block.replace(
+                '<details class="exact-values">',
+                f'<details class="exact-values" id="{html.escape(anchor)}">',
+                1,
+            )
+        blocks.append(block)
+    return "".join(blocks)
+
+
 def _format_cell(value, digits=0):
     if value is None or value == "":
         return "—"
@@ -5747,6 +5837,7 @@ def _explorer_block(
     evidence_ids=(),
     source_reference="",
     note="",
+    entity_forms=None,
 ):
     if not indicators:
         indicators = list(data["indicators"])
@@ -5777,7 +5868,9 @@ def _explorer_block(
         + dataset_name
         + ".json.",
     )
-    return explorer_html(spec, {dataset_name: data})
+    return explorer_html(spec, {dataset_name: data}) + _explorer_scope_note(
+        data, indicators, title, entity_forms
+    )
 
 
 # ---------------------------------------------------------------------- domain pages
@@ -6089,16 +6182,6 @@ def build_demography_page(context: PublicationContext):
             "completed_dwellings": ("Dokončené byty", "bytů", 0, None),
         }
         indicators = {}
-        table_columns = [
-            ("Rok", "num"),
-            ("Obyvatelé", "num"),
-            ("Narození", "num"),
-            ("Zemřelí", "num"),
-            ("Saldo stěhování", "num"),
-            ("Věk 65+ (%)", "num"),
-            ("Průměrný věk", "num"),
-        ]
-        table_rows = []
         series_values = {}
         for key, (label, unit, digits, evidence_key) in field_map.items():
             values = []
@@ -6134,28 +6217,12 @@ def build_demography_page(context: PublicationContext):
                         )
                     },
                 }
-        historical_labels = (
-            ("population", "Počet obyvatel k 31. 12.", "osob"),
-            ("births", "Narození", "osob"),
-            ("deaths", "Zemřelí", "osob"),
-            ("net_migration", "Saldo stěhování", "osob"),
-            ("age_65_plus_pct", "Podíl osob 65 a více let", "%"),
-            ("average_age", "Průměrný věk", "let"),
+        historical_labels = tuple(
+            (key, "Počet obyvatel k 31. 12." if key == "population" else label, unit)
+            for key, (label, unit, _digits, _evidence) in field_map.items()
+            if key in indicators
         )
         for index, y in enumerate(years):
-            table_rows.append(
-                [
-                    y,
-                    _format_cell(series_values.get("population", [None] * len(years))[index], 0),
-                    _format_cell(series_values.get("births", [None] * len(years))[index], 0),
-                    _format_cell(series_values.get("deaths", [None] * len(years))[index], 0),
-                    _format_cell(series_values.get("net_migration", [None] * len(years))[index], 1),
-                    _format_cell(
-                        series_values.get("age_65_plus_pct", [None] * len(years))[index], 1
-                    ),
-                    _format_cell(series_values.get("average_age", [None] * len(years))[index], 2),
-                ]
-            )
             for key, field_label, unit in historical_labels:
                 if key not in series_values:
                     continue
@@ -6174,7 +6241,7 @@ def build_demography_page(context: PublicationContext):
                     source_reference=f"upstream:demography:annual.csv:year={y}:field={key}",
                     numeric_check=False,
                 )
-        if table_rows:
+        if years:
             dataset = {
                 "years": years,
                 "entities": {context.code: context.town},
@@ -6198,7 +6265,35 @@ def build_demography_page(context: PublicationContext):
                         "Obec",
                         source_reference="upstream:demography:annual.csv",
                     )
-                    + table_html("Historické roční údaje obce", table_columns, table_rows)
+                    + _dataset_exact_tables(
+                        dataset,
+                        [
+                            (
+                                "Historické roční údaje obce – obyvatelé a pohyb",
+                                [
+                                    "population",
+                                    "births",
+                                    "deaths",
+                                    "natural_change",
+                                    "immigration",
+                                    "emigration",
+                                    "net_migration",
+                                    "statistical_residual",
+                                ],
+                            ),
+                            (
+                                "Historické roční údaje obce – věk a dokončené byty",
+                                [
+                                    "age_0_14_pct",
+                                    "age_15_64_pct",
+                                    "age_65_plus_pct",
+                                    "average_age",
+                                    "completed_dwellings",
+                                ],
+                            ),
+                        ],
+                        "Zobrazit přesné hodnoty",
+                    )
                     + _method_note(
                         "Roční hodnoty pocházejí z ověřeného demografického běhu. "
                         "Případné metodické a územní zlomy jsou uvedeny níže; nejsou slučovány "
@@ -6489,6 +6584,7 @@ def build_demography_page(context: PublicationContext):
                         dataset,
                         f"Vývoj podle podmíněných scénářů do horizontu {context.effective_horizon}",
                         "Scénář",
+                        entity_forms=("scénář", "scénáře", "scénářů"),
                         evidence_ids=[
                             info.get("evidence_id")
                             for name in series_scenarios
@@ -6933,6 +7029,94 @@ def build_functional_expenditure_overview_card(context):
     )
 
 
+FINANCE_METRIC_GROUPS = (
+    {
+        "anchor": "finance-prijmy-a-vydaje",
+        "question": "Kolik město vybere a utratí?",
+        "table": "Příjmy, výdaje a saldo rozpočtu",
+        "fields": {
+            "total_revenue_czk_nominal": "Všechny příjmy roku po odečtení převodů mezi "
+            "vlastními účty (konsolidace).",
+            "total_expenditure_czk_nominal": "Všechny výdaje roku po konsolidaci.",
+            "budget_balance_czk_nominal": "Příjmy minus výdaje; záporné saldo znamená, že "
+            "město v daném roce spotřebovalo rezervy nebo si půjčilo.",
+            "current_revenue_czk_nominal": "Pravidelné příjmy (daně, poplatky, neinvestiční "
+            "dotace) bez kapitálových příjmů a investičních dotací.",
+            "current_expenditure_czk_nominal": "Výdaje na chod města (provoz, mzdy, služby) "
+            "bez investic.",
+        },
+    },
+    {
+        "anchor": "finance-provoz",
+        "question": "Zbývá z běžného provozu na investice?",
+        "table": "Provozní hospodaření",
+        "fields": {
+            "operating_balance_czk_nominal": "Běžné příjmy minus běžné výdaje: kolik z "
+            "pravidelného provozu zbude.",
+            "operating_balance_after_principal_czk_nominal": "Provozní saldo po splátkách "
+            "jistiny úvěrů: kolik zbude na investice z vlastních zdrojů.",
+            "operating_margin_pct": "Provozní saldo jako podíl běžných příjmů.",
+            "five_year_operating_capacity_czk_2025": "Součet provozního salda po splátkách "
+            "za posledních pět let v cenách roku 2025.",
+        },
+    },
+    {
+        "anchor": "finance-investice",
+        "question": "Kolik město investuje?",
+        "table": "Investice",
+        "fields": {
+            "capital_expenditure_czk_nominal": "Výdaje na investice (stavby, pozemky, "
+            "vybavení).",
+            "capital_expenditure_per_capita_nominal": "Kapitálové výdaje na obyvatele "
+            "k 31. 12.",
+            "five_year_capex_volatility_cv_pct": "Jak moc investice na obyvatele kolísají "
+            "v pěti letech (variační koeficient v cenách 2025); vyšší hodnota znamená "
+            "nerovnoměrnější investice.",
+        },
+    },
+    {
+        "anchor": "finance-dluh-a-rezervy",
+        "question": "Kolik město dluží a kolik má na účtech?",
+        "table": "Dluh a rezervy",
+        "fields": {
+            "debt_service_czk_nominal": "Úroky a splátky jistiny zaplacené v roce.",
+            "debt_balance_czk_nominal": "Součet vybraných dluhových účtů rozvahy na konci "
+            "roku; nejde o dluh podle rozpočtových pravidel.",
+            "debt_pct_current_revenue": "Vybraný dluh jako podíl běžných příjmů.",
+            "bank_reserves_czk_nominal": "Zůstatek na bankovních účtech na konci roku.",
+        },
+    },
+)
+
+
+def _finance_metric_guide(indicators):
+    """Reader-facing overview of the finance chart metrics with links to their tables."""
+    groups = []
+    for group in FINANCE_METRIC_GROUPS:
+        items = [
+            f"<dt>{html.escape(indicators[field]['label'])}</dt>"
+            f"<dd>{html.escape(text)}</dd>"
+            for field, text in group["fields"].items()
+            if field in indicators
+        ]
+        if not items:
+            continue
+        groups.append(
+            f'<h3>{html.escape(group["question"])}</h3>'
+            f'<dl class="metric-guide">{"".join(items)}</dl>'
+            f'<p><a href="#{group["anchor"]}">Přesné roční hodnoty: '
+            f'{html.escape(group["table"].lower())}</a></p>'
+        )
+    if not groups:
+        return ""
+    return (
+        '<section class="metric-overview" id="financni-ukazatele">'
+        "<h2>Co jednotlivé finanční ukazatele znamenají</h2>"
+        "<p>Graf výše nabízí všechny tyto ukazatele; pod přehledem jsou jejich přesné roční "
+        "hodnoty po tématech.</p>" + "".join(groups) + "</section>"
+    )
+
+
 def build_finance_page(context: PublicationContext):
     slug, title = DOMAIN_PAGES["finance"]
     h = context.highlights.get("finance") or {}
@@ -6995,8 +7179,12 @@ def build_finance_page(context: PublicationContext):
         "operating_margin_pct": ("Provozní marže", "%", 1),
         "debt_pct_current_revenue": ("Vybraný dluh / běžné příjmy", "%", 1),
         "capital_expenditure_per_capita_nominal": ("Kapitálové výdaje na obyvatele", "CZK", 0),
-        "five_year_operating_capacity_czk_2025": ("Pětiletá provozní kapacita", "CZK", 0),
-        "five_year_capex_volatility_cv_pct": ("Volatilita kapitálových výdajů (CV)", "%", 1),
+        "five_year_operating_capacity_czk_2025": (
+            "Pětiletá provozní kapacita (ceny 2025)",
+            "CZK",
+            0,
+        ),
+        "five_year_capex_volatility_cv_pct": ("Kolísání investic za 5 let (CV)", "%", 1),
     }
     series = defaultdict(dict)
     years = set()
@@ -7066,62 +7254,47 @@ def build_finance_page(context: PublicationContext):
                     ),
                 )
             )
-        # exact table for all available years and principal fields
-        table_fields = [
-            "total_revenue_czk_nominal",
-            "total_expenditure_czk_nominal",
-            "operating_balance_czk_nominal",
-            "capital_expenditure_czk_nominal",
-            "debt_balance_czk_nominal",
-        ]
-        columns = [("Rok", "num")] + [
-            (finance_fields[field][0], "num") for field in table_fields if field in indicators
-        ]
-        rows = []
-        for year in years_sorted:
-            row = [year]
-            for field in table_fields:
-                if field not in indicators:
-                    continue
+        # Complete exact tables for every chart metric, grouped by topic (issue #35).
+        for field in indicators:
+            for year in years_sorted:
                 finding = series.get(field, {}).get(year)
-                row.append(_format_cell(finding.get("value") if finding else None, 0))
                 value = _number(finding.get("value")) if finding else None
-                if finding and value is not None:
-                    context.defer_claim(
-                        slug,
-                        "Roční finanční ukazatele",
-                        f"{finance_fields[field][0]} ({year})",
-                        evidence_ids=[finding.get("id")] if finding.get("id") else [],
-                        value=value,
-                        unit="CZK",
-                        status=finding.get("consumption_status") or finding.get("status"),
-                        kind="finding_value"
-                        if finding.get("id")
-                        else "derived_scenario_linkage",
-                        source_reference=(
-                            ""
-                            if finding.get("id")
-                            else f"composition:finance:{field}:{year}"
-                        ),
-                    )
-            rows.append(row)
-        if rows:
+                if finding is None or value is None:
+                    continue
+                context.defer_claim(
+                    slug,
+                    "Roční finanční ukazatele",
+                    f"{finance_fields[field][0]} ({year})",
+                    evidence_ids=[finding.get("id")] if finding.get("id") else [],
+                    value=value,
+                    unit=finance_fields[field][1],
+                    status=finding.get("consumption_status") or finding.get("status"),
+                    kind="finding_value" if finding.get("id") else "derived_scenario_linkage",
+                    source_reference=(
+                        "" if finding.get("id") else f"composition:finance:{field}:{year}"
+                    ),
+                )
+        if indicators:
             body.append(
-                table_html(
-                    "Roční finanční ukazatele (nominální, Kč)",
-                    columns,
-                    rows,
+                _finance_metric_guide(indicators)
+                + _dataset_exact_tables(
+                    dataset,
+                    [
+                        (group["table"], group["fields"], group["anchor"])
+                        for group in FINANCE_METRIC_GROUPS
+                    ],
+                    "Zobrazit přesné hodnoty",
                 )
                 + _evidence_note(
-                    sorted(
-                        {fid for field in table_fields for fid in evidence_by_field.get(field, [])}
-                    )
+                    sorted({fid for ids in evidence_by_field.values() for fid in ids})
                 )
                 + _caveat_box(
-                    "Hodnoty jsou nominální v běžných cenách, není-li výslovně uvedeno jinak. "
-                    "Částky jsou za skutečné rozpočtové roky; schválené a upravené rozpočty nejsou "
-                    "směšovány se skutečností. Vybraný dluh je nestatutárně ohraničený ukazatel "
-                    "vybraných účtů, nikoli celkový dluh obce."
+                    "Částky jsou nominální v běžných cenách, není-li u ukazatele uveden cenový "
+                    "základ. Hodnoty jsou za skutečné rozpočtové roky; schválené a upravené "
+                    "rozpočty nejsou směšovány se skutečností. Pětileté ukazatele existují "
+                    "jen pro roky, kdy je k dispozici všech pět předchozích let. Vybraný dluh "
+                    "je nestatutárně ohraničený ukazatel vybraných účtů, nikoli celkový dluh "
+                    "obce. Pomlčka znamená nedostupnou hodnotu, ne nulu."
                 )
             )
         # latest-year budget structure bars from gated evidence
@@ -7905,34 +8078,31 @@ PEER_COHORT_CS = {
 }
 
 
-def _housing_annual_rows(context, slug, series, years):
-    rows = []
-    for year in years:
-        row = [year]
-        for field, label, digits in (
-            ("completed_dwellings", "Dokončené byty", 0),
-            ("dwellings_per_1000", "Byty na 1 000 obyvatel", 2),
-            ("population_change", "Změna populace", 0),
-        ):
+def _housing_annual_tables(context, slug, dataset, series, fields):
+    """Complete exact table of the housing explorer plus a claim for every value."""
+    for field in dataset["indicators"]:
+        label, unit, _digits = fields[field]
+        for year in dataset["years"]:
             finding = series.get(field, {}).get(year) or {}
             value = _number(finding.get("value"))
-            row.append(_format_cell(value, digits))
-            if value is not None:
-                context.defer_claim(
-                    slug,
-                    "Roční dokončené byty",
-                    f"{label} ({year})",
-                    evidence_ids=[finding.get("id")] if finding.get("id") else [],
-                    value=value,
-                    unit="bytů" if field == "completed_dwellings" else ("bytů/1 000" if field == "dwellings_per_1000" else "osob"),
-                    status=finding.get("consumption_status") or finding.get("status") or "observed",
-                    kind="finding_value" if finding.get("id") else "derived_scenario_linkage",
-                    source_reference=(
-                        "" if finding.get("id") else f"upstream:housing:{field}:{year}"
-                    ),
-                )
-        rows.append(row)
-    return rows
+            if value is None:
+                continue
+            context.defer_claim(
+                slug,
+                "Roční dokončené byty",
+                f"{label} ({year})",
+                evidence_ids=[finding.get("id")] if finding.get("id") else [],
+                value=value,
+                unit=unit,
+                status=finding.get("consumption_status") or finding.get("status") or "observed",
+                kind="finding_value" if finding.get("id") else "derived_scenario_linkage",
+                source_reference=("" if finding.get("id") else f"upstream:housing:{field}:{year}"),
+            )
+    return _dataset_exact_tables(
+        dataset,
+        [("Roční dokončené byty a vybrané ukazatele", list(fields))],
+        "Zobrazit přesné hodnoty",
+    )
 
 
 def build_housing_page(context: PublicationContext):
@@ -8094,16 +8264,7 @@ def build_housing_page(context: PublicationContext):
                         evidence_ids=evidence,
                         source_reference="composition:housing observed annual findings",
                     )
-                    + table_html(
-                        "Roční dokončené byty a vybrané ukazatele",
-                        [
-                            ("Rok", "num"),
-                            ("Dokončené byty", "num"),
-                            ("Byty na 1 000 obyvatel", "num"),
-                            ("Změna populace", "num"),
-                        ],
-                        _housing_annual_rows(context, slug, series, years),
-                    )
+                    + _housing_annual_tables(context, slug, dataset, series, fields)
                     + _evidence_note(evidence),
                 )
             )
@@ -10165,6 +10326,7 @@ def build_housing_demand_page(context: PublicationContext):
                             dataset,
                             f"Demografické scénáře a obydlené byty do horizontu {context.effective_horizon}",
                             "Scénář",
+                            entity_forms=("scénář", "scénáře", "scénářů"),
                             evidence_ids=horizon_ids,
                             source_reference="upstream:housing-demand:demand_scenarios_annual.csv",
                             note=(
@@ -16312,6 +16474,21 @@ def _outlook_migration_scenarios_html(context, scenarios, horizon):
     )
 
 
+def _overview_migration_route(context):
+    """Overview link to the migration-by-municipality section, when it has data (#35)."""
+    if "demography" not in context.domains:
+        return ""
+    domestic = demography_migration_data(context)
+    if domestic.get("status") in {"absent", "upstream_unavailable"}:
+        return ""
+    if not domestic.get("coverage"):
+        return ""
+    return (
+        '<p class="topic-route"><a href="obyvatelstvo.html#stehovani">'
+        "Odkud se lidé do obce stěhují a kam odcházejí (podle obcí)</a></p>"
+    )
+
+
 def _outlook_section(context):
     horizon = _year_from_value(context.effective_horizon)
     endpoints = [row for row in context.scenario_series if row["year"] == horizon]
@@ -16419,6 +16596,8 @@ def _outlook_section(context):
             )
         ] or selected
         migration_html += _outlook_migration_scenarios_html(context, migration_scenarios, horizon)
+    if migration_html:
+        migration_html += _overview_migration_route(context)
     if migration_html:
         forecast.append(_section(
             "Jak se lidé stěhují",
