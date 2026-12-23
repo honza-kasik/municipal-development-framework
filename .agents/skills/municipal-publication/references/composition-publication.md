@@ -237,6 +237,20 @@ a part without a mapped stop is a dash, never zero. Every value is one finding; 
 checked as minutes after midnight. State that scheduled supply on one day is not service
 quality, punctuality, ridership or fares, the transfer rule, and any lines not counted.
 
+For the comparison with similar-sized municipalities nearby (issue #41), a composition
+that includes `population-peers` gets the section “Jak si obec vede proti podobně velkým
+obcím v okolí?” (`#srovnani-s-obcemi`) on `obyvatelstvo.html` from the gated highlight
+`population-peers` (`selection`, `members`, `comparison`, `peer_series`) and its
+`POPULATION-PEERS-*` findings. The section appears only with a usable peer count. The
+chart shows the municipality with the peer median and interquartile band where enough
+peers have a value, otherwise the named peer lines; one collapsed disclosure holds the
+exact table of every metric and year, another the selection rule and the peer list with
+district, distance and first-year population. State the peer count, band and radius,
+disclose a territorial change of the municipality with its year, and describe the peers
+as context, never as causes, targets or controls. The CSV
+`data/srovnani-s-podobne-velkymi-obcemi.csv` holds the peer list, the comparison and any
+named peer values.
+
 For basic services (issue #47), a composition that includes `services` gets the page
 `sluzby.html` (topic „Lidé“) with “Školy, ordinace a lékárny podle částí obce”
 (`#skoly-lekari-lekarny`) from the gated composition highlight `services` (`counts`,
