@@ -328,6 +328,45 @@ def main(argv=None):
         "--offline", action="store_true", help="Use verified cached objects only"
     )
     commuting.add_argument("--refresh", action="store_true", help="Fetch the census tables again")
+    peers = commands.add_parser(
+        "population-peers",
+        help="Population development compared with similar-sized municipalities nearby",
+    )
+    peers.add_argument("municipality", help="Official name or six-digit municipality code")
+    peers.add_argument("--district", help="Resolve equally named municipalities")
+    peers.add_argument(
+        "--from", type=int, default=2000, dest="first",
+        help="First observation year and peer baseline year (default: 2000)",
+    )
+    peers.add_argument(
+        "--through", type=int, dest="last",
+        help="Last observation year (default: last complete calendar year)",
+    )
+    peers.add_argument("--radius-km", type=float, help="Starting radius (default: 30)")
+    peers.add_argument("--radius-step-km", type=float, help="Radius growth step (default: 10)")
+    peers.add_argument("--max-radius-km", type=float, help="Maximum radius (default: 100)")
+    peers.add_argument("--min-peers", type=int, help="Minimum number of peers (default: 10)")
+    peers.add_argument(
+        "--distribution-threshold", type=int,
+        help="Peers with a value needed for median and quartiles (default: 8)",
+    )
+    peers.add_argument(
+        "--area-break-pct", type=float,
+        help="Annual area change treated as a territorial change, in per cent (default: 1)",
+    )
+    peers.add_argument(
+        "--out", type=Path, default=Path("runs/population-peers"),
+        help="Run workspace (default: runs/population-peers)",
+    )
+    peers.add_argument(
+        "--cache", type=Path, default=Path(".municipal-cache/cz-demography"),
+        help="Shared demography source cache (default: .municipal-cache/cz-demography)",
+    )
+    peers_mode = peers.add_mutually_exclusive_group()
+    peers_mode.add_argument(
+        "--offline", action="store_true", help="Use verified cached objects only"
+    )
+    peers_mode.add_argument("--refresh", action="store_true", help="Fetch new source snapshots")
     transport = commands.add_parser(
         "transport",
         help="Scheduled public-transport connections from the municipality and its parts",
@@ -1019,6 +1058,30 @@ def main(argv=None):
                 cache=args.cache,
                 offline=args.offline,
                 refresh=args.refresh,
+            )
+        except (ValueError, KeyError, OSError) as error:
+            parser.exit(2, f"{error}\n")
+        print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
+    elif args.command == "population-peers":
+        from municipal_framework.population_peers import run as peers_run
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        try:
+            result, reused = peers_run(
+                args.municipality,
+                district=args.district,
+                first=args.first,
+                last=args.last,
+                out=args.out,
+                cache=args.cache,
+                offline=args.offline,
+                refresh=args.refresh,
+                radius_km=args.radius_km,
+                radius_step_km=args.radius_step_km,
+                max_radius_km=args.max_radius_km,
+                min_peers=args.min_peers,
+                distribution_threshold=args.distribution_threshold,
+                area_break_pct=args.area_break_pct,
             )
         except (ValueError, KeyError, OSError) as error:
             parser.exit(2, f"{error}\n")

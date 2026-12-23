@@ -31,7 +31,9 @@ layers, field-level temporal metadata, evidence and Czech report; install option
 schools, doctors and pharmacies by official RÚIAN address codes and measures
 straight-line distances from each municipality part; see
 [basic services](autonomous-services.md). `commuting` reads Census 2021 commuting
-to work and school between municipalities; see [commuting](autonomous-commuting.md).
+to work and school between municipalities; see [commuting](autonomous-commuting.md). `population-peers` compares
+annual population development with similar-sized municipalities nearby; see
+[population peers](autonomous-population-peers.md).
 `transport` counts scheduled bus and train connections from the municipality and its
 parts to a few destinations on a representative working day and Sunday; see
 [public transport](autonomous-transport.md).
