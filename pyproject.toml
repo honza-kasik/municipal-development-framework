@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "municipal-development-framework"
-version = "1.4.0"
+version = "1.5.0"
 description = "Reproducible municipal analysis, evidence review and publication components"
 requires-python = ">=3.12,<3.15"
 license = "AGPL-3.0-only"
