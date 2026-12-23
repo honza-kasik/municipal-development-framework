@@ -62,6 +62,15 @@ Points outside the plausible extent of Czechia are treated as missing.
 municipality, window, options, source hashes, code and framework version; the checkpoint
 is reused only when every analytical file matches its hash.
 
+## Composition
+
+`compose --domains population-peers` (or `all`) selects a validated run whose window
+equals the selected demographic history window, or the requested `--from`/`--through`
+window without demography, and otherwise executes a new run with the demography cache.
+Every comparison value, peer value and the peer count pass through the composition
+evidence gate; a value without its own finding is never consumable, and the member list is
+published only when the peer count is usable.
+
 ## Interpretation boundary
 
 The comparison is descriptive context. It does not explain why a municipality grew or

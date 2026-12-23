@@ -1590,6 +1590,208 @@ def make_transport_run(run_dir, *, fingerprint="d" * 64, municipality=None):
     return run_dir, result
 
 
+def make_population_peers_run(
+    run_dir,
+    *,
+    fingerprint="e" * 64,
+    municipality=None,
+    first=2000,
+    last=2025,
+    selection_finding=True,
+):
+    from municipal_framework import population_peers
+
+    municipality = municipality or MUNICIPALITY
+    state = "complete_with_limitations"
+    status = "validated_with_limitations"
+    code = str(municipality["code"])
+
+    def finding(identifier, dataset, row_key, field, value):
+        return {
+            "id": identifier,
+            "dataset": dataset,
+            "row_key": row_key,
+            "field": field,
+            "value": value,
+            "unit": "index",
+            "status": status,
+            "source_ids": [f"mos_{last}"],
+            "kind": "derived",
+            "reference_date": f"{last}-12-31",
+        }
+
+    findings = [
+        *(
+            [finding("POPULATION-PEERS-SELECTION", "peer_membership.csv", "selection",
+                     "peer_count", 2)]
+            if selection_finding
+            else []
+        ),
+        *(
+            finding(
+                f"POPULATION-PEERS-POPULATION-INDEX-{last}-{field.upper()}",
+                "peer_comparison.csv",
+                f"population_index:{last}",
+                field,
+                value,
+            )
+            for field, value in (("focus_value", 95.0), ("peer_median", 90.0))
+        ),
+        finding(
+            f"POPULATION-PEERS-111111-POPULATION-INDEX-{last}",
+            "peer_series.csv",
+            f"111111:population_index:{last}",
+            "value",
+            88.0,
+        ),
+    ]
+    files = {name: "" for name in population_peers.ANALYTICAL_OUTPUT_FILES}
+
+    def csv_text(name, *rows):
+        return ",".join(population_peers.CSV_FIELDS[name]) + "\n" + "".join(
+            ",".join(str(item) for item in row) + "\n" for row in rows
+        )
+
+    files.update(
+        {
+            "parameters.json": {"municipality": municipality, "first": first, "last": last},
+            "run_identity.json": {
+                "analytical_fingerprint": fingerprint,
+                "contract_version": population_peers.CONTRACT_VERSION,
+                "municipality": municipality,
+            },
+            "validation.json": {
+                "status": state,
+                "municipality": municipality,
+                "window": {"first": first, "last": last},
+                "definition_points": {"valid_from": "2026-11-30T23:00:40"},
+                "peer_selection": {
+                    "status": "ok",
+                    "peer_count": 2,
+                    "peer_codes": ["111111", "222222"],
+                    "effective_radius_km": 40.0,
+                    "population_band": [4000, 12000],
+                    "exclusion_counts": {"outside_effective_radius": 3},
+                },
+                "issues": [
+                    {"check": "focus_territory", "status": status, "year": 2001,
+                     "detail": "territorial_change_in_window (2001)"}
+                ],
+                "unavailable_sources": [],
+            },
+            "evidence.json": {"status": state, "municipality": municipality,
+                              "findings": findings},
+            "sources.json": {
+                "verified_objects": {
+                    f"mos_{last}": {
+                        "sha256": "5" * 64,
+                        "url": "https://example.invalid/mos.zip",
+                        "provider": "Český statistický úřad",
+                        "status": "available",
+                    }
+                },
+                "rejected_or_unavailable": {},
+            },
+            "peer_membership.csv": csv_text(
+                "peer_membership.csv",
+                ("111111", "Alfa", "Olomouc", 12.5, 9000, "member", "", "", 0.1, ""),
+                ("222222", "Beta", "Olomouc", 30.0, 7000, "member", "", "", 0.0, ""),
+                ("333333", "Gama", "Olomouc", 60.0, 8000, "excluded",
+                 "outside_effective_radius", "", 0.0, ""),
+            ),
+            "peer_comparison.csv": csv_text(
+                "peer_comparison.csv",
+                ("population_index", "Index", last, 95.0, 2, 2, 89.0, 90.0, 91.0,
+                 "named_peers_only", status),
+            ),
+            "peer_series.csv": csv_text(
+                "peer_series.csv",
+                (code, "Obec", "focus", last, "population_index", 95.0, status),
+                ("111111", "Alfa", "peer", last, "population_index", 88.0, status),
+                ("222222", "Beta", "peer", last, "population_index", 92.0, status),
+            ),
+        }
+    )
+    run_dir, result = _write_run(
+        run_dir, fingerprint[:12], files, fingerprint, state, execution_metadata={"mode": "test"}
+    )
+    checkpoint_path = Path(run_dir) / "checkpoint.json"
+    checkpoint = json.loads(checkpoint_path.read_text())
+    checkpoint["contract_version"] = population_peers.CONTRACT_VERSION
+    checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n")
+    return run_dir, result
+
+
+def test_population_peers_composition_gates_values_without_findings(tmp_path):
+    runs = tmp_path / "runs"
+    make_population_peers_run(runs / "population-peers", first=2000, last=2025)
+    out = tmp_path / "out"
+    checkpoint, _ = composition.run(
+        NAME,
+        district=ct.DISTRICT,
+        domains="population_peers",
+        runs_root=runs,
+        out=out,
+        first=2000,
+        through=2025,
+        offline=True,
+    )
+    result = _result(out, checkpoint)
+    manifest = json.loads((result / "manifest.json").read_text())
+    assert checkpoint["state"] == "complete_with_limitations"
+    assert manifest["failed_domains"] == {}
+    highlight = manifest["domains"]["population-peers"]["highlights"]
+    assert highlight["window"] == {"first": 2000, "last": 2025}
+    assert highlight["selection"]["peer_count"] == 2.0
+    assert [m["municipality_name"] for m in highlight["members"]] == ["Alfa", "Beta"]
+    assert highlight["focus_territorial_change_year"] == 2001
+    (row,) = highlight["comparison"]
+    assert row["focus_value"] == 95.0 and row["peer_median"] == 90.0
+    # Quartiles without their own finding are never consumable.
+    assert row["peer_p25"] is None and row["peer_p75"] is None
+    assert row["metric_status"]["peer_p25"]["usable"] is False
+    series = {item["municipality_code"]: item["value"] for item in highlight["peer_series"]}
+    assert series == {"111111": 88.0, "222222": None}
+    summary = {r["domain"]: r for r in _read_csv(result / "domain_summary.csv")}
+    assert summary["population-peers"]["horizon_start"] == "2000"
+    assert summary["population-peers"]["horizon_end"] == "2025"
+
+
+def test_population_peers_without_usable_peer_count_hide_peer_identity(tmp_path):
+    runs = tmp_path / "runs"
+    make_population_peers_run(runs / "population-peers", selection_finding=False)
+    out = tmp_path / "out"
+    checkpoint, _ = composition.run(
+        NAME,
+        district=ct.DISTRICT,
+        domains="population-peers",
+        runs_root=runs,
+        out=out,
+        first=2000,
+        through=2025,
+        offline=True,
+    )
+    manifest = json.loads((_result(out, checkpoint) / "manifest.json").read_text())
+    highlight = manifest["domains"]["population-peers"]["highlights"]
+    assert highlight["selection"]["peer_count"] is None
+    assert highlight["selection"]["peer_codes"] is None
+    assert highlight["selection"]["effective_radius_km"] is None
+    assert highlight["members"] == [] and highlight["exclusion_counts"] == {}
+
+
+def test_population_peers_run_with_another_window_is_not_reused():
+    options = {"closure": ["population-peers"], "first": 2000, "through": 2025}
+    candidate = {"kind": "population-peers", "first_year": 2005, "last_year": 2025}
+    mismatch = composition._compatibility(
+        "population-peers", candidate, {}, options, None
+    )
+    assert any("demographic history window" in reason for reason in mismatch)
+    candidate["first_year"] = 2000
+    assert not composition._compatibility(
+        "population-peers", candidate, {}, options, None
+    )
+
+
 def test_transport_composition_gates_every_metric(tmp_path):
     runs = tmp_path / "runs"
     make_transport_run(runs / "transport")
@@ -1651,6 +1853,9 @@ def make_nine_domain_workspace(
     make_services_run(runs / "services", spatial_run=runs / "spatial")
     make_commuting_run(runs / "commuting")
     make_transport_run(runs / "transport")
+    demography = dependencies.validate_candidate(runs / "demography", runs_root=runs)
+    first, last = composition._population_peers_window({}, {"demography": demography})
+    make_population_peers_run(runs / "population-peers", first=first, last=last)
     return runs
 
 

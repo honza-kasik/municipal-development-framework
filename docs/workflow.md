@@ -246,7 +246,7 @@ describes that process.
 ### Build a site from autonomous demography
 
 `publish-demography` is deprecated. Prefer a demography-only composition run (composition
-contract 2.1.0 supports any meaningful subset of the twelve domains, including demography
+contract 2.1.0 supports any meaningful subset of the thirteen domains, including demography
 alone and history-only demography) published with `publish-composition`:
 
 ```sh
@@ -441,7 +441,7 @@ municipal-framework publish-composition runs/composition --out site/composition
 ```
 
 `publish-composition RUN --out SITE` builds a local Czech website from a
-validated `compose` run supporting any meaningful subset of the twelve analytical domains.
+validated `compose` run supporting any meaningful subset of the thirteen analytical domains.
 Pass the composition run directory containing `checkpoint.json`, not its fingerprinted
 result directory. The publication verifies the composition contract `2.1.0`, checkpoint
 and analytical hashes/fingerprint, selected domain identities, geospatial contracts and

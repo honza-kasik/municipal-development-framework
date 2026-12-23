@@ -644,7 +644,8 @@ def main(argv=None):
         default=None,
         help=(
             "Comma-separated domains: demography,finance,rud,housing,fiscal,housing-demand,"
-            "spatial,spatial-planning,spatial-capacity,services,commuting,transport or all "
+            "spatial,spatial-planning,spatial-capacity,services,commuting,transport,"
+            "population-peers or all "
             "(default: all). Required "
             "dependencies are added automatically."
         ),
@@ -850,6 +851,9 @@ def main(argv=None):
     compose.add_argument("--services-run", type=Path, help="Explicit validated services run")
     compose.add_argument("--commuting-run", type=Path, help="Explicit validated commuting run")
     compose.add_argument("--transport-run", type=Path, help="Explicit validated transport run")
+    compose.add_argument(
+        "--population-peers-run", type=Path, help="Explicit validated population-peers run"
+    )
     paper = commands.add_parser("publish")
     paper.add_argument("profile", type=Path)
     paper.add_argument("--analysis", type=Path, required=True)
@@ -1229,6 +1233,7 @@ def main(argv=None):
             "services": args.services_run,
             "commuting": args.commuting_run,
             "transport": args.transport_run,
+            "population-peers": args.population_peers_run,
         }
         try:
             result, reused = compose_run(
