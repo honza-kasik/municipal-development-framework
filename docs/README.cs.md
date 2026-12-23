@@ -15,12 +15,12 @@ znamená pro bydlení a rozpočet města?“*. Framework najde oficiální veře
 je, provede deterministické a otestované výpočty a vytvoří statický web, na kterém
 každé číslo odkazuje na svůj zdroj.
 
-**Ukázka:** [Litovel 2040](https://litovle.cz/vyhled-2040/), kompletní výhled pro město
+**Ukázka:** [Litovel 2040](https://litovle.cz/data/), kompletní výhled pro město
 s 9 400 obyvateli vytvořený tímto frameworkem.
 
 <p align="center">
-  <a href="https://litovle.cz/vyhled-2040/"><img src="images/litovel-overview.jpg" alt="Přehled Litovel 2040: skutečný vývoj počtu obyvatel a podmíněné scénáře do roku 2040" width="49%"></a>
-  <a href="https://litovle.cz/vyhled-2040/mapy.html"><img src="images/litovel-map.jpg" alt="Offline mapa územního plánu s plochami posuzovanými pro výstavbu" width="49%"></a>
+  <a href="https://litovle.cz/data/"><img src="images/litovel-overview.jpg" alt="Přehled Litovel 2040: skutečný vývoj počtu obyvatel a podmíněné scénáře do roku 2040" width="49%"></a>
+  <a href="https://litovle.cz/data/mapy.html"><img src="images/litovel-map.jpg" alt="Offline mapa územního plánu s plochami posuzovanými pro výstavbu" width="49%"></a>
 </p>
 
 ## Proč
