@@ -15,12 +15,12 @@ does it mean for housing and the town budget?"*. The framework finds the officia
 data, validates it, runs deterministic and tested calculations, and builds a static website
 where every number links back to its source.
 
-**Live example:** [Litovel 2040](https://litovle.cz/vyhled-2040/), a complete outlook for a
+**Live example:** [Litovel 2040](https://litovle.cz/data/), a complete outlook for a
 town of 9,400 people, generated with this framework (in Czech).
 
 <p align="center">
-  <a href="https://litovle.cz/vyhled-2040/"><img src="docs/images/litovel-overview.jpg" alt="Litovel 2040 overview: observed population and conditional scenarios to 2040" width="49%"></a>
-  <a href="https://litovle.cz/vyhled-2040/mapy.html"><img src="docs/images/litovel-map.jpg" alt="Offline map of the land-use plan with areas assessed for residential development" width="49%"></a>
+  <a href="https://litovle.cz/data/"><img src="docs/images/litovel-overview.jpg" alt="Litovel 2040 overview: observed population and conditional scenarios to 2040" width="49%"></a>
+  <a href="https://litovle.cz/data/mapy.html"><img src="docs/images/litovel-map.jpg" alt="Offline map of the land-use plan with areas assessed for residential development" width="49%"></a>
 </p>
 
 ## Why
