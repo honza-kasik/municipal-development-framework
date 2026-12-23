@@ -123,6 +123,7 @@ def page(
     footer_note: str | None = None,
     print_link: bool = True,
     navigation_html: str | None = None,
+    body_end_html: str = "",
 ) -> str:
     """Render one edition page; ``footer_note`` is trusted HTML replacing the draft notice."""
     items = []
@@ -173,7 +174,7 @@ def page(
 </main>
 <footer><div class="footer-inner"><p>{identity}</p><p>Zdroje, podmínky užití a postup ověření:
 <a href="zdroje-metodika-a-omezeni.html">{html.escape(method_label)}</a>.
-{footer_note}</p></div></footer>
+{footer_note}</p></div></footer>{body_end_html}
 </body>
 </html>
 """

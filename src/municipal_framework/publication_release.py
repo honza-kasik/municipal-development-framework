@@ -59,7 +59,7 @@ def publication_code_digest() -> str:
 
 def build_digest(
     *, contract_version: str, analysis_fingerprint: str, verified_domains,
-    interpretation_sha256, ai_tools
+    interpretation_sha256, ai_tools, analytics_sha256=None
 ) -> str:
     """Input digest of a publication; independent of the release record and of the state."""
     payload = {
@@ -68,6 +68,7 @@ def build_digest(
         "verified_upstream_domains": sorted(verified_domains),
         "interpretation_sha256": interpretation_sha256,
         "ai_tools": sorted(ai_tools or ()),
+        "analytics_sha256": analytics_sha256,
         "publication_code_digest": publication_code_digest(),
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

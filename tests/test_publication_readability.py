@@ -262,10 +262,12 @@ ALL_PAGES = [
 ]
 
 
-def test_topic_navigation_has_six_reader_topics_and_a_subnav_for_the_current_topic():
+def test_topic_navigation_has_seven_reader_topics_and_a_subnav_for_the_current_topic():
     nav = pc._topic_navigation_html(_context(ALL_PAGES), "rud")
     primary = nav.split('<nav class="subnav"')[0]
-    assert primary.count("<li>") == 6
+    assert primary.count("<li>") == 7
+    # The map is a topic of its own, reachable from every page.
+    assert '<a href="mapy.html">Mapa</a>' in primary
     assert '<a href="finance.html" aria-current="true">Peníze obce</a>' in primary
     assert 'aria-label="Stránky v tématu Peníze obce"' in nav
     assert '<a href="rud.html" aria-current="page">Podíl na sdílených daních</a>' in nav
