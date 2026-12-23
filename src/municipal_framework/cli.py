@@ -897,6 +897,14 @@ def main(argv=None):
             "publisher, correction contact and decisions; builds an approved public edition"
         ),
     )
+    composition_site.add_argument(
+        "--analytics",
+        type=Path,
+        help=(
+            "Optional JSON naming one visitor-analytics service and its external https "
+            "scripts (data-* attributes only); disclosed on the method page"
+        ),
+    )
     release_gate = commands.add_parser(
         "publication-release-gate",
         help="Check that a built composition publication may be released externally",
@@ -1308,6 +1316,7 @@ def main(argv=None):
                 args.interpretation,
                 args.ai_tool,
                 release_record=args.release_record,
+                analytics=args.analytics,
             )
         except (ValueError, KeyError, OSError, json.JSONDecodeError) as error:
             parser.exit(2, f"{error}\n")

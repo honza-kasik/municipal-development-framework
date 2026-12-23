@@ -85,3 +85,6 @@ horizon comparison withholding, maps, rights and distribution inventory.
   [release procedure](references/release-states.md) and independently verify the actual ZIP.
   The standalone command builds a local review candidate. The consuming project must
   supply its release record, products, licences and publishing destinations.
+  Visitor analytics is optional and owner-supplied: pass `--analytics FILE` only with a
+  configuration the owner provides (see docs/autonomous-composition.md); never add one
+  on your own.

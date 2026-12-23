@@ -30,6 +30,7 @@ from municipal_framework import (
     commuting_publication,
     dependencies,
     population_peers_publication,
+    publication_analytics,
     publication_release,
     services_publication,
     transport_publication,
@@ -1524,6 +1525,8 @@ class PublicationContext:
         # Owner release record (public fields) for an approved edition; None for a candidate.
         self.release = None
         self.build_digest = None
+        # Optional normalized visitor-analytics configuration (publication_analytics).
+        self.analytics = None
         self.highlights = {
             kind: (value or {}).get("highlights") or {}
             for kind, value in (self.manifest.get("domains") or {}).items()
@@ -11720,6 +11723,34 @@ def build_population_peers_section(context, slug):
     return _section(section, "".join(content), anchor=module.SECTION_ANCHOR)
 
 
+MAP_CARD_GROUPS = (
+    (("plan", "housing", "capacity"), "územní plán"),
+    (("soil_protection",), "ochrana půdy"),
+    (("flood_primary", "flood_secondary"), "záplavová území"),
+    (("services",), "školy, lékaři a lékárny"),
+    (("other_constraints",), "ochrana přírody a další omezení"),
+)
+
+
+def build_map_overview_card(context):
+    """Overview card naming what the interactive map actually shows."""
+    map_data = getattr(context, "map_data", None) or {}
+    if not map_data.get("available"):
+        return ""
+    groups = {layer.get("ui_group") for layer in map_data.get("layers") or []}
+    shown = [label for keys, label in MAP_CARD_GROUPS if groups.intersection(keys)]
+    text = (
+        "Interaktivní mapa obce: " + ", ".join(shown) + ". Vrstvy jde zapínat a kombinovat."
+        if shown
+        else "Interaktivní mapa ověřených vrstev obce."
+    )
+    return (
+        '<article class="overview-card map-overview-card">'
+        f'<h3><a href="{MAP_PAGE}.html#geo-map">Mapa: kde se v obci co nachází?</a></h3>'
+        f"<p>{html.escape(text)}</p></article>"
+    )
+
+
 def build_commuting_overview_card(context):
     data = commuting_publication_data(context)
     if data.get("status") != "available":
@@ -15037,6 +15068,13 @@ def build_method_page(context: PublicationContext):
             "Všechny zobrazené hodnoty a texty jsou deterministické výstupy publikace.</p>"
         )
     body.append(_section("Způsob vzniku, AI a ověření", ai_text + interpretation_html))
+    body.append(
+        _section(
+            "Měření návštěvnosti",
+            publication_analytics.disclosure_html(context.analytics),
+            anchor="mereni-navstevnosti",
+        )
+    )
     return {
         "slug": slug,
         "title": "Zdroje, metodika a omezení",
@@ -17527,6 +17565,7 @@ def build_index_page(context: PublicationContext):
     services_card = build_services_overview_card(context)
     commuting_card = build_commuting_overview_card(context)
     transport_card = build_transport_overview_card(context)
+    map_card = build_map_overview_card(context)
     if (
         headlines
         or age_card
@@ -17537,6 +17576,7 @@ def build_index_page(context: PublicationContext):
         or services_card
         or commuting_card
         or transport_card
+        or map_card
     ):
         cards = []
         for label, slug_domain, text in headlines:
@@ -17561,6 +17601,8 @@ def build_index_page(context: PublicationContext):
             cards.append(commuting_card)
         if transport_card:
             cards.append(transport_card)
+        if map_card:
+            cards.append(map_card)
         body.append(
             _section(
                 "Hlavní čísla podle témat",
@@ -18585,7 +18627,8 @@ class _LinkCollector(__import__("html.parser").parser.HTMLParser):
                 self.external_runtime.append(href)
 
 
-def _html_link_problems(site: Path) -> list[str]:
+def _html_link_problems(site: Path, allowed_external=frozenset()) -> list[str]:
+    """Local links and offline assets; only the declared analytics scripts may be external."""
     problems = []
     pages = {}
     collectors = {}
@@ -18599,8 +18642,9 @@ def _html_link_problems(site: Path) -> list[str]:
             continue
         pages[rel] = path
         collectors[rel] = collector
-        if collector.external_runtime:
-            problems.append(f"{rel}: external runtime asset {collector.external_runtime}")
+        external = [src for src in collector.external_runtime if src not in allowed_external]
+        if external:
+            problems.append(f"{rel}: external runtime asset {external}")
         if collector.inline_handlers:
             problems.append(f"{rel}: inline event handlers {collector.inline_handlers[:3]}")
     for rel, collector in collectors.items():
@@ -19510,7 +19554,15 @@ def verify_composition_publication(
             problems.append("distribution inventory release state differs from the manifest")
         if not inventory.get("components") or not inventory.get("license_obligations"):
             problems.append("distribution inventory lacks components or licence obligations")
-    problems.extend(_html_link_problems(site))
+    analytics_allowed = frozenset()
+    if manifest.get("analytics") is not None:
+        try:
+            analytics_allowed = publication_analytics.external_urls(
+                publication_analytics.normalize(manifest["analytics"])
+            )
+        except ValueError as error:
+            problems.append(f"manifest analytics configuration is invalid: {error}")
+    problems.extend(_html_link_problems(site, analytics_allowed))
     if forbidden_paths:
         problems.extend(_forbidden_path_problems(site, forbidden_paths))
     if context is not None:
@@ -19538,7 +19590,8 @@ TOPIC_GROUPS = (
     ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka", "spojeni")),
     ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
     ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
-    ("Území", ("uzemi", "uzemni-plany", MAP_PAGE)),
+    ("Území", ("uzemi", "uzemni-plany")),
+    ("Mapa", (MAP_PAGE,)),
     ("O datech", (METHOD_PAGE,)),
 )
 SUBPAGE_LABELS = {
@@ -19556,7 +19609,7 @@ SUBPAGE_LABELS = {
     "fiskalni-scenare": "Výhled sdílených daní",
     "uzemi": "Území a parcely",
     "uzemni-plany": "Územní plán a omezení",
-    MAP_PAGE: "Mapy",
+    MAP_PAGE: "Mapa",
     METHOD_PAGE: "Zdroje a metodika",
 }
 PAGE_QUESTIONS = {
@@ -19846,6 +19899,7 @@ def _build_page_html(context, slug, title, body, scripts=()):
         compact_navigation=False,
         footer_note=_release_footer_note(context),
         navigation_html=_topic_navigation_html(context, slug),
+        body_end_html=publication_analytics.body_html(getattr(context, "analytics", None)),
     )
 
 
@@ -20053,8 +20107,9 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
     )
     add(
         "links_and_assets",
-        _html_link_problems(out),
-        "local links, anchors and offline asset references checked",
+        _html_link_problems(out, publication_analytics.external_urls(context.analytics)),
+        "local links, anchors and offline asset references checked; external scripts only "
+        "from the declared analytics configuration",
     )
     add(
         "private_metadata_isolation",
@@ -20070,7 +20125,8 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
 
 
 def publish_composition(
-    run: Path, out: Path, interpretation=None, ai_tools=(), *, release_record=None
+    run: Path, out: Path, interpretation=None, ai_tools=(), *, release_record=None,
+    analytics=None,
 ) -> dict:
     """Build a local website and optionally include verified owner release details."""
     run = Path(run)
@@ -20092,6 +20148,7 @@ def publish_composition(
         raise ValueError("Choose a separate, empty publication directory outside the run")
     upstream = load_upstream_runs(composition)
     context = PublicationContext(composition, upstream, interpretation, ai_tools)
+    context.analytics = publication_analytics.load(analytics) if analytics is not None else None
     context.build_digest = publication_release.build_digest(
         contract_version=PUBLICATION_CONTRACT_VERSION,
         analysis_fingerprint=composition["digest"],
@@ -20102,6 +20159,7 @@ def publish_composition(
             else None
         ),
         ai_tools=context.ai_tools,
+        analytics_sha256=publication_analytics.digest(context.analytics),
     )
     if release_record is not None:
         context.release = publication_release.load_release_record(
@@ -20403,6 +20461,7 @@ def publish_composition(
         "release_state": _release_state(context),
         "build_digest": context.build_digest,
         "release": context.release,
+        "analytics": context.analytics,
         "source_repository": _repository_url(context),
         "published_pages": [f"{slug}.html" for slug, _label in context.page_specs],
         "outputs_sha256": {

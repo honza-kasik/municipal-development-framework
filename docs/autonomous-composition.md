@@ -379,6 +379,33 @@ upstream runs, AI tools or interpretation require another build and owner record
 `municipal-framework publication-release-gate SITE` checks the resulting files and
 record locally. Deployment is a separate action.
 
+### Visitor analytics (optional)
+
+`publish-composition --analytics FILE` adds one visitor-analytics service to every page.
+The JSON file names the `provider`, its `privacy_url` (https), whether it `uses_cookies`
+(true or false), one to three external `scripts` and an optional `noscript_image`:
+
+```json
+{
+  "provider": "Simple Analytics",
+  "privacy_url": "https://www.simpleanalytics.com/privacy",
+  "uses_cookies": false,
+  "scripts": [{"src": "https://scripts.simpleanalyticscdn.com/latest.js", "async": true}],
+  "noscript_image": "https://queue.simpleanalyticscdn.com/noscript.gif"
+}
+```
+
+A script has `src` (https; `//host/path` becomes `https://host/path`), optional `async`,
+`defer`, `crossorigin` and `integrity`, and `attributes` limited to `data-*` names, for
+example `{"data-goatcounter": "https://NAME.goatcounter.com/count"}` for GoatCounter.
+Inline code, other attributes and other URL schemes are rejected, so services that need an
+inline configuration snippet (Google Analytics, Matomo) are not supported. The normalized
+configuration is recorded in `manifest.json` and in the build digest, so an owner record
+approves a build with or without a given analytics configuration. The method page states
+the service, its cookie use and its script host in section `#mereni-navstevnosti`; without
+`--analytics` it states that no analytics or other external scripts are used. Publication
+checks accept exactly the declared script URLs as external assets and reject any other.
+
 ### Annual scenario data for publication
 
 `publish-composition` writes `data/scenario-series.csv` when verified annual scenario
