@@ -940,6 +940,8 @@ def _declared_observation_window(kind, candidate):
     if kind == "rud":
         request = ((candidate.get("identity") or {}).get("request") or {})
         return _int(request.get("first")), _int(request.get("last"))
+    if kind == "population-peers":
+        return _int(candidate.get("first_year")), _int(candidate.get("last_year"))
     return None, None
 
 
@@ -2264,6 +2266,11 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             "purpose": "independent_timetable_domain",
             "status": "not_applicable",
         }
+    elif kind == "population-peers":
+        dependency_min = {
+            "purpose": "independent_population_comparison_domain",
+            "status": "not_applicable",
+        }
     elif kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
@@ -2805,6 +2812,14 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 f"{recorded!r}, not the selected commuting run "
                 f"{commuting_selected.get('fingerprint')!r}"
             )
+    elif kind == "population-peers":
+        expected_first, expected_last = _population_peers_window(options, selected)
+        actual = (_int(candidate.get("first_year")), _int(candidate.get("last_year")))
+        if actual != (expected_first, expected_last):
+            reasons.append(
+                f"population-peers window {actual[0]}-{actual[1]} differs from the "
+                f"demographic history window {expected_first}-{expected_last}"
+            )
     elif kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
@@ -2887,6 +2902,24 @@ def _compatibility(kind, candidate, selected, options, requested_to):
             elif housing_demand is None and recorded_demand:
                 pass
     return reasons
+
+
+def _population_peers_window(options, selected):
+    """The comparison window: the selected demographic history, else the request."""
+    demography = selected.get("demography")
+    if demography is not None:
+        first, last = _declared_observation_window("demography", demography)
+        closing = _int(demography.get("closing_year"))
+        if closing is not None and last is not None:
+            last = min(last, closing)
+        if first is not None and last is not None:
+            return first, last
+    first = options.get("first")
+    through = options.get("through")
+    return (
+        int(first) if first is not None else 2000,
+        int(through) if through is not None else date.today().year - 1,
+    )
 
 
 def _auto_run_directory(runs_root, kind, suffix):
@@ -3189,6 +3222,25 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             runs_root=runs_root,
             out=out,
             cache=transport_cache,
+            refresh=refresh,
+        )
+    elif kind == "population-peers":
+        from municipal_framework import population_peers
+
+        peers_first, peers_last = _population_peers_window(options, selected)
+        out = _auto_run_directory(runs_root, kind, f"from-{peers_first}-through-{peers_last}")
+        invocation = {
+            "first": peers_first,
+            "last": peers_last,
+            "cache": _execution_path(demography_cache),
+        }
+        population_peers.run(
+            query,
+            district=district,
+            first=peers_first,
+            last=peers_last,
+            out=out,
+            cache=demography_cache,
             refresh=refresh,
         )
     elif kind == "spatial-capacity":
@@ -3969,6 +4021,110 @@ def _gate_services_rows(
     return gated_rows
 
 
+POPULATION_PEERS_COMPARISON_FIELDS = ("focus_value", "peer_p25", "peer_median", "peer_p75")
+
+
+def _gate_finding_fields(policy, rows, *, domain, dataset, fields, row_key):
+    """Gate several numeric fields of each row; a value without its own finding is unusable."""
+    rows = list(rows or [])
+    gated = [dict(row, metric_status={}) for row in rows]
+    for field in fields:
+        step = _gate_services_rows(
+            policy, rows, dataset=dataset, field=field, row_key=row_key, domain=domain
+        )
+        for target, source in zip(gated, step, strict=True):
+            entry = dict(source["metric_status"][field])
+            value = source[field]
+            if not entry.get("evidence_id"):
+                value = None
+                entry.update(usable=False, reason="no_finding_for_value")
+            target[field] = value
+            target["metric_status"][field] = entry
+    return gated
+
+
+def _population_peers_highlights(policy, candidate, data):
+    validation = candidate.get("validation") or {}
+    selection = dict(candidate.get("peer_selection") or {})
+    count_gate = _gate_finding_fields(
+        policy,
+        [
+            {
+                "peer_count": selection.get("peer_count"),
+                "status": "validated"
+                if candidate.get("state") == "complete"
+                else "validated_with_limitations",
+            }
+        ],
+        domain="population-peers",
+        dataset="peer_membership.csv",
+        fields=("peer_count",),
+        row_key=lambda row: "selection",
+    )[0]
+    selection_usable = bool(count_gate["metric_status"]["peer_count"].get("usable"))
+    if not selection_usable:
+        # Without a usable peer count no peer identity or selection result is consumable.
+        selection = {key: None for key in selection}
+    members = [
+        {
+            "municipality_code": row.get("municipality_code"),
+            "municipality_name": row.get("municipality_name"),
+            "district": row.get("district"),
+            "distance_km": _float(row.get("distance_km")),
+            "baseline_population": _int(row.get("baseline_population")),
+        }
+        for row in data.get("peer_membership") or []
+        if row.get("membership") == "member"
+    ]
+    focus_change = next(
+        (
+            issue.get("year")
+            for issue in validation.get("issues") or []
+            if issue.get("check") == "focus_territory"
+        ),
+        None,
+    )
+    return {
+        "window": {"first": candidate.get("first_year"), "last": candidate.get("last_year")},
+        "reference_dates": candidate.get("reference_dates") or {},
+        "selection": {
+            **selection,
+            "peer_count": count_gate["peer_count"],
+            "metric_status": count_gate["metric_status"],
+        },
+        "members": members if selection_usable else [],
+        "exclusion_counts": (
+            (validation.get("peer_selection") or {}).get("exclusion_counts") or {}
+        )
+        if selection_usable
+        else {},
+        "focus_territorial_change_year": focus_change,
+        "comparison": _gate_finding_fields(
+            policy,
+            data.get("peer_comparison"),
+            domain="population-peers",
+            dataset="peer_comparison.csv",
+            fields=POPULATION_PEERS_COMPARISON_FIELDS,
+            row_key=lambda row: f"{row.get('metric')}:{row.get('year')}",
+        ),
+        "peer_series": _gate_finding_fields(
+            policy,
+            [row for row in data.get("peer_series") or [] if row.get("role") == "peer"],
+            domain="population-peers",
+            dataset="peer_series.csv",
+            fields=("value",),
+            row_key=lambda row: (
+                f"{row.get('municipality_code')}:{row.get('metric')}:{row.get('year')}"
+            ),
+        ),
+        "interpretation_boundary": (
+            "descriptive comparison with similar-sized municipalities nearby, fixed by "
+            "first-year population; rates per 1 000 mid-year residents; peers are context, "
+            "not causal controls or targets"
+        ),
+    }
+
+
 def _load_spatial_planning_data(candidate):
     result_dir = candidate["result_dir"]
     summary_rows = _read_csv_optional(result_dir / "planning_summary.csv")
@@ -4030,6 +4186,12 @@ def _load_domain_data(selected, code):
         loaded["transport"] = {
             name: _read_csv_optional(result_dir / f"{name}.csv")
             for name in ("transport_connections", "transport_stops")
+        }
+    if "population-peers" in selected:
+        result_dir = selected["population-peers"]["result_dir"]
+        loaded["population-peers"] = {
+            name: _read_csv_optional(result_dir / f"{name}.csv")
+            for name in ("peer_comparison", "peer_membership", "peer_series")
         }
     return loaded
 
@@ -8075,33 +8237,15 @@ def _domain_highlights(
                 "travel times; school capacity belongs to the whole facility"
             ),
         }
+    if kind == "population-peers":
+        return _population_peers_highlights(policy, candidate, data["population-peers"])
     if kind in {"commuting", "transport"}:
         domain_data = data[kind]
 
         def gate_all(rows, dataset, row_key, fields=("work", "school", "total", "daily")):
-            # Gate every purpose column separately; rows stay in their original order.
-            # A value without its own finding (e.g. daily commuting that the census does
-            # not define for a category) carries no evidence and is never consumable.
-            rows = list(rows or [])
-            gated = [dict(row, metric_status={}) for row in rows]
-            for purpose in fields:
-                step = _gate_services_rows(
-                    policy,
-                    rows,
-                    dataset=dataset,
-                    field=purpose,
-                    row_key=row_key,
-                    domain=kind,
-                )
-                for target, source in zip(gated, step, strict=True):
-                    entry = dict(source["metric_status"][purpose])
-                    value = source[purpose]
-                    if not entry.get("evidence_id"):
-                        value = None
-                        entry.update(usable=False, reason="no_finding_for_value")
-                    target[purpose] = value
-                    target["metric_status"][purpose] = entry
-            return gated
+            return _gate_finding_fields(
+                policy, rows, domain=kind, dataset=dataset, fields=fields, row_key=row_key
+            )
 
         if kind == "transport":
             from municipal_framework import transport
@@ -12277,6 +12421,8 @@ def run(
             )
         elif kind == "commuting":
             start = end = (scope.get("reference_dates") or {}).get("census")
+        elif kind == "population-peers":
+            start, end = scope.get("first_year"), scope.get("last_year")
         elif kind == "transport":
             days = scope.get("representative_days") or {}
             start = (scope.get("reference_dates") or {}).get("timetable_export")

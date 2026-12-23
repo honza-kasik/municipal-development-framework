@@ -35,7 +35,7 @@ modely řídí postup a vysvětlují výsledky. **Čísla nikdy nevytvářejí.*
 
 ## Na co odpovídá
 
-Dvanáct analytických oblastí. Každá je samostatný automatizovaný postup, který si sám
+Třináct analytických oblastí. Každá je samostatný automatizovaný postup, který si sám
 získá a ověří data:
 
 | Oblast | Na jakou otázku odpovídá | Příkaz |
@@ -52,6 +52,7 @@ získá a ověří data:
 | Základní služby | Kde jsou registrované školy, lékaři a lékárny a jak daleko je to k nejbližším z každé části obce? | `services` |
 | Dojížďka | Kam obyvatelé dojíždějí do práce a do školy a kdo do obce přijíždí? | `commuting` |
 | Veřejná doprava | Kolik spojů autobusem a vlakem jede z obce a jejích částí do okolních měst a kdy? | `transport` |
+| Podobné obce | Roste nebo ubývá obyvatel rychleji než v podobně velkých obcích v okolí? | `population-peers` |
 
 Příkaz `compose` spojí libovolnou kombinaci oblastí do jedné konzistentní analýzy
 a `publish-composition` z ní vytvoří web.
@@ -153,10 +154,10 @@ zveřejní. Všechny volby popisuje [průvodce postupy](workflow.md).
 
 ## Stav a plány
 
-Všech dvanáct oblastí funguje od začátku do konce na skutečných obcích a referenčním
+Všech třináct oblastí funguje od začátku do konce na skutečných obcích a referenčním
 případem je Litovel. Plánované nebo otevřené:
 
-- počty zahraničního stěhování a srovnání s podobně velkými obcemi v okolí
+- počty zahraničního stěhování
 - strategická práce nad ověřenými daty, s výslovnými hodnotovými volbami a variantou
   „nic nedělat“
 
@@ -185,6 +186,7 @@ Podrobná dokumentace je v angličtině:
   - [základní služby](autonomous-services.md)
   - [dojížďka](autonomous-commuting.md)
   - [veřejná doprava](autonomous-transport.md)
+  - [podobné obce](autonomous-population-peers.md)
   - [kompozice](autonomous-composition.md)
 - [Stav komponent](extraction-status.md): převzetí z původního projektu pro Litovel
 

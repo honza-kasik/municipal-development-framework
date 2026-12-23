@@ -33,6 +33,7 @@ DOMAIN_ORDER = (
     "services",
     "commuting",
     "transport",
+    "population-peers",
 )
 DOMAIN_CONTRACTS = {
     "demography": {
@@ -117,6 +118,13 @@ DOMAIN_CONTRACTS = {
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Scheduled public-transport connections from the municipality and its parts on representative days.",
     },
+    "population-peers": {
+        "analytical_contract_version": "1.0.0",
+        "dependencies": (),
+        "optional_dependencies": (),
+        "accepted_states": {"complete", "complete_with_limitations"},
+        "description": "Population development compared with similar-sized municipalities nearby.",
+    },
 }
 DOMAIN_ALIASES = {
     "housing_demand": "housing-demand",
@@ -127,6 +135,8 @@ DOMAIN_ALIASES = {
     "spatial_constraints": "spatial-planning",
     "spatial_capacity": "spatial-capacity",
     "spatialcapacity": "spatial-capacity",
+    "population_peers": "population-peers",
+    "populationpeers": "population-peers",
     "cross-domain": "composition",
 }
 
@@ -380,6 +390,8 @@ def detect_domain(result_dir, files=None):
         return "commuting"
     if {"transport_connections.csv", "transport_stops.csv"} <= names:
         return "transport"
+    if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
+        return "population-peers"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -455,6 +467,8 @@ def preview_kind(run_dir):
         return "commuting"
     if {"transport_connections.csv", "transport_stops.csv"} <= names:
         return "transport"
+    if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
+        return "population-peers"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -1356,6 +1370,40 @@ def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
     return candidate
 
 
+def _validate_population_peers_candidate(run_dir, checkpoint, result_dir, files):
+    from municipal_framework import population_peers as contract
+
+    candidate = _validate_standalone_candidate(
+        "population-peers", contract, run_dir, checkpoint, result_dir, files
+    )
+    validation = candidate["validation"]
+    window = validation.get("window") or {}
+    selection = validation.get("peer_selection") or {}
+    candidate.update(
+        first_year=window.get("first"),
+        last_year=window.get("last"),
+        peer_selection={
+            key: selection.get(key)
+            for key in (
+                "status",
+                "peer_count",
+                "peer_codes",
+                "effective_radius_km",
+                "population_band",
+                "focus_baseline_population",
+                "baseline_year",
+            )
+        },
+        reference_dates={
+            "definition_points": str(
+                (validation.get("definition_points") or {}).get("valid_from") or ""
+            )[:10]
+            or None
+        },
+    )
+    return candidate
+
+
 def _recorded_dependencies(kind, parameters, result_dir):
     """Normalize recorded upstream dependency fingerprints for composite runs."""
     recorded = {}
@@ -1536,6 +1584,14 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             unavailable_sources=candidate.get("unavailable_sources") or [],
             representative_days=candidate.get("representative_days") or {},
         )
+    elif kind == "population-peers":
+        scope.update(
+            first_year=candidate.get("first_year"),
+            last_year=candidate.get("last_year"),
+            reference_dates=candidate.get("reference_dates") or {},
+            unavailable_sources=candidate.get("unavailable_sources") or [],
+            peer_selection=candidate.get("peer_selection") or {},
+        )
     elif kind == "spatial-capacity":
         summary = candidate.get("capacity_summary") or {}
         scope.update(
@@ -1616,6 +1672,8 @@ def validate_candidate(run_dir, runs_root=None):
         candidate = _validate_commuting_candidate(run_dir, checkpoint, result_dir, files)
     elif kind == "transport":
         candidate = _validate_transport_candidate(run_dir, checkpoint, result_dir, files)
+    elif kind == "population-peers":
+        candidate = _validate_population_peers_candidate(run_dir, checkpoint, result_dir, files)
     else:
         candidate = _validate_composite(kind, run_dir, checkpoint, result_dir, files)
         candidate["analytical_fingerprint"] = checkpoint.get("analytical_fingerprint") or candidate[

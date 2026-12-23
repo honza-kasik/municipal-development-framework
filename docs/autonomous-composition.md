@@ -35,6 +35,9 @@ into:
     (independent, no dependencies);
   - scheduled public-transport connections on representative days → `transport`
     (independent; uses a validated commuting run for default destinations when present);
+  - population development compared with similar-sized municipalities nearby →
+    `population-peers` (independent; its window follows the selected demographic
+    history, otherwise `--from`/`--through`, and it shares the demography cache);
 - requested observation window and final horizon `--to YEAR`, plus relevant spatial
   options and local adapters when spatial domains are involved.
 
@@ -58,7 +61,8 @@ municipal-framework compose Mohelnice --domains fiscal --to 2040 --offline
 ```
 
 `--domains`/`--domain` select any meaningful subset (including independent `spatial`,
-`spatial-planning`, `spatial-capacity`, `services`, `commuting`, `transport` or meaningful combinations); closure adds
+`spatial-planning`, `spatial-capacity`, `services`, `commuting`, `transport`,
+`population-peers` or meaningful combinations); closure adds
 required analytical dependencies automatically. In a clean workspace run online (or with
 available verified caches) so `compose` can execute missing dependencies through the
 standard domain workflows. Known caches can be supplied with `--cache`,
@@ -70,7 +74,9 @@ verified cached sources and does not acquire missing domains.
 `--no-execute-missing` disables automatic execution. Explicit validated overrides can be
 passed with `--demography-run`, `--finance-run`, `--rud-run`, `--housing-run`,
 `--fiscal-run`, `--housing-demand-run`, `--spatial-run`, `--spatial-planning-run`,
-`--spatial-capacity-run`, `--services-run`, `--commuting-run` and `--transport-run`. Do not override with failed, tampered, wrong-municipality or
+`--spatial-capacity-run`, `--services-run`, `--commuting-run`, `--transport-run` and `--population-peers-run`. A
+population-peers run whose window differs from the demographic history window is not
+reused. Do not override with failed, tampered, wrong-municipality or
 incompatible runs; they are rejected with a reason.
 
 Spatial options and local adapters are propagated through `compose` and into

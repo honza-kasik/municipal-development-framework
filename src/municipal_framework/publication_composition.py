@@ -29,6 +29,7 @@ from unicodedata import normalize
 from municipal_framework import (
     commuting_publication,
     dependencies,
+    population_peers_publication,
     publication_release,
     services_publication,
     transport_publication,
@@ -186,6 +187,7 @@ DOMAIN_ORDER = (
     "services",
     "commuting",
     "transport",
+    "population-peers",
 )
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
@@ -5480,7 +5482,15 @@ def _scenario_glossary_link(anchor="scenare"):
     )
 
 
+# Domains published as a section of another domain's page, not as a page of their own.
+DOMAIN_SECTION_LABELS = {
+    "population-peers": "Srovnání s podobně velkými obcemi v okolí",
+}
+
+
 def _domain_label(domain):
+    if domain in DOMAIN_SECTION_LABELS:
+        return DOMAIN_SECTION_LABELS[domain]
     return DOMAIN_PAGES.get(domain, (domain, domain))[1]
 
 
@@ -5838,6 +5848,7 @@ def _explorer_block(
     source_reference="",
     note="",
     entity_forms=None,
+    band=None,
 ):
     if not indicators:
         indicators = list(data["indicators"])
@@ -5856,6 +5867,8 @@ def _explorer_block(
             "dims": {"unit": "abs"},
         },
     }
+    if band and band in (data.get("groups") or {}):
+        spec["defaults"]["band"] = band
     context.add_claim(
         page_slug,
         title,
@@ -6328,6 +6341,9 @@ def build_demography_page(context: PublicationContext):
                 "zobrazujeme pouze konsolidované ukazatele z kompozičního běhu."
             )
         )
+    peers_html = build_population_peers_section(context, slug)
+    if peers_html:
+        body.append(peers_html)
     migration_html = build_demography_migration_section(context, slug)
     if migration_html:
         body.append(migration_html)
@@ -11468,6 +11484,242 @@ def commuting_csv_export(context):
     return (list(commuting_publication.CSV_FIELDS), commuting_publication.csv_rows(data))
 
 
+def population_peers_publication_data(context):
+    """Population comparison with similar-sized municipalities (#41), cached."""
+    cached = getattr(context, "_population_peers_cache", None)
+    if cached is not None:
+        return cached
+    if "population-peers" not in context.domains:
+        data = {"status": "unavailable"}
+    else:
+        data = population_peers_publication.peers_data(
+            context.highlights.get("population-peers")
+        )
+    context._population_peers_cache = data
+    return data
+
+
+def population_peers_csv_export(context):
+    data = population_peers_publication_data(context)
+    if data.get("status") != "available":
+        return None
+    return (
+        list(population_peers_publication.CSV_FIELDS),
+        population_peers_publication.csv_rows(data, context.code, context.town),
+    )
+
+
+def _peers_claim(context, slug, section, label, cell, unit):
+    if cell["value"] is None or not cell["ids"]:
+        return
+    context.add_claim(
+        slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
+        status=cell["status"],
+    )
+
+
+def build_population_peers_section(context, slug):
+    data = population_peers_publication_data(context)
+    if data.get("status") != "available":
+        return ""
+    module = population_peers_publication
+    section = "Jak si obec vede proti podobně velkým obcím v okolí?"
+    selection = data["selection"]
+    count = data["count"]
+    years = data["years"]
+    first, last = years[0], years[-1]
+    band_range = selection.get("population_band") or []
+    radius = _number(selection.get("effective_radius_km"))
+    baseline_year = selection.get("baseline_year") or first
+    _peers_claim(context, slug, section, "Počet srovnávacích obcí", count, "obcí")
+    intro = (
+        f"Obec srovnáváme s <strong>{cz_number(count['value'], 0)}</strong> "
+        f"{'obcí' if count['value'] == 1 else 'obcemi'}, "
+        f"které měly v roce {html.escape(str(baseline_year))} podobný počet obyvatel"
+    )
+    if len(band_range) == 2 and None not in band_range:
+        intro += f" ({cz_number(band_range[0], 0)}–{cz_number(band_range[1], 0)})"
+    if radius is not None:
+        intro += f" a leží do {cz_number(radius, 0)} km"
+    intro += ". Výběr obcí je po celé období stejný."
+    content = [f"<p>{intro}</p>"]
+    index = next((m for m in data["metrics"] if m["key"] == "population_index"), None)
+    if index is not None:
+        cells = index["rows"][-1]["cells"]
+        focus, median = cells["focus_value"], cells["peer_median"]
+        if focus["value"] is not None and median["value"] is not None:
+            content.append(
+                f"<p>V roce {last} měla obec <strong>{cz_number(focus['value'], 1)} %</strong> "
+                f"počtu obyvatel z roku {first}, typická srovnávací obec (medián) "
+                f"<strong>{cz_number(median['value'], 1)} %</strong>.</p>"
+            )
+    has_band = any(
+        row["statistics"] == "distribution" for metric in data["metrics"] for row in metric["rows"]
+    )
+    peer_codes = [member["code"] for member in data["members"]] if data["named_peers"] else []
+    indicators = {}
+    for metric in data["metrics"]:
+        rows = metric["rows"]
+        values = {context.code: [row["cells"]["focus_value"]["value"] for row in rows]}
+        for code in peer_codes:
+            values[code] = [
+                (row["peer_values"].get(code) or {}).get("value") for row in rows
+            ]
+        variant = _variant(values, {}, years, metric["unit"], metric["digits"], groups=False)
+        if has_band:
+            variant["bands"] = {
+                module.GROUP: {
+                    "median": [row["cells"]["peer_median"]["value"] for row in rows],
+                    "q1": [row["cells"]["peer_p25"]["value"] for row in rows],
+                    "q3": [row["cells"]["peer_p75"]["value"] for row in rows],
+                    "n": [
+                        row["peer_members"] or 0 if row["statistics"] == "distribution" else 0
+                        for row in rows
+                    ],
+                }
+            }
+        indicators[metric["key"]] = {
+            "label": metric["label"],
+            "zero": metric["key"] != "population_index",
+            "variants": {"abs": variant},
+        }
+    names = {member["code"]: member["name"] for member in data["members"]}
+    dataset = {
+        "years": years,
+        "entities": {context.code: context.town, **{code: names[code] for code in peer_codes}},
+        "featured": [context.code, *peer_codes],
+        "highlight": context.code,
+        "dims": [{"id": "unit", "label": "Jednotka", "options": [["abs", "Hodnota"]]}],
+        "groups": {
+            module.GROUP: {"label": "Podobně velké obce v okolí", "short": "podobné obce"}
+        }
+        if has_band
+        else {},
+        "source": "Ověřený běh srovnání s podobně velkými obcemi; ČSÚ, ČÚZK",
+        "indicators": indicators,
+    }
+    context.page_datasets.setdefault(slug, {})[module.DATASET] = dataset
+    content.append(
+        _explorer_block(
+            context,
+            slug,
+            module.DATASET,
+            dataset,
+            "Obec a podobně velké obce v okolí",
+            "Obec",
+            evidence_ids=count["ids"],
+            source_reference="upstream:population-peers:peer_comparison.csv",
+            band=module.GROUP if has_band else None,
+        )
+    )
+    if has_band:
+        content.append(
+            "<p>Pásmo v grafu je prostřední polovina srovnávacích obcí, čára v něm medián.</p>"
+        )
+    tables = []
+    for metric in data["metrics"]:
+        unit = metric["unit"]
+        digits = metric["digits"]
+        columns = [
+            ("Rok", "num"),
+            (context.town, "num"),
+            ("25. percentil", "num"),
+            ("Medián", "num"),
+            ("75. percentil", "num"),
+            ("Obcí s hodnotou", "num"),
+        ] + [(names[code], "num") for code in peer_codes]
+        table_rows = []
+        for row in metric["rows"]:
+            cells = row["cells"]
+            line = [row["year"]]
+            for field, label in (
+                ("focus_value", context.town),
+                ("peer_p25", "25. percentil srovnávacích obcí"),
+                ("peer_median", "Medián srovnávacích obcí"),
+                ("peer_p75", "75. percentil srovnávacích obcí"),
+            ):
+                cell = cells[field]
+                line.append(_format_cell(cell["value"], digits))
+                _peers_claim(
+                    context, slug, section, f"{metric['label']} – {label} ({row['year']})",
+                    cell, unit,
+                )
+            line.append(_format_cell(row["peer_members"], 0))
+            for code in peer_codes:
+                cell = row["peer_values"].get(code) or {"value": None, "ids": []}
+                line.append(_format_cell(cell["value"], digits))
+                _peers_claim(
+                    context, slug, section,
+                    f"{metric['label']} – {names[code]} ({row['year']})", cell, unit,
+                )
+            table_rows.append(line)
+        tables.append(
+            table_html(f"{metric['label']} – obec a srovnávací obce", columns, table_rows)
+        )
+    count_label = _cz_count(len(tables), "ukazatel", "ukazatele", "ukazatelů")
+    content.append(
+        _exact_values("".join(tables), f"Zobrazit přesné hodnoty srovnání ({count_label})")
+    )
+    change = data["focus_territorial_change_year"]
+    visible = "Srovnání popisuje okolí obce, nevysvětluje příčiny a srovnávací obce nejsou cílem."
+    if change:
+        visible = (
+            f"Území obce se v roce {change} změnilo, hodnoty kolem tohoto roku proto nejsou "
+            "plně srovnatelné. " + visible
+        )
+    content.append(_method_note(visible))
+    notes = [
+        "Míry jsou přepočtené na 1 000 obyvatel ke středu roku, aby šly srovnat obce různé "
+        "velikosti; index počtu obyvatel je vztažen k prvnímu roku období. Vzdálenost je "
+        "vzdušná mezi definičními body obcí.",
+        "Medián a kvartily ukazujeme jen tehdy, když má hodnotu dost srovnávacích obcí; "
+        "jinak jsou uvedené hodnoty jednotlivých obcí.",
+    ]
+    exclusions = data["exclusion_counts"]
+    changed = exclusions.get("territorial_change_in_window")
+    unverified = sum(
+        exclusions.get(reason) or 0
+        for reason in ("area_unavailable_in_window", "missing_from_territory_register_in_window")
+    )
+    if changed:
+        notes.append(
+            "Jinak vhodné obce vyřazené kvůli změně území v období: "
+            f"{cz_number(changed, 0)}."
+        )
+    if unverified:
+        notes.append(
+            "Jinak vhodné obce vyřazené, protože jejich území v období nešlo ověřit: "
+            f"{cz_number(unverified, 0)}."
+        )
+    notes.append(
+        "Sčítání lidu 2001, 2011 a 2021 přepočítala počty obyvatel všech obcí, což se "
+        "projevuje v indexu u obce i u srovnávacích obcí."
+    )
+    member_rows = [
+        [
+            html.escape(member["name"]),
+            html.escape(member["district"]),
+            _format_cell(member["distance_km"], 1),
+            _format_cell(member["baseline_population"], 0),
+        ]
+        for member in data["members"]
+    ]
+    method = "<p>" + " ".join(notes) + "</p>"
+    if member_rows:
+        method += table_html(
+            "Srovnávací obce",
+            [
+                ("Obec", "text"),
+                ("Okres", "text"),
+                ("Vzdálenost (km)", "num"),
+                (f"Obyvatel {baseline_year}", "num"),
+            ],
+            member_rows,
+        )
+    content.append(_exact_values(method, "Jak jsou srovnávací obce vybrané"))
+    return _section(section, "".join(content), anchor=module.SECTION_ANCHOR)
+
+
 def build_commuting_overview_card(context):
     data = commuting_publication_data(context)
     if data.get("status") != "available":
@@ -14567,6 +14819,7 @@ def build_method_page(context: PublicationContext):
         "housing-demand": "Podmíněné požadavky na bydlení vycházejí z rekonstruované výchozí zásoby a explicitních předpokladů; nejsou tržní poptávkou, finančně proveditelnou výstavbou ani právně dostupnou kapacitou.",
         "spatial": "Prostorové ukazatele jsou převzaty z ověřeného prostorového běhu. Registrované kategorie pozemků nejsou fyzickým pokryvem ani využitím; registrované byty nejsou obydlené byty ani počet obyvatel.",
         "spatial-planning": "Do kapacity vstupují pouze účinné a ověřené plánovací plochy; návrhy a překonané dokumenty jsou vyloučeny. Ověřená omezení nejsou sama o sobě právním zákazem ani automatickou srážkou.",
+        "population-peers": "Srovnávací obce mají podobný počet obyvatel v prvním roce období (50–150 % obce) a leží v okruhu, který se zvětšuje, dokud jich není dost; výběr je po celé období stejný a obce se změnou území jsou vyřazeny. Míry jsou na 1 000 obyvatel ke středu roku, medián a kvartily se zveřejňují jen při dostatečném počtu obcí. Srovnání je popisné, nevysvětluje příčiny a srovnávací obce nejsou cílem ani kontrolní skupinou.",
         "spatial-capacity": "Kapacita je podmíněný plánovací výpočet s oddělenými hrubými, přesnými, nahrazovacími, ztrátovými a intervalovými pojmy. Meze nejsou přesné hodnoty a nedostupné hodnoty nejsou nulou; kapacita není stavební připraveností ani právně dostupným pozemkem.",
     }
     if "demography" in context.domains:
@@ -17490,6 +17743,9 @@ def _public_data_exports(context):
     commuting_export = commuting_csv_export(context)
     if commuting_export:
         out[commuting_publication.CSV_PATH] = commuting_export
+    peers_export = population_peers_csv_export(context)
+    if peers_export:
+        out[population_peers_publication.CSV_PATH] = peers_export
     transport_export = transport_csv_export(context)
     if transport_export:
         out[transport_publication.CSV_PATH] = transport_export

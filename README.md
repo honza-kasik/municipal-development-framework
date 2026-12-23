@@ -36,7 +36,7 @@ numbers.**
 
 ## What it answers
 
-Twelve analytical domains, each an autonomous workflow that acquires and validates its own
+Thirteen analytical domains, each an autonomous workflow that acquires and validates its own
 data:
 
 | Domain | Question it answers | Command |
@@ -53,6 +53,7 @@ data:
 | Basic services | Where are the registered schools, doctors and pharmacies, and how far is the nearest one from each part of the municipality? | `services` |
 | Commuting | Where do residents commute to work and school, and who commutes in? | `commuting` |
 | Public transport | How many bus and train connections run from the municipality and each part to nearby towns, and when? | `transport` |
+| Similar municipalities | Does the population grow or shrink faster than in similar-sized municipalities nearby? | `population-peers` |
 
 `compose` combines any subset of domains into one consistent analysis.
 `publish-composition` turns that analysis into a website.
@@ -151,10 +152,10 @@ and the other domains are still published. See the [workflow guide](docs/workflo
 
 ## Status and roadmap
 
-The twelve domains above work end to end on real municipalities. Litovel is the reference
+The thirteen domains above work end to end on real municipalities. Litovel is the reference
 case. Planned or open:
 
-- international migration counts and comparison with nearby similar-sized municipalities
+- international migration counts
 - strategy work built on the evidence base, with explicit value choices and a
   "no intervention" option
 
@@ -182,6 +183,7 @@ generated site.
   - [basic services](docs/autonomous-services.md)
   - [commuting](docs/autonomous-commuting.md)
   - [public transport](docs/autonomous-transport.md)
+  - [similar municipalities](docs/autonomous-population-peers.md)
   - [composition](docs/autonomous-composition.md)
 - [Component status](docs/extraction-status.md): extraction from the original Litovel
   project

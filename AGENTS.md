@@ -21,7 +21,7 @@ When the user requests a web presentation, read municipal-publication and prefer
 `municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
 followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the twelve domains, including demography alone and history-only demography);
+subset of the thirteen domains, including demography alone and history-only demography);
 `municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
 publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
 separate AI narrative where supported. Use the actual AI tool name. Publication must consume
@@ -348,6 +348,20 @@ distinct from unavailable data, and state on every surface that scheduled supply
 day is not service quality, punctuality, ridership or fares. Compose it with
 `--domains transport`. Report the workflows and checks actually executed.
 
+When a user asks whether a municipality grows or shrinks faster than similar
+municipalities nearby, read municipal-analysis and run `municipal-framework
+population-peers` from a separate municipality workspace (see
+docs/autonomous-population-peers.md). It uses ČSÚ MOS annual demography of all
+municipalities and RÚIAN definition points. Peers come from the documented adaptive band
+around first-year population, within a radius that grows until enough peers are found,
+and stay fixed for the whole window; municipalities with a territorial change in the
+window are excluded and a focus territorial change is disclosed. Compare rates per 1 000
+mid-year residents and a population index, not absolute counts; publish a median and
+quartiles only above the distribution threshold, otherwise named peer values; keep
+missing values unavailable, never zero; and describe peers as context, not causal
+controls or targets. Compose it with `--domains population-peers`. Report the workflows
+and checks actually executed.
+
 When a user asks about residential development capacity or a comparison with
 conditional housing demand, read municipal-analysis and carry the analysis through to a
 local, source-linked result in the current turn. Run
@@ -438,7 +452,8 @@ capacity, read municipal-analysis and carry the analysis through to a local,
 source-linked result in the current turn. Run `municipal-framework compose` (alias
 `cross-domain`) from a separate municipality workspace, selecting any meaningful subset
 of demography, finance, rud, housing, fiscal, housing-demand, spatial,
-spatial-planning, spatial-capacity, services, commuting and transport domains or `all`; the required analytical
+spatial-planning, spatial-capacity, services, commuting, transport and population-peers
+domains or `all`; the required analytical
 dependency closure is added automatically (services requires spatial; spatial-capacity requires spatial and
 spatial-planning; housing-demand is an optional dependency included when a
 capacity-demand comparison is requested or housing-demand is explicitly composed) and

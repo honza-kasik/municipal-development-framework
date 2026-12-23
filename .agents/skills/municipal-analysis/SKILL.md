@@ -258,7 +258,7 @@ official-strategy audit or a publication.
    development capacity.
 5. If a web presentation is requested, follow municipal-publication and build a local
    review site from a validated cross-domain composition run (`compose` +
-   `publish-composition`, contract 2.1.0, any meaningful subset of the twelve domains,
+   `publish-composition`, contract 2.1.0, any meaningful subset of the thirteen domains,
    including demography alone); `publish-demography` is a deprecated compatibility path
    for existing autonomous runs. Keep the local review candidate unauthorized; do not
    deploy, approve or externally publish it. Composition publication consumes only
