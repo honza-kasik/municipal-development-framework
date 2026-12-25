@@ -12009,6 +12009,8 @@ def build_transport_overview_card(context):
             f"Ve všední den jede podle jízdního řádu do obce {first['name']} "
             f"{cz_number(cell['value'], 0)} spojení."
         )
+        if transport_publication.incomplete(row):
+            text += " Údaj není úplný, chybí v něm některé vlaky."
     return (
         '<article class="overview-card transport-overview-card">'
         f'<h3><a href="{transport_publication.PAGE_SLUG}.html#'
@@ -12052,7 +12054,9 @@ def _transport_table(context, slug, section, data, caption, first_column, items)
     ]
     rows = []
     for label, row in items:
-        cells = [label]
+        cells = [
+            f"{label} – neúplné údaje" if transport_publication.incomplete(row) else label
+        ]
         for metric, column in TRANSPORT_COLUMNS:
             cell = row["cells"][metric] if row else {"value": None, "ids": []}
             cells.append(
@@ -12098,6 +12102,8 @@ def build_transport_page(context: PublicationContext):
                 f"{_transport_value(context, slug, section, 'Nejkratší cesta do ' + first['name'], cells['shortest_minutes'], 'shortest_minutes')}"
                 "."
             )
+        if transport_publication.incomplete(head):
+            sentence += " Údaj není úplný, chybí v něm některé vlaky."
         content.append(f"<p>{sentence}</p>")
     content.append(
         "<p>Spojení je cesta autobusem nebo vlakem s nejvýš jedním přestupem, z kterékoli "
@@ -12137,7 +12143,8 @@ def build_transport_page(context: PublicationContext):
         content.append(f"<h3>Z jednotlivých částí obce do obce {html.escape(first['name'])}</h3>")
         content.append(
             "<p>Spojení počítáme ze zastávek a stanic, které leží v dané části obce. Část bez "
-            "vlastní zastávky má pomlčku.</p>"
+            "vlastní zastávky má pomlčku. Pomlčku s poznámkou „neúplné údaje“ má část, u které "
+            "leží stanice s vlaky, ale nejde určit, kam stanice patří.</p>"
         )
         for day_type in ("working", "sunday"):
             label = transport_publication.DAY_LABELS[day_type]
@@ -12182,6 +12189,18 @@ def build_transport_page(context: PublicationContext):
         )
     if data["rail_status"] != "available":
         notes.append("Jízdní řád železnice nebo seznam stanic nebyl k dispozici, vlaky chybí.")
+    if data["stations_with_unmatched_names"]:
+        notes.append(
+            "Některá zastavení vlaků chybí, protože se název stanice v jízdním řádu neshoduje "
+            "s úředním seznamem stanic."
+        )
+    if data["stations_not_assigned"]:
+        notes.append(
+            "Tyto stanice s vlaky leží na hranici obcí nebo jejich částí a nejde je "
+            "jednoznačně přiřadit: "
+            + ", ".join(html.escape(name) for name in data["stations_not_assigned"])
+            + ". Údaje, které by se s nimi změnily, označujeme jako neúplné."
+        )
     if data["stops_without_part"]:
         notes.append(
             f"{data['stops_without_part']} zastávek v obci nejde přiřadit k části obce. Do "
@@ -12202,7 +12221,8 @@ def build_transport_page(context: PublicationContext):
             "Zdroj: Ministerstvo dopravy, Celostátní informační systém o jízdních řádech (CIS "
             f"JŘ), export ze dne {_cz_date(data.get('export_date'))}: autobusové linky (JDF a NeTEx) a "
             "celostátní jízdní řád železnice (NeTEx) včetně změn. Polohy železničních stanic "
-            "z číselníku SR70 Správy železnic, části obce z adresních míst RÚIAN. Zastávky, "
+            "z číselníku SR70 Správy železnic. Obec stanice určujeme podle katastrálního "
+            "území, části obce podle katastrálních území a adresních míst RÚIAN. Zastávky, "
             "které nejde jednoznačně přiřadit k obci, se nepoužívají."
         )
     )

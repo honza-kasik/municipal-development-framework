@@ -8258,6 +8258,14 @@ def _domain_highlights(
                 "destinations": validation.get("destinations") or [],
                 "transfer_rule": validation.get("transfer_rule") or {},
                 "rail_status": (validation.get("rail") or {}).get("status"),
+                "stations_with_unmatched_names": len(
+                    (validation.get("rail") or {}).get("stations_with_unmatched_names") or {}
+                ),
+                "stations_not_assigned": (
+                    (validation.get("rail") or {}).get("stations_not_assigned") or []
+                    if (validation.get("rail") or {}).get("stations_not_assigned_change_counts")
+                    else []
+                ),
                 "coverage": validation.get("coverage") or {},
                 "unmapped_stops": validation.get(
                     "unmapped_stops_named_like_a_relevant_municipality"

@@ -216,14 +216,40 @@ def test_sr70_and_station_assignment(tmp_path):
             (CODE, "1", "Testov", 1000, 2050),
             (CODE, "1", "Testov", 1100, 2000),
             (CODE, "1", "Testov", 5000, 2100),
-            ("500002", "9", "Olomouc", 5050, 2000),
+            ("500002", "9", "Olomouc", 5060, 2000),
+        ],
+    )
+    boundaries = tmp_path / "ku.zip"
+    _boundaries(
+        boundaries,
+        [
+            (CODE, "Testov", (-5000, -3000, 0, 0)),
+            ("500002", "Olomouc", (-9000, -3000, -5000, 0)),
         ],
     )
     positions = {n: (s[0]["x"], s[0]["y"]) for n, s in stations.items()}
-    result = transport.assign_stations(positions, addresses)
-    assert result["34082"] == (CODE, "1", "Testov", "all_address_points_nearby")
-    assert result["34092"][3] == "address_points_of_several_municipalities"
-    assert result["34100"][3] == "no_address_point_nearby"
+    result = transport.assign_stations(positions, boundaries, addresses)
+    assert result["34082"][:3] == (CODE, "1", "Testov")
+    assert result["34092"][3] == "at_a_municipal_boundary"
+    assert result["34092"][4] == {(CODE, "1"), ("500002", "9")}
+    assert result["34100"][3] == "outside_czech_cadastral_areas"
+
+
+def _boundaries(path, areas):
+    """Rectangular cadastral areas (municipality, name, (west, south, east, north))."""
+    items = "".join(
+        f"<v:KatastralniUzemi><k:Kod>{index}</k:Kod><k:Nazev>{name}</k:Nazev>"
+        f"<k:Obec><o:Kod>{muni}</o:Kod></k:Obec><k:Geometrie><k:GeneralizovaneHranice2>"
+        f"<g:posList>{w} {s} {e} {s} {e} {n} {w} {n} {w} {s}</g:posList>"
+        "</k:GeneralizovaneHranice2></k:Geometrie></v:KatastralniUzemi>"
+        for index, (muni, name, (w, s, e, n)) in enumerate(areas)
+    )
+    with ZipFile(path, "w") as archive:
+        archive.writestr(
+            "20261130_ST_UKSG.xml",
+            '<v:VymennyFormat xmlns:v="v" xmlns:k="k" xmlns:o="o" xmlns:g="g"><v:Data>'
+            f"<v:KatastralniUzemi>{items}</v:KatastralniUzemi></v:Data></v:VymennyFormat>",
+        )
 
 
 def _addresses(path, points):
@@ -622,3 +648,190 @@ def test_requested_destinations_are_deduplicated_and_never_the_municipality(tmp_
     assert [d["code"] for d in validation["destinations"]] == ["500002"]
     with pytest.raises(ValueError, match="itself"):
         make_run(tmp_path, monkeypatch, out=tmp_path / "other", destinations=(CODE,))
+
+
+def test_station_belongs_to_its_cadastral_area_not_to_nearby_addresses(tmp_path):
+    # Myslechovice (SR70 34152): address points of the next municipality are 264 m away.
+    addresses, boundaries = tmp_path / "adr.zip", tmp_path / "ku.zip"
+    points = [(CODE, "1", "Myslechovice", 1072, 2000), ("500002", "9", "Haňovice", 1264, 2000)]
+    station = {"34152": (-1000.0, -2000.0)}
+
+    def assign(border, name="Myslechovice", extra=()):
+        _addresses(addresses, points + list(extra))
+        _boundaries(
+            boundaries,
+            [
+                (CODE, name, (border, -3000, 0, 0)),
+                ("500002", "Haňovice", (-9000, -3000, border, 0)),
+            ],
+        )
+        return transport.assign_stations(station, boundaries, addresses)["34152"]
+
+    by_addresses = "cadastral_area_part_by_address_points"
+    assert assign(-1200) == (CODE, "1", "Myslechovice", by_addresses, {(CODE, "1")})
+    # 9 m from the boundary the generalised geometry cannot decide; 11 m is enough.
+    assert assign(-1009)[3] == "at_a_municipal_boundary"
+    assert assign(-1011)[0] == CODE
+    # The position decides even if the nearest address point is in the other municipality.
+    assert assign(-950)[:2] == ("500002", "9")
+    # No part named like the cadastral area: the only part with address points nearby.
+    result = assign(-1200, name="Jiné")
+    assert result[1] == "1" and result[3] == "cadastral_area_part_by_address_points"
+    other = (CODE, "2", "Horní Ves", 1100, 2000)
+    result = assign(-1200, name="Jiné", extra=[other])
+    assert result[:2] == (CODE, None) and result[4] == {(CODE, "1"), (CODE, "2")}
+    # Of several parts nearby, the one named like the cadastral area.
+    result = assign(-1200, name="Horní Ves", extra=[other])
+    assert result[:2] == (CODE, "2") and result[3] == "cadastral_area_part_by_area_name"
+    # The cadastral area is named like another part (Březové lies in the area Unčovice):
+    # a part is defined by its buildings, so the address points nearby decide.
+    far = (CODE, "3", "Unčovice", 9000, 9000)
+    assert assign(-1200, name="Unčovice", extra=[far])[:2] == (CODE, "1")
+    # No address points of the municipality nearby: the name of the cadastral area.
+    points[0] = (CODE, "1", "Myslechovice", 9000, 9000)
+    assert assign(-1200)[:2] == (CODE, "1")
+
+
+def _rail_run(
+    tmp_path, monkeypatch, border, *, train_bits="1" * 31, out=None, olomouc="Olomouc hl. n."
+):
+    """A border station of part Horní Ves with one train to Olomouc at 09:00."""
+    sources = make_sources(tmp_path)
+    _addresses(
+        sources["ruian_addresses_20261130"],
+        [
+            (CODE, "1", "Testov", 1000, 2000),
+            (CODE, "2", "Horní Ves", 9072, 9000),
+            ("500496", "8", "Jinov", 9264, 9000),
+            ("500002", "9", "Olomouc", 50000, 50000),
+        ],
+    )
+    _boundaries(
+        tmp_path / "ku.zip",
+        [
+            (CODE, "Horní Ves", (border, -10000, -5000, 0)),
+            ("500496", "Jinov", (-20000, -10000, border, 0)),
+            ("500002", "Olomouc", (-60000, -60000, -40000, -40000)),
+        ],
+    )
+    station = {"M": "Zastávka", "O": "Aktivní"}
+    _xlsx(
+        tmp_path / "sr70.xlsx",
+        [
+            dict(transport.SR70_COLUMNS),
+            {"A": "341521", "B": "Horní Ves", "V": "-9000", "W": "-9000", **station},
+            {"A": "343921", "B": "Olomouc hlavní nádraží", "V": "-50000", "W": "-50000", **station},
+        ],
+    )
+    train = _bus_journey(
+        {"34152": "Horní Ves", "34392": olomouc},
+        [[("34152", "09:00"), ("34392", "09:37")]],
+        train_bits,
+    ).replace("CZ:cisjr_jdf:StopPlace:", "CZ:StopPlace:CZ")
+    with ZipFile(tmp_path / "rail.zip", "w") as archive:
+        archive.writestr("train.xml", train)
+
+    def acquire(name, spec, cache, **_kw):
+        other = "sr70.xlsx" if "sr70" in name else "ku.zip" if "bound" in name else "rail.zip"
+        path = sources.get(name) or tmp_path / other
+        return {"sha256": transport._sha256(path), "url": spec["url"]}, path, None
+
+    monkeypatch.setattr(transport.spatial_sources, "acquire_one", acquire)
+    monkeypatch.setattr(transport.services, "_month_end_candidates", lambda today: ["20261130"])
+    monkeypatch.setattr(transport, "_fetch", lambda url, **_kw: b"")
+    monkeypatch.setattr(
+        transport, "discover_rail_files", lambda year, listing=None: (f"NeTEx_GVD{year}.zip", [])
+    )
+    monkeypatch.setattr(transport, "discover_sr70", lambda day: ("1", "SR70"))
+    out = out or tmp_path / "runs" / "transport"
+    result, _ = transport.run(
+        CODE,
+        destinations=["500002"],
+        out=out,
+        cache=tmp_path / "cache",
+        runs_root=tmp_path / "runs",
+    )
+    rows = {
+        (r["day_type"], r["direction"], r["origin_code"]): r
+        for r in _rows(out, result, "transport_connections.csv")
+    }
+    folder = Path(out) / result["result_directory"]
+    return rows, json.loads((folder / "validation.json").read_text()), folder
+
+
+def test_trains_of_an_assigned_border_station_are_counted(tmp_path, monkeypatch):
+    rows, validation, _ = _rail_run(tmp_path, monkeypatch, -9100)
+    row = rows[("sunday", "to", "2")]
+    assert row["connections"] == "2" and row["last_departure"] == str(9 * 60)
+    assert transport.STATION_NOT_ASSIGNED not in row["limitations"]
+    assert validation["rail"]["stations_not_assigned"] == []
+
+
+def test_unassigned_station_makes_counts_incomplete_and_zero_unavailable(tmp_path, monkeypatch):
+    rows, validation, folder = _rail_run(tmp_path, monkeypatch, -9005)
+    row = rows[("sunday", "to", "2")]
+    assert row["connections"] == "1" and row["status"] == transport.STATUS_LIMITED
+    assert transport.STATION_NOT_ASSIGNED in row["limitations"]
+    assert [s["station"] for s in validation["rail"]["stations_not_assigned"]] == [
+        "Horní Ves [SR70 34152]"
+    ]
+    stops = list(csv.DictReader((folder / "transport_stops.csv").open(encoding="utf-8")))
+    (stop,) = [s for s in stops if s["used_for"] == "not_assigned"]
+    assert stop["mapping"] == "unmapped" and not stop["municipality_code"]
+    # A part that the station cannot belong to keeps its count unmarked.
+    assert transport.STATION_NOT_ASSIGNED not in rows[("sunday", "to", "1")]["limitations"]
+
+    # Without any bus on the day the count would be a false zero.
+    read = transport.read_jdf
+
+    def no_buses(path):
+        lines = read(path)
+        for line in lines.values():
+            line["valid_to"] = date(2027, 1, 1)
+        return lines
+
+    monkeypatch.setattr(transport, "read_jdf", no_buses)
+    rows, _, folder = _rail_run(tmp_path, monkeypatch, -9005, out=tmp_path / "zero")
+    row = rows[("sunday", "to", "2")]
+    assert row["connections"] == "" and row["status"] == transport.STATUS_UNAVAILABLE
+    findings = json.loads((folder / "evidence.json").read_text())["findings"]
+    assert not any("-SUNDAY-TO-P2-" in f["id"] for f in findings)
+    # A zero that the station would not change stays an observed zero.
+    assert rows[("sunday", "to", "1")]["connections"] == "0"
+    rows, validation, _ = _rail_run(
+        tmp_path, monkeypatch, -9005, train_bits="0" * 31, out=tmp_path / "no_train"
+    )
+    assert rows[("sunday", "to", "2")]["connections"] == "0"
+    assert validation["rail"]["stations_not_assigned"] == []
+
+
+def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatch):
+    from municipal_framework import composition
+    from municipal_framework import publication_composition as pc
+
+    _rail_run(tmp_path, monkeypatch, -9005)
+    out = tmp_path / "composition"
+    checkpoint, _ = composition.run(
+        CODE, domains="transport", runs_root=tmp_path / "runs", out=out, offline=True
+    )
+    result = out / "results" / checkpoint["fingerprint"]
+    manifest = json.loads((result / "manifest.json").read_text())
+    evidence = json.loads((result / "evidence.json").read_text())
+    context = FakeContext(manifest["domains"]["transport"]["highlights"], evidence["findings"])
+    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
+    body = pc.build_transport_page(context)["body"]
+    assert "Horní Ves – neúplné údaje" in body
+    assert "nejde je jednoznačně přiřadit: Horní Ves." in body
+    assert "SR70 34152" not in body
+    assert "Údaj není úplný" in pc.build_transport_overview_card(context)
+
+
+def test_station_stop_under_another_name_is_reported_not_counted(tmp_path, monkeypatch):
+    # The abbreviated name of the timetable is accepted (see the test of assigned stations).
+    rows, validation, _ = _rail_run(tmp_path, monkeypatch, -9100, olomouc="Jiná stanice")
+    row = rows[("sunday", "to", "2")]
+    assert row["connections"] == "1"
+    assert "some_station_stops_with_unmatched_names_not_counted" in row["limitations"]
+    assert validation["rail"]["stations_with_unmatched_names"] == {
+        "Olomouc hlavní nádraží [SR70 34392]": "Jiná stanice"
+    }

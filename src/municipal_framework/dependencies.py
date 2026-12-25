@@ -112,7 +112,7 @@ DOMAIN_CONTRACTS = {
         "description": "Census 2021 commuting to work and school between municipalities.",
     },
     "transport": {
-        "analytical_contract_version": "1.0.0",
+        "analytical_contract_version": "1.1.0",
         "dependencies": (),
         "optional_dependencies": (),
         "accepted_states": {"complete", "complete_with_limitations"},

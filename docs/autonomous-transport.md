@@ -25,7 +25,8 @@ All objects are pinned by SHA-256 in the content-addressed cache (default
 | CIS JŘ `netex/NeTEx_VerejnaLinkovaDoprava.zip` | bus journeys, stop times and operating-day calendars; the export date sets the default days |
 | CIS JŘ `netex/NeTEx_GVD<year>.zip` and every `NeTEx_GVD<year>_updates_*.zip` in the directory listing | national rail timetable of the timetable year with its updates |
 | Správa železnic SR70 code list (XLSX, the version whose validity covers the working day, found on the published list page) | station number, name, status and S-JTSK coordinates |
-| RÚIAN address points (`ruian_addresses_*`, shared with services) | municipality parts and the location of railway stations |
+| RÚIAN state exchange file `ST_UKSG` (`ruian_boundaries_*`) | cadastral areas: the municipality of railway stations |
+| RÚIAN address points (`ruian_addresses_*`, shared with services) | municipality parts, also of railway stations |
 | ČSÚ territory register `mos_uzemi.csv` | official municipality codes, names and districts |
 
 Timetables carry no stop coordinates.
@@ -42,10 +43,19 @@ Timetables carry no stop coordinates.
   part names of the municipality. An empty part field means the part named like the
   municipality (CIS JŘ naming rule); anything else that does not match is reported and
   the stop counts for the municipality but for no part.
-- **Railway stations** are located with SR70 coordinates and belong to a municipality (and
-  part) only if every RÚIAN address point within 300 m belongs to it. Stations without
-  nearby address points, or with points of several municipalities, are not used. A
-  station of the timetable is used only if its name equals the SR70 name.
+- **Railway stations** belong to the municipality of the RÚIAN cadastral area their SR70
+  coordinates lie in. The national boundary file is generalised (at most 4.4 m off at the
+  SR70 points near municipal boundaries), so a station within 10 m of another municipality
+  stays unassigned; such stations are listed in `transport_stops.csv` as `unmapped` /
+  `not_assigned`. A cadastral area is not a municipality part, and a part is
+  defined by its buildings. If all address points of the municipality within 300 m are in
+  one part, the station belongs to it. If they are in several parts, or there are none, it
+  belongs to the part named exactly like its cadastral area (with several parts nearby,
+  only if it is one of them). Otherwise it counts for the municipality but for no part.
+  A station of the timetable is used
+  only if its number is in SR70 and its name equals the SR70 name or is its CIS JŘ
+  abbreviation ("Olomouc hl. n."). Other names at relevant stations are listed in
+  `validation.json` and make the rows limited.
 - No name is matched fuzzily and no stop is guessed.
 
 ## Days and calendars
@@ -85,6 +95,11 @@ frequent outbound commuting destinations of a validated commuting run.
 
 - A connection count of zero is an observed zero only when both the origin and the
   destination have mapped stops; otherwise the row is `unavailable` with no findings.
+- Every count is also calculated as if the unassigned stations near the municipality, the
+  part or the destination belonged to it. If the result differs, the row carries
+  `some_nearby_stations_not_assigned`: a positive count is published as incomplete and a
+  zero becomes `unavailable`. If it does not differ, the count (also zero) stands.
+  `validation.json` lists the unassigned stations with trains on the days.
 - Rows are `validated_with_limitations`; the `limitations` column says when rail data are
   unavailable, when lines are not counted on the day and when stops of the municipality
   have no part.

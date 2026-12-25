@@ -8,6 +8,7 @@ without evidence is unavailable, never zero.
 from __future__ import annotations
 
 import math
+import re
 
 PAGE_SLUG = "spojeni"
 SECTION_ANCHOR = "spojeni-verejnou-dopravou"
@@ -122,6 +123,11 @@ def transport_data(highlight):
         "export_date": highlight.get("export_date"),
         "destinations": destinations,
         "rail_status": highlight.get("rail_status"),
+        "stations_with_unmatched_names": int(highlight.get("stations_with_unmatched_names") or 0),
+        "stations_not_assigned": [
+            re.sub(r"\s*\[SR70 \d+\]$", "", str(item.get("station") or ""))
+            for item in highlight.get("stations_not_assigned") or []
+        ],
         "coverage": highlight.get("coverage") or {},
         "transfer_rule": highlight.get("transfer_rule") or {},
         "unmapped_stops": highlight.get("unmapped_stops"),
@@ -132,6 +138,11 @@ def transport_data(highlight):
         ),
         "rows": rows,
     }
+
+
+def incomplete(row):
+    """A nearby station that could not be assigned would change this row."""
+    return bool(row) and "some_nearby_stations_not_assigned" in row["limitations"]
 
 
 def find(data, day_type, direction, origin_type, origin_code, destination_code):

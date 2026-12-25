@@ -11,9 +11,9 @@ Timetables carry no stop coordinates. Bus stops are matched to municipalities th
 the municipality name and district code of each JDF stop and the ČSÚ territory register;
 municipality parts come from the part name of the stop and the RÚIAN part inventory.
 Railway stations are located with the Správa železnic SR70 code list (S-JTSK
-coordinates) and assigned to a municipality, and to a part, only when every RÚIAN
-address point near the station belongs to it. Stops that cannot be matched exactly are
-reported and never guessed.
+coordinates) and assigned to the municipality of the RÚIAN cadastral area they lie in.
+Stops that cannot be matched are reported and never guessed, and a count that an
+unassigned station would change is incomplete, never an observed zero.
 
 Scheduled supply on one day is not service quality, punctuality, ridership or fares.
 """
@@ -44,7 +44,7 @@ from municipal_framework.cz.demography_sources import identify
 
 LOGGER = logging.getLogger(__name__)
 KIND = "transport"
-CONTRACT_VERSION = "1.0.0"
+CONTRACT_VERSION = "1.1.0"
 EXECUTION_METADATA_FILE = "execution.json"
 DEFAULT_OUT = Path("runs/transport")
 DEFAULT_CACHE = Path(".municipal-cache/cz-transport")
@@ -56,14 +56,21 @@ JDF_URL = f"{CISJR_FTP}/JDF/JDF.zip"
 BUS_NETEX_URL = f"{CISJR_FTP}/netex/NeTEx_VerejnaLinkovaDoprava.zip"
 NETEX_DIRECTORY_URL = f"{CISJR_FTP}/netex/"
 CISJR_DOCUMENTATION = "https://portal.cisjr.cz/pub/"
+BOUNDARY_URL = "https://vdp.cuzk.gov.cz/vymenny_format/soucasna/{day}_ST_UKSG.xml.zip"
 SR70_PAGE_URL = "https://provoz.spravazeleznic.cz/Portal/ViewArticle.aspx?oid=34462"
 SR70_FILE_URL = "https://provoz.spravazeleznic.cz/Portal/Show.aspx?oid={oid}"
 
 # Transfer rule: the same stop or station, or two stops or stations of one municipality.
 TRANSFER_SAME_NODE_MINUTES = 3
 TRANSFER_SAME_MUNICIPALITY_MINUTES = 10
-# A station belongs to a municipality (part) only if every address point this close does.
+# The municipality of a station is that of the cadastral area it lies in. The national
+# boundaries are generalised: at the 430 SR70 points within 60 m of a municipal boundary
+# they differ from the exact ones by at most 4.4 m, so a station closer than this to
+# another municipality is not assigned.
+STATION_BOUNDARY_TOLERANCE_M = 10.0
+# Address points of the municipality this close to a station help to decide its part.
 STATION_ADDRESS_RADIUS_M = 300.0
+STATION_NOT_ASSIGNED = "some_nearby_stations_not_assigned"
 DEFAULT_COMMUTING_DESTINATIONS = 3
 MAX_DESTINATIONS = 8
 
@@ -373,6 +380,18 @@ def rail_netex_spec(file_name):
         license_text="Otevřená data CIS JŘ, Ministerstvo dopravy",
         limitations="Trains, stop times and operating-day calendars; no station coordinates.",
         docs=CISJR_DOCUMENTATION,
+    )
+
+
+def boundary_spec(day):
+    return _spec(
+        "Český úřad zeměměřický a katastrální",
+        BOUNDARY_URL.format(day=day),
+        reference_period=f"RÚIAN cadastral areas valid on {day}",
+        fmt="ZIP of RÚIAN exchange format XML (state file with generalised boundaries)",
+        license_text="CC BY 4.0, Český úřad zeměměřický a katastrální",
+        limitations="Generalised boundaries; used only to locate railway stations.",
+        docs="https://vdp.cuzk.gov.cz/",
     )
 
 
@@ -724,13 +743,94 @@ def read_sr70(path):
     return stations
 
 
-def assign_stations(stations, address_path, radius=STATION_ADDRESS_RADIUS_M):
-    """Municipality and part of each station from the RÚIAN address points around it."""
+def _boundary_distance(x, y, rings):
+    """Distance in metres from a point to an area given by its rings; 0 inside."""
+    inside, best = False, math.inf
+    for ring in rings:
+        for (ax, ay), (bx, by) in zip(ring, ring[1:], strict=False):
+            if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+                inside = not inside
+            dx, dy = bx - ax, by - ay
+            length = dx * dx + dy * dy
+            share = ((x - ax) * dx + (y - ay) * dy) / length if length else 0.0
+            share = max(0.0, min(1.0, share))
+            best = min(best, (ax + share * dx - x) ** 2 + (ay + share * dy - y) ** 2)
+    return 0.0 if inside else math.sqrt(best)
+
+
+def _cadastral_areas(path):
+    """Municipality code, name and boundary rings of every cadastral area of the VFR file."""
+    with ZipFile(path) as archive:
+        members = [name for name in archive.namelist() if name.lower().endswith(".xml")]
+        if len(members) != 1:
+            raise ValueError("RÚIAN boundary archive must contain one XML file")
+        with archive.open(members[0]) as stream:
+            depth = 0
+            for event, element in ET.iterparse(stream, events=("start", "end")):
+                if event == "start":
+                    depth += 1
+                    continue
+                depth -= 1
+                # Items of the lists of the exchange format: root, data, list, item.
+                if depth != 3:
+                    continue
+                owner, geometry = _child(element, "Obec"), _child(element, "Geometrie")
+                if (
+                    _local(element.tag) == "KatastralniUzemi"
+                    and owner is not None
+                    and geometry is not None
+                ):
+                    rings = []
+                    for node in geometry.iter():
+                        if _local(node.tag) == "posList":
+                            values = [float(value) for value in node.text.split()]
+                            rings.append(list(zip(values[::2], values[1::2], strict=True)))
+                    if rings:
+                        yield _text(owner, "Kod"), _text(element, "Nazev"), rings
+                element.clear()
+
+
+def locate_stations(stations, boundary_path):
+    """Station → {municipality: names of its cadastral areas at the station}."""
+    cell = 2000.0
+    grid = defaultdict(list)
+    for code, (x, y) in stations.items():
+        grid[(int(x // cell), int(y // cell))].append(code)
+    found = {code: defaultdict(set) for code in stations}
+    margin = STATION_BOUNDARY_TOLERANCE_M
+    areas = 0
+    for municipality, name, rings in _cadastral_areas(boundary_path):
+        areas += 1
+        xs = [x for ring in rings for x, _y in ring]
+        ys = [y for ring in rings for _x, y in ring]
+        west, east = min(xs) - margin, max(xs) + margin
+        south, north = min(ys) - margin, max(ys) + margin
+        for column in range(int(west // cell), int(east // cell) + 1):
+            for line in range(int(south // cell), int(north // cell) + 1):
+                for code in grid.get((column, line), ()):
+                    x, y = stations[code]
+                    if west <= x <= east and south <= y <= north:
+                        if _boundary_distance(x, y, rings) <= margin:
+                            found[code][municipality].add(name)
+    if not areas:
+        raise ValueError("RÚIAN boundary file has no cadastral areas")
+    return found
+
+
+def assign_stations(stations, boundary_path, address_path, radius=STATION_ADDRESS_RADIUS_M):
+    """Municipality of each station by cadastral area, and its part.
+
+    Returns station → (municipality, part, part name, reason, candidates), where the
+    candidates are the (municipality, part) pairs the station may belong to; the part is
+    None when no address point of that municipality is near.
+    """
+    areas = locate_stations(stations, boundary_path)
     cell = radius
     grid = defaultdict(list)
     for code, (x, y) in stations.items():
         grid[(int(x // cell), int(y // cell))].append(code)
-    seen = {code: {"municipalities": set(), "parts": set(), "points": 0} for code in stations}
+    nearby = {code: set() for code in stations}
+    parts_of = defaultdict(set)
     limit = radius * radius
     with ZipFile(address_path) as archive:
         for member in sorted(archive.namelist()):
@@ -742,37 +842,44 @@ def assign_stations(stations, address_path, radius=STATION_ADDRESS_RADIUS_M):
                     entry = services._address_entry(row)
                     if entry is None:
                         continue
+                    muni = entry["municipality_code"]
+                    part = (entry["part_code"], entry["part_name"])
+                    parts_of[muni].add(part)
                     gx, gy = int(entry["x"] // cell), int(entry["y"] // cell)
                     for dx in (-1, 0, 1):
                         for dy in (-1, 0, 1):
                             for code in grid.get((gx + dx, gy + dy), ()):
                                 sx, sy = stations[code]
                                 if (entry["x"] - sx) ** 2 + (entry["y"] - sy) ** 2 <= limit:
-                                    info = seen[code]
-                                    info["points"] += 1
-                                    info["municipalities"].add(entry["municipality_code"])
-                                    info["parts"].add((entry["part_code"], entry["part_name"]))
+                                    nearby[code].add((muni, *part))
     result = {}
-    for code, info in seen.items():
-        if not info["points"]:
-            result[code] = (None, None, None, "no_address_point_nearby")
-        elif len(info["municipalities"]) > 1:
-            result[code] = (None, None, None, "address_points_of_several_municipalities")
-        elif len(info["parts"]) > 1:
-            result[code] = (
-                next(iter(info["municipalities"])),
-                None,
-                None,
-                "address_points_of_several_parts",
-            )
-        else:
-            part_code, part_name = next(iter(info["parts"]))
-            result[code] = (
-                next(iter(info["municipalities"])),
-                part_code,
-                part_name,
-                "all_address_points_nearby",
-            )
+    for code, found in areas.items():
+        candidates, named = set(), {}
+        for muni, area_names in found.items():
+            near = {(owner, part) for owner, part, _name in nearby[code] if owner == muni}
+            wanted = {_norm(name) for name in area_names}
+            same = [part for part, name in parts_of[muni] if _norm(name) in wanted]
+            if len(same) == 1:
+                named[muni] = same[0]
+                near.add((muni, same[0]))
+            candidates |= near or {(muni, None)}
+        if len(found) != 1:
+            reason = "at_a_municipal_boundary" if found else "outside_czech_cadastral_areas"
+            result[code] = (None, None, None, reason, frozenset(candidates))
+            continue
+        (muni,) = found
+        near = {part for owner, part, _name in nearby[code] if owner == muni}
+        part, reason = None, "part_not_unique"
+        # A part is defined by its buildings, so unanimous address points decide; the name
+        # of the cadastral area helps only when they are missing or belong to more parts.
+        if len(near) == 1:
+            (part,), reason = near, "cadastral_area_part_by_address_points"
+        elif muni in named and (not near or named[muni] in near):
+            part, reason = named[muni], "cadastral_area_part_by_area_name"
+        elif not near:
+            reason = "no_address_point_nearby_for_the_part"
+        name = dict(parts_of[muni]).get(part)
+        result[code] = (muni, part, name, reason, frozenset(candidates))
     return result
 
 
@@ -1326,6 +1433,34 @@ def run(
     )
     _found, parts, _invalid = services.load_addresses(address_path, set(), code)
 
+    # Cadastral areas locate the railway stations.
+    boundary_name, boundary_spec_, boundary_record, boundary_path, boundary_failures = (
+        services._acquire_dated(
+            cache,
+            "ruian_boundaries_",
+            services._month_end_candidates(today),
+            boundary_spec,
+            offline=offline,
+            refresh=refresh,
+        )
+    )
+    if boundary_path is None:
+        failures.update(
+            boundary_failures
+            or {
+                "ruian_boundaries": {
+                    "reason_class": "unavailable_offline" if offline else "unreachable",
+                    "message": "no RÚIAN boundary file",
+                }
+            }
+        )
+    else:
+        records[boundary_name], paths[boundary_name], specs[boundary_name] = (
+            boundary_record,
+            boundary_path,
+            boundary_spec_,
+        )
+
     flow_codes, commuting_fingerprint = _commuting_destinations(
         municipality, commuting_run, runs_root
     )
@@ -1440,12 +1575,18 @@ def run(
                     if _active(journey["calendar"], day):
                         trips[day_type].append(calls)
 
-    # Rail: stations located through SR70 and the RÚIAN address points around them.
+    # Rail: stations located through SR70 and the RÚIAN cadastral areas.
     for item in coverage.values():
         item["bus_lines_without_netex"] = sorted(set(missing_netex))
         item["bus_lines_with_unmatched_stop_names"] = sorted(mismatched_calls)
-    rail_status = "available" if rail_base and sr70_path else "unavailable"
+    rail_status = "available" if rail_base and sr70_path and boundary_path else "unavailable"
     station_count = 0
+    # Stations that may belong to a relevant municipality, or to a part of this one, but
+    # cannot be assigned: never counted, only used to find the counts they would change.
+    possible_nodes = defaultdict(set)
+    possible_municipality = {}
+    # Stops at a relevant station under a name that is not its SR70 name are not counted.
+    mismatched_stations = {}
     if rail_status == "available":
         sr70 = read_sr70(sr70_path)
         train_files = []
@@ -1460,15 +1601,25 @@ def run(
             if len(active) == 1:
                 positions[number] = (active[0]["x"], active[0]["y"])
                 station_names[number] = active[0]["name"]
-        LOGGER.info("transport: locating %d stations by RÚIAN address points", len(positions))
-        assignment = assign_stations(positions, address_path)
+        LOGGER.info("transport: locating %d stations by cadastral area", len(positions))
+        assignment = assign_stations(positions, boundary_path, address_path)
         relevant_stations = set()
-        for number, (muni, part, part_name, reason) in assignment.items():
+        for number, (muni, part, part_name, reason, candidates) in assignment.items():
             key = f"rail:{number}"
             node_municipality[key] = muni
             if muni == code and part:
                 node_part[key] = part
-            if muni in relevant:
+            possible = {owner for owner, _part in candidates} & relevant if muni is None else set()
+            if possible:
+                # Preferring the municipality itself matters only for transfers on foot.
+                possible_municipality[key] = code if code in possible else min(possible)
+                for owner in possible:
+                    possible_nodes[("municipality", owner)].add(key)
+            if muni is None or (muni == code and not part):
+                for owner, candidate_part in candidates:
+                    if owner == code:
+                        possible_nodes[("part", candidate_part)].add(key)
+            if muni in relevant or possible:
                 relevant_stations.add(number)
                 stop_rows[key] = {
                     "mode": "rail",
@@ -1477,11 +1628,11 @@ def run(
                     "municipality_name": (register.names.get(muni) or {}).get("name"),
                     "part_code": part if muni == code else None,
                     "part_name": part_name if muni == code else None,
-                    "mapping": "mapped",
+                    "mapping": "mapped" if muni else "unmapped",
                     "reason": reason,
                     "used_for": "",
                 }
-        station_count = len(relevant_stations)
+        station_count = len(relevant_stations - {k.split(":")[1] for k in possible_municipality})
         LOGGER.info("transport: reading trains through %d stations", len(relevant_stations))
         needles = [f'StopPlace:CZ{n}"'.encode() for n in relevant_stations]
         base_by_train, update_by_train = defaultdict(list), defaultdict(list)
@@ -1506,7 +1657,9 @@ def run(
                 for place, arrival, departure in journey["calls"]:
                     number = (place or "").rsplit(":CZ", 1)[-1]
                     expected = station_names.get(number)
-                    if expected is None or _norm(places.get(place, "")) != _norm(expected):
+                    if expected is None or not name_matches(places.get(place, ""), expected):
+                        if number in relevant_stations:
+                            mismatched_stations[f"{expected} [SR70 {number}]"] = places.get(place)
                         calls.append((None, arrival, departure))
                     else:
                         calls.append((f"rail:{number}", arrival, departure))
@@ -1544,6 +1697,8 @@ def run(
         for key, row in stop_rows.items()
         if row["municipality_code"] == code and not row["part_code"]
     )
+    unassigned_nodes = set().union(*possible_nodes.values()) if possible_nodes else set()
+    served_unassigned, decisive_unassigned = set(), False
     origins = [("municipality", code, municipality["name"], nodes_of[code])] + [
         ("part", part, name, part_nodes.get(part, set()))
         for part, name in sorted(parts.items(), key=lambda item: item[1])
@@ -1554,6 +1709,8 @@ def run(
             uses.append("origin")
         if row["municipality_code"] in destination_codes:
             uses.append("destination")
+        if key in possible_municipality:
+            uses.append("not_assigned")
         row["used_for"] = ";".join(uses)
 
     rows = []
@@ -1564,6 +1721,8 @@ def run(
             for node, _arrival, _departure in calls:
                 if node is not None:
                     trips_at[node].add(position)
+
+        served_unassigned |= {node for node in unassigned_nodes if trips_at.get(node)}
 
         def through(nodes, day_trips=day_trips, trips_at=trips_at):
             selected = set()
@@ -1579,20 +1738,55 @@ def run(
         )
         for dest, role in chosen:
             dest_nodes = nodes_of.get(dest, set())
+            possible_dest = dest_nodes | possible_nodes.get(("municipality", dest), set())
             for origin_type, origin_code, origin_name, origin_nodes in origins:
+                possible_origin = origin_nodes | possible_nodes.get(
+                    (origin_type, origin_code), set()
+                )
                 for direction in DIRECTIONS:
                     source, target = (
                         (origin_nodes, dest_nodes)
                         if direction == "to"
                         else (dest_nodes, origin_nodes)
                     )
+                    journeys = (
+                        connections(
+                            through(source),
+                            source,
+                            target,
+                            node_municipality,
+                            second_trips=through(target),
+                        )
+                        if source and target
+                        else []
+                    )
+                    incomplete = False
+                    if served_unassigned:
+                        # Would the count change if the unassigned stations belonged here?
+                        wide_source, wide_target = (
+                            (possible_origin, possible_dest)
+                            if direction == "to"
+                            else (possible_dest, possible_origin)
+                        )
+                        incomplete = journeys != connections(
+                            through(wide_source),
+                            wide_source,
+                            wide_target,
+                            {**node_municipality, **possible_municipality},
+                            second_trips=through(wide_target),
+                        )
+                        decisive_unassigned |= incomplete
                     limitations = []
                     if rail_status != "available":
                         limitations.append("rail_timetable_or_station_list_unavailable")
                     if lower_bound:
                         limitations.append("some_relevant_bus_lines_not_counted_on_day")
+                    if mismatched_stations:
+                        limitations.append("some_station_stops_with_unmatched_names_not_counted")
                     if origin_type == "part" and unresolved_parts:
                         limitations.append("some_stops_of_the_municipality_without_part")
+                    if incomplete:
+                        limitations.append(STATION_NOT_ASSIGNED)
                     if not origin_nodes or not dest_nodes:
                         values = dict.fromkeys(METRICS)
                         status = STATUS_UNAVAILABLE
@@ -1601,16 +1795,12 @@ def run(
                             if not origin_nodes
                             else "no_mapped_stop_in_destination"
                         )
+                    elif incomplete and not journeys:
+                        # Not an observed zero: an unassigned station has connections.
+                        values = dict.fromkeys(METRICS)
+                        status = STATUS_UNAVAILABLE
                     else:
-                        values = summarise(
-                            connections(
-                                through(source),
-                                source,
-                                target,
-                                node_municipality,
-                                second_trips=through(target),
-                            )
-                        )
+                        values = summarise(journeys)
                         status = STATUS_LIMITED
                     rows.append(
                         {
@@ -1650,7 +1840,13 @@ def run(
         ),
         key=lambda row: (row["mode"], row["stop"]),
     )
-    unmapped_named = [row for row in stop_list if row["mapping"] == "unmapped"]
+    unmapped_named = [
+        row for row in stop_list if row["mapping"] == "unmapped" and row["mode"] == "bus"
+    ]
+    stations_not_assigned = [
+        {"station": stop_rows[key]["stop"], "reason": stop_rows[key]["reason"]}
+        for key in sorted(served_unassigned)
+    ]
     state = "complete_with_limitations"
     validation = {
         "municipality": municipality,
@@ -1667,6 +1863,9 @@ def run(
         "rail": {
             "status": rail_status,
             "relevant_stations": station_count,
+            "stations_not_assigned": stations_not_assigned,
+            "stations_with_unmatched_names": dict(sorted(mismatched_stations.items())),
+            "stations_not_assigned_change_counts": decisive_unassigned,
             "timetable_files": [n for n in rail_names if n in paths],
         },
         "unmapped_stops_named_like_a_relevant_municipality": len(unmapped_named),
@@ -1681,6 +1880,7 @@ def run(
             "same_municipality_minutes": TRANSFER_SAME_MUNICIPALITY_MINUTES,
         },
         "station_address_radius_m": STATION_ADDRESS_RADIUS_M,
+        "station_boundary_tolerance_m": STATION_BOUNDARY_TOLERANCE_M,
         "limitations": list(LIMITATIONS),
         "unavailable_sources": sorted(failures),
         "reference_dates": {
@@ -1697,6 +1897,7 @@ def run(
         "representative_days": {k: v.isoformat() for k, v in days.items()},
         "transfer_rule": validation["transfer_rule"],
         "station_address_radius_m": STATION_ADDRESS_RADIUS_M,
+        "station_boundary_tolerance_m": STATION_BOUNDARY_TOLERANCE_M,
         "jdf_districts": JDF_DISTRICTS,
     }
     identity = {
@@ -1876,12 +2077,16 @@ def _report(municipality, rows, validation):
         if row["origin_type"] != "municipality":
             continue
         lines.append(
-            f"| {row['day_type']} | {row['direction']} | {row['destination_name']} | "
+            f"| {row['day_type']} | {row['direction']} | {row['destination_name']}"
+            f"{' (neúplné údaje)' if STATION_NOT_ASSIGNED in row['limitations'] else ''} | "
             f"{row['connections'] if row['connections'] is not None else '—'} | "
             f"{row['direct'] if row['direct'] is not None else '—'} | "
             f"{row['with_transfer'] if row['with_transfer'] is not None else '—'} | "
             f"{_hhmm(row['first_departure'])} | {_hhmm(row['last_departure'])} | "
             f"{row['shortest_minutes'] if row['shortest_minutes'] is not None else '—'} |"
         )
+    stations = validation["rail"]["stations_not_assigned"]
+    if stations:
+        lines += ["", "Nepřiřazené stanice s vlaky: " + ", ".join(s["station"] for s in stations)]
     lines += ["", "Omezení: " + ", ".join(LIMITATIONS), ""]
     return "\n".join(lines)
