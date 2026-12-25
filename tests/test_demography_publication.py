@@ -599,15 +599,15 @@ def test_migration_chart_sorting_tie_zero_limit_and_partial_exclusion(run, tmp_p
         "Odchody z obce Zkušební obec",
         "Jednotka: počet evidovaných stěhování",
         "Období: <strong>2024</strong>",
-        "migration-bar-arrivals",
-        "migration-bar-departures",
+        "bar-main",
+        "bar-second",
         "Druhá (200001)",
         "Shoda (200002)",
         "Nula (400001)",
-        'migration-value">0<',
+        'bar-value">0<',
     ):
         assert expected in chart, expected
-    assert chart.count('class="migration-peer"') == 8
+    assert chart.count('class="bar-label"') == 8
     assert chart.index("Druhá (200001)") < chart.index("Shoda (200002)")
     assert chart.index("Shoda (200002)") < chart.index("Třetí (300001)")
     # Partially documented peer is excluded from the chart but remains in the tables.
@@ -723,9 +723,9 @@ def test_migration_chart_excludes_incomplete_direction_year(run, tmp_path):
     chart = _chart_fragment(page)
     assert "Období: <strong>2023</strong>" in chart
     assert "Mimo společné potvrzené pokrytí: 2024 neúplné" in chart
-    assert 'migration-value">5<' in chart
-    assert 'migration-value">2<' in chart
-    assert 'migration-value">9<' not in chart
+    assert 'bar-value">5<' in chart
+    assert 'bar-value">2<' in chart
+    assert 'bar-value">9<' not in chart
 
 
 def test_migration_links_pinned_annual_responses_and_timeinfo(run, tmp_path):

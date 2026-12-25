@@ -526,25 +526,23 @@ def test_composition_and_publication_respect_effective_horizon_and_aggregate(tmp
 
 
 def test_bar_geometry_handles_negative_positive_crossing_and_equal_bounds():
-    from municipal_framework.fiscal_sensitivity_publication import _bar_geometry
+    from municipal_framework.chart_components import bar_line
+    from municipal_framework.fiscal_sensitivity_publication import _bar_marks
 
-    scale = 1000.0
-    neg = _bar_geometry({"bounded": True, "value_lower": -900.0, "value_upper": -700.0}, scale)
-    assert math.isclose(neg[0], 5.0) and math.isclose(neg[1], 10.0)
-    assert neg[2] == "is-bounded"
-    pos = _bar_geometry({"bounded": True, "value_lower": 700.0, "value_upper": 900.0}, scale)
-    assert math.isclose(pos[0], 85.0) and math.isclose(pos[1], 10.0)
-    cross = _bar_geometry({"bounded": True, "value_lower": -300.0, "value_upper": 500.0}, scale)
-    assert math.isclose(cross[0], 35.0) and math.isclose(cross[1], 40.0)
-    equal = _bar_geometry({"bounded": True, "value_lower": -200.0, "value_upper": -200.0}, scale)
-    assert math.isclose(equal[0], 40.0) and equal[1] == 0.0
-    assert equal[2] == "is-bounded is-equal-bounds"
-    exact_neg = _bar_geometry({"bounded": False, "value": -250.0}, scale)
-    assert math.isclose(exact_neg[0], 37.5) and math.isclose(exact_neg[1], 12.5)
-    assert "is-exact" in exact_neg[2] and "is-negative" in exact_neg[2]
-    exact_zero = _bar_geometry({"bounded": False, "value": 0.0}, scale)
-    assert math.isclose(exact_zero[0], 50.0) and exact_zero[1] == 0.0
-    assert "is-zero" in exact_zero[2]
+    def drawn(**entry):
+        return bar_line(_bar_marks(entry), "x", (-1000.0, 1000.0))
+
+    def bounds(lower, upper):
+        return drawn(bounded=True, value_lower=lower, value_upper=upper)
+
+    assert 'bar-range" style="left:5.00%;width:10.00%"' in bounds(-900.0, -700.0)
+    assert 'bar-range" style="left:85.00%;width:10.00%"' in bounds(700.0, 900.0)
+    assert 'bar-range" style="left:35.00%;width:40.00%"' in bounds(-300.0, 500.0)
+    assert 'bar-range" style="left:40.00%;width:0.00%"' in bounds(-200.0, -200.0)
+    assert 'bar-second" style="left:37.50%;width:12.50%"' in drawn(bounded=False, value=-250.0)
+    assert 'bar-main" style="left:50.00%;width:12.50%"' in drawn(bounded=False, value=250.0)
+    zero = drawn(bounded=False, value=0.0)
+    assert "bar-mark" not in zero and "--bar-zero:50.00%" in zero
 
 
 def test_static_interval_geometry_uses_true_bounds_and_visible_zero_axis():
@@ -581,14 +579,14 @@ def test_static_interval_geometry_uses_true_bounds_and_visible_zero_axis():
         tax_base_year=2025,
     )
     html = _bar_chart_html(presentation, "recent")
-    assert html.count("fiscal-sensitivity-zero-axis") == 2
+    assert html.count("--bar-zero:50.00%") == 2
     # Scale is 900 (largest absolute bound): -900..-700 sits 0-11.11% left of zero,
     # 700..900 sits 88.89-100% right of zero; not -900..0 or 0..900.
-    assert 'left:0.0000%;width:11.1111%' in html
-    assert 'left:88.8889%;width:11.1111%' in html
+    assert 'left:0.00%;width:11.11%' in html
+    assert 'left:88.89%;width:11.11%' in html
     assert "−900 až −700" in html
     assert "+700 až +900" in html
-    assert "is-bounded" in html and "is-exact" not in html
+    assert "bar-range" in html and "bar-main" not in html and "bar-second" not in html
 
 
 def test_public_payload_csv_matches_full_csv_for_exact_and_bounded_variants():

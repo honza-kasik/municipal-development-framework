@@ -10,7 +10,11 @@
   "use strict";
   document.documentElement.classList.add("has-js");
   var NS = "http://www.w3.org/2000/svg";
-  var COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"];
+  // The palette lives in styles.css (--chart-*), shared with the charts drawn by Python.
+  var rootStyle = getComputedStyle(document.documentElement);
+  function token(name) { return rootStyle.getPropertyValue(name).trim(); }
+  var COLORS = [1, 2, 3, 4, 5, 6, 7].map(function (n) { return token("--chart-" + n); });
+  var CONTEXT = token("--chart-context");
   var MAX_EXTRA = 6;
 
   function el(tag, attrs, parent, svg) {
@@ -145,14 +149,6 @@
 
   // Line-end labels must stay whole words: "F: počet obyvatel…" becomes "F" (the legend
   // carries the full name), "Skutečnost podle ČSÚ" becomes "Skutečnost".
-  function shortLabel(text, max) {
-    if (text.length <= max) return text;
-    var code = /^([A-Z0-9]{1,3}):\s/.exec(text);
-    if (code) return code[1];
-    var cut = text.lastIndexOf(" ", max);
-    return cut > 3 ? text.slice(0, cut) : text.slice(0, max - 1) + "…";
-  }
-
   /* A collapsible settings panel opened by a button (S33 §1). The panel follows the button,
    * so opening it never moves content above the reader's position. Esc closes it. */
   function settings(root, toolbar, label) {
@@ -399,9 +395,13 @@
         main: code === d.highlight, dash: styles[code] === "dash"
       };
     });
-    var colorIndex = 1;
+    // The first colour belongs to the main line only; past the palette the lines are dotted.
+    var others = 0;
     lines.forEach(function (l) {
-      if (!l.main) { l.color = COLORS[colorIndex % 7]; colorIndex += 1; }
+      if (l.main) return;
+      l.color = COLORS[1 + others % (COLORS.length - 1)];
+      l.dotted = others >= COLORS.length - 1;
+      others += 1;
     });
     var bandData = null;
     if (s.band && v.bands && v.bands[s.band]) {
@@ -461,7 +461,13 @@
     // The left margin grows with the longest axis number so that "30 000" is never cut off.
     var longest = Math.max.apply(null, ticks.map(function (t) { return fmt(t, 0).length; }));
     m.l = Math.max(m.l, longest * 7 + 14);
-    var maxLabel = narrow ? 12 : 22;
+    // Every line ends with its last value; the names are in the legend below the chart.
+    var ends = data.lines.map(function (l) { return l.values; });
+    if (data.band) ends.push(data.band.median);
+    m.r = 20 + 7.5 * Math.max.apply(null, ends.map(function (values) {
+      var last = values.filter(function (v) { return v !== null; }).pop();
+      return last === undefined ? 1 : fmt(last, data.digits).length;
+    }));
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     this.width = W;
     var n = data.years.length;
@@ -531,10 +537,11 @@
     data.lines.forEach(function (l) {
       var p = el("path", { d: pathFor(l.values), class: "lvd-line" + (l.main ? " main" : ""),
         stroke: l.color }, svg, true);
-      if (l.dash) p.setAttribute("stroke-dasharray", "6 4");
+      if (l.dotted) p.setAttribute("stroke-dasharray", "1 6");
+      else if (l.dash) p.setAttribute("stroke-dasharray", "6 4");
       var last = -1;
       l.values.forEach(function (v, i) { if (v !== null) last = i; });
-      if (last >= 0) labels.push({ y: y(l.values[last]), text: l.name, color: l.color,
+      if (last >= 0) labels.push({ y: y(l.values[last]), text: fmt(l.values[last], data.digits), color: l.color,
         x: x(last) });
       l.values.forEach(function (v, i) {
         var prev = i > 0 ? l.values[i - 1] : null, next = i < n - 1 ? l.values[i + 1] : null;
@@ -547,31 +554,37 @@
       var lastB = -1;
       data.band.median.forEach(function (v, i) { if (v !== null) lastB = i; });
       if (lastB >= 0) labels.push({ y: y(data.band.median[lastB]), x: x(lastB),
-        text: "medián " + data.band.label, color: "#666666" });
+        text: fmt(data.band.median[lastB], data.digits), color: CONTEXT });
+    }
+    function endMark(lab) {
+      el("circle", { cx: lab.x, cy: lab.y, r: 4, fill: lab.color, class: "lvd-dot" }, svg, true);
     }
     // A line that ends before the last year (observed values next to scenarios) is labelled at
     // its end point, not at the right edge, so that no leader suggests a continuation.
     var inner = labels.filter(function (lab) { return lab.x < W - m.r - 2; });
     labels = labels.filter(function (lab) { return lab.x >= W - m.r - 2; });
     inner.forEach(function (lab) {
-      var name = shortLabel(lab.text, maxLabel);
-      el("text", { x: lab.x - 4, y: lab.y + 20, "text-anchor": "end", class: "lvd-label",
-        text: name }, svg, true);
+      endMark(lab);
+      el("text", { x: lab.x - 4, y: lab.y + 20, "text-anchor": "end", class: "chart-end-value",
+        text: lab.text }, svg, true);
     });
     labels.sort(function (a, b) { return a.y - b.y; });
-    for (var i = 1; i < labels.length; i++) {
-      if (labels[i].y - labels[i - 1].y < 13) labels[i].y = labels[i - 1].y + 13;
-    }
+    var previousY = null;
     labels.forEach(function (lab) {
-      var name = shortLabel(lab.text, maxLabel);
-      el("text", { x: W - m.r + 8, y: lab.y + 4, class: "lvd-label", text: name }, svg, true);
-      el("line", { x1: lab.x + 3, x2: W - m.r + 5, y1: lab.y, y2: lab.y, stroke: lab.color,
-        class: "lvd-leader" }, svg, true);
+      endMark(lab);
+      var textY = previousY === null ? lab.y : Math.max(lab.y, previousY + 14);
+      previousY = textY;
+      if (textY - lab.y > 3) {
+        el("line", { x1: lab.x + 5, x2: lab.x + 11, y1: lab.y, y2: textY, stroke: lab.color,
+          class: "lvd-leader" }, svg, true);
+      }
+      el("text", { x: lab.x + 13, y: textY + 4, class: "chart-end-value", text: lab.text }, svg,
+        true);
     });
     this.cursor = el("g", { class: "lvd-cursor", visibility: "hidden" }, svg, true);
     data.lines.forEach(function (l) {
       var item = el("li", null, this.legend);
-      var sw = el("span", { class: "lvd-swatch" + (l.dash ? " dash" : ""), "aria-hidden": "true" },
+      var sw = el("span", { class: "lvd-swatch" + (l.dotted ? " dot" : l.dash ? " dash" : ""), "aria-hidden": "true" },
         item);
       sw.style.borderColor = l.color;
       item.appendChild(document.createTextNode(l.name));
@@ -655,7 +668,7 @@
       rows.push([l.name, fmt(v, data.digits), l.color]);
     });
     if (data.band) rows.push(["medián " + data.band.label, fmt(data.band.median[i], data.digits),
-      "#666666"]);
+      CONTEXT]);
     var tip = this.tooltip;
     tip.innerHTML = "";
     el("strong", { text: String(data.years[i]) }, tip);
@@ -1099,7 +1112,7 @@
     if (!pattern) return "";
     var id = uid((prefix || "geo") + "-" + pattern);
     var node = el("pattern", { id: id, patternUnits: "userSpaceOnUse", width: "8", height: "8" }, defs, true);
-    var fill = style.fill || "#1b64be";
+    var fill = style.fill || COLORS[0];
     var stroke = style.stroke || fill;
     var opacity = typeof style.fill_opacity === "number" ? style.fill_opacity : 0.16;
     el("rect", {
@@ -1139,7 +1152,7 @@
     }
     var defs = el("defs", null, svg, true);
     var patternId = addMapPatternDefs(defs, style, "geo-swatch");
-    var fill = style.fill || "#1b64be";
+    var fill = style.fill || COLORS[0];
     var attrs = {
       x: "1", y: "1", width: "34", height: "18", rx: "2",
       fill: patternId ? "url(#" + patternId + ")" : fill,
@@ -1161,16 +1174,16 @@
       if (layer.class_styles.neuvedena) return layer.class_styles.neuvedena;
     }
     return layer.style || {
-      fill: layer.color || "#1b64be", fill_opacity: 0.12,
-      stroke: layer.color || "#1b64be", stroke_width: 1.6,
+      fill: layer.color || COLORS[0], fill_opacity: 0.12,
+      stroke: layer.color || COLORS[0], stroke_width: 1.6,
       stroke_dasharray: "", pattern: ""
     };
   }
 
   function mapLegendEntries(layer) {
     if (layer.legend && layer.legend.length) return layer.legend;
-    var style = layer.style || { fill: layer.color || "#1b64be", fill_opacity: 0.12,
-      stroke: layer.color || "#1b64be", stroke_width: 1.6, stroke_dasharray: "", pattern: "" };
+    var style = layer.style || { fill: layer.color || COLORS[0], fill_opacity: 0.12,
+      stroke: layer.color || COLORS[0], stroke_width: 1.6, stroke_dasharray: "", pattern: "" };
     return [{ key: "layer", label: layer.title || layer.id, style: style, pattern_label: "" }];
   }
 
@@ -2403,9 +2416,6 @@
     });
     this.figure.replaceChildren();
     if (!rows.length) { this.message.textContent = "Pro vybraný ukazatel a scénář nejsou hodnoty."; return; }
-    var avail = Math.round((this.figure && this.figure.clientWidth) ||
-      (this.root && this.root.clientWidth) || 720);
-    var W = Math.max(320, Math.min(980, avail));
     var numbers = [];
     rows.forEach(function (r) {
       if (r.value.value !== undefined && r.value.value !== null) numbers.push(+r.value.value);
@@ -2415,76 +2425,37 @@
     if (!numbers.length) { this.message.textContent = "Vybraná hodnota není dostupná."; return; }
     var lo = Math.min.apply(null, numbers.concat([0])), hi = Math.max.apply(null, numbers.concat([0]));
     if (lo === hi) { hi = lo + 1; }
-    var maxLabelLen = 6, maxValueLen = 4;
+    // Same markup as chart_components.bar_chart.
+    var chart = el("div", { class: "bar-chart" }, this.figure);
+    el("p", { class: "bar-title", text: metric.label }, chart);
+    var list = el("ol", { class: "bar-rows" }, chart), longest = 4;
+    function percent(v) { return 100 * (v - lo) / (hi - lo); }
     rows.forEach(function (r) {
-      var label = (self.data.group_labels && self.data.group_labels[r.group]) || r.group;
-      maxLabelLen = Math.max(maxLabelLen, String(label).length);
-      var v = r.value;
-      if (v.value !== undefined && v.value !== null) maxValueLen = Math.max(maxValueLen, fmt(+v.value, metric.digits || 0).length);
-      if (v.lower !== undefined && v.lower !== null && v.upper !== undefined && v.upper !== null) {
-        maxValueLen = Math.max(maxValueLen, (fmt(+v.lower, metric.digits || 0) + "–" + fmt(+v.upper, metric.digits || 0)).length);
+      var v = r.value, exact = v.value !== undefined && v.value !== null;
+      var bounded = v.lower !== undefined && v.lower !== null && v.upper !== undefined && v.upper !== null;
+      if (!exact && !bounded) return;
+      var from = exact ? Math.min(0, +v.value) : Math.min(+v.lower, +v.upper);
+      var to = exact ? Math.max(0, +v.value) : Math.max(+v.lower, +v.upper);
+      var text = exact ? fmt(+v.value, metric.digits || 0) :
+        fmt(from, metric.digits || 0) + "–" + fmt(to, metric.digits || 0);
+      longest = Math.max(longest, text.length);
+      var li = el("li", null, list);
+      el("span", { class: "bar-label",
+        text: (self.data.group_labels && self.data.group_labels[r.group]) || r.group }, li);
+      var line = el("span", { class: "bar-line" }, el("span", { class: "bar-body" }, li));
+      var track = el("span", { class: "bar-track", "aria-hidden": "true" }, line);
+      track.style.setProperty("--bar-zero", percent(0).toFixed(2) + "%");
+      if (from !== to || !exact) {
+        var mark = el("span", { class: "bar-mark bar-" +
+          (!exact ? "range" : +v.value < 0 ? "second" : "main") }, track);
+        mark.style.left = percent(from).toFixed(2) + "%";
+        mark.style.width = (percent(to) - percent(from)).toFixed(2) + "%";
       }
+      el("span", { class: "bar-value", text: text }, line);
     });
-    var leftNeeded = Math.round(maxLabelLen * 6.9 + 20);
-    var left = Math.max(72, Math.min(leftNeeded, Math.round(W * 0.56)));
-    var labelChars = Math.max(6, Math.floor((left - 14) / 6.9));
-    function fitLabel(text) {
-      text = String(text);
-      return text.length <= labelChars ? text : text.slice(0, labelChars - 1).trim() + "…";
-    }
-    var rightNeeded = Math.round(maxValueLen * 7.0 + 24);
-    var right = Math.max(48, Math.min(rightNeeded, Math.round(W * 0.40)));
-    var noteText = self.data.note || "Podmíněné hodnoty; meze nejsou přesné odhady.";
-    function wrapText(text, maxChars) {
-      var words = String(text).split(/\s+/), lines = [], cur = "";
-      words.forEach(function (w) {
-        var next = cur ? cur + " " + w : w;
-        if (next.length <= maxChars || !cur) cur = next;
-        else { lines.push(cur); cur = w; }
-      });
-      if (cur) lines.push(cur);
-      return lines.length ? lines : [""];
-    }
-    var noteLines = wrapText(noteText, Math.max(20, Math.floor((W - 16) / 6.4)));
-    var rowH = 32, top = 20;
-    var H = top + rows.length * rowH + 22 + noteLines.length * 14;
-    var span = hi - lo, plotW = Math.max(40, W - left - right);
-    function x(v) { return left + (v - lo) * plotW / span; }
-    function valueTextPos(xBase, text, insideBar) {
-      var tw = String(text).length * 6.8;
-      if (xBase + 4 + tw <= W - 2) return { x: xBase + 4, anchor: "start" };
-      var tx = Math.max(left + 2, xBase - 4);
-      if (tx - tw < 2) return { x: Math.min(W - 4, tw + 2), anchor: "start" };
-      return { x: tx, anchor: "end" };
-    }
-    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, class: "lvd-chart", width: "100%",
-      role: "img", "aria-label": metric.label + "; přesné hodnoty jsou v tabulce pod grafem" }, this.figure, true);
-    el("line", { x1: x(0), x2: x(0), y1: top - 8, y2: H - 26, stroke: "#888" }, svg, true);
-    el("text", { x: 8, y: 14, "font-size": 13, "font-weight": 600, text: metric.label }, svg, true);
-    rows.forEach(function (r, i) {
-      var y = top + 6 + i * rowH;
-      var label = (self.data.group_labels && self.data.group_labels[r.group]) || r.group;
-      el("text", { x: left - 8, y: y + 16, "text-anchor": "end", "font-size": 12, text: fitLabel(label) }, svg, true);
-      var v = r.value;
-      if (v.value !== undefined && v.value !== null) {
-        var x1 = Math.min(x(0), x(+v.value)), x2 = Math.max(x(0), x(+v.value));
-        el("rect", { x: x1, y: y, width: Math.max(2, x2 - x1), height: 18, fill: "#1b64be", rx: 2 }, svg, true);
-        var vt = fmt(+v.value, metric.digits || 0);
-        var vp = valueTextPos(x2, vt, true);
-        el("text", { x: vp.x, y: y + 13, "font-size": 12, "text-anchor": vp.anchor, text: vt }, svg, true);
-      } else if (v.lower !== undefined && v.upper !== undefined && v.lower !== null && v.upper !== null) {
-        var a = Math.min(x(+v.lower), x(+v.upper)), b = Math.max(x(+v.lower), x(+v.upper));
-        el("rect", { x: a, y: y + 4, width: Math.max(3, b - a), height: 10, fill: "#1b64be",
-          "fill-opacity": "0.35", stroke: "#1b64be", "stroke-width": 1.5 }, svg, true);
-        var rt = fmt(+v.lower, metric.digits || 0) + "–" + fmt(+v.upper, metric.digits || 0);
-        var rp = valueTextPos(b, rt, false);
-        el("text", { x: rp.x, y: y + 13, "font-size": 12, "text-anchor": rp.anchor, text: rt }, svg, true);
-      }
-    });
-    noteLines.forEach(function (line, i) {
-      el("text", { x: 8, y: H - 6 - (noteLines.length - 1 - i) * 14, "font-size": 12, fill: "#555",
-        text: line }, svg, true);
-    });
+    list.style.setProperty("--bar-value", Math.min(18, longest + 1) + "ch");
+    el("p", { class: "bar-note",
+      text: self.data.note || "Podmíněné hodnoty; meze nejsou přesné odhady." }, chart);
     this.live.textContent = metric.label + ": " + rows.map(function (r) {
       var v = r.value;
       var text = v.value !== undefined && v.value !== null ? fmt(+v.value, metric.digits || 0) :

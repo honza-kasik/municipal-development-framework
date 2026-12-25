@@ -8,7 +8,7 @@
   document.documentElement.classList.add("has-js");
 
   var NS = "http://www.w3.org/2000/svg";
-  var COLORS = ["#1b64be", "#c05a1b", "#008a5a", "#8a3fa0", "#b58b00", "#4b6b8a"];
+  var COLORS = [1, 2, 3, 4, 5, 6].map(function (n) { return "var(--chart-" + n + ")"; });
   var DASHES = ["", "7 4", "2 4", "10 4 2 4", "5 3", "1 5"];
 
   function el(tag, attrs, parent, svg) {
@@ -141,7 +141,12 @@
       var step = Math.max(1, magnitude);
       while (step * 4 < maximum) step *= 2;
       var upper = step * (Math.floor(maximum / step) + 1);
-      var width = 760, height = 360, left = 64, right = 112, top = 46, bottom = 42;
+      // Drawn at the real width, so the text keeps its size on a phone.
+      interactiveChart.hidden = false;
+      var available = Math.round(interactiveChart.clientWidth) - 38;
+      var width = Math.max(260, Math.min(760, available > 0 ? available : 760));
+      var narrow = width < 520;
+      var height = narrow ? 300 : 360, left = 52, right = 58, top = 14, bottom = 34;
       var plotW = width - left - right, plotH = height - top - bottom;
       var xPos = function (index) {
         return years.length === 1 ? left + plotW / 2 : left + index * plotW / (years.length - 1);
@@ -160,31 +165,32 @@
         "font-size": "12",
         "class": "static-chart age-line-chart"
       }, null, true);
-      el("text", {x: 8, y: 19, "font-weight": "600", text: title}, svg, true);
+      el("p", {"class": "age-chart-title", text: title}, interactiveChart);
       var ticks = 4;
       for (var tick = 0; tick <= ticks; tick++) {
         var tickValue = upper * tick / ticks;
         var gy = yPos(tickValue);
         el("line", {
           x1: left, x2: width - right, y1: gy.toFixed(1), y2: gy.toFixed(1),
-          stroke: "#dbe4ee", "stroke-width": "1"
+          "class": "chart-grid"
         }, svg, true);
         el("text", {
-          x: left - 8, y: (gy + 4).toFixed(1), "text-anchor": "end", fill: "#40536b",
+          x: left - 8, y: (gy + 4).toFixed(1), "text-anchor": "end",
           text: fmt(tickValue, 0)
         }, svg, true);
       }
-      var maxLabels = Math.min(years.length, 10);
-      var stride = Math.max(1, Math.floor(years.length / maxLabels));
+      var maxLabels = narrow ? 4 : 8;
+      var stride = Math.max(1, Math.ceil((years.length - 1) / maxLabels));
       var labelIndices = [];
       for (var li = 0; li < years.length; li += stride) labelIndices.push(li);
       if (labelIndices[labelIndices.length - 1] !== years.length - 1) {
+        if (years.length - 1 - labelIndices[labelIndices.length - 1] < stride) labelIndices.pop();
         labelIndices.push(years.length - 1);
       }
       labelIndices.forEach(function (index) {
         el("text", {
           x: xPos(index).toFixed(1), y: height - 14, "text-anchor": "middle",
-          fill: "#40536b", text: String(years[index])
+          text: String(years[index])
         }, svg, true);
       });
       series.forEach(function (item, seriesIndex) {
@@ -207,7 +213,7 @@
             return xPos(point.index).toFixed(1) + "," + yPos(point.value).toFixed(1);
           }).join(" ");
           var polyAttrs = {
-            points: coords, fill: "none", stroke: color, "stroke-width": "2.6",
+            points: coords, fill: "none", style: "stroke:" + color, "stroke-width": "2.5",
             "stroke-linecap": "round", "stroke-linejoin": "round"
           };
           if (dash) polyAttrs["stroke-dasharray"] = dash;
@@ -215,7 +221,7 @@
           part.forEach(function (point) {
             var circle = el("circle", {
               cx: xPos(point.index).toFixed(1), cy: yPos(point.value).toFixed(1),
-              r: "3.1", fill: color
+              r: "6", "class": "chart-hover"
             }, svg, true);
             el("title", {
               text: item.group.label + " – " + point.year + ": " + fmt(point.value, 1) + " osob"
@@ -227,10 +233,13 @@
           if (item.points[pi].value !== null) { last = item.points[pi]; break; }
         }
         if (last && series.length <= 6) {
+          el("circle", {
+            cx: (width - right).toFixed(1), cy: yPos(last.value).toFixed(1),
+            r: "4", "class": "lvd-dot", style: "fill:" + color
+          }, svg, true);
           el("text", {
-            x: width - right + 7, y: (yPos(last.value) + 4).toFixed(1), fill: color,
-            "font-weight": "600",
-            text: (item.group.short_label || item.group.label) + " " + fmt(last.value, 0)
+            x: width - right + 13, y: (yPos(last.value) + 4).toFixed(1),
+            "class": "chart-end-value", text: fmt(last.value, 0)
           }, svg, true);
         }
       });
@@ -251,7 +260,7 @@
           focusable: "false"
         }, li, true);
         var lineAttrs = {
-          x1: "1", x2: "39", y1: "5", y2: "5", stroke: color, "stroke-width": "2.6",
+          x1: "1", x2: "39", y1: "5", y2: "5", style: "stroke:" + color, "stroke-width": "2.5",
           "stroke-linecap": "round"
         };
         if (dash) lineAttrs["stroke-dasharray"] = dash;

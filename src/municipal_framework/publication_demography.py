@@ -232,8 +232,9 @@ def opening_pyramid(rows):
         male, female = row["male"], row["female"]
         left, right = 190 * male / maximum, 190 * female / maximum
         shapes.append(f'<rect x="{220-left:.3f}" y="{y}" width="{left:.3f}" height="12" '
-                      'fill="#28649b"/>')
-        shapes.append(f'<rect x="280" y="{y}" width="{right:.3f}" height="12" fill="#a34964"/>')
+                      'class="chart-fill-1"/>')
+        shapes.append(f'<rect x="280" y="{y}" width="{right:.3f}" height="12" '
+                      'class="chart-fill-2"/>')
         shapes.append(f'<text x="250" y="{y+11}" text-anchor="middle">{label}</text>')
         data.append([label, cz_number(male), cz_number(female)])
     svg = ('<figure><svg viewBox="0 0 500 398" width="100%" role="img" '

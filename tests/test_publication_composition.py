@@ -2334,7 +2334,7 @@ def test_composition_publication_renders_verified_domestic_migration(tmp_path):
     assert "Příchody a odchody podle obcí" in chart
     assert "Příchody do obce Testov" in chart and "Odchody z obce Testov" in chart
     for value in ("116", "152", "56", "80"):
-        assert f'migration-value">{value}<' in chart
+        assert f'bar-value">{value}<' in chart
     assert "Olomouc (500496)" in chart and "Červenka (552186)" in chart
     assert chart.index("Olomouc (500496)") < chart.index("Červenka (552186)")
     assert "Přerov (511382)" not in chart
@@ -2466,9 +2466,9 @@ def test_composition_publication_clips_migration_to_observation_scope(tmp_path):
     assert "Období: <strong>2024</strong>" in chart
     assert "CSV s ročními řádky v rozsahu publikace" in page
     assert "Úplné CSV se všemi řádky" not in page
-    assert 'migration-value">18<' in chart
-    assert 'migration-value">10<' in chart
-    assert 'migration-value">98<' not in chart
+    assert 'bar-value">18<' in chart
+    assert 'bar-value">10<' in chart
+    assert 'bar-value">98<' not in chart
     exported = list(
         csv.DictReader((site / "data" / "domestic-migration.csv").open(encoding="utf-8"))
     )

@@ -185,6 +185,7 @@ generated site.
   - [public transport](docs/autonomous-transport.md)
   - [similar municipalities](docs/autonomous-population-peers.md)
   - [composition](docs/autonomous-composition.md)
+- [Charts](docs/charts.md): shared palette, components and chart inventory
 - [Component status](docs/extraction-status.md): extraction from the original Litovel
   project
 

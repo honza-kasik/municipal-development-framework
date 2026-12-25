@@ -41,7 +41,7 @@ CSV_FIELDS = (
     "finding_id",
 )
 DEFAULT_SCENARIO = "recent"
-COLORS = ("#1b64be", "#c05a1b", "#008a5a", "#8a3fa0", "#b58b00", "#4b6b8a")
+COLORS = tuple(f"var(--chart-{index})" for index in range(1, 7))
 DASHES = ("", "7 4", "2 4", "10 4 2 4", "5 3", "1 5")
 
 
@@ -198,10 +198,10 @@ def _svg_chart(presentation, group_ids, scenario, years, title):
         y = y_pos(value)
         lines.append(
             f'<line x1="{left}" x2="{width - right}" y1="{y:.1f}" y2="{y:.1f}" '
-            'stroke="#dbe4ee" stroke-width="1"/>'
+            'class="chart-grid"/>'
         )
         lines.append(
-            f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end" fill="#40536b">'
+            f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">'
             f"{html.escape(format(round(value), ',').replace(',', ' '))}</text>"
         )
     max_x_labels = min(len(plot_years), 10)
@@ -212,7 +212,7 @@ def _svg_chart(presentation, group_ids, scenario, years, title):
     for index in label_indices:
         lines.append(
             f'<text x="{x_pos(index):.1f}" y="{height - 14}" text-anchor="middle" '
-            f'fill="#40536b">{plot_years[index]}</text>'
+            f'>{plot_years[index]}</text>'
         )
     for series_index, (group, points) in enumerate(series):
         color = COLORS[series_index % len(COLORS)]
@@ -235,14 +235,14 @@ def _svg_chart(presentation, group_ids, scenario, years, title):
                 for index, _year, value in segment
             )
             lines.append(
-                f'<polyline points="{coords}" fill="none" stroke="{color}" '
-                f'stroke-width="2.6"{dash_attr} stroke-linecap="round" '
+                f'<polyline points="{coords}" fill="none" style="stroke:{color}" '
+                f'stroke-width="2.5"{dash_attr} stroke-linecap="round" '
                 'stroke-linejoin="round"/>'
             )
             for index, year, value in segment:
                 lines.append(
-                    f'<circle cx="{x_pos(index):.1f}" cy="{y_pos(value):.1f}" r="3.1" '
-                    f'fill="{color}"><title>{html.escape(group["label"])} – '
+                    f'<circle cx="{x_pos(index):.1f}" cy="{y_pos(value):.1f}" r="6" '
+                    f'class="chart-hover"><title>{html.escape(group["label"])} – '
                     f"{year}: {html.escape(cz_number(value, 1))} osob</title></circle>"
                 )
         # Right-hand label with last available value (kept limited to avoid clutter).
@@ -255,10 +255,11 @@ def _svg_chart(presentation, group_ids, scenario, years, title):
             (None, None, None),
         )
         if last_value is not None and len(series) <= 6:
+            y = y_pos(last_value)
             lines.append(
-                f'<text x="{width - right + 7}" y="{y_pos(last_value) + 4:.1f}" '
-                f'fill="{color}" font-weight="600">'
-                f"{html.escape(group.get('short_label') or group['label'])} "
+                f'<circle class="lvd-dot" cx="{x_pos(last_index):.1f}" cy="{y:.1f}" r="4" '
+                f'style="fill:{color}"/>'
+                f'<text class="chart-end-value" x="{x_pos(last_index) + 13:.1f}" y="{y + 4:.1f}">'
                 f"{html.escape(cz_number(last_value, 0))}</text>"
             )
     # Legend under the title.
@@ -271,10 +272,10 @@ def _svg_chart(presentation, group_ids, scenario, years, title):
         dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
         lines.append(
             f'<line x1="{legend_x}" x2="{legend_x + 18}" y1="{legend_y}" y2="{legend_y}" '
-            f'stroke="{color}" stroke-width="2.6"{dash_attr}/>'
+            f'style="stroke:{color}" stroke-width="2.5"{dash_attr}/>'
         )
         lines.append(
-            f'<text x="{legend_x + 23}" y="{legend_y + 4}" fill="#21354d">'
+            f'<text x="{legend_x + 23}" y="{legend_y + 4}">'
             f"{html.escape(label)}</text>"
         )
         legend_x += 30 + max(38, len(label) * 7)
