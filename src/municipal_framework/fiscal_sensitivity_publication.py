@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 
+from municipal_framework import chart_components
 from municipal_framework.fiscal_sensitivity import (
     CSV_FIELDS,
     build_fiscal_sensitivity_presentation,
@@ -182,28 +183,14 @@ def fiscal_sensitivity_csv_export(context):
     return CSV_FIELDS, rows
 
 
-def _bar_geometry(entry, scale):
-    """Shared diverging-bar geometry: positions map linearly around the zero axis."""
+def _bar_marks(entry):
+    """Marks on the shared axis: bounds as a range, exact values from zero."""
     if entry.get("bounded"):
-        lower = float(entry.get("value_lower") or 0.0)
-        upper = float(entry.get("value_upper") or 0.0)
-        if lower > upper:
-            lower, upper = upper, lower
-        left = 50.0 + (lower / scale) * 50.0
-        width = ((upper - lower) / scale) * 50.0
-        sign_class = "is-bounded" + (" is-equal-bounds" if lower == upper else "")
-    else:
-        value = float(entry.get("value") or 0.0)
-        left_value = min(0.0, value)
-        right_value = max(0.0, value)
-        left = 50.0 + (left_value / scale) * 50.0
-        width = (right_value - left_value) / scale * 50.0
-        sign_class = "is-exact " + (
-            "is-positive" if value > 0 else ("is-negative" if value < 0 else "is-zero")
-        )
-    left = max(0.0, min(100.0, left))
-    width = max(0.0, min(width, 100.0 - left))
-    return left, width, sign_class
+        return [
+            (float(entry.get("value_lower") or 0.0), float(entry.get("value_upper") or 0.0), "range")
+        ]
+    value = float(entry.get("value") or 0.0)
+    return [(0.0, value, "second" if value < 0 else "main")] if value else []
 
 
 def _format_czk(value):
@@ -260,7 +247,7 @@ def _bar_chart_html(
     scenario, groups = _scenario_groups(presentation, scenario_id, selected_ids)
     if scenario is None or not groups:
         return (
-            f'<div class="fiscal-sensitivity-bars" id="{html.escape(element_id)}">'
+            f'<div class="fiscal-sensitivity-chart bar-chart" id="{html.escape(element_id)}">'
             "<p>Pro zvolený scénář a výběr není dostupná žádná použitelná citlivostní "
             "varianta.</p></div>"
         )
@@ -281,9 +268,10 @@ def _bar_chart_html(
         f"{presentation.get('tax_base_year')})"
     )
     parts = [
-        f'<div class="fiscal-sensitivity-chart" id="{html.escape(element_id)}">',
+        f'<div class="fiscal-sensitivity-chart bar-chart" id="{html.escape(element_id)}">',
         f'<p class="fiscal-sensitivity-chart-title">{html.escape(title_text)}</p>',
     ]
+    value_chars = min(18, max(len(_entry_amount(entry)) for entry in all_entries) + 1)
     for group, variants in groups:
         basis = variants[0].get("comparison_basis") or group.get("comparison_basis")
         parts.append('<div class="fiscal-sensitivity-group">')
@@ -294,31 +282,24 @@ def _bar_chart_html(
             '<p class="fiscal-sensitivity-basis"><strong>Srovnávací varianta:</strong> '
             f"{html.escape(str(basis or '—'))}</p>"
         )
-        parts.append('<ul class="fiscal-sensitivity-bars" role="list">')
+        parts.append(f'<ol class="bar-rows" style="--bar-value:{value_chars}ch">')
         for entry in variants:
-            left_pct, width_pct, sign_class = _bar_geometry(entry, scale)
             display = _entry_amount(entry)
             aria = (
                 f"{entry.get('assumption_label')}: {display}; srovnávací varianta: "
                 f"{entry.get('comparison_basis')}"
             )
+            line = chart_components.bar_line(_bar_marks(entry), display, (-scale, scale))
             parts.append(
-                f'<li class="fiscal-sensitivity-bar-item" title="{html.escape(aria)}">'
-                f'<span class="fiscal-sensitivity-bar-label">{html.escape(entry.get("assumption_label") or "")}</span>'
-                f'<strong class="fiscal-sensitivity-bar-value">{html.escape(display)}</strong>'
-                '<span class="fiscal-sensitivity-bar-track" aria-hidden="true">'
-                '<span class="fiscal-sensitivity-zero-axis"></span>'
-                f'<span class="fiscal-sensitivity-bar {sign_class}" '
-                f'style="left:{left_pct:.4f}%;width:{max(0.0, width_pct):.4f}%"></span>'
-                "</span></li>"
+                chart_components.bar_row(entry.get("assumption_label") or "", line, title=aria)
             )
-        parts.append("</ul></div>")
+        parts.append("</ol></div>")
     parts.append(
         '<p class="fiscal-sensitivity-chart-note">Sloupce ukazují rozdíl vůči základnímu '
         "fiskálnímu scénáři se stejným demografickým scénářem; nejde o součet s "
         "demografickým efektem vůči konstantní populaci. Kladný rozdíl znamená vyšší "
         "modelované sdílené daňové příjmy než srovnávací varianta, záporný nižší. "
-        "Plný pruh označuje přesnou podmíněnou hodnotu; šrafovaný nebo ohraničený pruh "
+        "Plný a šikmo šrafovaný pruh označuje přesnou podmíněnou hodnotu; ohraničený světlý pruh "
         "označuje podmíněné rozpětí mezi uvedenými mezemi, nikoli jediné číslo.</p>"
     )
     parts.append("</div>")

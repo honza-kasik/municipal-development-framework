@@ -339,10 +339,10 @@ many connections run to the district town or regional capital, or when the first
 last connections leave, read municipal-analysis and run `municipal-framework transport`
 from a separate municipality workspace (see docs/autonomous-transport.md). It uses the
 CIS JŘ national bus (JDF and NeTEx) and rail (NeTEx with updates) timetables, the Správa
-železnic SR70 station list and RÚIAN address points. Match bus stops only by JDF
+železnic SR70 station list, RÚIAN cadastral areas and RÚIAN address points. Match bus stops only by JDF
 municipality name and district code against the official register and railway stations
-only by SR70 coordinates and unanimous nearby address points; report unmapped stops and
-never guess. State the representative working day and Sunday, report lines whose
+only by the RÚIAN cadastral area their SR70 coordinates lie in; report unmapped stops and never guess. Counts that an unassigned station would change are
+incomplete, never an observed zero. State the representative working day and Sunday, report lines whose
 timetable is not valid on the day as lower bounds, keep verified zero connections
 distinct from unavailable data, and state on every surface that scheduled supply on one
 day is not service quality, punctuality, ridership or fares. Compose it with

@@ -8,6 +8,7 @@ without evidence is unavailable, never zero.
 from __future__ import annotations
 
 import math
+import re
 
 PAGE_SLUG = "spojeni"
 SECTION_ANCHOR = "spojeni-verejnou-dopravou"
@@ -19,6 +20,9 @@ METRICS = (
     "first_departure",
     "last_departure",
     "shortest_minutes",
+    "near_fastest",
+    "slower",
+    "much_slower",
 )
 DAY_LABELS = {"working": "pracovní den", "sunday": "neděle"}
 ROLE_LABELS = {
@@ -122,6 +126,11 @@ def transport_data(highlight):
         "export_date": highlight.get("export_date"),
         "destinations": destinations,
         "rail_status": highlight.get("rail_status"),
+        "stations_with_unmatched_names": int(highlight.get("stations_with_unmatched_names") or 0),
+        "stations_not_assigned": [
+            re.sub(r"\s*\[SR70 \d+\]$", "", str(item.get("station") or ""))
+            for item in highlight.get("stations_not_assigned") or []
+        ],
         "coverage": highlight.get("coverage") or {},
         "transfer_rule": highlight.get("transfer_rule") or {},
         "unmapped_stops": highlight.get("unmapped_stops"),
@@ -132,6 +141,24 @@ def transport_data(highlight):
         ),
         "rows": rows,
     }
+
+
+def incomplete(row):
+    """A nearby station that could not be assigned would change this row."""
+    return bool(row) and "some_nearby_stations_not_assigned" in row["limitations"]
+
+
+def row_note(row):
+    """Words for a row whose numbers alone would mislead."""
+    if not row:
+        return ""
+    if "no_mapped_stop_in_origin" in row["limitations"] and row["origin_type"] == "part":
+        return "bez vlastní zastávky"
+    if incomplete(row):
+        return "neúplné údaje"
+    if row["cells"]["connections"]["value"] == 0:
+        return "ten den žádné spojení"
+    return ""
 
 
 def find(data, day_type, direction, origin_type, origin_code, destination_code):

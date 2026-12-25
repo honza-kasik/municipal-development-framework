@@ -9,6 +9,7 @@ import html
 import re
 from urllib.parse import urlsplit
 
+from municipal_framework import chart_components
 from municipal_framework.migration_evidence import coverage_finding_id, flow_finding_id
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_render import cz_number
@@ -273,15 +274,8 @@ def chart_excluded_years(statuses_in, statuses_out, period_years, chart_years):
 
 
 def migration_bar_row(label, value, maximum, kind):
-    width = 100.0 * value / maximum if maximum else 0.0
-    return (
-        '<div class="migration-bar-row">'
-        f'<span class="migration-series-label">{html.escape(label)}</span>'
-        '<span class="migration-track">'
-        f'<span class="migration-bar migration-bar-{kind}" '
-        f'style="width:{width:.1f}%"></span></span>'
-        f'<span class="migration-value">{cz_number(value)}</span>'
-        "</div>"
+    return chart_components.bar_line(
+        [(0, value, kind)], cz_number(value), (0.0, float(maximum) or 1.0), label
     )
 
 
@@ -625,7 +619,7 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
         html_text = (
             '<figure class="static-figure migration-chart" id="migracni-graf">'
             "<figcaption>Příchody a odchody podle obcí</figcaption>"
-            '<div class="outlook-plot migration-bar-chart" role="group" '
+            '<div class="bar-chart" role="group" '
             'aria-label="Příchody a odchody podle obcí">'
             f'<p class="migration-chart-meta">{html.escape(message)}</p>'
             + note
@@ -651,11 +645,13 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
         peer = item["peer"]
         name = item["name"]
         rows_html.append(
-            f'<li><div class="migration-peer"><strong>{html.escape(name)} '
-            f"({html.escape(peer)})</strong></div>"
-            + migration_bar_row("Příchody", item["arrivals"], maximum, "arrivals")
-            + migration_bar_row("Odchody", item["departures"], maximum, "departures")
-            + "</li>"
+            chart_components.bar_row(
+                f"{name} ({peer})",
+                [
+                    migration_bar_row("Příchody", item["arrivals"], maximum, "main"),
+                    migration_bar_row("Odchody", item["departures"], maximum, "second"),
+                ],
+            )
         )
         claims.append(
             migration_claim(
@@ -733,25 +729,17 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
             f" Zobrazeno {len(shown)} z {len(items)} vyhovujících obcí seřazených podle "
             "součtu příchodů a odchodů sestupně."
         )
-    legend = (
-        '<ul class="migration-legend" aria-label="Legenda grafu">'
-        '<li><span class="migration-swatch migration-swatch-arrivals" '
-        'aria-hidden="true"></span>'
-        f"Příchody do obce {html.escape(town)}</li>"
-        '<li><span class="migration-swatch migration-swatch-departures" '
-        'aria-hidden="true"></span>'
-        f"Odchody z obce {html.escape(town)}</li></ul>"
+    legend = chart_components.bar_legend(
+        (("main", f"Příchody do obce {town}"), ("second", f"Odchody z obce {town}"))
     )
     html_text = (
         '<figure class="static-figure migration-chart" id="migracni-graf">'
         "<figcaption>Příchody a odchody podle obcí</figcaption>"
-        '<div class="outlook-plot migration-bar-chart" role="group" '
+        '<div class="bar-chart" role="group" '
         'aria-label="Příchody a odchody podle obcí">'
         f'<p class="migration-chart-meta">{meta}</p>'
         + legend
-        + '<ol class="migration-bars">'
-        + "".join(rows_html)
-        + "</ol>"
+        + chart_components.bar_list(rows_html, len(cz_number(maximum)) + 1)
         + '<p class="migration-chart-source">Zdroj: '
         + migration_source_links(coverage_rows, chart_years, sources, code)
         + ".</p></div></figure>"

@@ -117,7 +117,7 @@ def test_section_shows_latest_year_and_keeps_every_year_without_script():
     # Functions with no spending are named, not drawn as empty bars.
     assert "Bez výdajů v roce 2025: Zdravotnictví." in html_text
     # Current and capital spending are shown separately.
-    assert "fx-current" in html_text and "fx-capital" in html_text
+    assert "bar-main" in html_text and "bar-third" in html_text
     assert "Součet oblastí odpovídá celkovým výdajům obce." in html_text
     # A year whose sum differs from the summary statement says so.
     assert "V roce 2024 je součet oblastí o 11\u00a0tis.\u00a0Kč nižší" in html_text

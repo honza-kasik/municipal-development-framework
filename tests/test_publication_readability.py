@@ -360,8 +360,8 @@ def test_table_check_fails_on_seeded_violations():
 
 
 def test_budget_bar_annotations_are_rounded_in_money_charts():
-    svg = pc._svg_bars("T", "Kč", [("Příjmy", 396_544_109, None, None, "validated", "")])
-    assert f"397{NBSP}mil." in svg and "396 544 109" not in svg
+    chart = pc._value_bars("T", "Kč", [("Příjmy", 396_544_109, None, None, "validated", "")])
+    assert f"397{NBSP}mil." in chart and "396 544 109" not in chart
 
 
 # --- step 3: page length ---------------------------------------------------------------
