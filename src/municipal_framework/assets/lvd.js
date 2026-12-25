@@ -1622,6 +1622,15 @@
   GeoMap.prototype.toggleLayers = function () {
     var open = this.app.classList.toggle("is-layers-open");
     this.layersToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    // On narrow screens the layer panel is a sheet over the bottom of the screen: bring the
+    // map to the top so that switching layers is visible, and move focus into the sheet.
+    if (open && window.matchMedia && window.matchMedia("(max-width: 959px)").matches) {
+      var header = document.querySelector("header.site");
+      var offset = header ? header.getBoundingClientRect().height + 8 : 8;
+      var top = this.stage.getBoundingClientRect().top + window.pageYOffset - offset;
+      window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      this.layersClose.focus({ preventScroll: true });
+    }
   };
 
   GeoMap.prototype.closeLayers = function (restoreFocus) {
