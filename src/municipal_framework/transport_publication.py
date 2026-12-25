@@ -20,6 +20,9 @@ METRICS = (
     "first_departure",
     "last_departure",
     "shortest_minutes",
+    "near_fastest",
+    "slower",
+    "much_slower",
 )
 DAY_LABELS = {"working": "pracovní den", "sunday": "neděle"}
 ROLE_LABELS = {
@@ -143,6 +146,19 @@ def transport_data(highlight):
 def incomplete(row):
     """A nearby station that could not be assigned would change this row."""
     return bool(row) and "some_nearby_stations_not_assigned" in row["limitations"]
+
+
+def row_note(row):
+    """Words for a row whose numbers alone would mislead."""
+    if not row:
+        return ""
+    if "no_mapped_stop_in_origin" in row["limitations"] and row["origin_type"] == "part":
+        return "bez vlastní zastávky"
+    if incomplete(row):
+        return "neúplné údaje"
+    if row["cells"]["connections"]["value"] == 0:
+        return "ten den žádné spojení"
+    return ""
 
 
 def find(data, day_type, direction, origin_type, origin_code, destination_code):

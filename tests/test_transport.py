@@ -86,6 +86,9 @@ def test_connections_are_pareto_with_one_transfer():
         "first_departure": 485,
         "last_departure": 700,
         "shortest_minutes": 30,
+        "near_fastest": 1,
+        "slower": 1,
+        "much_slower": 0,
     }
     assert transport.summarise([])["first_departure"] is None
     # A too-short transfer is not taken.
@@ -557,7 +560,10 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     assert f'id="{transport_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
     assert "čtvrtek 7. 1. 2027" in body
+    assert "neděle neděle" not in body
     assert "6:10" in body
+    for column in ("Bez přestupu", "Nejrychleji", "O víc než 30 min déle", "trip-bar"):
+        assert column in body
     assert "Horní Ves" in body
     for label, kwargs in context.claims:
         values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
@@ -835,3 +841,31 @@ def test_station_stop_under_another_name_is_reported_not_counted(tmp_path, monke
     assert validation["rail"]["stations_with_unmatched_names"] == {
         "Olomouc hlavní nádraží [SR70 34392]": "Jiná stanice"
     }
+
+
+def test_row_notes_say_in_words_what_a_dash_or_zero_would_hide():
+    from municipal_framework import transport_publication as tp
+
+    def note(connections, *limitations, origin="part"):
+        return tp.row_note(
+            {
+                "origin_type": origin,
+                "limitations": list(limitations),
+                "cells": {"connections": {"value": connections}},
+            }
+        )
+
+    assert note(None, "no_mapped_stop_in_origin") == "bez vlastní zastávky"
+    assert note(None, transport.STATION_NOT_ASSIGNED) == "neúplné údaje"
+    assert note(3, transport.STATION_NOT_ASSIGNED) == "neúplné údaje"
+    assert note(0) == "ten den žádné spojení"
+    assert note(None) == note(3) == tp.row_note(None) == ""
+
+
+def test_travel_time_bands_are_relative_to_the_fastest_journey():
+    durations = (15, 25, 26, 45, 46)
+    journeys = [(480 + 60 * i, 480 + 60 * i + d, "direct") for i, d in enumerate(durations)]
+    summary = transport.summarise(journeys)
+    assert [summary[m] for m in ("near_fastest", "slower", "much_slower")] == [2, 2, 1]
+    empty = transport.summarise([])
+    assert [empty[m] for m in ("near_fastest", "slower", "much_slower")] == [0, 0, 0]

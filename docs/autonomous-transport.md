@@ -80,7 +80,12 @@ municipality and each RÚIAN part):
 
 - the number of connections: Pareto-optimal journeys (no other journey leaves later and
   arrives no later) with at most one transfer, split into direct and with transfer;
-- the first and last departure and the shortest scheduled travel time.
+- the first and last departure and the shortest scheduled travel time;
+- how many journeys take about as long as the fastest one of that row (up to 10 minutes
+  longer, including the fastest one itself), 10 to 30 minutes longer and more than
+  30 minutes longer. There is no limit on travel time, so these counts show how many of the
+  connections are slow detours. The travel time runs from departure to arrival including
+  the wait for the transfer. The bands are relative: read them with the shortest time.
 
 The origin is any mapped stop or station in the municipality (part); the destination is
 any mapped stop or station in the destination municipality. A transfer takes at least

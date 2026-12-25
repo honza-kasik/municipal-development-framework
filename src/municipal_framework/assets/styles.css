@@ -1166,3 +1166,17 @@ th[aria-sort="descending"] .ca-sort::after { content: " ▼"; }
 .ca-conditions li ul { margin: .25rem 0 0; padding-left: 1.1rem; }
 .ca-conditions li li { margin: .2rem 0; font-size: .92rem; }
 .ca-conditions > li:target { background: #fff8e1; outline: 2px solid #e0b000; outline-offset: 2px; }
+
+/* Public-transport journeys by how much longer they take than the fastest one. */
+.composition-publication .trip-legend, .composition-publication .trip-bars { list-style: none; margin: 10px 0; padding: 0; }
+.composition-publication .trip-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .88rem; color: var(--muted); }
+.composition-publication .trip-key { display: inline-block; width: 14px; height: 14px; margin-right: 6px; border-radius: 3px; vertical-align: -2px; }
+.composition-publication .trip-bars > li { margin: 0 0 14px; }
+.composition-publication .trip-bar { display: flex; gap: 2px; height: 16px; margin: 4px 0 2px; }
+.composition-publication .trip-bar > span { border-radius: 3px; min-width: 3px; }
+.composition-publication .trip-words { display: block; font-size: .88rem; color: var(--muted); }
+.composition-publication .trip-near { background: #0b7a66; }
+.composition-publication .trip-slower { background: #e0a526; }
+.composition-publication .trip-much { background: #a8432f; }
+.composition-publication :is(.trip-key, .trip-bar) { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+@media (forced-colors: active) { .composition-publication :is(.trip-key, .trip-bar > span) { forced-color-adjust: none; } }

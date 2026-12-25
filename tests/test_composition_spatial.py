@@ -1575,7 +1575,7 @@ def make_transport_run(run_dir, *, fingerprint="d" * 64, municipality=None):
             "transport_connections.csv": (
                 header + "\n"
                 f"working,2027-01-07,to,municipality,{code},Obec,500496,Olomouc,"
-                "regional_capital,12,9,3,290,1310,,1,2,validated_with_limitations,\n"
+                "regional_capital,12,9,3,290,1310,,,,,1,2,validated_with_limitations,\n"
             ),
             "transport_stops.csv": ",".join(transport.CSV_FIELDS["transport_stops.csv"]) + "\n",
         }

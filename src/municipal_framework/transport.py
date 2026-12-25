@@ -63,6 +63,10 @@ SR70_FILE_URL = "https://provoz.spravazeleznic.cz/Portal/Show.aspx?oid={oid}"
 # Transfer rule: the same stop or station, or two stops or stations of one municipality.
 TRANSFER_SAME_NODE_MINUTES = 3
 TRANSFER_SAME_MUNICIPALITY_MINUTES = 10
+# How much longer than the fastest journey of the same day, direction, origin and
+# destination: up to the first limit, up to the second one, or more.
+NEAR_FASTEST_MINUTES = 10
+SLOWER_MINUTES = 30
 # The municipality of a station is that of the cadastral area it lies in. The national
 # boundaries are generalised: at the 430 SR70 points within 60 m of a municipal boundary
 # they differ from the exact ones by at most 4.4 m, so a station closer than this to
@@ -224,6 +228,9 @@ METRICS = (
     "first_departure",
     "last_departure",
     "shortest_minutes",
+    "near_fastest",
+    "slower",
+    "much_slower",
 )
 TIME_METRICS = {"first_departure", "last_departure"}
 
@@ -1139,7 +1146,12 @@ def summarise(journeys):
             "first_departure": None,
             "last_departure": None,
             "shortest_minutes": None,
+            "near_fastest": 0,
+            "slower": 0,
+            "much_slower": 0,
         }
+    fastest = min(j[1] - j[0] for j in journeys)
+    extras = [j[1] - j[0] - fastest for j in journeys]
     return {
         "connections": len(journeys),
         "direct": sum(1 for j in journeys if j[2] == "direct"),
@@ -1147,6 +1159,9 @@ def summarise(journeys):
         "first_departure": min(j[0] for j in journeys),
         "last_departure": max(j[0] for j in journeys),
         "shortest_minutes": min(j[1] - j[0] for j in journeys),
+        "near_fastest": sum(extra <= NEAR_FASTEST_MINUTES for extra in extras),
+        "slower": sum(NEAR_FASTEST_MINUTES < extra <= SLOWER_MINUTES for extra in extras),
+        "much_slower": sum(extra > SLOWER_MINUTES for extra in extras),
     }
 
 
@@ -1879,6 +1894,10 @@ def run(
             "same_stop_minutes": TRANSFER_SAME_NODE_MINUTES,
             "same_municipality_minutes": TRANSFER_SAME_MUNICIPALITY_MINUTES,
         },
+        "travel_time_bands": {
+            "near_fastest_up_to_extra_minutes": NEAR_FASTEST_MINUTES,
+            "slower_up_to_extra_minutes": SLOWER_MINUTES,
+        },
         "station_address_radius_m": STATION_ADDRESS_RADIUS_M,
         "station_boundary_tolerance_m": STATION_BOUNDARY_TOLERANCE_M,
         "limitations": list(LIMITATIONS),
@@ -1896,6 +1915,7 @@ def run(
         "destinations": [{"code": c, "role": r} for c, r in chosen],
         "representative_days": {k: v.isoformat() for k, v in days.items()},
         "transfer_rule": validation["transfer_rule"],
+        "travel_time_bands": validation["travel_time_bands"],
         "station_address_radius_m": STATION_ADDRESS_RADIUS_M,
         "station_boundary_tolerance_m": STATION_BOUNDARY_TOLERANCE_M,
         "jdf_districts": JDF_DISTRICTS,
@@ -2070,8 +2090,9 @@ def _report(municipality, rows, validation):
         f"{validation['representative_days']['working']}, neděle "
         f"{validation['representative_days']['sunday']}.",
         "",
-        "| Den | Směr | Cíl | Spojení | Přímá | S přestupem | První | Poslední | Nejkratší |",
-        "| --- | --- | --- | ---: | ---: | ---: | --- | --- | ---: |",
+        "| Den | Směr | Cíl | Spojení | Přímá | S přestupem | První | Poslední "
+        "| Nejkratší | Nejvýš o 10 min déle | O 10–30 min déle | O víc než 30 min déle |",
+        "| --- | --- | --- | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: |",
     ]
     for row in rows:
         if row["origin_type"] != "municipality":
@@ -2083,7 +2104,12 @@ def _report(municipality, rows, validation):
             f"{row['direct'] if row['direct'] is not None else '—'} | "
             f"{row['with_transfer'] if row['with_transfer'] is not None else '—'} | "
             f"{_hhmm(row['first_departure'])} | {_hhmm(row['last_departure'])} | "
-            f"{row['shortest_minutes'] if row['shortest_minutes'] is not None else '—'} |"
+            f"{row['shortest_minutes'] if row['shortest_minutes'] is not None else '—'} | "
+            + " | ".join(
+                str(row[metric]) if row[metric] is not None else "—"
+                for metric in ("near_fastest", "slower", "much_slower")
+            )
+            + " |"
         )
     stations = validation["rail"]["stations_not_assigned"]
     if stations:
