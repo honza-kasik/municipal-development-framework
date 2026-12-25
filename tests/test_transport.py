@@ -562,7 +562,7 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     assert "čtvrtek 7. 1. 2027" in body
     assert "neděle neděle" not in body
     assert "6:10" in body
-    for column in ("Bez přestupu", "Nejrychleji", "O víc než 30 min déle", "trip-bar"):
+    for column in ("Bez přestupu", "Nejrychleji", "O víc než 30 min déle", "bar-near"):
         assert column in body
     assert "Horní Ves" in body
     for label, kwargs in context.claims:

@@ -27,6 +27,7 @@ from shutil import copyfile
 from unicodedata import normalize
 
 from municipal_framework import (
+    chart_components,
     commuting_publication,
     dependencies,
     population_peers_publication,
@@ -2142,22 +2143,6 @@ def _metric_table(rows, caption):
 # ---------------------------------------------------------------------- static SVG charts
 
 
-def _svg_wrap_text(text, max_chars):
-    words = str(text).split()
-    lines = []
-    current = ""
-    for word in words:
-        candidate = word if not current else current + " " + word
-        if len(candidate) <= max_chars or not current:
-            current = candidate
-        else:
-            lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines or [""]
-
-
 AGE_CONCEPT_CS = {
     "Census usual residence, 2021-03-26; annual opening remains separate": (
         "obvyklý pobyt k 26. 3. 2021; výchozí roční stav obyvatel je veden zvlášť"
@@ -2222,166 +2207,48 @@ def table_html(caption, columns, rows, ident=""):
     return _edition_table_html(caption, columns, rows, ident)
 
 
-def _svg_bars(title, unit, values, *, colors=None, horizontal=True):
-    """Deterministic accessible SVG bar/range chart from precomputed values only.
+def _value_bars(caption, unit, values, *, kinds=None, legend=(), own_scale=0):
+    """Bar chart from ``(label, value, lower, upper, status, note)`` tuples.
 
-    ``values`` is a list of ``(label, value, lower, upper, status, note)`` tuples.
-    If lower/upper are present and value is None, a floating range bar is drawn and
-    never presented as an exact value. Margins and viewBox width are derived from the
-    localized label lengths so that labels and value annotations are not clipped.
+    Bounds without a value are drawn as an outlined range and never presented as an exact
+    value. ``own_scale`` = n gives every n consecutive rows their own axis, for groups of
+    rows in different units.
     """
-    rows = [
-        row for row in values if row[1] is not None or (row[2] is not None and row[3] is not None)
-    ]
+    rows = []
+    for index, row in enumerate(values):
+        if row[1] is not None or (row[2] is not None and row[3] is not None):
+            rows.append((*row[:5], (kinds or {}).get(index, "main"), index))
     if not rows:
         return "<p>Graf nelze zobrazit: nejsou dostupné použitelné hodnoty.</p>"
-    numbers = []
-    for _, value, lower, upper, _, _ in rows:
+
+    def numbers(group):
+        return [
+            float(number)
+            for _label, value, lower, upper, *_rest in group
+            for number in ((value,) if value is not None else (lower, upper))
+        ]
+
+    items, longest = [], 0
+    for label, value, lower, upper, status, kind, index in rows:
+        group = [row for row in rows if not own_scale or row[6] // own_scale == index // own_scale]
+        domain = chart_components.bar_domain(numbers(group))
         if value is not None:
-            numbers.append(float(value))
-        if lower is not None:
-            numbers.append(float(lower))
-        if upper is not None:
-            numbers.append(float(upper))
-    lo, hi = min(numbers + [0.0]), max(numbers + [0.0])
-    if math.isclose(lo, hi):
-        hi = lo + 1.0 if lo >= 0 else 1.0
-    span = hi - lo
-    label_texts = [str(row[0]) for row in rows]
-    value_texts = []
-    for _label, value, lower, upper, status, _note in rows:
-        if value is not None and unit == "Kč":
-            value_texts.append(cz_compact(value, money=True, signed=float(value) < 0))
-        elif value is not None:
-            value_texts.append(cz_number(value, 1 if abs(float(value)) % 1 else 0))
-        elif lower is not None and upper is not None:
-            value_texts.append(
-                f"{cz_number(lower, 0)}–{cz_number(upper, 0)} ({status_cs(status or 'bounded')})"
-            )
-        else:
-            value_texts.append("—")
-    char_w = 6.4
-    title_lines = _svg_wrap_text(title, 108)
-    top = 18 + len(title_lines) * 15 + 14
-    left = max(90, min(500, max(len(text) for text in label_texts) * char_w + 18))
-    max_label_chars = max(8, int((left - 12) / char_w))
-    display_labels = [
-        text if len(text) <= max_label_chars else text[: max_label_chars - 1].rstrip() + "…"
-        for text in label_texts
-    ]
-    right = max(64, min(280, max(len(text) for text in value_texts) * char_w + 18))
-    width = max(760, int(left + 220 + right + 10))
-    row_h = 30
-    footer_lines = _svg_wrap_text(
-        f"Jednotka: {unit}.",
-        max(60, int((width - 16) / char_w)),
-    )
-    height = top + len(rows) * row_h + 14 + len(footer_lines) * 14
-    plot_width = width - left - right
-    scale = plot_width / span
-
-    def xpos(v):
-        return left + (float(v) - lo) * scale
-
-    parts = [
-        f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" '
-        f'aria-label="{html.escape(title)}; přesné hodnoty jsou v tabulce pod grafem" '
-        'font-size="12" class="static-chart">',
-    ]
-    for line_index, line in enumerate(title_lines):
-        parts.append(
-            f'<text x="8" y="{16 + line_index * 15}" font-weight="600">{html.escape(line)}</text>'
-        )
-    zero_x = xpos(0.0)
-    parts.append(
-        f'<line x1="{zero_x:.1f}" x2="{zero_x:.1f}" y1="{top - 8}" y2="{height - 10 - len(footer_lines) * 14}" '
-        'stroke="#888" stroke-width="1"/>'
-    )
-    for index, (label, value, lower, upper, status, note) in enumerate(rows):
-        y = top + index * row_h
-        color = (colors or ["#1b64be"] * len(rows))[index % max(1, len(colors or [1]))]
-        parts.append(
-            f'<text x="{left - 8}" y="{y + 16}" text-anchor="end">{html.escape(display_labels[index])}</text>'
-        )
-        if value is not None:
-            x1, x2 = sorted((xpos(0), xpos(value)))
-            parts.append(
-                f'<rect x="{x1:.1f}" y="{y}" width="{max(2.0, x2 - x1):.1f}" height="18" '
-                f'fill="{color}" rx="2"/>'
-            )
-            text = value_texts[index]
-            text_width = len(text) * char_w
-            if x2 + 4 + text_width <= width - 4:
-                tx, anchor = x2 + 4, "start"
+            if unit == "Kč":
+                text = cz_compact(value, money=True, signed=float(value) < 0)
             else:
-                tx, anchor = max(left, x2 - 4), "end"
-                if anchor == "end" and tx - text_width < 2:
-                    tx = min(width - 4, text_width + 2)
-                    anchor = "start"
-            parts.append(
-                f'<text x="{tx:.1f}" y="{y + 13}" text-anchor="{anchor}" fill="#191919">{html.escape(text)}</text>'
-            )
-        elif lower is not None and upper is not None:
-            x1, x2 = sorted((xpos(lower), xpos(upper)))
-            parts.append(
-                f'<rect x="{x1:.1f}" y="{y + 4}" width="{max(3.0, x2 - x1):.1f}" height="10" '
-                f'fill="{color}" fill-opacity="0.35" stroke="{color}" stroke-width="1.5"/>'
-            )
-            text = value_texts[index]
-            text_width = len(text) * char_w
-            if x2 + 4 + text_width <= width - 4:
-                tx, anchor = x2 + 4, "start"
-            else:
-                tx, anchor = max(left, x2 - 4), "end"
-                if anchor == "end" and tx - text_width < 2:
-                    tx = min(width - 4, text_width + 2)
-                    anchor = "start"
-            parts.append(
-                f'<text x="{tx:.1f}" y="{y + 13}" text-anchor="{anchor}" fill="#191919">{html.escape(text)}</text>'
-            )
+                text = cz_number(value, 1 if abs(float(value)) % 1 else 0)
+            negative = kind == "main" and float(value) < 0
+            marks = [(0, value, "second" if negative else kind)]
+            note = ""
         else:
-            parts.append(f'<text x="{left + 4}" y="{y + 13}" fill="#555">—</text>')
-    for line_index, line in enumerate(footer_lines):
-        parts.append(
-            f'<text x="8" y="{height - 8 - (len(footer_lines) - 1 - line_index) * 14}" '
-            f'fill="#555">{html.escape(line)}</text>'
+            text = f"{cz_number(lower, 0)}–{cz_number(upper, 0)}"
+            marks = [(lower, upper, "range")]
+            note = status_cs(status or "bounded")
+        longest = max(longest, len(text))
+        items.append(
+            chart_components.bar_row(label, chart_components.bar_line(marks, text, domain), note)
         )
-    parts.append("</svg>")
-    return "".join(parts)
-
-
-def _svg_pyramid(title, rows):
-    """rows: (age_label, male, female) with shared scale."""
-    maximum = max([1.0] + [max(abs(m), abs(f)) for _, m, f in rows])
-    width, top, row_h = 560, 34, 18
-    height = top + len(rows) * row_h + 26
-    parts = [
-        f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" '
-        f'aria-label="{html.escape(title)}; přesné hodnoty jsou v tabulce" '
-        'font-size="12" class="static-chart">',
-        f'<text x="8" y="16" font-weight="600">{html.escape(title)}</text>',
-        '<text x="130" y="29" text-anchor="middle">Muži</text>',
-        '<text x="430" y="29" text-anchor="middle">Ženy</text>',
-        f'<line x1="280" x2="280" y1="{top}" y2="{height - 24}" stroke="#888"/>',
-    ]
-    for i, (label, male, female) in enumerate(rows):
-        y = top + i * row_h
-        left = 200 * abs(float(male)) / maximum
-        right = 200 * abs(float(female)) / maximum
-        parts.append(
-            f'<rect x="{280 - left:.1f}" y="{y}" width="{max(0.0, left):.1f}" height="13" '
-            'fill="#28649b"/>'
-        )
-        parts.append(
-            f'<rect x="280" y="{y}" width="{max(0.0, right):.1f}" height="13" fill="#a34964"/>'
-        )
-        parts.append(f'<text x="280" y="{y + 10}" text-anchor="middle">{html.escape(label)}</text>')
-    parts.append(
-        f'<text x="8" y="{height - 6}" fill="#555">Osoby; společná stupnice obou stran. '
-        "Věk 100+ je souhrnný. Hodnoty jsou v tabulce.</text>"
-    )
-    parts.append("</svg>")
-    return "".join(parts)
+    return chart_components.bar_chart(caption, items, value_chars=longest + 1, legend=legend)
 
 
 def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
@@ -6406,7 +6273,7 @@ def build_demography_page(context: PublicationContext):
                     '<figure class="static-figure"><figcaption>Rekonstruovaná výchozí věková '
                     "struktura podle pohlaví (osoby). Podrobná tabulka je alternativou k obrázku."
                     "</figcaption>"
-                    + _svg_pyramid(
+                    + chart_components.pyramid(
                         "Rekonstruovaná výchozí věková struktura podle pohlaví",
                         pyramid_rows,
                     )
@@ -6759,40 +6626,32 @@ def functional_expenditure_data(context):
 
 
 def _functional_bars_html(year, rows):
-    """Readable stacked bars: current (solid) and capital (hatched) per function.
-
-    Plain HTML so long official function names wrap on narrow screens; every value is
-    also written as text, so the chart does not depend on colour or script.
-    """
+    """Stacked bars: current and capital expenditure per function, all values as text."""
     shown = [row for row in rows if (row.get("total") or 0) > 0]
     if not shown:
         return "<p>Graf nelze zobrazit: v tomto roce nejsou kladné výdaje.</p>"
-    peak = max(row["total"] for row in shown)
+    domain = chart_components.bar_domain([row["total"] for row in shown])
     items = []
     for row in shown:
         current = row.get("current") or 0.0
         capital = row.get("capital") or 0.0
+        start = max(current, 0.0)
+        marks = [(0, start, "main")] if start else []
+        if capital > 0:
+            marks.append((start, start + capital, "third"))
         items.append(
-            "<li>"
-            f'<span class="fx-label">{html.escape(row["label"])}</span>'
-            '<span class="fx-bar-row"><span class="fx-track" aria-hidden="true">'
-            + "".join(
-                f'<span class="fx-seg fx-{kind}" style="width:{100 * amount / peak:.2f}%"></span>'
-                for kind, amount in (("current", current), ("capital", capital))
-                if amount > 0
+            chart_components.bar_row(
+                row["label"],
+                chart_components.bar_line(marks, _money_cs(row["total"]), domain),
+                f"běžné {_money_cs(current)} · investice {_money_cs(capital)}",
             )
-            + "</span>"
-            f'<span class="fx-value">{_money_cs(row["total"])}</span></span>'
-            f'<span class="fx-split">běžné {_money_cs(current)} · investice '
-            f"{_money_cs(capital)}</span></li>"
         )
-    return (
-        f'<figure class="fx-chart" aria-label="Výdaje podle oblastí v roce {year}">'
-        f"<figcaption>Skutečné výdaje podle oblastí v roce {year} (běžné ceny). "
-        '<span class="fx-legend"><span class="fx-key fx-current"></span> běžné výdaje '
-        '<span class="fx-key fx-capital"></span> kapitálové výdaje (investice)</span>'
-        "</figcaption>"
-        f'<ol class="fx-bars">{"".join(items)}</ol></figure>'
+    return chart_components.bar_chart(
+        f"Skutečné výdaje podle oblastí v roce {year} (běžné ceny)",
+        items,
+        value_chars=max(len(_money_cs(row["total"])) for row in shown) + 1,
+        legend=(("main", "běžné výdaje"), ("third", "kapitálové výdaje (investice)")),
+        label=f"Výdaje podle oblastí v roce {year}",
     )
 
 
@@ -7368,14 +7227,12 @@ def build_finance_page(context: PublicationContext):
                 figure = ""
                 if flow_rows:
                     figure = (
-                        '<figure class="static-figure"><figcaption>Hrubé příjmy a výdaje '
-                        f"v roce {latest_year} v běžných cenách (Kč).</figcaption>"
-                        + _svg_bars(
-                            f"Příjmy a výdaje v roce {latest_year} (Kč, běžné ceny)",
+                        _value_bars(
+                        "Hrubé příjmy a výdaje "
+                        f"v roce {latest_year} v běžných cenách (Kč).",
                             "Kč",
                             flow_rows,
                         )
-                        + "</figure>"
                     )
                 body.append(
                     _section(
@@ -7550,22 +7407,19 @@ def build_finance_page(context: PublicationContext):
                 focus = _number(item.get("focus_value"))
                 median = _number(item.get("peer_median"))
                 label = str(item.get("label_cs") or item.get("metric") or "")
-                if focus is not None:
-                    peer_chart_rows.append((f"Obec: {label}", focus, None, None, "limited", ""))
-                if median is not None:
-                    peer_chart_rows.append(
-                        (f"Podobně velké obce – medián: {label}", median, None, None, "limited", "")
-                    )
+                # Both rows are always added so that each pair keeps its own axis and colours.
+                peer_chart_rows.append((f"{label} – obec", focus, None, None, "limited", ""))
+                peer_chart_rows.append((f"{label} – medián", median, None, None, "limited", ""))
             chart_html = (
-                '<figure class="static-figure"><figcaption>Srovnání obce s mediánem '
-                "podobně velkých obcí u vybraných ukazatelů (stejné jednotky a rok).</figcaption>"
-                + _svg_bars(
-                    "Obec a medián podobně velkých obcí – vybrané ukazatele",
+                _value_bars(
+                "Srovnání obce s mediánem "
+                "podobně velkých obcí u vybraných ukazatelů. Každá dvojice má vlastní měřítko; jednotky jsou v tabulce.",
                     "jednotky podle tabulky",
                     peer_chart_rows,
-                    colors=["#1b64be", "#6b7280"],
+                    kinds={index: "context" for index in range(1, len(peer_chart_rows), 2)},
+                    legend=(("main", context.town), ("context", "medián podobně velkých obcí")),
+                    own_scale=2,
                 )
-                + "</figure>"
                 if peer_chart_rows
                 else ""
             )
@@ -7916,7 +7770,7 @@ def build_fiscal_page(context: PublicationContext):
         body.append(
             _section(
                 "O kolik by se změnily sdílené daňové příjmy podle scénářů?",
-                _svg_bars(
+                _value_bars(
                     "Kumulativní podmíněný rozdíl příjmů RUD vůči konstantní populaci (Kč)",
                     "Kč",
                     chart_rows,
@@ -8330,15 +8184,12 @@ def build_housing_page(context: PublicationContext):
         body.append(
             _section(
                 "Stáří domovního fondu (Census 2021)",
-                '<figure class="static-figure"><figcaption>Podíl obydlených domů podle období '
-                "výstavby nebo rekonstrukce (%), Census 2021.</figcaption>"
-                + _svg_bars(
-                    "Podíl obydlených domů podle období výstavby nebo rekonstrukce (%), 2021",
+                _value_bars(
+                "Podíl obydlených domů podle období "
+                "výstavby nebo rekonstrukce (%), Census 2021.",
                     "%",
                     age_rows,
-                    colors=["#28649b"] * len(age_rows),
                 )
-                + "</figure>"
                 + table_html(
                     "Podíl obydlených domů podle období výstavby nebo rekonstrukce (Census 2021, %)",
                     [("Období", "text"), ("Podíl (%)", "num"), ("Stav", "text")],
@@ -8587,24 +8438,19 @@ def _share_cs(value):
 
 
 def _census_bars_html(caption, rows, unit_word):
-    """Readable HTML bars for one complete census partition; values written as text."""
-    peak = max((row["value"] for row in rows), default=0) or 1
-    items = []
-    for row in rows:
-        width = 100 * row["value"] / peak
-        extra = ' class="cb-unknown"' if row.get("unknown") else ""
-        items.append(
-            f"<li{extra}>"
-            f'<span class="cb-label">{html.escape(row["label"])}</span>'
-            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
-            f'<span class="cb-bar" style="width:{width:.2f}%"></span></span>'
-            f'<span class="cb-value">{_share_cs(row["share"])}</span></span>'
-            f'<span class="cb-count">{cz_number(row["value"], 0)} {html.escape(unit_word)}</span>'
-            "</li>"
-        )
-    return (
-        f'<figure class="cb-chart"><figcaption>{caption}</figcaption>'
-        f'<ol class="cb-bars">{"".join(items)}</ol></figure>'
+    """Bars for one complete census partition; values written as text."""
+    return chart_components.amount_chart(
+        caption,
+        [
+            (
+                row["label"],
+                row["value"],
+                _share_cs(row["share"]),
+                f"{cz_number(row['value'], 0)} {unit_word}",
+                "unknown" if row.get("unknown") else "main",
+            )
+            for row in rows
+        ],
     )
 
 
@@ -9209,27 +9055,16 @@ def _profile_explanations(context, data):
 
 
 def _signed_bars_html(caption, rows, scale):
-    items = []
+    domain = (-scale, scale) if scale else (0.0, 1.0)
+    items, longest = [], 0
     for label, value in rows:
-        if value is None:
-            items.append(
-                f'<li><span class="sb-label">{html.escape(label)}</span>'
-                '<span class="sb-row"><span class="sb-track" aria-hidden="true"></span>'
-                '<span class="sb-value">nelze určit</span></span></li>'
-            )
-            continue
-        width = 50 * abs(value) / scale if scale else 0
-        side = "neg" if value < 0 else "pos"
+        text = "nelze určit" if value is None else _signed_count_cs(value)
+        longest = max(longest, len(text))
+        marks = [(0, value, "second" if value < 0 else "main")] if value else []
         items.append(
-            f'<li><span class="sb-label">{html.escape(label)}</span>'
-            '<span class="sb-row"><span class="sb-track" aria-hidden="true">'
-            f'<span class="sb-bar sb-{side}" style="width:{width:.2f}%"></span></span>'
-            f'<span class="sb-value">{_signed_count_cs(value)}</span></span></li>'
+            chart_components.bar_row(label, chart_components.bar_line(marks, text, domain))
         )
-    return (
-        f'<figure class="sb-chart"><figcaption>{caption}</figcaption>'
-        f'<ol class="sb-bars">{"".join(items)}</ol></figure>'
-    )
+    return chart_components.bar_chart(caption, items, value_chars=longest + 1)
 
 
 def build_housing_profile_section(context, slug):
@@ -10064,14 +9899,12 @@ def build_housing_demand_page(context: PublicationContext):
         body.append(
             _section(
                 "Podmíněné požadavky na efektivním horizontu",
-                f'<figure class="static-figure"><figcaption>Změna počtu potřebných obydlených bytů '
-                f"podle demografických scénářů na horizontu {effective_horizon_label} (byty).</figcaption>"
-                + _svg_bars(
-                    f"Změna počtu potřebných obydlených bytů ({effective_horizon_label}, byty)",
+                _value_bars(
+                "Změna počtu potřebných obydlených bytů "
+                f"podle demografických scénářů na horizontu {effective_horizon_label} (byty).",
                     "bytů",
                     bar_rows,
                 )
-                + "</figure>"
                 + table_html(
                     "Podmíněné požadavky na bydlení podle scénářů",
                     [
@@ -10560,35 +10393,33 @@ def build_territorial_stock_section(context, slug):
     body.append(intro)
     # Chart: registered dwellings per named part.
     charted = [part for part in parts if part["dwellings"]["value"] is not None]
-    peak = max((part["dwellings"]["value"] for part in charted), default=0) or 1
-    items = []
+    bars = []
     for part in charted:
-        width = 100 * part["dwellings"]["value"] / peak
-        items.append(
-            "<li>"
-            f'<span class="cb-label">{html.escape(part["name"])}</span>'
-            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
-            f'<span class="cb-bar" style="width:{width:.2f}%"></span></span>'
-            f'<span class="cb-value">{cz_number(part["dwellings"]["value"], 0)}</span></span>'
-            '<span class="cb-count">'
-            + (
-                f'{_stock_share_cs(part["dwelling_share"])} bytů obce · '
-                if part["dwelling_share"] is not None
-                else ""
-            )
-            + f'{cz_number_or_dash(part["buildings"]["value"])} budov</span>'
-            "</li>"
+        share = (
+            f"{_stock_share_cs(part['dwelling_share'])} bytů obce · "
+            if part["dwelling_share"] is not None
+            else ""
         )
-    if items:
-        body.append(
-            '<figure class="cb-chart"><figcaption>Registrované byty podle částí obce '
-            + (
-                "(počet bytů; podíl na všech registrovaných bytech v obci)"
-                if data["shares_available"]
-                else "(počet bytů)"
+        bars.append(
+            (
+                part["name"],
+                part["dwellings"]["value"],
+                cz_number(part["dwellings"]["value"], 0),
+                f"{share}{cz_number_or_dash(part['buildings']['value'])} budov",
+                "main",
             )
-            + "</figcaption>"
-            f'<ol class="cb-bars">{"".join(items)}</ol></figure>'
+        )
+    if bars:
+        body.append(
+            chart_components.amount_chart(
+                "Registrované byty podle částí obce "
+                + (
+                    "(počet bytů; podíl na všech registrovaných bytech v obci)"
+                    if data["shares_available"]
+                    else "(počet bytů)"
+                ),
+                bars,
+            )
         )
     # Main table: one row per part, the unassigned buildings and the municipal total.
     show_missing = data["missing_by_part_available"]
@@ -10863,16 +10694,12 @@ def build_spatial_page(context: PublicationContext):
         body.append(
             _section(
                 "Registrované kategorie pozemků",
-                '<figure class="static-figure"><figcaption>Registrovaná výměra podle kategorií '
-                "pozemků v obci (m²). Kategorie jsou správní evidence, nikoli fyzický pokryv."
-                "</figcaption>"
-                + _svg_bars(
-                    "Registrovaná výměra podle kategorií pozemků (m²)",
+                _value_bars(
+                "Registrovaná výměra podle kategorií "
+                "pozemků v obci (m²). Kategorie jsou správní evidence, nikoli fyzický pokryv.",
                     "m²",
                     chart_rows,
-                    colors=["#486581"] * len(chart_rows),
                 )
-                + "</figure>"
                 + table_html(
                     "Registrované kategorie pozemků – obec",
                     [
@@ -11303,25 +11130,24 @@ def build_services_page(context: PublicationContext):
         (unit for unit in parts if unit["distances"][chart_key]["value"] is not None),
         key=lambda unit: -unit["distances"][chart_key]["value"],
     )
-    peak = max((unit["distances"][chart_key]["value"] for unit in charted), default=0) or 1
-    items = []
-    for unit in charted:
-        value = unit["distances"][chart_key]["value"]
-        where = "nejbližší je mimo obec" if unit["outside"][chart_key] else "nejbližší je v obci"
-        items.append(
-            "<li>"
-            f'<span class="cb-label">{html.escape(unit["name"])}</span>'
-            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
-            f'<span class="cb-bar" style="width:{100 * value / peak:.2f}%"></span></span>'
-            f'<span class="cb-value">{_km_cs(value)}</span></span>'
-            f'<span class="cb-count">{where}</span>'
-            "</li>"
-        )
-    if items:
+    if charted:
         content.append(
-            '<figure class="cb-chart"><figcaption>Vzdálenost k nejbližšímu praktickému '
-            "lékaři pro dospělé (km vzdušnou čarou od středu zástavby části obce)"
-            f'</figcaption><ol class="cb-bars">{"".join(items)}</ol></figure>'
+            chart_components.amount_chart(
+                "Vzdálenost k nejbližšímu praktickému lékaři pro dospělé "
+                "(km vzdušnou čarou od středu zástavby části obce)",
+                [
+                    (
+                        unit["name"],
+                        unit["distances"][chart_key]["value"],
+                        _km_cs(unit["distances"][chart_key]["value"]),
+                        "nejbližší je mimo obec"
+                        if unit["outside"][chart_key]
+                        else "nejbližší je v obci",
+                        "main",
+                    )
+                    for unit in charted
+                ],
+            )
         )
     # Distance table: parts x service types.
     columns = [("Část obce", "text")] + [(column, "num") for _key, column, _f, _fam in types]
@@ -11801,7 +11627,6 @@ def _commuting_flow_block(context, slug, section, data, direction):
     if not items:
         return ""
     top = items[: commuting_publication.TOP_FLOWS]
-    peak = max((item["cells"]["total"]["value"] or 0) for item in top) or 1
     if direction == "outbound":
         heading = "Kam obyvatelé nejčastěji vyjíždějí"
         caption = "Obyvatelé obce pracující nebo studující v jiné obci, nejčastější cíle"
@@ -11815,12 +11640,7 @@ def _commuting_flow_block(context, slug, section, data, direction):
         total = item["cells"]["total"]["value"]
         label = item["name"] + (f" ({item['district']})" if item["district"] and item["district"] != item["name"] else "")
         if total is not None:
-            bars.append(
-                f'<li><span class="cb-label">{html.escape(label)}</span>'
-                '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
-                f'<span class="cb-bar" style="width:{100 * total / peak:.2f}%"></span></span>'
-                f'<span class="cb-value">{cz_number(total, 0)}</span></span></li>'
-            )
+            bars.append((label, total, cz_number(total, 0), "", "main"))
         rows.append(_commuting_row(context, slug, section, label, item["cells"]))
     rest = data["rest"][direction]
     if rest["count"]:
@@ -11832,9 +11652,9 @@ def _commuting_flow_block(context, slug, section, data, direction):
     columns = [(first, "text")] + [(column, "num") for _purpose, column in COMMUTING_PURPOSE_COLUMNS]
     return (
         f"<h3>{heading}</h3>"
-        f'<figure class="cb-chart"><figcaption>{html.escape(caption)} '
-        "(zaměstnaní, žáci a studenti celkem)</figcaption>"
-        f'<ol class="cb-bars">{"".join(bars)}</ol></figure>'
+        + chart_components.amount_chart(
+            f"{html.escape(caption)} (zaměstnaní, žáci a studenti celkem)", bars
+        )
         + _exact_values(table_html(caption, columns, rows), "Zobrazit přesné počty")
     )
 
@@ -12060,37 +11880,36 @@ def _transport_bars(items):
     Every number is also in the exact table; the bar itself is hidden from screen readers.
     """
     totals = [row["cells"]["connections"]["value"] or 0 for _label, row in items if row]
-    longest = max(totals, default=0)
-    if not longest:
+    if not max(totals, default=0):
         return ""
-    legend = "".join(
-        f'<li><span class="trip-key trip-{css}" aria-hidden="true"></span>{text}</li>'
-        for _metric, css, text, _short in TRANSPORT_BANDS
-    )
+    domain = chart_components.bar_domain(totals)
     rows = []
     for label, row in items:
         note = transport_publication.row_note(row)
         cells = row["cells"] if row else {}
         total = cells["connections"]["value"] if cells else None
-        name = f"<strong>{html.escape(label)}</strong>"
         if not total:
-            rows.append(f"<li>{name} – {html.escape(note or 'údaj není k dispozici')}</li>")
+            rows.append(
+                chart_components.bar_row(label, "", note or "údaj není k dispozici", muted=True)
+            )
             continue
-        parts, words = [], []
-        for metric, css, _text, short in TRANSPORT_BANDS:
+        marks, words, start = [], [], 0
+        for metric, kind, _text, short in TRANSPORT_BANDS:
             value = cells[metric]["value"]
             if value:
-                parts.append(
-                    f'<span class="trip-{css}" style="width:{100 * value / longest:.2f}%"></span>'
-                )
+                marks.append((start, start + value, kind))
                 words.append(f"{cz_number(value, 0)}× {short}")
+                start += value
+        fastest = transport_publication.duration(cells["shortest_minutes"]["value"])
         rows.append(
-            f"<li>{name}{' – ' + html.escape(note) if note else ''}: {cz_number(total, 0)}× "
-            f"denně, nejrychleji {transport_publication.duration(cells['shortest_minutes']['value'])}"
-            f'<span class="trip-bar" aria-hidden="true">{"".join(parts)}</span>'
-            f'<span class="trip-words">{", ".join(words)}</span></li>'
+            chart_components.bar_row(
+                label,
+                chart_components.bar_line(marks, f"{cz_number(total, 0)}× denně", domain),
+                "; ".join(part for part in (f"nejrychleji {fastest}", ", ".join(words), note) if part),
+            )
         )
-    return f'<ul class="trip-legend">{legend}</ul><ul class="trip-bars">{"".join(rows)}</ul>'
+    legend = [(kind, text) for _metric, kind, text, _short in TRANSPORT_BANDS]
+    return chart_components.bar_legend(legend) + chart_components.bar_list(rows, 10)
 
 
 def _transport_day_label(label, day):
@@ -12657,26 +12476,23 @@ def build_capacity_coverage_section(context, slug):
             )
         )
     # Chart: plan areas by category (count), with gross area as text.
-    peak = max((entry["count"]["value"] for entry in present), default=0) or 1
-    items = []
-    for entry in present:
-        width = 100 * entry["count"]["value"] / peak
-        extra = "" if entry["counted"] else ' class="cb-unknown"'
-        items.append(
-            f"<li{extra}>"
-            f'<span class="cb-label">{html.escape(entry["label"])}'
-            f'{" · počítá se" if entry["counted"] else " · nepočítá se"}</span>'
-            '<span class="cb-row"><span class="cb-track" aria-hidden="true">'
-            f'<span class="cb-bar" style="width:{width:.2f}%"></span></span>'
-            f'<span class="cb-value">{cz_number(entry["count"]["value"], 0)}</span></span>'
-            f'<span class="cb-count">{_area_cs(entry["gross_area"]["value"])} hrubé výměry</span>'
-            "</li>"
-        )
-    if items:
+    if present:
         body.append(
-            '<figure class="cb-chart"><figcaption>Plochy územního plánu podle toho, zda se '
-            "počítají do kapacity (počet ploch; plné pruhy se počítají, šrafované ne)</figcaption>"
-            f'<ol class="cb-bars">{"".join(items)}</ol></figure>'
+            chart_components.amount_chart(
+                "Plochy územního plánu podle toho, zda se počítají do kapacity (počet ploch)",
+                [
+                    (
+                        entry["label"],
+                        entry["count"]["value"],
+                        cz_number(entry["count"]["value"], 0),
+                        ("počítá se" if entry["counted"] else "nepočítá se")
+                        + f" · {_area_cs(entry['gross_area']['value'])} hrubé výměry",
+                        "main" if entry["counted"] else "unknown",
+                    )
+                    for entry in present
+                ],
+                legend=(("main", "počítá se"), ("unknown", "nepočítá se")),
+            )
         )
     rows = []
     for entry in present + unavailable:
@@ -13267,16 +13083,12 @@ def build_spatial_capacity_page(context: PublicationContext):
         _section(
             "Kapacitní scénáře a meze",
             joint_explanation
-            + '<figure class="static-figure"><figcaption>Hrubá nová kapacita a meze dodatečných '
-            "bytů podle scénářů. Meze nejsou přesné hodnoty; tabulka uvádí všechny hodnoty."
-            "</figcaption>"
-            + _svg_bars(
-                "Kapacitní scénáře: hrubá nová kapacita a meze dodatečných bytů",
+            + _value_bars(
+            "Hrubá nová kapacita a meze dodatečných "
+            "bytů podle scénářů. Meze nejsou přesné hodnoty; tabulka uvádí všechny hodnoty.",
                 "bytů",
                 bar_values,
-                colors=["#1b64be", "#00a07b", "#8a4b00", "#c43c86", "#486581", "#7a5ea7"],
             )
-            + "</figure>"
             + table_html(
                 "Kapacitní scénáře – souhrn (byty)",
                 [
@@ -13445,17 +13257,14 @@ def build_spatial_capacity_page(context: PublicationContext):
             ),
         ]
         comparison_chart_html = (
-            '<figure class="static-figure"><figcaption>Srovnání podmíněného hrubého '
+            _value_bars(
+            "Srovnání podmíněného hrubého "
             "požadavku a podmíněně dodatelných hrubých bytů pro scénář "
             f"{html.escape(str(preferred_comparison[0]))} na horizontu "
-            f"{html.escape(str(preferred_comparison[1]))}.</figcaption>"
-            + _svg_bars(
-                f"Kapacita a podmíněný hrubý požadavek – scénář {preferred_comparison[0]}",
+            f"{html.escape(str(preferred_comparison[1]))}.",
                 "bytů",
                 [row for row in comparison_chart_rows if row[1] is not None],
-                colors=["#8a4b00", "#1b64be"],
             )
-            + "</figure>"
         )
         body.append(
             _section(
@@ -15675,84 +15484,40 @@ def _outlook_line_chart(
     if len(years) < 2:
         return ""
 
-    scenarios = [scenario for scenario in scenarios if scenario in series]
-    numbers = [point["value"] / divisor for points in series.values() for point in points.values()]
-    span = max(numbers) - min(numbers)
-    min_step = 10 ** (-max(1, tick_digits)) if tick_digits else 1.0
-    target_step = max((span / 4), min_step)
-    magnitude = 10 ** math.floor(math.log10(target_step))
-    step = next(multiple * magnitude for multiple in (1, 2, 5, 10)
-                if multiple * magnitude >= target_step)
-    lower = math.floor(min(numbers) / step) * step
-    upper = max(lower + step, math.ceil(max(numbers) / step) * step)
-    left, right, top, bottom = 65, 398, 24, 186
-
-    def x(year):
-        return left + (year - years[0]) * (right - left) / (years[-1] - years[0])
-
-    def y(population):
-        return bottom - (population - lower) * (bottom - top) / (upper - lower)
-
-    grid = []
-    for index in range(round((upper - lower) / step) + 1):
-        tick = lower + index * step
-        height = y(tick)
-        grid.append(
-            f'<path class="outlook-grid-line" d="M {left} {height:.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{height + 4:.2f}" text-anchor="end">{cz_number(tick, tick_digits)}</text>'
-        )
-    ticks = sorted({years[0], years[-1], *(
-        year for year in years[1:-1] if year % 5 == 0
-        and years[0] + 2 <= year <= years[-1] - 2
-    )})
-    if len(ticks) > 5:
-        ticks = [ticks[0], *ticks[1:-1:math.ceil((len(ticks) - 2) / 3)], ticks[-1]]
-    for year in ticks:
-        grid.append(f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>')
-
-    table_rows = [[year] for year in years]
-    lines, legend, headers = [], [], [("Rok", "num")]
-    for index, scenario in enumerate(scenarios):
+    lines = []
+    for scenario in (name for name in scenarios if name in series):
         label = (labels or {}).get(scenario) or scenario_label(scenario)
-        style = f"outlook-series-{index + 1}"
-        path, dots = [], []
-        previous = False
-        for position, year in enumerate(years):
-            item = series.get(scenario, {}).get(year)
-            if item is None:
-                table_rows[position].append("—")
-                previous = False
-                continue
-            value = item["value"]
-            table_rows[position].append(cz_number(value, digits))
-            px, py = x(year), y(value / divisor)
-            command = "L" if previous else "M"
-            path.append(f"{command} {px:.2f} {py:.2f}")
-            following = year + 1 in series[scenario]
-            if not previous and not following:
-                dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.5"/>')
-            previous = True
+        points = sorted(series[scenario].items())
+        lines.append((label, {year: item["value"] for year, item in points}))
+        for year, item in points:
             context.add_claim(
-                page, title, f"{label} ({year})", value=value, unit=item["unit"],
+                page, title, f"{label} ({year})", value=item["value"], unit=item["unit"],
                 status=item["status"], source_reference=item["source_reference"],
             )
-        lines.append(
-            f'<g class="{style}"><path class="outlook-curve" d="{" ".join(path)}"/>'
-            + "".join(dots) + "</g>"
-        )
-        legend.append(
-            f'<li><span class="{style}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        headers.append((label, "num"))
+    table_unit = next(iter(next(iter(series.values())).values()))["unit"]
     return (
-        '<figure class="population-outlook static-figure">'
-        f'<figcaption>{html.escape(title)} ({html.escape(unit)})</figcaption>'
-        '<svg viewBox="0 0 420 218" aria-hidden="true">'
-        + "".join(grid + lines)
-        + '</svg><ul class="outlook-legend">' + "".join(legend) + "</ul></figure>"
+        chart_components.line_chart(
+            f"{title} ({unit})",
+            [(label, {year: value / divisor for year, value in values.items()})
+             for label, values in lines],
+            digits=tick_digits,
+        )
         + '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
-        + table_html(f"{title} ({series[scenarios[0]][min(series[scenarios[0]])]['unit']})", headers, table_rows)
+        + _annual_values_table(f"{title} ({table_unit})", lines, years, digits)
         + "</details>"
+    )
+
+
+def _annual_values_table(caption, lines, years, digits=0):
+    """Exact values of a line chart, one column per line; a dash marks a missing year."""
+    return table_html(
+        caption,
+        [("Rok", "num"), *((label, "num") for label, _values in lines)],
+        [
+            [year, *(cz_number(values[year], digits) if year in values else "—"
+                     for _label, values in lines)]
+            for year in years
+        ],
     )
 
 
@@ -16003,133 +15768,20 @@ def _outlook_population_chart(context, scenarios, title):
     scenarios = [name for name in scenarios if name in scenario_series]
     if not scenarios:
         return ""
-    all_years = sorted({*observed, *(year for points in scenario_series.values() for year in points)})
-    if len(all_years) < 2:
+    if len({*observed, *(year for points in scenario_series.values() for year in points)}) < 2:
         return ""
-    numbers = [item["value"] for item in observed.values()] + [
-        point["value"] for points in scenario_series.values() for point in points.values()
-    ]
-    target_step = max(1, (max(numbers) - min(numbers)) / 4)
-    magnitude = 10 ** math.floor(math.log10(target_step))
-    step = next(
-        multiple * magnitude
-        for multiple in (1, 2, 5, 10)
-        if multiple * magnitude >= target_step
-    )
-    lower = math.floor(min(numbers) / step) * step
-    upper = max(lower + step, math.ceil(max(numbers) / step) * step)
-    left, right, top, bottom = 68, 414, 38, 208
-
-    def x(year):
-        return left + (year - all_years[0]) * (right - left) / (all_years[-1] - all_years[0])
-
-    def y(value):
-        return bottom - (value - lower) * (bottom - top) / (upper - lower)
-
-    grid = []
-    for index in range(round((upper - lower) / step) + 1):
-        tick = lower + index * step
-        height_y = y(tick)
-        grid.append(
-            f'<path class="outlook-grid-line" d="M {left} {height_y:.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{height_y + 4:.2f}" text-anchor="end">{cz_number(tick, 0)}</text>'
-        )
-    ticks = sorted(
-        {
-            all_years[0],
-            all_years[-1],
-            *([end_year] if end_year is not None and all_years[0] < end_year < all_years[-1] else []),
-            *(
-                year
-                for year in range(all_years[0], all_years[-1] + 1)
-                if year % 5 == 0 and all_years[0] + 2 <= year <= all_years[-1] - 2
-            ),
-        }
-    )
-    if len(ticks) > 7:
-        middle = ticks[1:-1]
-        stride = math.ceil(len(middle) / 5)
-        ticks = [ticks[0], *middle[::stride], ticks[-1]]
-    for year in ticks:
-        grid.append(
-            f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>'
-        )
-
-    parts = []
-    observed_end = max(observed) if observed else None
-    first_scenario_year = min(year for points in scenario_series.values() for year in points)
-    if observed_end is not None and observed:
-        band_right = x(observed_end) + ((x(first_scenario_year) - x(observed_end)) / 2 if first_scenario_year > observed_end else 0)
-        parts.append(
-            f'<rect class="outlook-observed-band" x="{left}" y="{top}" '
-            f'width="{max(0, band_right - left):.2f}" height="{bottom - top}"/>'
-        )
-        parts.append(
-            f'<line class="outlook-divider" x1="{band_right:.2f}" x2="{band_right:.2f}" '
-            f'y1="{top - 8}" y2="{bottom}"/>'
-        )
-    if observed:
-        observed_path = []
-        for position, year in enumerate(sorted(observed)):
-            item = observed[year]
-            command = "M" if position == 0 else "L"
-            observed_path.append(f"{command} {x(year):.2f} {y(item['value']):.2f}")
-        parts.append(
-            '<g class="outlook-series-observed">'
-            f'<path class="outlook-curve outlook-observed-curve" d="{" ".join(observed_path)}"/>'
-            + "".join(
-                f'<circle cx="{x(year):.2f}" cy="{y(item["value"]):.2f}" r="2.4"/>'
-                for year, item in sorted(observed.items())
-            )
-            + "</g>"
-        )
-    scenario_lines = []
-    scenario_legend = []
-    headers = [("Rok", "num")]
-    scenario_table_rows = [[year] for year in sorted(
-        {year for points in scenario_series.values() for year in points}
-    )]
-    scenario_years = sorted({year for points in scenario_series.values() for year in points})
-    for index, scenario in enumerate(scenarios):
+    lines = []
+    for scenario in scenarios:
         label = scenario_label(scenario)
-        style = f"outlook-series-{index + 1}"
-        path, dots = [], []
-        previous = False
-        for year in scenario_years:
-            item = scenario_series[scenario].get(year)
-            row_index = scenario_years.index(year)
-            if item is None:
-                scenario_table_rows[row_index].append("—")
-                previous = False
-                continue
-            value = item["value"]
-            scenario_table_rows[row_index].append(cz_number(value, 0))
-            px, py = x(year), y(value)
-            command = "L" if previous else "M"
-            path.append(f"{command} {px:.2f} {py:.2f}")
-            following = (year + 1) in scenario_series[scenario]
-            if not previous and not following:
-                dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.5"/>')
-            previous = True
+        points = sorted(scenario_series[scenario].items())
+        lines.append((label, {year: item["value"] for year, item in points}))
+        for year, item in points:
             context.add_claim(
-                "index", title, f"{label} ({year})", value=value, unit="osob",
+                "index", title, f"{label} ({year})", value=item["value"], unit="osob",
                 status=item["status"], source_reference=item["source_reference"],
             )
-        scenario_lines.append(
-            f'<g class="{style}"><path class="outlook-curve" d="{" ".join(path)}"/>'
-            + "".join(dots)
-            + "</g>"
-        )
-        scenario_legend.append(
-            f'<li><span class="{style}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        headers.append((label, "num"))
-    observed_legend = (
-        '<li><span class="outlook-series-observed" aria-hidden="true"></span>'
-        "Skutečný vývoj (pozorováno)</li>"
-        if observed
-        else ""
-    )
+    scenario_years = sorted({year for _label, values in lines for year in values})
+    observed_end = max(observed) if observed else None
     observed_rows = []
     for year in sorted(observed):
         value = observed[year]["value"]
@@ -16148,28 +15800,14 @@ def _outlook_population_chart(context, scenarios, title):
             ),
             numeric_check=bool(evidence_ids and numeric_ok),
         )
-    phase_labels = ""
-    if observed_end is not None and observed:
-        divide_x = x(observed_end) + ((x(first_scenario_year) - x(observed_end)) / 2 if first_scenario_year > observed_end else 0)
-        phase_labels = (
-            f'<text class="outlook-phase-label" x="{(left + divide_x) / 2:.2f}" y="{top - 18}" '
-            'text-anchor="middle">skutečný vývoj</text>'
-            f'<text class="outlook-phase-label" x="{(divide_x + right) / 2:.2f}" y="{top - 18}" '
-            f'text-anchor="middle">scénáře od {first_scenario_year}</text>'
-        )
-    chart_markup = (
-        '<figure class="population-outlook static-figure">'
-        f'<figcaption>{html.escape(title)} (osoby)</figcaption>'
-        '<svg viewBox="0 0 440 252" aria-hidden="true">'
-        '<desc>'
-        + html.escape(
-            "Skutečný vývoj počtu obyvatel"
-            + (f" do roku {observed_end}" if observed_end else "")
-            + f"; podmíněné scénáře od roku {first_scenario_year} do roku {horizon}."
-        )
-        + "</desc>"
-        + "".join(grid + parts + [phase_labels] + scenario_lines)
-        + '</svg><ul class="outlook-legend">' + observed_legend + "".join(scenario_legend) + "</ul></figure>"
+    history = {year: item["value"] for year, item in sorted(observed.items())}
+    chart_markup = chart_components.line_chart(
+        f"{title} (osoby)",
+        ([("Skutečný vývoj (pozorováno)", history)] if history else []) + lines,
+        split=scenario_years[0] if history else None,
+        description="Skutečný vývoj počtu obyvatel"
+        + (f" do roku {observed_end}" if observed_end else "")
+        + f"; podmíněné scénáře od roku {scenario_years[0]} do roku {horizon}.",
     )
     tables = '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
     if observed_rows:
@@ -16183,10 +15821,8 @@ def _outlook_population_chart(context, scenarios, title):
         )
     tables += (
         '<p class="outlook-table-title">Podmíněné scénáře</p>'
-        + table_html(
-            "Počet obyvatel k 31. 12. – podmíněné scénáře (osoby)",
-            headers,
-            scenario_table_rows,
+        + _annual_values_table(
+            "Počet obyvatel k 31. 12. – podmíněné scénáře (osoby)", lines, scenario_years,
         )
         + "</details>"
     )
@@ -16212,11 +15848,11 @@ def _outlook_migration_history_chart(context, title="Stěhování: skutečný v�
     if start_year is None or end_year is None:
         return ""
     specs = [
-        ("immigration", "Přistěhovalí (přišli do obce)", "outlook-migration-arrivals"),
-        ("emigration", "Vystěhovalí (odešli z obce)", "outlook-migration-departures"),
+        ("immigration", "Přistěhovalí (přišli do obce)"),
+        ("emigration", "Vystěhovalí (odešli z obce)"),
     ]
-    series = []
-    for field, label, css_class in specs:
+    series, fields = [], []
+    for field, label in specs:
         if not any(
             finding.get("kind") in {"calculated", "observed"}
             for finding in context.findings_for("demography", field=field, usable=True)
@@ -16231,95 +15867,25 @@ def _outlook_migration_history_chart(context, title="Stěhování: skutečný v�
             if value is not None and math.isfinite(value) and value >= 0:
                 values[year] = value
         if values:
-            series.append((label, css_class, field, values))
+            series.append((label, values))
+            fields.append(field)
     if not series:
         return ""
-    years = sorted({year for _label, _css, _field, values in series for year in values})
+    years = sorted({year for _label, values in series for year in values})
     if len(years) < 2:
         return ""
-    numbers = [0.0]
-    for _label, _css, _field, values in series:
-        numbers.extend(values.values())
-    target_step = max(1.0, (max(numbers) - min(numbers)) / 4)
-    magnitude = 10 ** math.floor(math.log10(target_step))
-    step = next(
-        multiple * magnitude
-        for multiple in (1, 2, 5, 10)
-        if multiple * magnitude >= target_step
-    )
-    lower = 0.0
-    upper = max(lower + step, math.ceil(max(numbers) / step) * step)
-    left, right, top, bottom = 65, 398, 24, 186
-
-    def x(year):
-        return left + (year - years[0]) * (right - left) / (years[-1] - years[0])
-
-    def y(value):
-        return bottom - (value - lower) * (bottom - top) / (upper - lower)
-
-    grid = []
-    for index in range(round((upper - lower) / step) + 1):
-        tick = lower + index * step
-        height = y(tick)
-        grid.append(
-            f'<path class="outlook-grid-line" d="M {left} {height:.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{height + 4:.2f}" text-anchor="end">{cz_number(tick, 0)}</text>'
-        )
-    ticks = sorted(
-        {
-            years[0],
-            years[-1],
-            *(year for year in years[1:-1] if year % 5 == 0 and years[0] + 2 <= year <= years[-1] - 2),
-        }
-    )
-    if len(ticks) > 5:
-        ticks = [ticks[0], *ticks[1:-1:math.ceil((len(ticks) - 2) / 3)], ticks[-1]]
-    for year in ticks:
-        grid.append(f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>')
-
-    lines = []
-    legend = []
-    headers = [("Rok", "num")]
-    table_rows = [[year] for year in years]
-    for label, css_class, field, values in series:
-        path, dots = [], []
-        previous = False
-        for position, year in enumerate(years):
-            value = values.get(year)
-            if value is None:
-                table_rows[position].append("—")
-                previous = False
-                continue
-            table_rows[position].append(cz_number(value, 0))
-            px, py = x(year), y(value)
-            path.append(("L" if previous else "M") + f" {px:.2f} {py:.2f}")
-            following = (year + 1) in values
-            if not previous and not following:
-                dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.5"/>')
-            previous = True
+    for field, (label, values) in zip(fields, series):
+        for year, value in values.items():
             context.add_claim(
                 "index", title, f"{label} ({year})", value=value, unit="osob/rok",
                 status="observed", kind="derived_scenario_linkage",
                 source_reference=f"upstream:demography:annual.csv:year={year}:field={field}",
                 numeric_check=False,
             )
-        lines.append(
-            f'<g class="{css_class}"><path class="outlook-curve" d="{" ".join(path)}"/>'
-            + "".join(dots)
-            + "</g>"
-        )
-        legend.append(
-            f'<li><span class="{css_class}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        headers.append((label, "num"))
     return (
-        '<figure class="population-outlook static-figure">'
-        f'<figcaption>{html.escape(title)} (osob/rok)</figcaption>'
-        '<svg viewBox="0 0 420 218" aria-hidden="true">'
-        + "".join(grid + lines)
-        + '</svg><ul class="outlook-legend">' + "".join(legend) + "</ul></figure>"
+        chart_components.line_chart(f"{title} (osob/rok)", series, zero=True)
         + '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
-        + table_html("Přistěhovalí a vystěhovalí – skutečný vývoj (osob/rok)", headers, table_rows)
+        + _annual_values_table("Přistěhovalí a vystěhovalí – skutečný vývoj (osob/rok)", series, years)
         + "</details>"
     )
 
@@ -16890,7 +16456,11 @@ def _outlook_section(context):
                 else f"{cz_number(lower, digits)} až {cz_number(upper, digits)}"
             )
             rows.append([label, display])
-            bars.append((label, value, lower, upper, item["status"], ""))
+            mark = (
+                (lower, upper, "range") if value is None
+                else (0, value, "second" if value < 0 else "main")
+            )
+            bars.append((label, mark, display))
             for key, number in (("value", value), ("value_lower", lower), ("value_upper", upper)):
                 if number is not None:
                     context.add_claim(
@@ -16901,22 +16471,19 @@ def _outlook_section(context):
         if not rows:
             return ""
         unit = values[0][1]["unit"]
-        domain_values = [number for bar in bars for number in bar[1:4] if number is not None]
-        minimum, maximum = min(0, *domain_values), max(0, *domain_values)
-        span = maximum - minimum or 1
-        marks = []
-        for (label, display), (_, value, lower, upper, _, _) in zip(rows, bars, strict=True):
-            left, right = sorted((0, value)) if value is not None else (lower, upper)
-            offset, width = (left - minimum) / span * 100, (right - left) / span * 100
-            marks.append(
-                f'<li><span>{html.escape(label)}</span><strong>{html.escape(display)}</strong>'
-                f'<span class="outlook-track"><span style="left:{offset:.4f}%;width:{width:.4f}%">'
-                '</span></span></li>'
-            )
+        domain = chart_components.bar_domain([edge for _, mark, _ in bars for edge in mark[:2]])
         return (
             '<div class="outlook-figure">'
-            + f'<div class="outlook-plot" aria-hidden="true"><p>{html.escape(title)} '
-            + f'({html.escape(unit)})</p><ul>{"".join(marks)}</ul></div>'
+            + chart_components.bar_chart(
+                f"{html.escape(title)} ({html.escape(unit)})",
+                [
+                    chart_components.bar_row(
+                        label, chart_components.bar_line([mark], display, domain)
+                    )
+                    for label, mark, display in bars
+                ],
+                value_chars=max(len(display) for _, _, display in bars) + 1,
+            )
             + '<details class="outlook-annual-values"><summary>Přesné hodnoty</summary>'
             + table_html(f"{title} ({unit})", [("Scénář", "text"), ("Hodnota", "num")], rows)
             + "</details></div>"
