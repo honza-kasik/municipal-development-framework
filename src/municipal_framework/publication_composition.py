@@ -2143,22 +2143,6 @@ def _metric_table(rows, caption):
 # ---------------------------------------------------------------------- static SVG charts
 
 
-def _svg_wrap_text(text, max_chars):
-    words = str(text).split()
-    lines = []
-    current = ""
-    for word in words:
-        candidate = word if not current else current + " " + word
-        if len(candidate) <= max_chars or not current:
-            current = candidate
-        else:
-            lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines or [""]
-
-
 AGE_CONCEPT_CS = {
     "Census usual residence, 2021-03-26; annual opening remains separate": (
         "obvyklý pobyt k 26. 3. 2021; výchozí roční stav obyvatel je veden zvlášť"
@@ -15532,86 +15516,40 @@ def _outlook_line_chart(
     if len(years) < 2:
         return ""
 
-    scenarios = [scenario for scenario in scenarios if scenario in series]
-    numbers = [point["value"] / divisor for points in series.values() for point in points.values()]
-    span = max(numbers) - min(numbers)
-    min_step = 10 ** (-max(1, tick_digits)) if tick_digits else 1.0
-    target_step = max((span / 4), min_step)
-    magnitude = 10 ** math.floor(math.log10(target_step))
-    step = next(multiple * magnitude for multiple in (1, 2, 5, 10)
-                if multiple * magnitude >= target_step)
-    lower = math.floor(min(numbers) / step) * step
-    upper = max(lower + step, math.ceil(max(numbers) / step) * step)
-    left, right, top, bottom = 65, 362, 24, 186
-
-    def x(year):
-        return left + (year - years[0]) * (right - left) / (years[-1] - years[0])
-
-    def y(population):
-        return bottom - (population - lower) * (bottom - top) / (upper - lower)
-
-    grid = []
-    for index in range(round((upper - lower) / step) + 1):
-        tick = lower + index * step
-        height = y(tick)
-        grid.append(
-            f'<path class="outlook-grid-line" d="M {left} {height:.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{height + 4:.2f}" text-anchor="end">{cz_number(tick, tick_digits)}</text>'
-        )
-    ticks = sorted({years[0], years[-1], *(
-        year for year in years[1:-1] if year % 5 == 0
-        and years[0] + 2 <= year <= years[-1] - 2
-    )})
-    if len(ticks) > 5:
-        ticks = [ticks[0], *ticks[1:-1:math.ceil((len(ticks) - 2) / 3)], ticks[-1]]
-    for year in ticks:
-        grid.append(f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>')
-
-    table_rows = [[year] for year in years]
-    lines, legend, headers, ends = [], [], [("Rok", "num")], []
-    for index, scenario in enumerate(scenarios):
+    lines = []
+    for scenario in (name for name in scenarios if name in series):
         label = (labels or {}).get(scenario) or scenario_label(scenario)
-        style = f"outlook-series-{index + 1}"
-        path, dots = [], []
-        previous = False
-        for position, year in enumerate(years):
-            item = series.get(scenario, {}).get(year)
-            if item is None:
-                table_rows[position].append("—")
-                previous = False
-                continue
-            value = item["value"]
-            table_rows[position].append(cz_number(value, digits))
-            px, py = x(year), y(value / divisor)
-            command = "L" if previous else "M"
-            path.append(f"{command} {px:.2f} {py:.2f}")
-            following = year + 1 in series[scenario]
-            if not previous and not following:
-                dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.5"/>')
-            previous = True
-            end = (px, py, cz_number(value / divisor, tick_digits), style)
+        points = sorted(series[scenario].items())
+        lines.append((label, {year: item["value"] for year, item in points}))
+        for year, item in points:
             context.add_claim(
-                page, title, f"{label} ({year})", value=value, unit=item["unit"],
+                page, title, f"{label} ({year})", value=item["value"], unit=item["unit"],
                 status=item["status"], source_reference=item["source_reference"],
             )
-        ends.append(end)
-        lines.append(
-            f'<g class="{style}"><path class="outlook-curve" d="{" ".join(path)}"/>'
-            + "".join(dots) + "</g>"
-        )
-        legend.append(
-            f'<li><span class="{style}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        headers.append((label, "num"))
+    table_unit = next(iter(next(iter(series.values())).values()))["unit"]
     return (
-        '<figure class="population-outlook static-figure">'
-        f'<figcaption>{html.escape(title)} ({html.escape(unit)})</figcaption>'
-        '<svg viewBox="0 0 420 218" aria-hidden="true">'
-        + "".join(grid + lines) + chart_components.line_end_labels(ends)
-        + '</svg><ul class="outlook-legend">' + "".join(legend) + "</ul></figure>"
+        chart_components.line_chart(
+            f"{title} ({unit})",
+            [(label, {year: value / divisor for year, value in values.items()})
+             for label, values in lines],
+            digits=tick_digits,
+        )
         + '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
-        + table_html(f"{title} ({series[scenarios[0]][min(series[scenarios[0]])]['unit']})", headers, table_rows)
+        + _annual_values_table(f"{title} ({table_unit})", lines, years, digits)
         + "</details>"
+    )
+
+
+def _annual_values_table(caption, lines, years, digits=0):
+    """Exact values of a line chart, one column per line; a dash marks a missing year."""
+    return table_html(
+        caption,
+        [("Rok", "num"), *((label, "num") for label, _values in lines)],
+        [
+            [year, *(cz_number(values[year], digits) if year in values else "—"
+                     for _label, values in lines)]
+            for year in years
+        ],
     )
 
 
@@ -15862,131 +15800,20 @@ def _outlook_population_chart(context, scenarios, title):
     scenarios = [name for name in scenarios if name in scenario_series]
     if not scenarios:
         return ""
-    all_years = sorted({*observed, *(year for points in scenario_series.values() for year in points)})
-    if len(all_years) < 2:
+    if len({*observed, *(year for points in scenario_series.values() for year in points)}) < 2:
         return ""
-    numbers = [item["value"] for item in observed.values()] + [
-        point["value"] for points in scenario_series.values() for point in points.values()
-    ]
-    target_step = max(1, (max(numbers) - min(numbers)) / 4)
-    magnitude = 10 ** math.floor(math.log10(target_step))
-    step = next(
-        multiple * magnitude
-        for multiple in (1, 2, 5, 10)
-        if multiple * magnitude >= target_step
-    )
-    lower = math.floor(min(numbers) / step) * step
-    upper = max(lower + step, math.ceil(max(numbers) / step) * step)
-    left, right, top, bottom = 68, 388, 38, 208
-
-    def x(year):
-        return left + (year - all_years[0]) * (right - left) / (all_years[-1] - all_years[0])
-
-    def y(value):
-        return bottom - (value - lower) * (bottom - top) / (upper - lower)
-
-    grid = []
-    for index in range(round((upper - lower) / step) + 1):
-        tick = lower + index * step
-        height_y = y(tick)
-        grid.append(
-            f'<path class="outlook-grid-line" d="M {left} {height_y:.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{height_y + 4:.2f}" text-anchor="end">{cz_number(tick, 0)}</text>'
-        )
-    ticks = sorted(
-        {
-            all_years[0],
-            all_years[-1],
-            *([end_year] if end_year is not None and all_years[0] < end_year < all_years[-1] else []),
-            *(
-                year
-                for year in range(all_years[0], all_years[-1] + 1)
-                if year % 5 == 0 and all_years[0] + 2 <= year <= all_years[-1] - 2
-            ),
-        }
-    )
-    if len(ticks) > 7:
-        middle = ticks[1:-1]
-        stride = math.ceil(len(middle) / 5)
-        ticks = [ticks[0], *middle[::stride], ticks[-1]]
-    for year in ticks:
-        grid.append(
-            f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>'
-        )
-
-    parts = []
-    observed_end = max(observed) if observed else None
-    first_scenario_year = min(year for points in scenario_series.values() for year in points)
-    if observed_end is not None and observed:
-        band_right = x(observed_end) + ((x(first_scenario_year) - x(observed_end)) / 2 if first_scenario_year > observed_end else 0)
-        parts.append(
-            f'<rect class="outlook-observed-band" x="{left}" y="{top}" '
-            f'width="{max(0, band_right - left):.2f}" height="{bottom - top}"/>'
-        )
-        parts.append(
-            f'<line class="outlook-divider" x1="{band_right:.2f}" x2="{band_right:.2f}" '
-            f'y1="{top - 8}" y2="{bottom}"/>'
-        )
-    if observed:
-        observed_path = []
-        for position, year in enumerate(sorted(observed)):
-            item = observed[year]
-            command = "M" if position == 0 else "L"
-            observed_path.append(f"{command} {x(year):.2f} {y(item['value']):.2f}")
-        parts.append(
-            '<g class="outlook-series-observed">'
-            f'<path class="outlook-curve outlook-observed-curve" d="{" ".join(observed_path)}"/>'
-            + "</g>"
-        )
-    scenario_lines, ends = [], []
-    scenario_legend = []
-    headers = [("Rok", "num")]
-    scenario_table_rows = [[year] for year in sorted(
-        {year for points in scenario_series.values() for year in points}
-    )]
-    scenario_years = sorted({year for points in scenario_series.values() for year in points})
-    for index, scenario in enumerate(scenarios):
+    lines = []
+    for scenario in scenarios:
         label = scenario_label(scenario)
-        style = f"outlook-series-{index + 1}"
-        path, dots = [], []
-        previous = False
-        for year in scenario_years:
-            item = scenario_series[scenario].get(year)
-            row_index = scenario_years.index(year)
-            if item is None:
-                scenario_table_rows[row_index].append("—")
-                previous = False
-                continue
-            value = item["value"]
-            scenario_table_rows[row_index].append(cz_number(value, 0))
-            px, py = x(year), y(value)
-            command = "L" if previous else "M"
-            path.append(f"{command} {px:.2f} {py:.2f}")
-            following = (year + 1) in scenario_series[scenario]
-            if not previous and not following:
-                dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.5"/>')
-            previous = True
-            end = (px, py, cz_number(value, 0), style)
+        points = sorted(scenario_series[scenario].items())
+        lines.append((label, {year: item["value"] for year, item in points}))
+        for year, item in points:
             context.add_claim(
-                "index", title, f"{label} ({year})", value=value, unit="osob",
+                "index", title, f"{label} ({year})", value=item["value"], unit="osob",
                 status=item["status"], source_reference=item["source_reference"],
             )
-        ends.append(end)
-        scenario_lines.append(
-            f'<g class="{style}"><path class="outlook-curve" d="{" ".join(path)}"/>'
-            + "".join(dots)
-            + "</g>"
-        )
-        scenario_legend.append(
-            f'<li><span class="{style}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        headers.append((label, "num"))
-    observed_legend = (
-        '<li><span class="outlook-series-observed" aria-hidden="true"></span>'
-        "Skutečný vývoj (pozorováno)</li>"
-        if observed
-        else ""
-    )
+    scenario_years = sorted({year for _label, values in lines for year in values})
+    observed_end = max(observed) if observed else None
     observed_rows = []
     for year in sorted(observed):
         value = observed[year]["value"]
@@ -16005,29 +15832,14 @@ def _outlook_population_chart(context, scenarios, title):
             ),
             numeric_check=bool(evidence_ids and numeric_ok),
         )
-    phase_labels = ""
-    if observed_end is not None and observed:
-        divide_x = x(observed_end) + ((x(first_scenario_year) - x(observed_end)) / 2 if first_scenario_year > observed_end else 0)
-        phase_labels = (
-            f'<text class="outlook-phase-label" x="{(left + divide_x) / 2:.2f}" y="{top - 18}" '
-            'text-anchor="middle">skutečný vývoj</text>'
-            f'<text class="outlook-phase-label" x="{(divide_x + right) / 2:.2f}" y="{top - 18}" '
-            f'text-anchor="middle">scénáře od {first_scenario_year}</text>'
-        )
-    chart_markup = (
-        '<figure class="population-outlook static-figure">'
-        f'<figcaption>{html.escape(title)} (osoby)</figcaption>'
-        '<svg viewBox="0 0 440 252" aria-hidden="true">'
-        '<desc>'
-        + html.escape(
-            "Skutečný vývoj počtu obyvatel"
-            + (f" do roku {observed_end}" if observed_end else "")
-            + f"; podmíněné scénáře od roku {first_scenario_year} do roku {horizon}."
-        )
-        + "</desc>"
-        + "".join(grid + parts + [phase_labels] + scenario_lines)
-        + chart_components.line_end_labels(ends)
-        + '</svg><ul class="outlook-legend">' + observed_legend + "".join(scenario_legend) + "</ul></figure>"
+    history = {year: item["value"] for year, item in sorted(observed.items())}
+    chart_markup = chart_components.line_chart(
+        f"{title} (osoby)",
+        ([("Skutečný vývoj (pozorováno)", history)] if history else []) + lines,
+        split=scenario_years[0] if history else None,
+        description="Skutečný vývoj počtu obyvatel"
+        + (f" do roku {observed_end}" if observed_end else "")
+        + f"; podmíněné scénáře od roku {scenario_years[0]} do roku {horizon}.",
     )
     tables = '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
     if observed_rows:
@@ -16041,10 +15853,8 @@ def _outlook_population_chart(context, scenarios, title):
         )
     tables += (
         '<p class="outlook-table-title">Podmíněné scénáře</p>'
-        + table_html(
-            "Počet obyvatel k 31. 12. – podmíněné scénáře (osoby)",
-            headers,
-            scenario_table_rows,
+        + _annual_values_table(
+            "Počet obyvatel k 31. 12. – podmíněné scénáře (osoby)", lines, scenario_years,
         )
         + "</details>"
     )
@@ -16070,11 +15880,11 @@ def _outlook_migration_history_chart(context, title="Stěhování: skutečný v�
     if start_year is None or end_year is None:
         return ""
     specs = [
-        ("immigration", "Přistěhovalí (přišli do obce)", "outlook-migration-arrivals"),
-        ("emigration", "Vystěhovalí (odešli z obce)", "outlook-migration-departures"),
+        ("immigration", "Přistěhovalí (přišli do obce)"),
+        ("emigration", "Vystěhovalí (odešli z obce)"),
     ]
-    series = []
-    for field, label, css_class in specs:
+    series, fields = [], []
+    for field, label in specs:
         if not any(
             finding.get("kind") in {"calculated", "observed"}
             for finding in context.findings_for("demography", field=field, usable=True)
@@ -16089,97 +15899,25 @@ def _outlook_migration_history_chart(context, title="Stěhování: skutečný v�
             if value is not None and math.isfinite(value) and value >= 0:
                 values[year] = value
         if values:
-            series.append((label, css_class, field, values))
+            series.append((label, values))
+            fields.append(field)
     if not series:
         return ""
-    years = sorted({year for _label, _css, _field, values in series for year in values})
+    years = sorted({year for _label, values in series for year in values})
     if len(years) < 2:
         return ""
-    numbers = [0.0]
-    for _label, _css, _field, values in series:
-        numbers.extend(values.values())
-    target_step = max(1.0, (max(numbers) - min(numbers)) / 4)
-    magnitude = 10 ** math.floor(math.log10(target_step))
-    step = next(
-        multiple * magnitude
-        for multiple in (1, 2, 5, 10)
-        if multiple * magnitude >= target_step
-    )
-    lower = 0.0
-    upper = max(lower + step, math.ceil(max(numbers) / step) * step)
-    left, right, top, bottom = 65, 362, 24, 186
-
-    def x(year):
-        return left + (year - years[0]) * (right - left) / (years[-1] - years[0])
-
-    def y(value):
-        return bottom - (value - lower) * (bottom - top) / (upper - lower)
-
-    grid = []
-    for index in range(round((upper - lower) / step) + 1):
-        tick = lower + index * step
-        height = y(tick)
-        grid.append(
-            f'<path class="outlook-grid-line" d="M {left} {height:.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{height + 4:.2f}" text-anchor="end">{cz_number(tick, 0)}</text>'
-        )
-    ticks = sorted(
-        {
-            years[0],
-            years[-1],
-            *(year for year in years[1:-1] if year % 5 == 0 and years[0] + 2 <= year <= years[-1] - 2),
-        }
-    )
-    if len(ticks) > 5:
-        ticks = [ticks[0], *ticks[1:-1:math.ceil((len(ticks) - 2) / 3)], ticks[-1]]
-    for year in ticks:
-        grid.append(f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>')
-
-    lines = []
-    legend = []
-    headers, ends = [("Rok", "num")], []
-    table_rows = [[year] for year in years]
-    for label, css_class, field, values in series:
-        path, dots = [], []
-        previous = False
-        for position, year in enumerate(years):
-            value = values.get(year)
-            if value is None:
-                table_rows[position].append("—")
-                previous = False
-                continue
-            table_rows[position].append(cz_number(value, 0))
-            px, py = x(year), y(value)
-            path.append(("L" if previous else "M") + f" {px:.2f} {py:.2f}")
-            following = (year + 1) in values
-            if not previous and not following:
-                dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="2.5"/>')
-            previous = True
-            end = (px, py, cz_number(value, 0), css_class)
+    for field, (label, values) in zip(fields, series):
+        for year, value in values.items():
             context.add_claim(
                 "index", title, f"{label} ({year})", value=value, unit="osob/rok",
                 status="observed", kind="derived_scenario_linkage",
                 source_reference=f"upstream:demography:annual.csv:year={year}:field={field}",
                 numeric_check=False,
             )
-        ends.append(end)
-        lines.append(
-            f'<g class="{css_class}"><path class="outlook-curve" d="{" ".join(path)}"/>'
-            + "".join(dots)
-            + "</g>"
-        )
-        legend.append(
-            f'<li><span class="{css_class}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        headers.append((label, "num"))
     return (
-        '<figure class="population-outlook static-figure">'
-        f'<figcaption>{html.escape(title)} (osob/rok)</figcaption>'
-        '<svg viewBox="0 0 420 218" aria-hidden="true">'
-        + "".join(grid + lines) + chart_components.line_end_labels(ends)
-        + '</svg><ul class="outlook-legend">' + "".join(legend) + "</ul></figure>"
+        chart_components.line_chart(f"{title} (osob/rok)", series, zero=True)
         + '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
-        + table_html("Přistěhovalí a vystěhovalí – skutečný vývoj (osob/rok)", headers, table_rows)
+        + _annual_values_table("Přistěhovalí a vystěhovalí – skutečný vývoj (osob/rok)", series, years)
         + "</details>"
     )
 

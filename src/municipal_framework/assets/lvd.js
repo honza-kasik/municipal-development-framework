@@ -48,6 +48,186 @@
     return ticks;
   }
 
+  // Colours in fixed order from ``first``; past the palette they repeat with a line pattern.
+  // The first colour always belongs to the main line.
+  function styleLines(lines, first) {
+    var patterns = ["", "1 6", "8 4", "10 4 2 4", "4 3"], free = COLORS.length - first, used = 0;
+    lines.forEach(function (l) {
+      l.color = l.main ? COLORS[0] : COLORS[first + used % free];
+      if (l.main) return;
+      l.pattern = patterns[Math.floor(used / free) % patterns.length] || l.pattern;
+      used += 1;
+    });
+  }
+
+  function lineSwatch(l, parent) {
+    var swatch = el("svg", { class: "lvd-swatch", viewBox: "0 0 24 6", "aria-hidden": "true" },
+      parent, true);
+    var line = el("line", { x1: 2, x2: 22, y1: 3, y2: 3, class: "lvd-line", stroke: l.color },
+      swatch, true);
+    if (l.pattern) line.setAttribute("stroke-dasharray", l.pattern);
+  }
+
+  function lineValues(data) {
+    var all = [];
+    data.lines.forEach(function (l) { l.values.forEach(function (v) { if (v !== null) all.push(v); }); });
+    if (data.band) {
+      ["q1", "q3", "median"].forEach(function (k) {
+        data.band[k].forEach(function (v) { if (v !== null) all.push(v); });
+      });
+    }
+    return all;
+  }
+
+  /* The only line-chart drawing in the scripts: axes, band, lines, last values and legend. */
+  function drawLines(svg, legend, data) {
+    var all = lineValues(data);
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+    if (data.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    var ticks = niceTicks(lo, hi, 5);
+    lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
+    // Draw at the real width so that text stays readable on phones (12 px at scale 1).
+    var avail = Math.round((svg.parentNode && svg.parentNode.clientWidth) || 760);
+    var W = Math.max(300, Math.min(760, avail)), narrow = W < 520;
+    var H = narrow ? 300 : 380;
+    var m = narrow ? { l: 46, r: 92, t: 12, b: 30 } : { l: 70, r: 150, t: 14, b: 34 };
+    // The left margin grows with the longest axis number so that "30 000" is never cut off.
+    var longest = Math.max.apply(null, ticks.map(function (t) { return fmt(t, 0).length; }));
+    m.l = Math.max(m.l, longest * 7 + 14);
+    // Every line ends with its last value; the names are in the legend below the chart.
+    var ends = data.lines.map(function (l) { return l.values; });
+    if (data.band) ends.push(data.band.median);
+    m.r = 20 + 7.5 * Math.max.apply(null, ends.map(function (values) {
+      var last = values.filter(function (v) { return v !== null; }).pop();
+      return last === undefined ? 1 : fmt(last, data.digits).length;
+    }));
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    var n = data.years.length;
+    var x = function (i) { return m.l + (n === 1 ? 0 : (i * (W - m.l - m.r)) / (n - 1)); };
+    var y = function (v) { return m.t + ((hi - v) * (H - m.t - m.b)) / (hi - lo); };
+    var axes = el("g", { class: "lvd-axes" }, svg, true);
+    ticks.forEach(function (t) {
+      el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), class: t === 0 ? "zero" : "grid" },
+        axes, true);
+      el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end", text: fmt(t, 0) }, axes, true);
+    });
+    var step = n > 30 ? 10 : n > 12 ? (narrow ? 10 : 5) : n > 6 ? 2 : 1;
+    // Keep endpoint labels and use the rendered text widths to space interior labels.
+    function yearLabel(i) {
+      return el("text", { x: x(i), y: H - 10, "text-anchor": "middle",
+        class: "lvd-year-tick", text: data.years[i] }, axes, true);
+    }
+    var firstYear = yearLabel(0);
+    if (n > 1) {
+      var lastYear = yearLabel(n - 1);
+      var padding = 8;
+      var previousRight = x(0) + firstYear.getComputedTextLength() / 2;
+      var lastLeft = x(n - 1) - lastYear.getComputedTextLength() / 2;
+      for (var i = 1; i < n - 1; i++) {
+        if (data.years[i] % step !== 0) continue;
+        var label = yearLabel(i);
+        var half = label.getComputedTextLength() / 2;
+        if (x(i) - half < previousRight + padding || x(i) + half > lastLeft - padding) {
+          axes.removeChild(label);
+        } else {
+          previousRight = x(i) + half;
+        }
+      }
+      axes.appendChild(lastYear);
+    }
+    function pathFor(vals) {
+      var d = "", pen = false;
+      vals.forEach(function (v, i) {
+        if (v === null) { pen = false; return; }
+        d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
+        pen = true;
+      });
+      return d;
+    }
+    if (data.band) {
+      var top = "", bottom = "";
+      var segs = [], cur = [];
+      data.years.forEach(function (_, i) {
+        if (data.band.q1[i] === null || data.band.q3[i] === null) {
+          if (cur.length) segs.push(cur); cur = [];
+        } else cur.push(i);
+      });
+      if (cur.length) segs.push(cur);
+      segs.forEach(function (seg) {
+        top = seg.map(function (i, k) {
+          return (k ? "L" : "M") + x(i).toFixed(1) + " " + y(data.band.q3[i]).toFixed(1);
+        }).join("");
+        bottom = seg.slice().reverse().map(function (i) {
+          return "L" + x(i).toFixed(1) + " " + y(data.band.q1[i]).toFixed(1);
+        }).join("");
+        el("path", { d: top + bottom + "Z", class: "lvd-band" }, svg, true);
+      });
+      el("path", { d: pathFor(data.band.median), class: "lvd-median" }, svg, true);
+    }
+    var labels = [];
+    data.lines.forEach(function (l) {
+      var p = el("path", { d: pathFor(l.values), class: "lvd-line" + (l.main ? " main" : ""),
+        stroke: l.color }, svg, true);
+      if (l.pattern) p.setAttribute("stroke-dasharray", l.pattern);
+      var last = -1;
+      l.values.forEach(function (v, i) { if (v !== null) last = i; });
+      if (last >= 0) labels.push({ y: y(l.values[last]), text: fmt(l.values[last], data.digits), color: l.color,
+        x: x(last) });
+      l.values.forEach(function (v, i) {
+        var prev = i > 0 ? l.values[i - 1] : null, next = i < n - 1 ? l.values[i + 1] : null;
+        if (v !== null && prev === null && next === null) {
+          el("circle", { cx: x(i), cy: y(v), r: 3.5, fill: l.color }, svg, true);
+        }
+      });
+    });
+    if (data.band) {
+      var lastB = -1;
+      data.band.median.forEach(function (v, i) { if (v !== null) lastB = i; });
+      if (lastB >= 0) labels.push({ y: y(data.band.median[lastB]), x: x(lastB),
+        text: fmt(data.band.median[lastB], data.digits), color: CONTEXT });
+    }
+    function endMark(lab) {
+      el("circle", { cx: lab.x, cy: lab.y, r: 4, fill: lab.color, class: "lvd-dot" }, svg, true);
+    }
+    // A line that ends before the last year (observed values next to scenarios) is labelled at
+    // its end point, not at the right edge, so that no leader suggests a continuation.
+    var inner = labels.filter(function (lab) { return lab.x < W - m.r - 2; });
+    labels = labels.filter(function (lab) { return lab.x >= W - m.r - 2; });
+    inner.forEach(function (lab) {
+      endMark(lab);
+      el("text", { x: lab.x - 4, y: lab.y + 20, "text-anchor": "end", class: "chart-end-value",
+        text: lab.text }, svg, true);
+    });
+    labels.sort(function (a, b) { return a.y - b.y; });
+    var previousY = null;
+    labels.forEach(function (lab) {
+      endMark(lab);
+      var textY = previousY === null ? lab.y : Math.max(lab.y, previousY + 14);
+      previousY = textY;
+      if (textY - lab.y > 3 && labels.length <= 10) {
+        el("line", { x1: lab.x + 5, x2: lab.x + 11, y1: lab.y, y2: textY, stroke: lab.color,
+          class: "lvd-leader" }, svg, true);
+      }
+      if (labels.length <= 10) el("text", { x: lab.x + 13, y: textY + 4, class: "chart-end-value", text: lab.text }, svg,
+        true);
+    });
+    legend.innerHTML = "";
+    data.lines.forEach(function (l) {
+      var item = el("li", null, legend);
+      lineSwatch(l, item);
+      item.appendChild(document.createTextNode(l.name));
+    });
+    if (data.band) {
+      var bandItem = el("li", null, legend);
+      el("span", { class: "lvd-band-swatch", "aria-hidden": "true" }, bandItem);
+      bandItem.appendChild(document.createTextNode(data.band.name));
+    }
+    return { x: x, y: y, data: data, m: m, W: W, H: H, lo: lo };
+  }
+
+  window.LVD = window.LVD || {};
+  window.LVD.lines = { style: styleLines, draw: drawLines };
+
   function uid(prefix) {
     uid.n = (uid.n || 0) + 1;
     return prefix + "-" + uid.n;
@@ -391,24 +571,18 @@
     var lines = s.entities.map(function (code) {
       var vals = (v.values[code] || []).slice(i0, i1 + 1);
       return {
-        code: code, name: d.entities[code], values: vals, color: COLORS[0],
-        main: code === d.highlight, dash: styles[code] === "dash"
+        code: code, name: d.entities[code], values: vals,
+        main: code === d.highlight, pattern: styles[code] === "dash" ? "6 4" : ""
       };
     });
-    // The first colour belongs to the main line only; past the palette the lines are dotted.
-    var others = 0;
-    lines.forEach(function (l) {
-      if (l.main) return;
-      l.color = COLORS[1 + others % (COLORS.length - 1)];
-      l.dotted = others >= COLORS.length - 1;
-      others += 1;
-    });
+    styleLines(lines, 1);
     var bandData = null;
     if (s.band && v.bands && v.bands[s.band]) {
       var b = v.bands[s.band];
       bandData = {
         median: b.median.slice(i0, i1 + 1), q1: b.q1.slice(i0, i1 + 1),
-        q3: b.q3.slice(i0, i1 + 1), n: b.n.slice(i0, i1 + 1), label: d.groups[s.band].short
+        q3: b.q3.slice(i0, i1 + 1), n: b.n.slice(i0, i1 + 1), label: d.groups[s.band].short,
+        name: d.groups[s.band].label + ": medián a prostřední polovina obcí"
       };
     }
     return { years: years, lines: lines, band: bandData, unit: v.unit, digits: v.digits,
@@ -429,13 +603,7 @@
       this.tableWrap.innerHTML = "";
       return;
     }
-    var all = [];
-    data.lines.forEach(function (l) { l.values.forEach(function (v) { if (v !== null) all.push(v); }); });
-    if (data.band) {
-      ["q1", "q3", "median"].forEach(function (k) {
-        data.band[k].forEach(function (v) { if (v !== null) all.push(v); });
-      });
-    }
+    var all = lineValues(data);
     this.title.textContent = ind.label + " (" + data.unit + "), " + data.years[0] + "–" +
       data.years[data.years.length - 1];
     if (!all.length) {
@@ -449,154 +617,11 @@
     }).map(function (l) { return l.name; });
     this.message.textContent = missing.length ?
       "Bez údajů pro tento ukazatel: " + missing.join(", ") + "." : "";
-    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
-    if (data.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
-    var ticks = niceTicks(lo, hi, 5);
-    lo = Math.min(lo, ticks[0]); hi = Math.max(hi, ticks[ticks.length - 1]);
-    // Draw at the real width so that text stays readable on phones (12 px at scale 1).
-    var avail = Math.round((this.svg.parentNode && this.svg.parentNode.clientWidth) || 760);
-    var W = Math.max(300, Math.min(760, avail)), narrow = W < 520;
-    var H = narrow ? 300 : 380;
-    var m = narrow ? { l: 46, r: 92, t: 12, b: 30 } : { l: 70, r: 150, t: 14, b: 34 };
-    // The left margin grows with the longest axis number so that "30 000" is never cut off.
-    var longest = Math.max.apply(null, ticks.map(function (t) { return fmt(t, 0).length; }));
-    m.l = Math.max(m.l, longest * 7 + 14);
-    // Every line ends with its last value; the names are in the legend below the chart.
-    var ends = data.lines.map(function (l) { return l.values; });
-    if (data.band) ends.push(data.band.median);
-    m.r = 20 + 7.5 * Math.max.apply(null, ends.map(function (values) {
-      var last = values.filter(function (v) { return v !== null; }).pop();
-      return last === undefined ? 1 : fmt(last, data.digits).length;
-    }));
-    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
-    this.width = W;
-    var n = data.years.length;
-    var x = function (i) { return m.l + (n === 1 ? 0 : (i * (W - m.l - m.r)) / (n - 1)); };
-    var y = function (v) { return m.t + ((hi - v) * (H - m.t - m.b)) / (hi - lo); };
-    this.geom = { x: x, y: y, data: data, m: m, W: W, H: H };
-    var axes = el("g", { class: "lvd-axes" }, svg, true);
-    ticks.forEach(function (t) {
-      el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), class: t === 0 ? "zero" : "grid" },
-        axes, true);
-      el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end", text: fmt(t, 0) }, axes, true);
-    });
-    var step = n > 30 ? 10 : n > 12 ? (narrow ? 10 : 5) : n > 6 ? 2 : 1;
-    // Keep endpoint labels and use the rendered text widths to space interior labels.
-    function yearLabel(i) {
-      return el("text", { x: x(i), y: H - 10, "text-anchor": "middle",
-        class: "lvd-year-tick", text: data.years[i] }, axes, true);
-    }
-    var firstYear = yearLabel(0);
-    if (n > 1) {
-      var lastYear = yearLabel(n - 1);
-      var padding = 8;
-      var previousRight = x(0) + firstYear.getComputedTextLength() / 2;
-      var lastLeft = x(n - 1) - lastYear.getComputedTextLength() / 2;
-      for (var i = 1; i < n - 1; i++) {
-        if (data.years[i] % step !== 0) continue;
-        var label = yearLabel(i);
-        var half = label.getComputedTextLength() / 2;
-        if (x(i) - half < previousRight + padding || x(i) + half > lastLeft - padding) {
-          axes.removeChild(label);
-        } else {
-          previousRight = x(i) + half;
-        }
-      }
-      axes.appendChild(lastYear);
-    }
-    function pathFor(vals) {
-      var d = "", pen = false;
-      vals.forEach(function (v, i) {
-        if (v === null) { pen = false; return; }
-        d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
-        pen = true;
-      });
-      return d;
-    }
-    if (data.band) {
-      var top = "", bottom = "";
-      var segs = [], cur = [];
-      data.years.forEach(function (_, i) {
-        if (data.band.q1[i] === null || data.band.q3[i] === null) {
-          if (cur.length) segs.push(cur); cur = [];
-        } else cur.push(i);
-      });
-      if (cur.length) segs.push(cur);
-      segs.forEach(function (seg) {
-        top = seg.map(function (i, k) {
-          return (k ? "L" : "M") + x(i).toFixed(1) + " " + y(data.band.q3[i]).toFixed(1);
-        }).join("");
-        bottom = seg.slice().reverse().map(function (i) {
-          return "L" + x(i).toFixed(1) + " " + y(data.band.q1[i]).toFixed(1);
-        }).join("");
-        el("path", { d: top + bottom + "Z", class: "lvd-band" }, svg, true);
-      });
-      el("path", { d: pathFor(data.band.median), class: "lvd-median" }, svg, true);
-    }
-    var labels = [];
-    data.lines.forEach(function (l) {
-      var p = el("path", { d: pathFor(l.values), class: "lvd-line" + (l.main ? " main" : ""),
-        stroke: l.color }, svg, true);
-      if (l.dotted) p.setAttribute("stroke-dasharray", "1 6");
-      else if (l.dash) p.setAttribute("stroke-dasharray", "6 4");
-      var last = -1;
-      l.values.forEach(function (v, i) { if (v !== null) last = i; });
-      if (last >= 0) labels.push({ y: y(l.values[last]), text: fmt(l.values[last], data.digits), color: l.color,
-        x: x(last) });
-      l.values.forEach(function (v, i) {
-        var prev = i > 0 ? l.values[i - 1] : null, next = i < n - 1 ? l.values[i + 1] : null;
-        if (v !== null && prev === null && next === null) {
-          el("circle", { cx: x(i), cy: y(v), r: 3.5, fill: l.color }, svg, true);
-        }
-      });
-    });
-    if (data.band) {
-      var lastB = -1;
-      data.band.median.forEach(function (v, i) { if (v !== null) lastB = i; });
-      if (lastB >= 0) labels.push({ y: y(data.band.median[lastB]), x: x(lastB),
-        text: fmt(data.band.median[lastB], data.digits), color: CONTEXT });
-    }
-    function endMark(lab) {
-      el("circle", { cx: lab.x, cy: lab.y, r: 4, fill: lab.color, class: "lvd-dot" }, svg, true);
-    }
-    // A line that ends before the last year (observed values next to scenarios) is labelled at
-    // its end point, not at the right edge, so that no leader suggests a continuation.
-    var inner = labels.filter(function (lab) { return lab.x < W - m.r - 2; });
-    labels = labels.filter(function (lab) { return lab.x >= W - m.r - 2; });
-    inner.forEach(function (lab) {
-      endMark(lab);
-      el("text", { x: lab.x - 4, y: lab.y + 20, "text-anchor": "end", class: "chart-end-value",
-        text: lab.text }, svg, true);
-    });
-    labels.sort(function (a, b) { return a.y - b.y; });
-    var previousY = null;
-    labels.forEach(function (lab) {
-      endMark(lab);
-      var textY = previousY === null ? lab.y : Math.max(lab.y, previousY + 14);
-      previousY = textY;
-      if (textY - lab.y > 3) {
-        el("line", { x1: lab.x + 5, x2: lab.x + 11, y1: lab.y, y2: textY, stroke: lab.color,
-          class: "lvd-leader" }, svg, true);
-      }
-      el("text", { x: lab.x + 13, y: textY + 4, class: "chart-end-value", text: lab.text }, svg,
-        true);
-    });
+    var geom = this.geom = drawLines(svg, this.legend, data);
+    this.width = geom.W;
     this.cursor = el("g", { class: "lvd-cursor", visibility: "hidden" }, svg, true);
-    data.lines.forEach(function (l) {
-      var item = el("li", null, this.legend);
-      var sw = el("span", { class: "lvd-swatch" + (l.dotted ? " dot" : l.dash ? " dash" : ""), "aria-hidden": "true" },
-        item);
-      sw.style.borderColor = l.color;
-      item.appendChild(document.createTextNode(l.name));
-    }, this);
-    if (data.band) {
-      var bi = el("li", null, this.legend);
-      el("span", { class: "lvd-swatch band", "aria-hidden": "true" }, bi);
-      bi.appendChild(document.createTextNode(
-        this.data.groups[this.state.band].label + ": medián a prostřední polovina obcí"));
-    }
     var notes = [];
-    if (!data.zero && lo > 0) notes.push("Svislá osa nezačíná nulou.");
+    if (!data.zero && geom.lo > 0) notes.push("Svislá osa nezačíná nulou.");
     notes.push("Zdroj: " + this.data.source);
     this.note.textContent = notes.join(" ");
     svg.setAttribute("aria-label", this.title.textContent + ". " + this.summary(data) +
@@ -665,18 +690,17 @@
       if (v !== null) {
         el("circle", { cx: g.x(i), cy: g.y(v), r: 4.5, fill: l.color, class: "lvd-dot" }, c, true);
       }
-      rows.push([l.name, fmt(v, data.digits), l.color]);
+      rows.push([l.name, fmt(v, data.digits), l]);
     });
     if (data.band) rows.push(["medián " + data.band.label, fmt(data.band.median[i], data.digits),
-      CONTEXT]);
+      { color: CONTEXT, pattern: "4 3" }]);
     var tip = this.tooltip;
     tip.innerHTML = "";
     el("strong", { text: String(data.years[i]) }, tip);
     var ul = el("ul", null, tip);
     rows.forEach(function (r) {
       var li = el("li", null, ul);
-      var sw = el("span", { class: "lvd-swatch", "aria-hidden": "true" }, li);
-      sw.style.borderColor = r[2];
+      lineSwatch(r[2], li);
       li.appendChild(document.createTextNode(r[0] + ": " + r[1]));
     });
     tip.hidden = false;

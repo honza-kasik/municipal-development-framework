@@ -14,6 +14,9 @@ exact value) and ``near``/``slower``/``much`` (ordered steps from good to bad).
 from __future__ import annotations
 
 import html
+import math
+
+from municipal_framework.publication_render import cz_number
 
 MARK_KINDS = frozenset(
     {"main", "second", "third", "context", "unknown", "range", "near", "slower", "much"}
@@ -117,15 +120,92 @@ def amount_chart(caption, rows, *, legend=()):
     )
 
 
-def line_end_labels(ends, spacing=14):
-    """Marker and value at the last point of each line; labels never overlap."""
-    parts, previous = [], None
-    for x, y, text, css in sorted(ends, key=lambda end: end[1]):
-        at = y if previous is None else max(y, previous + spacing)
-        previous = at
+def _ticks(numbers, digits):
+    """Round axis values covering ``numbers`` in about four steps."""
+    target = max((max(numbers) - min(numbers)) / 4, 10**-digits)
+    magnitude = 10 ** math.floor(math.log10(target))
+    step = next(size * magnitude for size in (1, 2, 5, 10) if size * magnitude >= target)
+    lower = math.floor(min(numbers) / step)
+    upper = max(lower + 1, math.ceil(max(numbers) / step))
+    return [index * step for index in range(lower, upper + 1)]
+
+
+def _year_ticks(years, limit):
+    first, last = years[0], years[-1]
+    inner = [year for year in range(first + 2, last - 1) if year % 5 == 0]
+    return [first, *inner[:: max(1, math.ceil(len(inner) / (limit - 2)))], last]
+
+
+def line_chart(caption, series, *, digits=0, zero=False, split=None, description=""):
+    """Static line chart from ``(label, {year: value})`` pairs; a missing year is a gap.
+
+    ``split`` names the first scenario year: the first series is then the observed history.
+    """
+    years = sorted({year for _label, values in series for year in values})
+    numbers = [value for _label, values in series for value in values.values()]
+    ticks = _ticks(numbers + [0] * zero, digits)
+    left, right, top = 66, 382, 38 if split else 24
+    bottom = top + 166
+
+    def x(year):
+        return left + (year - years[0]) * (right - left) / max(1, years[-1] - years[0])
+
+    def y(value):
+        return bottom - (value - ticks[0]) * (bottom - top) / (ticks[-1] - ticks[0])
+
+    parts = []
+    if split:
+        middle = (x(max(series[0][1])) + x(split)) / 2
         parts.append(
-            f'<circle class="chart-end {css}" cx="{x:.2f}" cy="{y:.2f}" r="4"/>'
-            f'<text class="chart-end-value" x="{x + 8:.2f}" y="{at + 4:.2f}">'
-            f"{html.escape(text)}</text>"
+            f'<rect class="line-observed-band" x="{left}" y="{top}" '
+            f'width="{middle - left:.2f}" height="{bottom - top}"/>'
+            f'<line class="line-divider" x1="{middle:.2f}" x2="{middle:.2f}" '
+            f'y1="{top - 8}" y2="{bottom}"/>'
+            f'<text class="line-phase-label" x="{(left + middle) / 2:.2f}" y="{top - 18}" '
+            'text-anchor="middle">skutečný vývoj</text>'
+            f'<text class="line-phase-label" x="{(middle + right) / 2:.2f}" y="{top - 18}" '
+            f'text-anchor="middle">scénáře od {split}</text>'
         )
-    return "".join(parts)
+    for tick in ticks:
+        parts.append(
+            f'<path class="chart-grid" d="M {left} {y(tick):.2f} H {right}"/>'
+            f'<text x="{left - 9}" y="{y(tick) + 4:.2f}" text-anchor="end">'
+            f"{cz_number(tick, digits)}</text>"
+        )
+    for year in _year_ticks(years, 7 if split else 5):
+        parts.append(
+            f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>'
+        )
+    legend, ends = [], []
+    for index, (label, values) in enumerate(series):
+        observed = split and index == 0
+        css = "line-series-" + ("observed" if observed else str(index + (0 if split else 1)))
+        path = " ".join(
+            f"{'L' if year - 1 in values else 'M'} {x(year):.2f} {y(values[year]):.2f}"
+            for year in sorted(values)
+        )
+        lone = "".join(
+            f'<circle cx="{x(year):.2f}" cy="{y(values[year]):.2f}" r="2.5"/>'
+            for year in values if year - 1 not in values and year + 1 not in values
+        )
+        parts.append(f'<g class="{css}"><path class="line-curve" d="{path}"/>{lone}</g>')
+        legend.append(
+            f'<li><span class="{css}" aria-hidden="true"></span>{html.escape(label)}</li>'
+        )
+        if not observed:
+            last = max(values)
+            ends.append((x(last), y(values[last]), cz_number(values[last], digits), css))
+    previous = -math.inf
+    for px, py, text, css in sorted(ends, key=lambda end: end[1]):
+        previous = max(py, previous + 14)
+        parts.append(
+            f'<circle class="chart-end {css}" cx="{px:.2f}" cy="{py:.2f}" r="4"/>'
+            f'<text class="chart-end-value" x="{px + 8:.2f}" y="{previous + 4:.2f}">{text}</text>'
+        )
+    return (
+        f'<figure class="line-chart static-figure"><figcaption>{html.escape(caption)}</figcaption>'
+        f'<svg viewBox="0 0 440 {bottom + 32}" aria-hidden="true">'
+        + (f"<desc>{html.escape(description)}</desc>" if description else "")
+        + "".join(parts)
+        + '</svg><ul class="line-legend">' + "".join(legend) + "</ul></figure>"
+    )

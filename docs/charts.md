@@ -11,7 +11,7 @@ style or a separate legend to a page.
 | `--chart-1`, `bar-main` | the municipality, or the first series |
 | `--chart-2`, `bar-second` | the opposite or negative part: departures, decrease (hatched) |
 | `--chart-3`, `bar-third` | another part of the same total: capital expenditure (hatched) |
-| `--chart-2` to `--chart-7` | further series in this order; an explorer line past the seventh repeats them dotted |
+| `--chart-2` to `--chart-7` | further series in this order; an interactive line past the seventh repeats them with a line pattern |
 | `--chart-observed` | observed history next to scenarios |
 | `--chart-context`, `bar-context`, `--chart-band` | median and middle half of similar municipalities |
 | `bar-unknown` | not determined or not counted (hatched grey) |
@@ -35,12 +35,16 @@ distinction, and an exact table accompanies every chart.
 | Arrivals and departures by municipality | population | `migration_publication` | `bar_list` |
 | Fiscal sensitivities | fiscal scenarios | `fiscal_sensitivity_publication`, `fiscal-sensitivity.js` | `bar_row` markup |
 | Scenario selector | capacity | `ProfileChart` in `lvd.js` | `bar_row` markup |
-| Explorer | population, finance, housing | `Explorer` in `lvd.js` | palette and line styles |
-| Overview outlook and migration | overview, housing demand | `_outlook_*_chart` | palette, grid, `line_end_labels` |
-| Age groups | population | `age_composition_publication`, `age-composition.js` | palette and `chart-grid` |
+| Explorer | population, finance, housing | `Explorer` in `lvd.js` | `drawLines` in `lvd.js` |
+| Overview outlook and migration | overview, housing demand | `_outlook_*_chart` | `chart_components.line_chart` |
+| Age groups | population | `age_composition_publication`, `age-composition.js` | `line_chart` without scripts, `drawLines` with them |
 | Age pyramid | population | `_svg_pyramid`, `publication_demography` | `chart-fill-1`, `chart-fill-2` |
 
 Maps keep their own layer colours and are not part of this palette.
 
 Every line chart ends each line with a marker and its last value; names are in the legend
 below the chart, never shortened next to the line.
+
+Lines are drawn in two places only: `line_chart` for charts that are part of the page and
+`drawLines` for charts the reader can change. Static lines also differ by pattern, because
+they have no tooltip.

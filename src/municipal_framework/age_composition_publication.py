@@ -19,6 +19,7 @@ from municipal_framework.age_composition import (
     presentation_from_findings,
     scenario_label_cs,
 )
+from municipal_framework.chart_components import line_chart
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_render import cz_number
 
@@ -41,8 +42,6 @@ CSV_FIELDS = (
     "finding_id",
 )
 DEFAULT_SCENARIO = "recent"
-COLORS = tuple(f"var(--chart-{index})" for index in range(1, 7))
-DASHES = ("", "7 4", "2 4", "10 4 2 4", "5 3", "1 5")
 
 
 def age_composition_data(context):
@@ -137,150 +136,6 @@ def age_csv_export(context):
     if not rows:
         return None
     return CSV_FIELDS, rows
-
-
-def _svg_chart(presentation, group_ids, scenario, years, title):
-    selected = [
-        group
-        for group_id in group_ids
-        for group in presentation.get("groups") or []
-        if group["id"] == group_id
-    ]
-    year_indices = [index for index, year in enumerate(presentation["years"]) if year in years]
-    if not selected or not year_indices:
-        return "<p>Graf nelze zobrazit: nejsou vybrány žádné dostupné skupiny.</p>"
-    plot_years = [presentation["years"][index] for index in year_indices]
-    series = []
-    maximum = 0.0
-    for group in selected:
-        raw = (group.get("values") or {}).get(scenario) or []
-        points = []
-        for year in plot_years:
-            index = presentation["years"].index(year)
-            value = raw[index] if index < len(raw) else None
-            if value is not None:
-                value = float(value)
-                maximum = max(maximum, value)
-            points.append((year, value))
-        if any(value is not None for _year, value in points):
-            series.append((group, points))
-    if not series:
-        return "<p>Graf nelze zobrazit: pro vybraný scénář a období nejsou dostupné hodnoty.</p>"
-    maximum = maximum or 1.0
-    # Rounded upper tick above the maximum.
-    magnitude = 10 ** max(0, len(str(int(maximum))) - 1)
-    step = max(1.0, magnitude)
-    while step * 4 < maximum:
-        step *= 2
-    upper = step * (int(maximum / step) + 1)
-    width, height = 760, 360
-    left, right, top, bottom = 64, 112, 46, 42
-    plot_w = width - left - right
-    plot_h = height - top - bottom
-
-    def x_pos(index):
-        if len(plot_years) == 1:
-            return left + plot_w / 2
-        return left + index * plot_w / (len(plot_years) - 1)
-
-    def y_pos(value):
-        return top + plot_h - (float(value) / upper) * plot_h
-
-    lines = [
-        f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" '
-        f'aria-label="{html.escape(title)}; přesné hodnoty jsou v tabulce pod grafem" '
-        'font-size="12" class="static-chart age-line-chart">',
-        f'<text x="8" y="19" font-weight="600">{html.escape(title)}</text>',
-    ]
-    ticks = 4
-    for tick in range(ticks + 1):
-        value = upper * tick / ticks
-        y = y_pos(value)
-        lines.append(
-            f'<line x1="{left}" x2="{width - right}" y1="{y:.1f}" y2="{y:.1f}" '
-            'class="chart-grid"/>'
-        )
-        lines.append(
-            f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">'
-            f"{html.escape(format(round(value), ',').replace(',', ' '))}</text>"
-        )
-    max_x_labels = min(len(plot_years), 10)
-    stride = max(1, int(len(plot_years) / max_x_labels))
-    label_indices = list(range(0, len(plot_years), stride))
-    if label_indices[-1] != len(plot_years) - 1:
-        label_indices.append(len(plot_years) - 1)
-    for index in label_indices:
-        lines.append(
-            f'<text x="{x_pos(index):.1f}" y="{height - 14}" text-anchor="middle" '
-            f'>{plot_years[index]}</text>'
-        )
-    for series_index, (group, points) in enumerate(series):
-        color = COLORS[series_index % len(COLORS)]
-        dash = DASHES[series_index % len(DASHES)]
-        segments = []
-        current = []
-        for index, (year, value) in enumerate(points):
-            if value is None:
-                if current:
-                    segments.append(current)
-                    current = []
-                continue
-            current.append((index, year, value))
-        if current:
-            segments.append(current)
-        dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
-        for segment in segments:
-            coords = " ".join(
-                f"{x_pos(index):.1f},{y_pos(value):.1f}"
-                for index, _year, value in segment
-            )
-            lines.append(
-                f'<polyline points="{coords}" fill="none" style="stroke:{color}" '
-                f'stroke-width="2.5"{dash_attr} stroke-linecap="round" '
-                'stroke-linejoin="round"/>'
-            )
-            for index, year, value in segment:
-                lines.append(
-                    f'<circle cx="{x_pos(index):.1f}" cy="{y_pos(value):.1f}" r="6" '
-                    f'class="chart-hover"><title>{html.escape(group["label"])} – '
-                    f"{year}: {html.escape(cz_number(value, 1))} osob</title></circle>"
-                )
-        # Right-hand label with last available value (kept limited to avoid clutter).
-        last_index, last_year, last_value = next(
-            (
-                (plot_years.index(year), year, value)
-                for year, value in reversed(points)
-                if value is not None
-            ),
-            (None, None, None),
-        )
-        if last_value is not None and len(series) <= 6:
-            y = y_pos(last_value)
-            lines.append(
-                f'<circle class="lvd-dot" cx="{x_pos(last_index):.1f}" cy="{y:.1f}" r="4" '
-                f'style="fill:{color}"/>'
-                f'<text class="chart-end-value" x="{x_pos(last_index) + 13:.1f}" y="{y + 4:.1f}">'
-                f"{html.escape(cz_number(last_value, 0))}</text>"
-            )
-    # Legend under the title.
-    legend_x = 8
-    legend_y = 35
-    for series_index, (group, _points) in enumerate(series):
-        color = COLORS[series_index % len(COLORS)]
-        dash = DASHES[series_index % len(DASHES)]
-        label = group.get("short_label") or group["label"]
-        dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
-        lines.append(
-            f'<line x1="{legend_x}" x2="{legend_x + 18}" y1="{legend_y}" y2="{legend_y}" '
-            f'style="stroke:{color}" stroke-width="2.5"{dash_attr}/>'
-        )
-        lines.append(
-            f'<text x="{legend_x + 23}" y="{legend_y + 4}">'
-            f"{html.escape(label)}</text>"
-        )
-        legend_x += 30 + max(38, len(label) * 7)
-    lines.append("</svg>")
-    return "".join(lines)
 
 
 def _default_static_table(presentation, scenario, years):
@@ -581,9 +436,15 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
         f"Podmíněný vývoj věkových skupin – {scenario_label_cs(reference)}, "
         f"{years[0]}–{years[-1]} (osoby, stav k 31. 12.)"
     )
-    static_chart = _svg_chart(
-        presentation, default_groups, reference, years, chart_title
-    )
+    lines = []
+    for group_id in default_groups:
+        values = {year: _value_at(presentation, group_id, reference, year) for year in years}
+        values = {year: float(value) for year, value in values.items() if value is not None}
+        if values:
+            lines.append((CATALOG_BY_ID[group_id]["label"], values))
+    static_chart = line_chart(
+        chart_title, lines, zero=True,
+    ) if lines else "<p>Graf nelze zobrazit: nejsou dostupné žádné hodnoty.</p>"
     controls = _controls_html(presentation)
     # Default summary values (readable before any JavaScript interaction).
     summary_parts = []
@@ -654,13 +515,7 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
         + f'<p class="age-summary" aria-live="polite">{html.escape(static_summary)}</p>'
         + f'<p class="age-overlap-warning" role="status" hidden>{html.escape(overlap_note)}</p>'
         + '<div class="age-chart-layout">'
-        + '<figure class="static-figure age-static-figure">'
-        + "<figcaption>"
-        + html.escape(chart_title)
-        + ". Výchozí výběr: děti 0–14, obyvatelé 15–64 a senioři 65+. "
-        "Přesné hodnoty jsou v tabulce vedle grafu.</figcaption>"
-        + static_chart
-        + "</figure>"
+        + f'<div class="age-static-figure">{static_chart}</div>'
         + '<div class="age-interactive-chart" hidden></div>'
         + "</div>"
         + '<details class="age-exact" open><summary>Zobrazit přesné hodnoty</summary>'

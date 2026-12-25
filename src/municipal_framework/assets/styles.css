@@ -118,7 +118,6 @@ svg.lvd-chart{width:100%;height:auto;display:block;font-family:inherit}
 .lvd-axes .grid{stroke:#ececec}.lvd-axes .zero{stroke:#888;stroke-width:1.2}
 .lvd-axes text{font-size:12px;fill:#555}
 .lvd-line{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}.lvd-line.main{stroke-width:3.5}
-.lvd-line.dash{stroke-dasharray:6 4}
 .lvd-band{fill:var(--chart-band);opacity:.6;stroke:none}
 .lvd-median{fill:none;stroke:var(--chart-context);stroke-width:1.5;stroke-dasharray:4 3}
 .lvd-leader{stroke-width:1;opacity:.6}
@@ -127,8 +126,6 @@ svg.lvd-chart{width:100%;height:auto;display:block;font-family:inherit}
 font-size:.85rem;box-shadow:0 2px 6px rgba(0,0,0,.15);pointer-events:none;max-width:230px;z-index:2}
 .lvd-tooltip ul{list-style:none;margin:2px 0 0;padding:0}
 .lvd-legend{list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;padding:0;margin:6px 0;font-size:.88rem}
-.lvd-swatch{display:inline-block;width:20px;border-top:3px solid;margin-right:6px;vertical-align:middle}
-.lvd-swatch.dash{border-top-style:dashed}.lvd-swatch.dot{border-top-style:dotted}.lvd-swatch.band{border:0;height:10px;background:var(--chart-band)}
 .lvd-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .lvd-note{font-size:.85rem;color:var(--muted);margin:4px 0}
 .lvd-key{display:inline-block;width:16px;height:12px;border:1px solid #555;vertical-align:middle;margin-right:4px}
@@ -353,28 +350,6 @@ thead{display:table-header-group}tr{break-inside:avoid}table{width:100%;table-la
   .composition-publication .outlook-plot { print-color-adjust: exact; break-inside: avoid; }
 }
 
-.composition-publication .population-outlook { max-width: 36rem; }
-.composition-publication .population-outlook svg { display: block; width: 100%; height: auto; }
-.composition-publication .population-outlook text { fill: currentColor; font: 13px system-ui, sans-serif; }
-.composition-publication .population-outlook figcaption { font-weight: 700; }
-.composition-publication .outlook-grid-line { stroke: var(--line); stroke-width: 1; }
-.composition-publication .outlook-series-2 .outlook-curve { stroke-dasharray: 8 4; }
-.composition-publication .outlook-series-3 .outlook-curve { stroke-dasharray: 2 4; }
-.composition-publication .outlook-curve { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
-.composition-publication .population-outlook circle { fill: currentColor; }
-.composition-publication .outlook-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  font-size: .9rem;
-}
-.composition-publication .outlook-legend li { display: flex; align-items: center; gap: .5rem; }
-.composition-publication .outlook-legend span { flex: 0 0 1.6rem; border-top: 3px solid currentColor; }
-.composition-publication .outlook-legend .outlook-series-2 { border-top-style: dashed; }
-.composition-publication .outlook-legend .outlook-series-3 { border-top-style: dotted; }
 
 .composition-publication .compact-contents ol {
   display: flex;
@@ -571,18 +546,6 @@ details > .table-wrap { margin: 11px 13px; }
 .outlook-plot strong { color: var(--brand-dark); font-size: .9rem; }
 .outlook-track { height: .58rem; border-radius: 999px; background: #e3ebf4; overflow: hidden; }
 .outlook-track > span { border-radius: 999px; background: var(--chart-1); }
-.population-outlook { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: 0 6px 20px rgba(16,36,62,.045); }
-.population-outlook figcaption { color: #243f5b; font-size: .93rem; margin-bottom: 4px; }
-.population-outlook svg { margin: 4px 0 2px; }
-.population-outlook text { fill: #4c5e72; font: 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-.outlook-grid-line { stroke: var(--chart-grid); stroke-width: 1; }
-.outlook-series-1 { color: var(--chart-1); }
-.outlook-series-2 { color: var(--chart-2); }
-.outlook-series-3 { color: var(--chart-3); }
-.outlook-curve { stroke-width: 2.5; }
-.outlook-legend { gap: 7px 9px; margin-top: 8px; }
-.outlook-legend li { padding: 0; font-size: .84rem; color: var(--text); gap: .45rem; }
-.outlook-legend span { flex: 0 0 1.15rem; border-top-width: 3px; }
 .outlook-totals { max-width: 52rem; gap: 12px; margin: 14px 0; }
 .outlook-totals div { background: linear-gradient(180deg, #f4f9fe, #fff); border: 1px solid #d6e5f3; border-left: 4px solid var(--brand); border-radius: 13px; padding: 12px 14px; }
 .outlook-totals dt { color: #4d6077; font-size: .82rem; }
@@ -641,7 +604,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
   caption { padding: 9px 11px; font-size: .82rem; }
   th, td { padding: 7px 9px; }
   .outlook-plot { padding: 12px 13px; }
-  .population-outlook { padding: 11px 11px 8px; }
   .geo-map, .lvd-explorer, .lvd-profile { padding: 13px 12px; border-radius: 15px; }
 }
 
@@ -657,21 +619,15 @@ svg.geo-svg { border: 0; background: #fbfdff; }
   .composition-publication .hero .lead, .composition-publication .hero .lead strong, .composition-publication .eyebrow { color: #000 !important; }
   .composition-publication .hero .page-contents { display: none !important; }
   .composition-publication .reader-guide, .composition-publication .plain-intro, .composition-publication .scope-note { background: #fff !important; border: 1px solid #bbb; box-shadow: none; }
-  .composition-publication .reader-guide li, .composition-publication .scenario-card, .composition-publication .kpi, .composition-publication .overview-card, .composition-publication .outlook-plot, .composition-publication .population-outlook, .composition-publication .static-figure:has(> svg.static-chart), .composition-publication .geo-map, .composition-publication .lvd-explorer, .composition-publication .lvd-profile { background: #fff !important; box-shadow: none; border-color: #bbb; }
+  .composition-publication .reader-guide li, .composition-publication .scenario-card, .composition-publication .kpi, .composition-publication .overview-card, .composition-publication .outlook-plot, .composition-publication .line-chart, .composition-publication .static-figure:has(> svg.static-chart), .composition-publication .geo-map, .composition-publication .lvd-explorer, .composition-publication .lvd-profile { background: #fff !important; box-shadow: none; border-color: #bbb; }
   .table-wrap { box-shadow: none; border-color: #bbb; }
   caption, thead th { background: #fff !important; color: #000 !important; }
-  .composition-publication .hero .page-contents, .composition-publication .reader-guide, .composition-publication .outlook-legend li { background: #fff !important; color: #000 !important; border-color: #bbb; }
+  .composition-publication .hero .page-contents, .composition-publication .reader-guide { background: #fff !important; color: #000 !important; border-color: #bbb; }
 }
 .composition-publication .plain-intro .plain-intro-more { margin-top: 7px; font-size: .8rem; }
 .composition-publication .plain-intro .plain-intro-more a { font-weight: 650; }
 
 /* Overview population chart: observed history and scenarios are visually separated. */
-.composition-publication .population-outlook .outlook-observed-band { fill: #edf4fb; }
-.composition-publication .population-outlook .outlook-divider { stroke: #9fb2c7; stroke-width: 1; stroke-dasharray: 4 4; }
-.composition-publication .population-outlook .outlook-phase-label { font-size: 10.5px; font-weight: 700; fill: #536b84; letter-spacing: .02em; }
-.composition-publication .outlook-series-observed { color: var(--chart-observed); }
-.composition-publication .outlook-observed-curve { stroke-width: 2.5; }
-.composition-publication .outlook-legend .outlook-series-observed { border-top-style: solid; }
 .composition-publication .outlook-table-title { margin: 12px 0 2px; font-size: .82rem; font-weight: 750; color: var(--brand-dark); }
 .composition-publication .outlook-annual-values .table-wrap { margin-top: 6px; }
 .composition-publication .outlook-annual-values .table-wrap:first-of-type { margin-top: 0; }
@@ -694,12 +650,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 }
 
 /* Overview migration charts: observed arrivals/departures use solid lines. */
-.composition-publication .outlook-migration-arrivals { color: var(--chart-1); }
-.composition-publication .outlook-migration-departures { color: var(--chart-2); }
-.composition-publication .outlook-migration-arrivals .outlook-curve,
-.composition-publication .outlook-migration-departures .outlook-curve { stroke-dasharray: none; }
-.composition-publication .outlook-legend .outlook-migration-arrivals,
-.composition-publication .outlook-legend .outlook-migration-departures { border-top-style: solid; }
 
 /* Peer comparison transparency: definition beside results and full peer list in details. */
 .composition-publication .peer-context { max-width: 58rem; font-size: .93rem; line-height: 1.6; color: #34485f; }
@@ -955,7 +905,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 @media (min-width: 1100px) {
   .composition-publication .age-chart-layout { grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr); }
   .composition-publication .age-composition.is-ready .age-chart-layout { grid-template-columns: minmax(0, 760px) minmax(260px, 1fr); }
-  .composition-publication .age-chart-layout .age-static-figure { max-width: 760px; }
   .composition-publication .age-interactive-chart { min-width: 0; }
   .composition-publication .age-exact { grid-column: 1 / -1; }
 }
@@ -964,7 +913,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 .composition-publication .age-all-values { border: 1px solid #d9e6f3; border-radius: 12px; padding: 8px 12px; margin: 12px 0; background: #fbfdff; }
 .composition-publication .age-table-note { font-size: .88rem; color: #3b4e64; margin: 6px 0 8px; }
 .composition-publication .age-downloads a { font-weight: 600; }
-.composition-publication .age-static-figure .static-chart { max-width: 760px; }
 .composition-publication .age-explanation { border-left: 4px solid #1b64be; padding: 4px 0 4px 12px; margin: 14px 0; }
 .composition-publication .age-explanation h3 { margin: 0 0 6px; font-size: 1.05rem; }
 .composition-publication .age-explanation p { margin: 6px 0; max-width: 88ch; }
@@ -982,10 +930,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 }
 
 /* Wrapping HTML legend for selected age-composition groups */
-.composition-publication .age-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0; margin: 8px 0 0; }
-.composition-publication .age-legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: .86rem; line-height: 1.3; }
-.composition-publication .age-legend-swatch { width: 2.25rem; height: .7rem; flex: 0 0 auto; display: block; }
-.composition-publication .age-legend-label { overflow-wrap: anywhere; }
 
 /* Fiscal sensitivity section – conditional assumptions and horizon-safe variants */
 .composition-publication .fiscal-sensitivity [hidden] { display: none !important; }
@@ -1152,9 +1096,34 @@ p.bar-note { margin: 12px 0 0; }
 .static-figure > svg.static-chart.age-pyramid { max-width: 44rem; }
 .chart-fill-1 { fill: var(--chart-1); }
 .chart-fill-2 { fill: var(--chart-2); }
-.composition-publication .population-outlook .chart-end { fill: currentColor; stroke: #fff; stroke-width: 2; }
-.composition-publication .population-outlook text.chart-end-value, :is(.static-chart, .lvd-chart) text.chart-end-value { font-weight: 650; fill: var(--text); }
 .chart-hover { fill: transparent; }
-.age-line-chart text { font-size: 12px; }
-.age-interactive-chart:not([hidden]), .age-static-figure { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: 0 6px 20px rgba(16,36,62,.045); }
 .age-chart-title { font-weight: 650; font-size: .95rem; margin: 0 0 8px; }
+
+/* Line charts: static ones from chart_components.line_chart, interactive ones from drawLines. */
+.line-chart, .age-interactive-chart:not([hidden]) { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: 0 6px 20px rgba(16,36,62,.045); }
+.line-chart { max-width: 36rem; }
+.line-chart figcaption { color: #243f5b; font-size: .93rem; font-weight: 700; margin-bottom: 4px; }
+.line-chart svg { display: block; width: 100%; height: auto; margin: 4px 0 2px; }
+.line-chart text { fill: var(--chart-text); font-size: 13px; }
+.line-chart circle { fill: currentColor; }
+.line-curve { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.line-chart .line-observed-band { fill: #edf4fb; }
+.line-chart .line-divider { stroke: #9fb2c7; stroke-width: 1; stroke-dasharray: 4 4; }
+.line-chart .line-phase-label { font-size: 10.5px; font-weight: 700; fill: #536b84; letter-spacing: .02em; }
+.line-chart .chart-end { stroke: #fff; stroke-width: 2; }
+:is(.line-chart, .lvd-chart) text.chart-end-value { font-weight: 650; fill: var(--text); }
+.line-series-1 { color: var(--chart-1); }
+.line-series-2 { color: var(--chart-2); }
+.line-series-3 { color: var(--chart-3); }
+.line-series-4 { color: var(--chart-4); }
+.line-series-observed { color: var(--chart-observed); }
+.line-series-2 .line-curve { stroke-dasharray: 8 4; }
+.line-series-3 .line-curve { stroke-dasharray: 2 4; }
+.line-legend, .lvd-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0; margin: 8px 0 0; font-size: .84rem; }
+.line-legend li, .lvd-legend li { display: flex; align-items: center; gap: .45rem; }
+.line-legend span { flex: 0 0 1.4rem; border-top: 3px solid currentColor; }
+.line-legend .line-series-2 { border-top-style: dashed; }
+.line-legend .line-series-3 { border-top-style: dotted; }
+.lvd-swatch { flex: 0 0 24px; width: 24px; height: 6px; }
+.lvd-tooltip .lvd-swatch { margin-right: 5px; vertical-align: middle; }
+.lvd-band-swatch { flex: 0 0 20px; height: 10px; background: var(--chart-band); }

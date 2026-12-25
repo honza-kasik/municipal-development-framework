@@ -71,10 +71,23 @@ def test_zero_draws_no_bar():
     assert "bar-mark" in cc.bar_line([(2, 2, "range")], "2–2", (0, 4))
 
 
-def test_line_end_labels_do_not_overlap():
-    svg = cc.line_end_labels([(10, 50, "a", "s1"), (10, 52, "b", "s2"), (10, 53, "c", "s3")])
-    heights = [float(y) for y in re.findall(r'<text[^>]* y="([\d.]+)"', svg)]
-    assert all(b - a >= 14 for a, b in zip(heights, heights[1:]))
+def test_line_chart_labels_do_not_overlap_and_gaps_stay_open():
+    chart = cc.line_chart("T", [("A", {2020: 10, 2021: 11, 2023: 100}), ("B", {2020: 0, 2023: 99})])
+    heights = [float(y) for y in re.findall(r'"chart-end-value" x="[^"]+" y="([^"]+)"', chart)]
+    assert len(heights) == 2 and heights[1] - heights[0] >= 14
+    first = re.search(r'class="line-curve" d="([^"]+)"', chart)[1]
+    assert first.count("M") == 2 and first.count("L") == 1
+
+
+def test_line_chart_separates_history_from_scenarios():
+    chart = cc.line_chart("T", [("H", {2024: 5, 2025: 6}), ("S", {2026: 7, 2027: 8})], split=2026)
+    assert "line-series-observed" in chart and "scénáře od 2026" in chart
+    assert re.findall(r'class="chart-end ([^"]+)"', chart) == ["line-series-1"]
+
+
+def test_scripts_share_one_line_drawing():
+    age = (PACKAGE / "assets/age-composition.js").read_text(encoding="utf-8")
+    assert "LVD.lines.draw(" in age and "polyline" not in age and "--chart-" not in age
 
 
 def test_observed_migration_chart_labels_the_last_value_of_each_line():
