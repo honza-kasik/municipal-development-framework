@@ -775,326 +775,20 @@
 
   /* ------------------------------------------------------------ map */
 
-  var STATUS_LABEL = {
-    unresolved: "s nevyřešenou podstatnou podmínkou",
-    conditional: "bez zjištěné nevyřešené podmínky (připravenost neověřena)",
-    not_assessed: "kapacita neposuzována"
-  };
-  var TYPE_LABEL = { developable: "zastavitelná plocha", transformation: "plocha přestavby" };
-
-  function AreaMap(root) {
-    this.root = root;
-    this.data = window.LVD && LVD.data && LVD.data.mapa;
-    if (!this.data) return;
-    root.classList.add("is-ready");
-    var nojs = root.querySelector(".lvd-nojs");
-    if (nojs) nojs.remove();
-    this.view = { x: 0, y: 0, w: this.data.width, h: this.data.height };
-    this.filters = { settlement: "", type: "", status: { unresolved: true, conditional: true,
-      not_assessed: true } };
-    this.build();
-    this.applyFilters();
-    var m = /^#mapa-(.+)$/.exec(location.hash);
-    if (m) this.select(decodeURIComponent(m[1]), false);
-  }
-
-  AreaMap.prototype.build = function () {
-    var self = this, d = this.data, root = this.root;
-    var toolbar = el("form", { class: "lvd-toolbar", "aria-label": "Výběr na mapě" }, root);
-    toolbar.addEventListener("submit", function (e) { e.preventDefault(); });
-    var panelCtl = settings(root, toolbar, "Filtry a vrstvy");
-    var form = el("form", { class: "lvd-controls", "aria-label": "Filtry a vrstvy mapy" },
-      panelCtl.panel);
-    form.addEventListener("submit", function (e) { e.preventDefault(); });
-    var settlements = [];
-    d.areas.forEach(function (a) { if (settlements.indexOf(a.settlement) < 0) settlements.push(a.settlement); });
-    settlements.sort(function (a, b) { return a.localeCompare(b, "cs"); });
-
-    var f1 = el("div", { class: "lvd-field" }, toolbar);
-    toolbar.insertBefore(f1, panelCtl.button);
-    var idS = uid("cast");
-    el("label", { for: idS, text: "Místní část" }, f1);
-    this.settlementSelect = el("select", { id: idS }, f1);
-    el("option", { value: "", text: "všechny" }, this.settlementSelect);
-    settlements.forEach(function (s) { el("option", { value: s, text: s }, self.settlementSelect); });
-    this.settlementSelect.addEventListener("change", function () {
-      self.filters.settlement = this.value; self.applyFilters(true);
-    });
-
-    var f2 = el("div", { class: "lvd-field" }, form);
-    var idT = uid("typ");
-    el("label", { for: idT, text: "Druh plochy" }, f2);
-    this.typeSelect = el("select", { id: idT }, f2);
-    [["", "všechny"], ["developable", "zastavitelné plochy"],
-      ["transformation", "plochy přestavby"]].forEach(function (o) {
-      el("option", { value: o[0], text: o[1] }, self.typeSelect);
-    });
-    this.typeSelect.addEventListener("change", function () {
-      self.filters.type = this.value; self.applyFilters(false);
-    });
-
-    var f3 = el("fieldset", { class: "lvd-field lvd-radios" }, form);
-    el("legend", { text: "Stav podmínek" }, f3);
-    Object.keys(STATUS_LABEL).forEach(function (k) {
-      var lab = el("label", null, f3);
-      var inp = el("input", { type: "checkbox", value: k, checked: "checked" }, lab);
-      el("span", { class: "lvd-key status-" + k, "aria-hidden": "true" }, lab);
-      lab.appendChild(document.createTextNode(" " + STATUS_LABEL[k]));
-      inp.addEventListener("change", function () {
-        self.filters.status[k] = this.checked; self.applyFilters(false);
-      });
-    });
-
-    var f4 = el("fieldset", { class: "lvd-field lvd-radios" }, form);
-    el("legend", { text: "Vrstvy" }, f4);
-    this.layerNodes = {};
-    Object.keys(d.layers).forEach(function (k) {
-      var lab = el("label", null, f4);
-      var inp = el("input", { type: "checkbox", value: k }, lab);
-      if (k === "built") inp.checked = true;
-      el("span", { class: "lvd-key layer-" + k, "aria-hidden": "true" }, lab);
-      lab.appendChild(document.createTextNode(" " + d.layers[k].label));
-      inp.addEventListener("change", function () {
-        self.layerNodes[k].setAttribute("visibility", this.checked ? "visible" : "hidden");
-      });
-      self.layerInputs = self.layerInputs || {};
-      self.layerInputs[k] = inp;
-    });
-
-    var f5 = el("div", { class: "lvd-field" }, toolbar);
-    toolbar.insertBefore(f5, panelCtl.button);
-    var idA = uid("plocha");
-    el("label", { for: idA, text: "Plocha" }, f5);
-    this.areaSelect = el("select", { id: idA }, f5);
-    this.areaSelect.addEventListener("change", function () {
-      if (this.value) self.select(this.value, true);
-    });
-
-    el("div", { class: "lvd-actions" }, form).appendChild(panelCtl.close);
-    root.insertBefore(panelCtl.panel, null);
-
-    var wrap = el("div", { class: "lvd-mapwrap" }, root);
-    var stage = el("div", { class: "lvd-mapstage" }, wrap);
-    // Map buttons sit on the map. Dragging pans with a mouse or pen; a finger scrolls the page,
-    // so touch users pan and zoom with the buttons (S33 §4).
-    var actions = el("div", { class: "lvd-mapbtns", role: "group", "aria-label": "Ovládání mapy" },
-      stage);
-    function pan(dx, dy) {
-      return function () {
-        self.view.x += self.view.w * dx; self.view.y += self.view.h * dy; self.updateView();
-      };
-    }
-    [["+", "Přiblížit", function () { self.zoom(0.6); }],
-      ["−", "Oddálit", function () { self.zoom(1 / 0.6); }],
-      ["←", "Posunout mapu doleva", pan(-0.25, 0)],
-      ["→", "Posunout mapu doprava", pan(0.25, 0)],
-      ["↑", "Posunout mapu nahoru", pan(0, -0.25)],
-      ["↓", "Posunout mapu dolů", pan(0, 0.25)],
-      ["⤢", "Zobrazit celou obec", function () { self.reset(); }]].forEach(function (b) {
-      var btn = el("button", { type: "button", "aria-label": b[1], title: b[1] }, actions);
-      btn.textContent = b[0];
-      btn.addEventListener("click", b[2]);
-    });
-    this.svg = el("svg", { class: "lvd-mapsvg", tabindex: "0", role: "img",
-      "aria-label": "Mapa ploch územního plánu umožňujících bydlení. Plochu vyberte v seznamu " +
-        "Plocha nebo kliknutím; šipkami mapu posunete, klávesami plus a minus přiblížíte." },
-    stage, true);
-    var defs = el("defs", null, this.svg, true);
-    var pat = el("pattern", { id: "lvd-hatch", width: 24, height: 24,
-      patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs, true);
-    el("rect", { width: 24, height: 24, fill: "#f47230" }, pat, true);
-    el("line", { x1: 0, y1: 0, x2: 0, y2: 24, stroke: "#ffffff", "stroke-width": 8 }, pat, true);
-    this.layerNodes = {};
-    ["soil", "q100", "built"].forEach(function (k) {
-      var g = el("path", { d: d.layers[k].d, class: "lvd-layer layer-" + k }, self.svg, true);
-      g.setAttribute("visibility", k === "built" ? "visible" : "hidden");
-      self.layerNodes[k] = g;
-    });
-    var order = ["soil", "q100", "built"];
-    order.forEach(function (k) {
-      if (self.layerInputs && self.layerInputs[k]) {
-        self.layerNodes[k].setAttribute("visibility", self.layerInputs[k].checked ? "visible" :
-          "hidden");
-      }
-    });
-    this.areaNodes = {};
-    var gAreas = el("g", { class: "lvd-areas" }, this.svg, true);
-    d.areas.forEach(function (a) {
-      var p = el("path", { d: a.d, class: "lvd-area status-" + a.status, "data-id": a.id },
-        gAreas, true);
-      el("title", { text: a.id + " – " + a.settlement + ", " + TYPE_LABEL[a.type] + ", " +
-        STATUS_LABEL[a.status] }, p, true);
-      p.addEventListener("click", function () { self.select(a.id, true); });
-      self.areaNodes[a.id] = p;
-    });
-    var gLab = el("g", { class: "lvd-maplabels" }, this.svg, true);
-    d.labels.forEach(function (l) {
-      el("text", { x: l.x, y: l.y - 250, "text-anchor": "middle", text: l.name }, gLab, true);
-    });
-    this.scale = el("g", { class: "lvd-scale" }, this.svg, true);
-    this.panel = el("div", { class: "lvd-panel", "aria-live": "polite", tabindex: "-1" }, wrap);
-    this.panel.innerHTML = "<p>Vyberte plochu v mapě nebo v seznamu <strong>Plocha</strong>." +
-      " Podrobnosti se zobrazí zde.</p>";
-    this.bindPanZoom();
-    this.updateView();
-  };
-
-  AreaMap.prototype.visible = function (a) {
-    var f = this.filters;
-    return (!f.settlement || a.settlement === f.settlement) && (!f.type || a.type === f.type) &&
-      f.status[a.status];
-  };
-
-  AreaMap.prototype.applyFilters = function (fit) {
-    var self = this, shown = [];
-    this.data.areas.forEach(function (a) {
-      var on = self.visible(a);
-      self.areaNodes[a.id].setAttribute("visibility", on ? "visible" : "hidden");
-      if (on) shown.push(a);
-    });
-    this.areaSelect.innerHTML = "";
-    el("option", { value: "", text: shown.length ? "– vyberte plochu (" + shown.length + ") –" :
-      "žádná plocha neodpovídá výběru" }, this.areaSelect);
-    var groups = {};
-    shown.forEach(function (a) {
-      if (!groups[a.settlement]) {
-        groups[a.settlement] = el("optgroup", { label: a.settlement }, self.areaSelect);
-      }
-      el("option", { value: a.id, text: a.id + " (" + TYPE_LABEL[a.type] + ")" },
-        groups[a.settlement]);
-    });
-    if (fit && shown.length) this.fit(shown);
-    if (!shown.length) fit = false;
-  };
-
-  AreaMap.prototype.fit = function (areas) {
-    var xs = areas.map(function (a) { return a.x; }), ys = areas.map(function (a) { return a.y; });
-    var pad = 900;
-    var x0 = Math.min.apply(null, xs) - pad, x1 = Math.max.apply(null, xs) + pad;
-    var y0 = Math.min.apply(null, ys) - pad, y1 = Math.max.apply(null, ys) + pad;
-    var ratio = this.data.width / this.data.height;
-    var w = Math.max(x1 - x0, (y1 - y0) * ratio, 1500), h = w / ratio;
-    this.view = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w: w, h: h };
-    this.updateView();
-  };
-
-  AreaMap.prototype.select = function (id, focusPanel) {
-    var a = null;
-    this.data.areas.forEach(function (x) { if (x.id === id) a = x; });
-    if (!a) return;
-    Object.keys(this.areaNodes).forEach(function (k) {
-      this.areaNodes[k].classList.toggle("is-selected", k === id);
-    }, this);
-    this.areaSelect.value = this.visible(a) ? id : "";
-    var source = document.getElementById("plocha-" + id);
-    this.panel.innerHTML = "";
-    if (source) {
-      var body = source.querySelector(".area-body");
-      var h = el("h3", { text: source.querySelector("summary").textContent }, this.panel);
-      h.setAttribute("tabindex", "-1");
-      if (body) this.panel.appendChild(body.cloneNode(true));
-      var more = el("p", { class: "ids" }, this.panel);
-      el("a", { href: "#plocha-" + id, text: "Tytéž údaje v seznamu ploch pod mapou" }, more);
-    }
-    if (history.replaceState) history.replaceState(null, "", "#mapa-" + encodeURIComponent(id));
-    var w = Math.min(this.view.w, 4000), ratio = this.data.width / this.data.height;
-    this.view = { x: a.x - w / 2, y: a.y - w / ratio / 2, w: w, h: w / ratio };
-    this.updateView();
-    if (focusPanel) this.panel.focus();
-  };
-
-  AreaMap.prototype.zoom = function (factor, cx, cy) {
-    var v = this.view;
-    cx = cx === undefined ? v.x + v.w / 2 : cx;
-    cy = cy === undefined ? v.y + v.h / 2 : cy;
-    var w = Math.max(600, Math.min(this.data.width * 1.2, v.w * factor));
-    var h = w * (v.h / v.w);
-    this.view = { x: cx - ((cx - v.x) * w) / v.w, y: cy - ((cy - v.y) * h) / v.h, w: w, h: h };
-    this.updateView();
-  };
-
-  AreaMap.prototype.reset = function () {
-    this.view = { x: 0, y: 0, w: this.data.width, h: this.data.height };
-    this.updateView();
-  };
-
-  AreaMap.prototype.updateView = function () {
-    var v = this.view;
-    this.svg.setAttribute("viewBox", [v.x, v.y, v.w, v.h].map(function (n) {
-      return Math.round(n);
-    }).join(" "));
-    var s = this.scale;
-    while (s.firstChild) s.removeChild(s.firstChild);
-    var len = v.w > 8000 ? 2000 : v.w > 3000 ? 1000 : v.w > 1500 ? 500 : 200;
-    var x0 = v.x + v.w * 0.04, y0 = v.y + v.h * 0.95, k = v.w / 760;
-    el("line", { x1: x0, x2: x0 + len, y1: y0, y2: y0, "stroke-width": 3 * k }, s, true);
-    el("text", { x: x0 + len / 2, y: y0 - 6 * k, "text-anchor": "middle",
-      "font-size": 12 * k, text: len >= 1000 ? len / 1000 + " km" : len + " m" }, s, true);
-    this.svg.style.setProperty("--k", k);
-  };
-
-  AreaMap.prototype.bindPanZoom = function () {
-    var self = this, svg = this.svg, drag = null;
-    function toMap(evt) {
-      var box = svg.getBoundingClientRect(), v = self.view;
-      var scale = Math.max(v.w / box.width, v.h / box.height);
-      var offX = (box.width - v.w / scale) / 2, offY = (box.height - v.h / scale) / 2;
-      return { x: v.x + (evt.clientX - box.left - offX) * scale,
-        y: v.y + (evt.clientY - box.top - offY) * scale, scale: scale };
-    }
-    svg.addEventListener("pointerdown", function (e) {
-      if (e.pointerType === "touch") return;
-      if (e.target.classList && e.target.classList.contains("lvd-area")) return;
-      drag = { x: e.clientX, y: e.clientY, view: Object.assign({}, self.view),
-        scale: toMap(e).scale };
-      svg.setPointerCapture(e.pointerId);
-    });
-    svg.addEventListener("pointermove", function (e) {
-      if (!drag) return;
-      self.view = Object.assign({}, drag.view, {
-        x: drag.view.x - (e.clientX - drag.x) * drag.scale,
-        y: drag.view.y - (e.clientY - drag.y) * drag.scale });
-      self.updateView();
-    });
-    svg.addEventListener("pointerup", function () { drag = null; });
-    svg.addEventListener("pointercancel", function () { drag = null; });
-    svg.addEventListener("wheel", function (e) {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      var p = toMap(e);
-      self.zoom(e.deltaY > 0 ? 1.25 : 0.8, p.x, p.y);
-    }, { passive: false });
-    svg.addEventListener("keydown", function (e) {
-      var v = self.view, step = v.w * 0.1;
-      if (e.key === "ArrowLeft") v.x -= step;
-      else if (e.key === "ArrowRight") v.x += step;
-      else if (e.key === "ArrowUp") v.y -= step;
-      else if (e.key === "ArrowDown") v.y += step;
-      else if (e.key === "+" || e.key === "=") { self.zoom(0.7); e.preventDefault(); return; }
-      else if (e.key === "-") { self.zoom(1 / 0.7); e.preventDefault(); return; }
-      else if (e.key === "0") { self.reset(); e.preventDefault(); return; }
-      else return;
-      e.preventDefault();
-      self.updateView();
-    });
-  };
 
   /* ------------------------------------------------------------ discoverability (S33 §3–4) */
 
   // Scrollable boxes get keyboard focus, a name and a visible hint while content is hidden in
   // the scroll direction. Native scrolling is untouched; the hint disappears at the end.
   function scrollHints() {
-    var boxes = document.querySelectorAll(".table-wrap, .lvd-panel");
+    var boxes = document.querySelectorAll(".table-wrap");
     Array.prototype.forEach.call(boxes, function (box) {
       if (box.getAttribute("data-hint")) return;
       box.setAttribute("data-hint", "1");
-      var vertical = box.classList.contains("lvd-panel");
       if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "0");
-      if (!vertical) {
-        box.setAttribute("role", "region");
-        var cap = box.querySelector("caption");
-        box.setAttribute("aria-label", (cap ? cap.textContent + " – " : "") + "posuvná tabulka");
-      }
+      box.setAttribute("role", "region");
+      var cap = box.querySelector("caption");
+      box.setAttribute("aria-label", (cap ? cap.textContent + " – " : "") + "posuvná tabulka");
       var prev = box.previousElementSibling;
       var next = box.nextElementSibling;
       var hint = (prev && prev.classList && prev.classList.contains("table-hint")) ? prev :
@@ -1102,16 +796,14 @@
       var ownHint = !hint;
       if (!hint) {
         hint = el("p", { class: "lvd-scrollhint", "aria-hidden": "true",
-          text: vertical ? "Další údaje níže – posuňte ↓" : "Tabulka pokračuje vpravo – posuňte →" });
+          text: "Tabulka pokračuje vpravo – posuňte →" });
         box.parentNode.insertBefore(hint, box.nextSibling);
-      } else if (!vertical) {
+      } else {
         hint.textContent = "Tabulka pokračuje vpravo – posuňte → (na klávesnici šipkami).";
       }
       function update() {
-        var more = vertical
-          ? box.scrollHeight - box.clientHeight - box.scrollTop > 4
-          : box.scrollWidth - box.clientWidth - box.scrollLeft > 4;
-        var start = vertical ? box.scrollTop > 4 : box.scrollLeft > 4;
+        var more = box.scrollWidth - box.clientWidth - box.scrollLeft > 4;
+        var start = box.scrollLeft > 4;
         hint.hidden = !more;
         if (ownHint) hint.classList.toggle("lvd-scrollhint", true);
         box.classList.toggle("is-more", more);
@@ -2502,9 +2194,6 @@
     contents();
     Array.prototype.forEach.call(document.querySelectorAll(".lvd-explorer"), function (n) {
       try { new Explorer(n); } catch (err) { n.classList.add("has-error"); }
-    });
-    Array.prototype.forEach.call(document.querySelectorAll(".lvd-map"), function (n) {
-      try { new AreaMap(n); } catch (err) { n.classList.add("has-error"); }
     });
     Array.prototype.forEach.call(document.querySelectorAll(".geo-map"), function (n) {
       try { new GeoMap(n); } catch (err) { n.classList.add("has-error"); }
