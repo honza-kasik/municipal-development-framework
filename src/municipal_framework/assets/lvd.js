@@ -228,6 +228,23 @@
   window.LVD = window.LVD || {};
   window.LVD.lines = { style: styleLines, draw: drawLines };
 
+  /* The only bar drawing in the scripts, same markup as chart_components.bar_row.
+   * Positions are percent of the track; a row without a kind draws no mark. */
+  function barRow(list, row) {
+    var li = el("li", row.title ? { title: row.title } : null, list);
+    el("span", { class: "bar-label", text: row.label }, li);
+    var line = el("span", { class: "bar-line" }, el("span", { class: "bar-body" }, li));
+    var track = el("span", { class: "bar-track", "aria-hidden": "true" }, line);
+    track.style.setProperty("--bar-zero", row.zero.toFixed(2) + "%");
+    if (row.kind) {
+      var mark = el("span", { class: "bar-mark bar-" + row.kind }, track);
+      mark.style.left = row.left.toFixed(2) + "%";
+      mark.style.width = Math.max(0, row.width).toFixed(2) + "%";
+    }
+    el("span", { class: "bar-value", text: row.text }, line);
+  }
+  window.LVD.barRow = barRow;
+
   function uid(prefix) {
     uid.n = (uid.n || 0) + 1;
     return prefix + "-" + uid.n;
@@ -2463,19 +2480,11 @@
       var text = exact ? fmt(+v.value, metric.digits || 0) :
         fmt(from, metric.digits || 0) + "–" + fmt(to, metric.digits || 0);
       longest = Math.max(longest, text.length);
-      var li = el("li", null, list);
-      el("span", { class: "bar-label",
-        text: (self.data.group_labels && self.data.group_labels[r.group]) || r.group }, li);
-      var line = el("span", { class: "bar-line" }, el("span", { class: "bar-body" }, li));
-      var track = el("span", { class: "bar-track", "aria-hidden": "true" }, line);
-      track.style.setProperty("--bar-zero", percent(0).toFixed(2) + "%");
-      if (from !== to || !exact) {
-        var mark = el("span", { class: "bar-mark bar-" +
-          (!exact ? "range" : +v.value < 0 ? "second" : "main") }, track);
-        mark.style.left = percent(from).toFixed(2) + "%";
-        mark.style.width = (percent(to) - percent(from)).toFixed(2) + "%";
-      }
-      el("span", { class: "bar-value", text: text }, line);
+      barRow(list, {
+        label: (self.data.group_labels && self.data.group_labels[r.group]) || r.group,
+        text: text, zero: percent(0), left: percent(from), width: percent(to) - percent(from),
+        kind: !exact ? "range" : from === to ? "" : +v.value < 0 ? "second" : "main"
+      });
     });
     list.style.setProperty("--bar-value", Math.min(18, longest + 1) + "ch");
     el("p", { class: "bar-note",

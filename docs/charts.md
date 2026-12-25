@@ -38,7 +38,7 @@ distinction, and an exact table accompanies every chart.
 | Explorer | population, finance, housing | `Explorer` in `lvd.js` | `drawLines` in `lvd.js` |
 | Overview outlook and migration | overview, housing demand | `_outlook_*_chart` | `chart_components.line_chart` |
 | Age groups | population | `age_composition_publication`, `age-composition.js` | `line_chart` without scripts, `drawLines` with them |
-| Age pyramid | population | `_svg_pyramid`, `publication_demography` | `chart-fill-1`, `chart-fill-2` |
+| Age pyramid | population | `chart_components.pyramid`, `publication_demography` | `chart-fill-1`, `chart-fill-2` |
 
 Maps keep their own layer colours and are not part of this palette.
 

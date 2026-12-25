@@ -197,22 +197,12 @@
           list.style.setProperty("--bar-value", valueChars + "ch");
         }
         var geometry = barGeometry(variant, scale);
-        var leftPct = geometry.left;
-        var widthPct = geometry.width;
         var display = amount(variant);
         var aria = (variant.assumption_label || "") + ": " + display + "; srovnávací varianta: " + (variant.comparison_basis || "");
-        // Same markup as chart_components.bar_row.
-        var li = el("li", {title: aria}, list);
-        el("span", {"class": "bar-label", text: variant.assumption_label || ""}, li);
-        var line = el("span", {"class": "bar-line"}, el("span", {"class": "bar-body"}, li));
-        var track = el("span", {"class": "bar-track", "aria-hidden": "true"}, line);
-        track.style.setProperty("--bar-zero", "50%");
-        if (geometry.kind) {
-          var bar = el("span", {"class": "bar-mark bar-" + geometry.kind}, track);
-          bar.style.left = leftPct.toFixed(2) + "%";
-          bar.style.width = Math.max(0, widthPct).toFixed(2) + "%";
-        }
-        el("span", {"class": "bar-value", text: display}, line);
+        window.LVD.barRow(list, {
+          label: variant.assumption_label || "", text: display, title: aria, zero: 50,
+          left: geometry.left, width: geometry.width, kind: geometry.kind
+        });
       });
       el("p", {
         "class": "fiscal-sensitivity-chart-note",

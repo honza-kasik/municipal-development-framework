@@ -2251,38 +2251,6 @@ def _value_bars(caption, unit, values, *, kinds=None, legend=(), own_scale=0):
     return chart_components.bar_chart(caption, items, value_chars=longest + 1, legend=legend)
 
 
-def _svg_pyramid(title, rows):
-    """rows: (age_label, male, female) with shared scale and the ages in a middle gutter."""
-    maximum = max([1.0] + [max(abs(m), abs(f)) for _, m, f in rows])
-    width, top, row_h, reach, gutter = 560, 26, 18, 236, 30
-    left_base, right_base = width / 2 - gutter, width / 2 + gutter
-    bottom = top + len(rows) * row_h
-    parts = [
-        f'<svg viewBox="0 0 {width} {bottom + 22}" width="100%" role="img" '
-        f'aria-label="{html.escape(title)}; přesné hodnoty jsou v tabulce" '
-        'font-size="12" class="static-chart age-pyramid">',
-        f'<text x="{left_base}" y="16" text-anchor="end" font-weight="600">Muži</text>',
-        f'<text x="{right_base}" y="16" font-weight="600">Ženy</text>',
-    ]
-    for i, (label, male, female) in enumerate(rows):
-        y = top + i * row_h
-        left = reach * abs(float(male)) / maximum
-        right = reach * abs(float(female)) / maximum
-        parts.append(
-            f'<rect x="{left_base - left:.1f}" y="{y}" width="{left:.1f}" height="14" '
-            'class="chart-fill-1"/>'
-            f'<rect x="{right_base}" y="{y}" width="{right:.1f}" height="14" '
-            'class="chart-fill-2"/>'
-            f'<text x="{width / 2}" y="{y + 11}" text-anchor="middle">{html.escape(label)}</text>'
-        )
-    parts.append(
-        f'<text x="0" y="{bottom + 16}">Osoby; společná stupnice obou stran. '
-        "Věk 100+ je souhrnný.</text>"
-    )
-    parts.append("</svg>")
-    return "".join(parts)
-
-
 def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
     """Long exact-value tables stay complete and script-free but start collapsed."""
     return (
@@ -6305,7 +6273,7 @@ def build_demography_page(context: PublicationContext):
                     '<figure class="static-figure"><figcaption>Rekonstruovaná výchozí věková '
                     "struktura podle pohlaví (osoby). Podrobná tabulka je alternativou k obrázku."
                     "</figcaption>"
-                    + _svg_pyramid(
+                    + chart_components.pyramid(
                         "Rekonstruovaná výchozí věková struktura podle pohlaví",
                         pyramid_rows,
                     )
@@ -16488,7 +16456,11 @@ def _outlook_section(context):
                 else f"{cz_number(lower, digits)} až {cz_number(upper, digits)}"
             )
             rows.append([label, display])
-            bars.append((label, value, lower, upper, item["status"], ""))
+            mark = (
+                (lower, upper, "range") if value is None
+                else (0, value, "second" if value < 0 else "main")
+            )
+            bars.append((label, mark, display))
             for key, number in (("value", value), ("value_lower", lower), ("value_upper", upper)):
                 if number is not None:
                     context.add_claim(
@@ -16499,22 +16471,19 @@ def _outlook_section(context):
         if not rows:
             return ""
         unit = values[0][1]["unit"]
-        domain_values = [number for bar in bars for number in bar[1:4] if number is not None]
-        minimum, maximum = min(0, *domain_values), max(0, *domain_values)
-        span = maximum - minimum or 1
-        marks = []
-        for (label, display), (_, value, lower, upper, _, _) in zip(rows, bars, strict=True):
-            left, right = sorted((0, value)) if value is not None else (lower, upper)
-            offset, width = (left - minimum) / span * 100, (right - left) / span * 100
-            marks.append(
-                f'<li><span>{html.escape(label)}</span><strong>{html.escape(display)}</strong>'
-                f'<span class="outlook-track"><span style="left:{offset:.4f}%;width:{width:.4f}%">'
-                '</span></span></li>'
-            )
+        domain = chart_components.bar_domain([edge for _, mark, _ in bars for edge in mark[:2]])
         return (
             '<div class="outlook-figure">'
-            + f'<div class="outlook-plot" aria-hidden="true"><p>{html.escape(title)} '
-            + f'({html.escape(unit)})</p><ul>{"".join(marks)}</ul></div>'
+            + chart_components.bar_chart(
+                f"{html.escape(title)} ({html.escape(unit)})",
+                [
+                    chart_components.bar_row(
+                        label, chart_components.bar_line([mark], display, domain)
+                    )
+                    for label, mark, display in bars
+                ],
+                value_chars=max(len(display) for _, _, display in bars) + 1,
+            )
             + '<details class="outlook-annual-values"><summary>Přesné hodnoty</summary>'
             + table_html(f"{title} ({unit})", [("Scénář", "text"), ("Hodnota", "num")], rows)
             + "</details></div>"

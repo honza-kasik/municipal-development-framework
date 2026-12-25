@@ -209,3 +209,35 @@ def line_chart(caption, series, *, digits=0, zero=False, split=None, description
         + "".join(parts)
         + '</svg><ul class="line-legend">' + "".join(legend) + "</ul></figure>"
     )
+
+
+def pyramid(title, rows):
+    """rows: (age_label, male, female) with shared scale and the ages in a middle gutter."""
+    maximum = max([1.0] + [max(abs(m), abs(f)) for _, m, f in rows])
+    width, top, row_h, reach, gutter = 560, 26, 18, 236, 30
+    left_base, right_base = width / 2 - gutter, width / 2 + gutter
+    bottom = top + len(rows) * row_h
+    parts = [
+        f'<svg viewBox="0 0 {width} {bottom + 22}" width="100%" role="img" '
+        f'aria-label="{html.escape(title)}; přesné hodnoty jsou v tabulce" '
+        'font-size="12" class="static-chart age-pyramid">',
+        f'<text x="{left_base}" y="16" text-anchor="end" font-weight="600">Muži</text>',
+        f'<text x="{right_base}" y="16" font-weight="600">Ženy</text>',
+    ]
+    for i, (label, male, female) in enumerate(rows):
+        y = top + i * row_h
+        left = reach * abs(float(male)) / maximum
+        right = reach * abs(float(female)) / maximum
+        parts.append(
+            f'<rect x="{left_base - left:.1f}" y="{y}" width="{left:.1f}" height="14" '
+            'class="chart-fill-1"/>'
+            f'<rect x="{right_base}" y="{y}" width="{right:.1f}" height="14" '
+            'class="chart-fill-2"/>'
+            f'<text x="{width / 2}" y="{y + 11}" text-anchor="middle">{html.escape(label)}</text>'
+        )
+    parts.append(
+        f'<text x="0" y="{bottom + 16}">Osoby; společná stupnice obou stran. '
+        "Věk 100+ je souhrnný.</text>"
+    )
+    parts.append("</svg>")
+    return "".join(parts)

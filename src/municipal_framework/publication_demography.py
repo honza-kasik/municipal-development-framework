@@ -15,6 +15,7 @@ from shutil import copyfile
 from statistics import mean
 from urllib.parse import urlsplit
 
+from municipal_framework.chart_components import pyramid
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 from municipal_framework.migration_evidence import (
     coverage_finding_id,
@@ -224,25 +225,17 @@ def opening_pyramid(rows):
         bins[age // 5 * 5][sex] += value
     if len(seen) != 202:
         raise ValueError("Incomplete opening age stock")
-    maximum = max(1, *(v for row in bins.values() for v in row.values()))
-    shapes, data = [], []
-    for i, (age, row) in enumerate(reversed(list(bins.items()))):
-        y = 30 + 17 * i
-        label = "100+" if age == 100 else f"{age}–{age + 4}"
-        male, female = row["male"], row["female"]
-        left, right = 190 * male / maximum, 190 * female / maximum
-        shapes.append(f'<rect x="{220-left:.3f}" y="{y}" width="{left:.3f}" height="12" '
-                      'class="chart-fill-1"/>')
-        shapes.append(f'<rect x="280" y="{y}" width="{right:.3f}" height="12" '
-                      'class="chart-fill-2"/>')
-        shapes.append(f'<text x="250" y="{y+11}" text-anchor="middle">{label}</text>')
-        data.append([label, cz_number(male), cz_number(female)])
-    svg = ('<figure><svg viewBox="0 0 500 398" width="100%" role="img" '
-           'aria-label="Rekonstruovaná výchozí věková struktura podle pohlaví" font-size="12">'
-           '<text x="125" y="16" text-anchor="middle">Muži</text>'
-           '<text x="375" y="16" text-anchor="middle">Ženy</text>' + "".join(shapes) +
-           '</svg><figcaption>Společná stupnice obou stran; podrobnost uvnitř pásem '
-           'je rekonstruovaná, nikoli přímo pozorovaná.</figcaption></figure>')
+    groups = [
+        ("100+" if age == 100 else f"{age}–{age + 4}", row["male"], row["female"])
+        for age, row in reversed(list(bins.items()))
+    ]
+    data = [[label, cz_number(male), cz_number(female)] for label, male, female in groups]
+    svg = (
+        '<figure class="static-figure">'
+        + pyramid("Rekonstruovaná výchozí věková struktura podle pohlaví", groups)
+        + "<figcaption>Společná stupnice obou stran; podrobnost uvnitř pásem "
+        "je rekonstruovaná, nikoli přímo pozorovaná.</figcaption></figure>"
+    )
     return svg + table_html("Výchozí věková struktura (rekonstrukce, osoby)",
                             [("Věk", "text"), ("Muži", "num"), ("Ženy", "num")], data)
 

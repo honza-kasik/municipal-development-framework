@@ -324,31 +324,6 @@ thead{display:table-header-group}tr{break-inside:avoid}table{width:100%;table-la
 @media print {
   .composition-publication .site-navigation, .composition-publication .page-contents { display: none; }
 }
-.composition-publication .outlook-plot { background: var(--soft); padding: 12px 16px; }
-.composition-publication .outlook-plot p { margin: 0 0 8px; font-weight: 700; }
-.composition-publication .outlook-plot ul { margin: 0; padding: 0; list-style: none; }
-.composition-publication .outlook-plot li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(14rem);
-  gap: 3px 12px;
-  margin-block: 8px;
-  align-items: end;
-}
-.composition-publication .outlook-plot strong { text-align: end; font-variant-numeric: tabular-nums; }
-.composition-publication .outlook-track {
-  grid-column: 1 / -1;
-  background: var(--line);
-  height: .55rem;
-  position: relative;
-}
-.composition-publication .outlook-track > span {
-  position: absolute;
-  height: 100%;
-  background: var(--accent);
-}
-@media print {
-  .composition-publication .outlook-plot { print-color-adjust: exact; break-inside: avoid; }
-}
 
 
 .composition-publication .compact-contents ol {
@@ -540,12 +515,6 @@ details > .table-wrap { margin: 11px 13px; }
 .static-figure figcaption { color: #3b4e64; font-size: .88rem; font-weight: 600; margin: 0 0 6px; }
 .static-chart { border: 0 !important; background: transparent !important; border-radius: 8px; }
 .outlook-figure { max-width: 58rem; }
-.outlook-plot { border: 1px solid #d9e6f3; border-radius: 16px; background: linear-gradient(180deg, #f4f9ff, #fff); padding: 15px 18px; margin: 14px 0; }
-.outlook-plot p { color: #26425f; font-size: .88rem; margin-bottom: 10px; }
-.outlook-plot li { margin-block: 9px; }
-.outlook-plot strong { color: var(--brand-dark); font-size: .9rem; }
-.outlook-track { height: .58rem; border-radius: 999px; background: #e3ebf4; overflow: hidden; }
-.outlook-track > span { border-radius: 999px; background: var(--chart-1); }
 .outlook-totals { max-width: 52rem; gap: 12px; margin: 14px 0; }
 .outlook-totals div { background: linear-gradient(180deg, #f4f9fe, #fff); border: 1px solid #d6e5f3; border-left: 4px solid var(--brand); border-radius: 13px; padding: 12px 14px; }
 .outlook-totals dt { color: #4d6077; font-size: .82rem; }
@@ -603,7 +572,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
   table { font-size: .86rem; }
   caption { padding: 9px 11px; font-size: .82rem; }
   th, td { padding: 7px 9px; }
-  .outlook-plot { padding: 12px 13px; }
   .geo-map, .lvd-explorer, .lvd-profile { padding: 13px 12px; border-radius: 15px; }
 }
 
@@ -619,7 +587,7 @@ svg.geo-svg { border: 0; background: #fbfdff; }
   .composition-publication .hero .lead, .composition-publication .hero .lead strong, .composition-publication .eyebrow { color: #000 !important; }
   .composition-publication .hero .page-contents { display: none !important; }
   .composition-publication .reader-guide, .composition-publication .plain-intro, .composition-publication .scope-note { background: #fff !important; border: 1px solid #bbb; box-shadow: none; }
-  .composition-publication .reader-guide li, .composition-publication .scenario-card, .composition-publication .kpi, .composition-publication .overview-card, .composition-publication .outlook-plot, .composition-publication .line-chart, .composition-publication .static-figure:has(> svg.static-chart), .composition-publication .geo-map, .composition-publication .lvd-explorer, .composition-publication .lvd-profile { background: #fff !important; box-shadow: none; border-color: #bbb; }
+  .composition-publication .reader-guide li, .composition-publication .scenario-card, .composition-publication .kpi, .composition-publication .overview-card, .composition-publication .line-chart, .composition-publication .static-figure:has(> svg.static-chart), .composition-publication .geo-map, .composition-publication .lvd-explorer, .composition-publication .lvd-profile { background: #fff !important; box-shadow: none; border-color: #bbb; }
   .table-wrap { box-shadow: none; border-color: #bbb; }
   caption, thead th { background: #fff !important; color: #000 !important; }
   .composition-publication .hero .page-contents, .composition-publication .reader-guide { background: #fff !important; color: #000 !important; border-color: #bbb; }

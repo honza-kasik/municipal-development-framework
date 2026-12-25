@@ -85,6 +85,14 @@ def test_line_chart_separates_history_from_scenarios():
     assert re.findall(r'class="chart-end ([^"]+)"', chart) == ["line-series-1"]
 
 
+def test_bars_and_pyramids_have_one_drawing():
+    fiscal = (PACKAGE / "assets/fiscal-sensitivity.js").read_text(encoding="utf-8")
+    assert "LVD.barRow(" in fiscal and "bar-track" not in fiscal
+    for name in ("publication_composition.py", "publication_demography.py"):
+        source = (PACKAGE / name).read_text(encoding="utf-8")
+        assert "chart-fill-" not in source and "outlook-track" not in source
+
+
 def test_scripts_share_one_line_drawing():
     age = (PACKAGE / "assets/age-composition.js").read_text(encoding="utf-8")
     assert "LVD.lines.draw(" in age and "polyline" not in age and "--chart-" not in age
