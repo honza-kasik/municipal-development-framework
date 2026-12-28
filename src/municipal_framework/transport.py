@@ -75,6 +75,8 @@ STATION_BOUNDARY_TOLERANCE_M = 10.0
 # Address points of the municipality this close to a station help to decide its part.
 STATION_ADDRESS_RADIUS_M = 300.0
 STATION_NOT_ASSIGNED = "some_nearby_stations_not_assigned"
+# Stops of the municipality without a known part would change the count of the main part.
+STOPS_WITHOUT_PART_DECISIVE = "stops_without_part_would_change_the_count"
 DEFAULT_COMMUTING_DESTINATIONS = 3
 MAX_DESTINATIONS = 8
 
@@ -662,7 +664,17 @@ def map_bus_stop(stop, register):
     return code, how
 
 
-def map_part(stop, municipality_name, parts):
+def stops_without_part_field(lines):
+    """Stops recorded with an empty part field: (municipality, district, place)."""
+    return {
+        (_norm(stop["municipality"]), stop["district_code"], _norm(stop["place"]))
+        for line in lines
+        for stop in line["stops"].values()
+        if not stop["part"] and stop["place"]
+    }
+
+
+def map_part(stop, municipality_name, parts, places=frozenset()):
     """RÚIAN part of a stop of the municipality, by part name or the naming convention."""
     name = stop["part"]
     if not name:
@@ -677,7 +689,32 @@ def map_part(stop, municipality_name, parts):
     found = [code for code, part in parts.items() if name_matches(name, part)]
     if len(found) == 1:
         return found[0], "abbreviation_rule"
+    if (
+        places
+        and not stop["place"]
+        and (_norm(stop["municipality"]), stop["district_code"], _norm(name)) in places
+    ):
+        # The place of a stop with an empty part field, recorded in the part field.
+        part, reason = map_part({**stop, "part": "", "place": name}, municipality_name, parts)
+        return part, "place_recorded_as_part" if part else reason
     return None, "part_name_not_in_ruian"
+
+
+def main_part(municipality_name, parts, address_counts):
+    """The part named like the municipality, if it has at least half of its address points.
+
+    A municipality with a single part has no main part: there is nothing to compare.
+    """
+    same = [code for code, part in parts.items() if _norm(part) == _norm(municipality_name)]
+    total = sum(address_counts.values())
+    if len(parts) < 2 or len(same) != 1 or not total or 2 * address_counts.get(same[0], 0) < total:
+        return None
+    return {
+        "code": same[0],
+        "name": parts[same[0]],
+        "address_points": address_counts[same[0]],
+        "municipality_address_points": total,
+    }
 
 
 # --------------------------------------------------------------------------- SR70
@@ -822,6 +859,27 @@ def locate_stations(stations, boundary_path):
     if not areas:
         raise ValueError("RÚIAN boundary file has no cadastral areas")
     return found
+
+
+def parts_of_cadastral_areas(boundary_path, address_path, municipality_code):
+    """Cadastral area name → part, for areas whose address points all belong to one part."""
+    points, part_of = {}, {}
+    with ZipFile(address_path) as archive:
+        for member in sorted(archive.namelist()):
+            if f"_OB_{municipality_code}_" not in member or not member.lower().endswith(".csv"):
+                continue
+            with archive.open(member) as raw:
+                reader = csv.DictReader(io.TextIOWrapper(raw, encoding="cp1250"), delimiter=";")
+                for index, row in enumerate(reader):
+                    entry = services._address_entry(row)
+                    if entry and entry["municipality_code"] == str(municipality_code):
+                        points[(member, index)] = (entry["x"], entry["y"])
+                        part_of[(member, index)] = entry["part_code"]
+    found = defaultdict(set)
+    for point, areas in locate_stations(points, boundary_path).items():
+        for name in areas.get(str(municipality_code), ()):
+            found[_norm(name)].add(part_of[point])
+    return {name: next(iter(parts)) for name, parts in found.items() if len(parts) == 1}
 
 
 def assign_stations(stations, boundary_path, address_path, radius=STATION_ADDRESS_RADIUS_M):
@@ -1447,6 +1505,9 @@ def run(
         address_spec_,
     )
     _found, parts, _invalid = services.load_addresses(address_path, set(), code)
+    leading_part = main_part(
+        municipality["name"], parts, services.count_part_addresses(address_path, code)
+    )
 
     # Cadastral areas locate the railway stations.
     boundary_name, boundary_spec_, boundary_record, boundary_path, boundary_failures = (
@@ -1500,6 +1561,7 @@ def run(
     jdf = read_jdf(paths["cisjr_jdf"])
     node_municipality, node_part, stop_rows = {}, {}, {}
     relevant_lines = {}
+    places_without_part = stops_without_part_field(jdf.values())
     for index, line in jdf.items():
         touches = False
         for number, stop in line["stops"].items():
@@ -1508,9 +1570,12 @@ def run(
                 muni, how = map_bus_stop(stop, register)
                 part, part_how = (None, None)
                 if muni == code:
-                    part, part_how = map_part(stop, municipality["name"], parts)
+                    part, part_how = map_part(
+                        stop, municipality["name"], parts, places_without_part
+                    )
                 stop_rows[key] = {
                     "jdf_municipality": stop["municipality"],
+                    "jdf_part": stop["part"],
                     "mode": "bus",
                     "stop": stop_label(stop) + f" [{stop['district_code']}]",
                     "municipality_code": muni,
@@ -1528,6 +1593,24 @@ def run(
                 touches = True
         if touches:
             relevant_lines[index] = line
+
+    # A part field may name a cadastral area that is not a part. If all address points of the
+    # area belong to one part, the stop belongs to that part.
+    named_areas = {
+        key: _norm(row["jdf_part"])
+        for key, row in stop_rows.items()
+        if row["municipality_code"] == code and not row["part_code"] and row["jdf_part"]
+    }
+    if named_areas and boundary_path:
+        area_parts = parts_of_cadastral_areas(boundary_path, address_path, code)
+        for key, area in named_areas.items():
+            part = area_parts.get(area)
+            if part:
+                node_part[key] = part
+                stop_rows[key].update(
+                    part_code=part, part_name=parts.get(part),
+                    reason="cadastral_area_within_one_part",
+                )
 
     def valid_on(line, day):
         return bool(
@@ -1712,6 +1795,11 @@ def run(
         for key, row in stop_rows.items()
         if row["municipality_code"] == code and not row["part_code"]
     )
+    partless_nodes = {
+        node
+        for node, muni in node_municipality.items()
+        if muni == code and node not in node_part
+    }
     unassigned_nodes = set().union(*possible_nodes.values()) if possible_nodes else set()
     served_unassigned, decisive_unassigned = set(), False
     origins = [("municipality", code, municipality["name"], nodes_of[code])] + [
@@ -1791,6 +1879,29 @@ def run(
                             second_trips=through(wide_target),
                         )
                         decisive_unassigned |= incomplete
+                    partless_decisive = False
+                    if (
+                        partless_nodes
+                        and dest_nodes
+                        and leading_part
+                        and (origin_type, origin_code) == ("part", leading_part["code"])
+                    ):
+                        # Would the count of the main part change with these stops?
+                        wide_nodes = origin_nodes | partless_nodes
+                        wide_source, wide_target = (
+                            (wide_nodes, dest_nodes)
+                            if direction == "to"
+                            else (dest_nodes, wide_nodes)
+                        )
+                        partless_decisive = summarise(journeys) != summarise(
+                            connections(
+                                through(wide_source),
+                                wide_source,
+                                wide_target,
+                                node_municipality,
+                                second_trips=through(wide_target),
+                            )
+                        )
                     limitations = []
                     if rail_status != "available":
                         limitations.append("rail_timetable_or_station_list_unavailable")
@@ -1802,6 +1913,8 @@ def run(
                         limitations.append("some_stops_of_the_municipality_without_part")
                     if incomplete:
                         limitations.append(STATION_NOT_ASSIGNED)
+                    if partless_decisive:
+                        limitations.append(STOPS_WITHOUT_PART_DECISIVE)
                     if not origin_nodes or not dest_nodes:
                         values = dict.fromkeys(METRICS)
                         status = STATUS_UNAVAILABLE
@@ -1810,8 +1923,8 @@ def run(
                             if not origin_nodes
                             else "no_mapped_stop_in_destination"
                         )
-                    elif incomplete and not journeys:
-                        # Not an observed zero: an unassigned station has connections.
+                    elif (incomplete or partless_decisive) and not journeys:
+                        # Not an observed zero: an unassigned station or stop has connections.
                         values = dict.fromkeys(METRICS)
                         status = STATUS_UNAVAILABLE
                     else:
@@ -1886,6 +1999,7 @@ def run(
         "unmapped_stops_named_like_a_relevant_municipality": len(unmapped_named),
         "journey_times": {mode: dict(sorted(c.items())) for mode, c in time_quality.items()},
         "stops_of_the_municipality_without_part": unresolved_parts,
+        "main_part": leading_part,
         "destinations": [
             {"code": c, "role": r, "name": register.names[c]["name"]} for c, r in chosen
         ],

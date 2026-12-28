@@ -8271,6 +8271,7 @@ def _domain_highlights(
                     "unmapped_stops_named_like_a_relevant_municipality"
                 ),
                 "stops_without_part": validation.get("stops_of_the_municipality_without_part"),
+                "main_part": validation.get("main_part"),
                 "journey_times": validation.get("journey_times") or {},
                 "connections": gate_all(
                     domain_data.get("transport_connections"),
