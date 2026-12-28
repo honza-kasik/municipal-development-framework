@@ -174,6 +174,28 @@ def find(data, day_type, direction, origin_type, origin_code, destination_code):
     return None
 
 
+def part_exceeds_municipality(data, direction="to"):
+    """A part has more journeys than the whole municipality for one destination and day.
+
+    This is correct: journeys from all stops of the municipality are compared with each
+    other, so more of them are dropped than for one part. It also holds for incomplete rows,
+    because both published counts leave out the same unassigned stations.
+    """
+    for row in data["rows"]:
+        if row["origin_type"] != "part" or row["direction"] != direction:
+            continue
+        whole = find(
+            data, row["day_type"], direction, "municipality", None, row["destination_code"]
+        )
+        if not whole:
+            continue
+        part_count = row["cells"]["connections"]["value"]
+        whole_count = whole["cells"]["connections"]["value"]
+        if part_count is not None and whole_count is not None and part_count > whole_count:
+            return True
+    return False
+
+
 def csv_rows(data):
     out = []
     for row in data["rows"]:

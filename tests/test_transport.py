@@ -832,6 +832,47 @@ def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatc
     assert "Údaj není úplný" in pc.build_transport_overview_card(context)
 
 
+def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path, monkeypatch):
+    from municipal_framework import publication_composition as pc
+
+    _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
+    highlight = manifest["domains"]["transport"]["highlights"]
+    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
+    explanation = "Část obce může mít víc cest než celá obec."
+
+    def page():
+        return pc.build_transport_page(FakeContext(highlight, evidence["findings"]))["body"]
+
+    assert explanation not in page()
+
+    def row(origin_type, direction):
+        return next(
+            item for item in highlight["connections"]
+            if item["origin_type"] == origin_type and item["direction"] == direction
+            and item["day_type"] == "working" and item["connections"] not in (None, "")
+        )
+
+    whole, part = row("municipality", "to"), row("part", "to")
+    original = part["connections"]
+    part["connections"] = whole["connections"]
+    assert explanation not in page()
+    part["connections"] = str(int(float(whole["connections"])) + 1)
+    body = page()
+    assert body.count(explanation) == 1
+    assert body.index("Z jednotlivých částí obce") < body.index(explanation)
+    # Both counts leave out an unassigned station, so the explanation still applies.
+    for incomplete_row in (part, whole):
+        limitations = incomplete_row["limitations"]
+        incomplete_row["limitations"] = transport.STATION_NOT_ASSIGNED
+        assert page().count(explanation) == 1
+        incomplete_row["limitations"] = limitations
+    # Parts are shown only in the direction from the municipality.
+    part["connections"] = original
+    back = row("part", "from")
+    back["connections"] = "999"
+    assert explanation not in page()
+
+
 def test_station_stop_under_another_name_is_reported_not_counted(tmp_path, monkeypatch):
     # The abbreviated name of the timetable is accepted (see the test of assigned stations).
     rows, validation, _ = _rail_run(tmp_path, monkeypatch, -9100, olomouc="Jiná stanice")
