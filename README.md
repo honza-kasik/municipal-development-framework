@@ -54,6 +54,7 @@ data:
 | Commuting | Where do residents commute to work and school, and who commutes in? | `commuting` |
 | Public transport | How many bus and train connections run from the municipality and each part to nearby towns, and when? | `transport` |
 | Similar municipalities | Does the population grow or shrink faster than in similar-sized municipalities nearby? | `population-peers` |
+| Waste | How much waste is produced and separated, what does it cost the municipality and how do similar ones compare? | `waste` |
 
 `compose` combines any subset of domains into one consistent analysis.
 `publish-composition` turns that analysis into a website.
@@ -184,6 +185,7 @@ generated site.
   - [commuting](docs/autonomous-commuting.md)
   - [public transport](docs/autonomous-transport.md)
   - [similar municipalities](docs/autonomous-population-peers.md)
+  - [municipal waste](docs/autonomous-waste.md)
   - [composition](docs/autonomous-composition.md)
 - [Charts](docs/charts.md): shared palette, components and chart inventory
 - [Component status](docs/extraction-status.md): extraction from the original Litovel

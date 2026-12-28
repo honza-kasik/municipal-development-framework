@@ -367,6 +367,35 @@ def main(argv=None):
         "--offline", action="store_true", help="Use verified cached objects only"
     )
     peers_mode.add_argument("--refresh", action="store_true", help="Fetch new source snapshots")
+    waste = commands.add_parser(
+        "waste", help="Municipal waste, separation and net costs compared with similar places"
+    )
+    waste.add_argument("municipality", help="Official name or six-digit municipality code")
+    waste.add_argument("--district", help="Resolve equally named municipalities")
+    waste.add_argument("--from", type=int, default=2021, dest="first", help="First year")
+    waste.add_argument("--through", type=int, dest="last", help="Last year (default: newest)")
+    waste.add_argument("--radius-km", type=float, help="Starting peer radius (default: 30)")
+    waste.add_argument("--max-radius-km", type=float, help="Maximum peer radius (default: 500)")
+    waste.add_argument("--min-peers", type=int, help="Minimum number of peers (default: 10)")
+    waste.add_argument(
+        "--distribution-threshold", type=int,
+        help="Peers with a value needed for median and quartiles (default: 8)",
+    )
+    waste.add_argument("--out", type=Path, default=Path("runs/waste"), help="Run workspace")
+    for option, folder in (
+        ("--cache", "cz-waste"),
+        ("--demography-cache", "cz-demography"),
+        ("--finance-cache", "cz-finance"),
+    ):
+        waste.add_argument(
+            option, type=Path, default=Path(".municipal-cache") / folder,
+            help=f"Source cache (default: .municipal-cache/{folder})",
+        )
+    waste_mode = waste.add_mutually_exclusive_group()
+    waste_mode.add_argument(
+        "--offline", action="store_true", help="Use verified cached objects only"
+    )
+    waste_mode.add_argument("--refresh", action="store_true", help="Fetch new source snapshots")
     transport = commands.add_parser(
         "transport",
         help="Scheduled public-transport connections from the municipality and its parts",
@@ -1094,6 +1123,30 @@ def main(argv=None):
                 min_peers=args.min_peers,
                 distribution_threshold=args.distribution_threshold,
                 area_break_pct=args.area_break_pct,
+            )
+        except (ValueError, KeyError, OSError) as error:
+            parser.exit(2, f"{error}\n")
+        print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
+    elif args.command == "waste":
+        from municipal_framework.waste import run as waste_run
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        try:
+            result, reused = waste_run(
+                args.municipality,
+                district=args.district,
+                first=args.first,
+                last=args.last,
+                out=args.out,
+                cache=args.cache,
+                demography_cache=args.demography_cache,
+                finance_cache=args.finance_cache,
+                offline=args.offline,
+                refresh=args.refresh,
+                radius_km=args.radius_km,
+                max_radius_km=args.max_radius_km,
+                min_peers=args.min_peers,
+                distribution_threshold=args.distribution_threshold,
             )
         except (ValueError, KeyError, OSError) as error:
             parser.exit(2, f"{error}\n")

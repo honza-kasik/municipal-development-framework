@@ -53,6 +53,7 @@ získá a ověří data:
 | Dojížďka | Kam obyvatelé dojíždějí do práce a do školy a kdo do obce přijíždí? | `commuting` |
 | Veřejná doprava | Kolik spojů autobusem a vlakem jede z obce a jejích částí do okolních měst a kdy? | `transport` |
 | Podobné obce | Roste nebo ubývá obyvatel rychleji než v podobně velkých obcích v okolí? | `population-peers` |
+| Odpady | Kolik odpadu obec produkuje a třídí, kolik na něj doplácí a jak jsou na tom podobné obce? | `waste` |
 
 Příkaz `compose` spojí libovolnou kombinaci oblastí do jedné konzistentní analýzy
 a `publish-composition` z ní vytvoří web.
@@ -187,6 +188,7 @@ Podrobná dokumentace je v angličtině:
   - [dojížďka](autonomous-commuting.md)
   - [veřejná doprava](autonomous-transport.md)
   - [podobné obce](autonomous-population-peers.md)
+  - [odpady](autonomous-waste.md)
   - [kompozice](autonomous-composition.md)
 - [Stav komponent](extraction-status.md): převzetí z původního projektu pro Litovel
 
