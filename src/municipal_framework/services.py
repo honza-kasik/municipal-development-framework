@@ -410,6 +410,22 @@ def load_addresses(path, codes, municipality_code):
     return found, parts, invalid
 
 
+def count_part_addresses(path, municipality_code):
+    """Number of address points in each part of the municipality."""
+    counts = {}
+    with ZipFile(path) as archive:
+        for member in sorted(archive.namelist()):
+            if f"_OB_{municipality_code}_" not in member or not member.lower().endswith(".csv"):
+                continue
+            with archive.open(member) as raw:
+                reader = csv.DictReader(io.TextIOWrapper(raw, encoding="cp1250"), delimiter=";")
+                for row in reader:
+                    part = (row.get("Kód části obce") or "").strip()
+                    if part and (row.get("Kód obce") or "").strip() == str(municipality_code):
+                        counts[part] = counts.get(part, 0) + 1
+    return counts
+
+
 def parse_school_register(path):
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     output_date = payload.get("datumVystupu")

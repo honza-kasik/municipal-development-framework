@@ -40,9 +40,13 @@ Timetables carry no stop coordinates.
   district codes and foreign stops stay unmapped and are listed in `transport_stops.csv`.
   A NeTEx stop is used only when its name equals the JDF stop it refers to.
 - **Municipality parts** of bus stops come from the JDF part field matched to the RÚIAN
-  part names of the municipality. An empty part field means the part named like the
-  municipality (CIS JŘ naming rule); anything else that does not match is reported and
-  the stop counts for the municipality but for no part.
+  part names of the municipality. A place recorded in the part field is recognised when the
+  same municipality and district also have a stop with that place and an empty part field.
+  An empty part field means the part named like the municipality (CIS JŘ naming rule).
+  A part field may also name a cadastral area that is not a part; the stop then belongs to
+  a part only if all RÚIAN address points of that area belong to it;
+  anything else that does not match is reported and the stop counts for the municipality
+  but for no part.
 - **Railway stations** belong to the municipality of the RÚIAN cadastral area their SR70
   coordinates lie in. The national boundary file is generalised (at most 4.4 m off at the
   SR70 points near municipal boundaries), so a station within 10 m of another municipality
@@ -90,7 +94,20 @@ municipality and each RÚIAN part):
 A part can have more connections than the whole municipality. The journeys from all stops
 of the municipality are compared with each other, so a journey from one part is dropped
 when another stop of the municipality offers a later departure with the same or an earlier
-arrival. The published page explains this only when it happens in the shown data.
+arrival. The count for the whole municipality therefore need not describe any of its parts:
+a departure from a part closer to the destination replaces departures from the town.
+
+`validation.json` names the **main part**: the part with the same name as the municipality
+that has at least half of its RÚIAN address points (`main_part`, otherwise `null`). Stops
+and stations of the municipality without a known part are tested against it: if they would
+change a count of the main part, the row carries `stops_without_part_would_change_the_count`,
+a positive count is published as incomplete and a zero becomes `unavailable`. The
+published page and the overview card lead with the main part and do not show the count for
+the whole municipality, which stays in the CSV. If the main part has no usable count, the
+page says so and does not substitute the municipality. Without a main part (for example in
+Olomouc, where the part of that name has 8 % of the address points), or for a run made
+before this field existed, and in a municipality with a single part, the page shows the whole municipality and explains why a part can
+have more connections when it happens in the shown data.
 
 The origin is any mapped stop or station in the municipality (part); the destination is
 any mapped stop or station in the destination municipality. A transfer takes at least

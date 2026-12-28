@@ -135,6 +135,7 @@ def transport_data(highlight):
         "transfer_rule": highlight.get("transfer_rule") or {},
         "unmapped_stops": highlight.get("unmapped_stops"),
         "stops_without_part": highlight.get("stops_without_part"),
+        "main_part": highlight.get("main_part") or None,
         "excluded_journeys": sum(
             int((counts or {}).get("inconsistent") or 0)
             for counts in (highlight.get("journey_times") or {}).values()
@@ -144,15 +145,29 @@ def transport_data(highlight):
 
 
 def incomplete(row):
-    """A nearby station that could not be assigned would change this row."""
-    return bool(row) and "some_nearby_stations_not_assigned" in row["limitations"]
+    """A station or stop that could not be assigned would change this row."""
+    return bool(row) and bool(
+        {"some_nearby_stations_not_assigned", "stops_without_part_would_change_the_count"}
+        & set(row["limitations"])
+    )
+
+
+def incomplete_sentence(row):
+    if not incomplete(row):
+        return ""
+    if "some_nearby_stations_not_assigned" in row["limitations"]:
+        return " Údaj není úplný, chybí v něm některé vlaky."
+    return " Údaj není úplný, některé zastávky nejde přiřadit k části obce."
 
 
 def row_note(row):
     """Words for a row whose numbers alone would mislead."""
     if not row:
         return ""
-    if "no_mapped_stop_in_origin" in row["limitations"] and row["origin_type"] == "part":
+    without_stop = "no_mapped_stop_in_origin" in row["limitations"]
+    if "stops_without_part_would_change_the_count" in row["limitations"]:
+        return "neúplné údaje"
+    if without_stop and row["origin_type"] == "part":
         return "bez vlastní zastávky"
     if incomplete(row):
         return "neúplné údaje"
@@ -172,6 +187,17 @@ def find(data, day_type, direction, origin_type, origin_code, destination_code):
         ):
             return row
     return None
+
+
+def find_leading(data, day_type, direction, destination_code):
+    """Row of the main part, or of the whole municipality when there is no main part.
+
+    A missing row of the main part is never replaced by the whole municipality.
+    """
+    part = data["main_part"]
+    if part:
+        return find(data, day_type, direction, "part", str(part["code"]), destination_code)
+    return find(data, day_type, direction, "municipality", None, destination_code)
 
 
 def part_exceeds_municipality(data, direction="to"):

@@ -699,7 +699,8 @@ def test_station_belongs_to_its_cadastral_area_not_to_nearby_addresses(tmp_path)
 
 
 def _rail_run(
-    tmp_path, monkeypatch, border, *, train_bits="1" * 31, out=None, olomouc="Olomouc hl. n."
+    tmp_path, monkeypatch, border, *, train_bits="1" * 31, out=None, olomouc="Olomouc hl. n.",
+    remote=False,
 ):
     """A border station of part Horní Ves with one train to Olomouc at 09:00."""
     sources = make_sources(tmp_path)
@@ -707,7 +708,7 @@ def _rail_run(
         sources["ruian_addresses_20261130"],
         [
             (CODE, "1", "Testov", 1000, 2000),
-            (CODE, "2", "Horní Ves", 9072, 9000),
+            (CODE, "2", "Horní Ves", 5000 if remote else 9072, 9000),
             ("500496", "8", "Jinov", 9264, 9000),
             ("500002", "9", "Olomouc", 50000, 50000),
         ],
@@ -715,7 +716,7 @@ def _rail_run(
     _boundaries(
         tmp_path / "ku.zip",
         [
-            (CODE, "Horní Ves", (border, -10000, -5000, 0)),
+            (CODE, "Pole" if remote else "Horní Ves", (border, -10000, -5000, 0)),
             ("500496", "Jinov", (-20000, -10000, border, 0)),
             ("500002", "Olomouc", (-60000, -60000, -40000, -40000)),
         ],
@@ -823,7 +824,9 @@ def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatc
     result = out / "results" / checkpoint["fingerprint"]
     manifest = json.loads((result / "manifest.json").read_text())
     evidence = json.loads((result / "evidence.json").read_text())
-    context = FakeContext(manifest["domains"]["transport"]["highlights"], evidence["findings"])
+    highlight = manifest["domains"]["transport"]["highlights"]
+    highlight["main_part"] = None  # the whole municipality leads the page
+    context = FakeContext(highlight, evidence["findings"])
     monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
     body = pc.build_transport_page(context)["body"]
     assert "Horní Ves – neúplné údaje" in body
@@ -837,6 +840,7 @@ def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path,
 
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
+    highlight["main_part"] = None
     monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
     explanation = "Část obce může mít víc cest než celá obec."
 
@@ -871,6 +875,123 @@ def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path,
     back = row("part", "from")
     back["connections"] = "999"
     assert explanation not in page()
+
+
+def test_main_part_has_the_municipality_name_and_half_of_the_addresses(tmp_path):
+    parts = {"1": "Testov", "2": "Horní Ves"}
+    assert transport.main_part("Testov", parts, {"1": 5, "2": 5}) == {
+        "code": "1", "name": "Testov", "address_points": 5, "municipality_address_points": 10,
+    }
+    assert transport.main_part("Testov", parts, {"1": 4, "2": 5}) is None
+    assert transport.main_part("Testov", {"1": "Testov-Město", "2": "Horní Ves"}, {"1": 9}) is None
+    assert transport.main_part("Testov", {"1": "Testov", "2": "Testov"}, {"1": 9, "2": 1}) is None
+    assert transport.main_part("Testov", parts, {}) is None
+    # A single part has nothing to be compared with.
+    assert transport.main_part("Testov", {"1": "Testov"}, {"1": 9}) is None
+    _addresses(tmp_path / "a.zip", [(CODE, "1", "Testov", 1, 1), (CODE, "1", "Testov", 2, 2),
+                                    (CODE, "2", "Horní Ves", "", "")])
+    assert transport.services.count_part_addresses(tmp_path / "a.zip", CODE) == {"1": 2, "2": 1}
+
+
+def test_place_recorded_in_the_part_field_is_recognised_only_with_its_twin():
+    def stop(part, place, district="OL"):
+        return {"municipality": "Testov", "part": part, "place": place, "district_code": district}
+
+    parts = {"1": "Testov", "2": "Horní Ves"}
+    places = transport.stops_without_part_field(
+        [{"stops": {"1": stop("", "aut.nádr."), "2": stop("Horní Ves", "náves")}}]
+    )
+    find = transport.map_part
+    assert find(stop("aut.nádr.", ""), "Testov", parts, places) == ("1", "place_recorded_as_part")
+    unknown = (None, "part_name_not_in_ruian")
+    assert find(stop("náves", ""), "Testov", parts, places) == unknown
+    assert find(stop("aut.nádr.", "", "PR"), "Testov", parts, places) == unknown
+    assert find(stop("aut.nádr.", "rozc."), "Testov", parts, places) == unknown
+
+
+def test_cadastral_area_names_a_part_only_when_all_its_addresses_are_in_it(tmp_path):
+    _boundaries(
+        tmp_path / "ku.zip",
+        [
+            (CODE, "Lhotka", (-1000, -1000, 0, 0)),
+            (CODE, "Pole", (-3000, -1000, -2000, 0)),
+            (CODE, "Prázdné", (-5000, -1000, -4000, 0)),
+            ("500496", "Cizí", (-7000, -1000, -6000, 0)),
+        ],
+    )
+    _addresses(
+        tmp_path / "a.zip",
+        [
+            (CODE, "1", "Testov", 500, 500),
+            (CODE, "1", "Testov", 600, 500),
+            (CODE, "1", "Testov", 2500, 500),
+            (CODE, "2", "Horní Ves", 2600, 500),
+            (CODE, "2", "Horní Ves", 6500, 500),
+        ],
+    )
+    found = transport.parts_of_cadastral_areas(tmp_path / "ku.zip", tmp_path / "a.zip", CODE)
+    assert found == {transport._norm("Lhotka"): "1"}
+
+
+def test_station_without_a_part_makes_the_main_part_incomplete(tmp_path, monkeypatch):
+    from municipal_framework import transport_publication as tp
+
+    rows, validation, _ = _rail_run(tmp_path, monkeypatch, -9100, remote=True)
+    assert validation["main_part"]["name"] == "Testov"
+    town, village = rows[("working", "to", "1")], rows[("working", "to", "2")]
+    assert transport.STOPS_WITHOUT_PART_DECISIVE in town["limitations"]
+    assert transport.STOPS_WITHOUT_PART_DECISIVE not in village["limitations"]
+    assert int(rows[("working", "to", CODE)]["connections"]) > int(town["connections"])
+    row = {"origin_type": "part", "limitations": town["limitations"].split(";"),
+           "cells": {"connections": {"value": 1}}}
+    assert tp.row_note(row) == "neúplné údaje"
+    assert "nejde přiřadit k části obce" in tp.incomplete_sentence(row)
+    # A town whose only stop has no known part is not a town without a stop.
+    row["limitations"].append("no_mapped_stop_in_origin")
+    assert tp.row_note(row) == "neúplné údaje"
+
+
+def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
+    from municipal_framework import publication_composition as pc
+
+    _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
+    highlight = manifest["domains"]["transport"]["highlights"]
+    assert highlight["main_part"]["name"] == "Testov"
+    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
+    for item in highlight["connections"]:
+        if item["origin_type"] == "municipality" and item["connections"] not in (None, ""):
+            item["connections"] = "777"
+    main = next(
+        item for item in highlight["connections"]
+        if item["origin_type"] == "part" and item["origin_name"] == "Testov"
+        and item["direction"] == "to" and item["day_type"] == "working"
+    )
+    main["connections"] = "42"
+
+    def render():
+        context = FakeContext(highlight, evidence["findings"])
+        return pc.build_transport_page(context)["body"], pc.build_transport_overview_card(context)
+
+    body, card = render()
+    assert "vlakem z části Testov do obce Olomouc <strong>42krát</strong>" in body
+    assert "Z části Testov do okolních měst" in body and "zpět do části Testov" in body
+    assert "z části Testov do obce Olomouc 42 spojení" in card
+    assert "777" not in body + card
+    # Incomplete and missing data of the main part are said, never replaced.
+    main["limitations"] = transport.STATION_NOT_ASSIGNED
+    body, card = render()
+    assert "Údaj není úplný" in body and "Údaj není úplný" in card
+    for item in highlight["connections"]:
+        if item["origin_name"] == "Testov" and item["origin_type"] == "part":
+            item["connections"] = None
+    body, card = render()
+    assert "počet cest z části Testov do obce Olomouc neuvádíme (neúplné údaje)" in body
+    assert "Tato čísla platí" not in body
+    assert "777" not in body + card
+    # A run made before the main part was recorded shows the whole municipality.
+    del highlight["main_part"]
+    body, card = render()
+    assert "vlakem z obce do obce Olomouc <strong>777krát</strong>" in body and "777" in card
 
 
 def test_station_stop_under_another_name_is_reported_not_counted(tmp_path, monkeypatch):
