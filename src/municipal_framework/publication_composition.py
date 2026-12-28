@@ -12033,6 +12033,12 @@ def build_transport_page(context: PublicationContext):
             "Poznámku „neúplné údaje“ má část, u které leží stanice s vlaky, ale nejde "
             "určit, kam stanice patří.</p>"
         )
+        if transport_publication.part_exceeds_municipality(data):
+            content.append(
+                "<p>Část obce může mít víc cest než celá obec. Není to chyba: když z jedné "
+                "zastávky jede autobus v 8:00 a z jiné v 8:10 a oba dojedou ve stejnou dobu, za "
+                "celou obec počítáme jen ten pozdější.</p>"
+            )
         for day_type in ("working", "sunday"):
             label = transport_publication.DAY_LABELS[day_type]
             caption = f"Z částí obce do obce {first['name']} – {_transport_day_label(label, days.get(day_type))}"

@@ -87,6 +87,11 @@ municipality and each RÚIAN part):
   connections are slow detours. The travel time runs from departure to arrival including
   the wait for the transfer. The bands are relative: read them with the shortest time.
 
+A part can have more connections than the whole municipality. The journeys from all stops
+of the municipality are compared with each other, so a journey from one part is dropped
+when another stop of the municipality offers a later departure with the same or an earlier
+arrival. The published page explains this only when it happens in the shown data.
+
 The origin is any mapped stop or station in the municipality (part); the destination is
 any mapped stop or station in the destination municipality. A transfer takes at least
 3 minutes at the same stop or station and 10 minutes between two stops or stations of
