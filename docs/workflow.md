@@ -248,7 +248,7 @@ describes that process.
 ### Build a site from autonomous demography
 
 `publish-demography` is deprecated. Prefer a demography-only composition run (composition
-contract 2.1.0 supports any meaningful subset of the thirteen domains other than `waste`, including demography
+contract 2.1.0 supports any meaningful subset of the fourteen domains, including demography
 alone and history-only demography) published with `publish-composition`:
 
 ```sh
@@ -368,6 +368,12 @@ shortest travel time from the municipality to each destination and back, and fro
 municipality part. Parts without a mapped stop show a dash. Values are in
 `data/spojeni-verejnou-dopravou.csv`.
 
+When the composition includes `waste` (issue #74), `odpady.html` (topic „Lidé“) shows
+total and mixed waste per resident by year, separated materials, and expenditure, revenue
+and the net contribution, each next to the median of similar municipalities where enough
+of them have a value. Notes appear only when they apply to the municipality. Values are
+in `data/odpady.csv`.
+
 On `kapacita.html` the section “Které plochy se do kapacity počítají?” (issue #33)
 counts all effective plan areas by residential opportunity category, with gross area for
 every category and overlap-allocated unique area for the categories that contribute
@@ -443,7 +449,7 @@ municipal-framework publish-composition runs/composition --out site/composition
 ```
 
 `publish-composition RUN --out SITE` builds a local Czech website from a
-validated `compose` run supporting any meaningful subset of the analytical domains except `waste`.
+validated `compose` run supporting any meaningful subset of the analytical domains.
 Pass the composition run directory containing `checkpoint.json`, not its fingerprinted
 result directory. The publication verifies the composition contract `2.1.0`, checkpoint
 and analytical hashes/fingerprint, selected domain identities, geospatial contracts and

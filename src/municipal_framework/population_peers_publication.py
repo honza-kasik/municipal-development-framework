@@ -75,16 +75,8 @@ def _cell(row, field):
     }
 
 
-def peers_data(highlight):
-    """Arrange the gated highlight; ``status`` is ``available`` only with usable values."""
-    highlight = highlight or {}
-    selection = highlight.get("selection") or {}
-    count = _cell(selection, "peer_count")
-    window = highlight.get("window") or {}
-    first, last = _int(window.get("first")), _int(window.get("last"))
-    if count["value"] is None or first is None or last is None:
-        return {"status": "unavailable"}
-    years = list(range(first, last + 1))
+def peer_members(highlight):
+    """Compared municipalities of a gated highlight, the nearest first."""
     members = [
         {
             "code": str(item.get("municipality_code") or ""),
@@ -96,6 +88,20 @@ def peers_data(highlight):
         for item in highlight.get("members") or []
     ]
     members.sort(key=lambda item: (item["distance_km"] is None, item["distance_km"] or 0))
+    return members
+
+
+def peers_data(highlight):
+    """Arrange the gated highlight; ``status`` is ``available`` only with usable values."""
+    highlight = highlight or {}
+    selection = highlight.get("selection") or {}
+    count = _cell(selection, "peer_count")
+    window = highlight.get("window") or {}
+    first, last = _int(window.get("first")), _int(window.get("last"))
+    if count["value"] is None or first is None or last is None:
+        return {"status": "unavailable"}
+    years = list(range(first, last + 1))
+    members = peer_members(highlight)
     names = {item["code"]: item["name"] for item in members}
     comparison = {}
     for row in highlight.get("comparison") or []:
@@ -163,6 +169,7 @@ def peers_data(highlight):
         "members": members,
         "exclusion_counts": highlight.get("exclusion_counts") or {},
         "focus_territorial_change_year": _int(highlight.get("focus_territorial_change_year")),
+        "focus_territorial_change_reason": highlight.get("focus_territorial_change_reason"),
         "metrics": metrics,
         "named_peers": any(row["peer_values"] for metric in metrics for row in metric["rows"]),
     }

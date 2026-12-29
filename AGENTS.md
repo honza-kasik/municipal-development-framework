@@ -21,7 +21,7 @@ When the user requests a web presentation, read municipal-publication and prefer
 `municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
 followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the thirteen domains other than waste, including demography alone and history-only demography);
+subset of the fourteen domains, including demography alone and history-only demography);
 `municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
 publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
 separate AI narrative where supported. Use the actual AI tool name. Publication must consume

@@ -152,7 +152,8 @@ def test_missing_budget_year_is_acquired_again(tmp_path, monkeypatch):
     assert [(call["first"], call["last"]) for call in calls] == [(2021, 2022)]
 
 
-def test_composition_without_a_publishable_domain_is_refused(tmp_path, waste_run):
+def test_composition_without_a_publishable_domain_is_refused(tmp_path, waste_run, monkeypatch):
+    monkeypatch.setattr(publication_composition, "DOMAIN_ORDER", ("demography",))
     _compose(tmp_path, waste_run[0])
     with pytest.raises(ValueError, match="no domain that has a page"):
         publication_composition.publish_composition(tmp_path / "out", tmp_path / "site")

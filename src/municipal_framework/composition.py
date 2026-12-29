@@ -4206,13 +4206,13 @@ def _peer_selection_highlight(policy, candidate, data, domain):
         for row in data.get("peer_membership") or []
         if row.get("membership") == "member"
     ]
-    focus_change = next(
+    territory = next(
         (
-            issue.get("year")
+            issue
             for issue in validation.get("issues") or []
             if issue.get("check") == "focus_territory"
         ),
-        None,
+        {},
     )
     return {
         "window": {"first": candidate.get("first_year"), "last": candidate.get("last_year")},
@@ -4228,7 +4228,9 @@ def _peer_selection_highlight(policy, candidate, data, domain):
         )
         if selection_usable
         else {},
-        "focus_territorial_change_year": focus_change,
+        "focus_territorial_change_year": territory.get("year"),
+        "focus_territorial_change_reason": str(territory.get("detail") or "").split(" (")[0]
+        or None,
     }
 
 
