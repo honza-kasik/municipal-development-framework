@@ -38,6 +38,9 @@ into:
   - population development compared with similar-sized municipalities nearby →
     `population-peers` (independent; its window follows the selected demographic
     history, otherwise `--from`/`--through`, and it shares the demography cache);
+  - municipal waste, sorting and net costs → `waste` (independent; the same window limited
+    to the years covered by the waste data, currently 2021–2024; it shares the demography
+    and finance caches and selects its own peers from a wider radius);
 - requested observation window and final horizon `--to YEAR`, plus relevant spatial
   options and local adapters when spatial domains are involved.
 
@@ -62,21 +65,25 @@ municipal-framework compose Mohelnice --domains fiscal --to 2040 --offline
 
 `--domains`/`--domain` select any meaningful subset (including independent `spatial`,
 `spatial-planning`, `spatial-capacity`, `services`, `commuting`, `transport`,
-`population-peers` or meaningful combinations); closure adds
+`population-peers`, `waste` or meaningful combinations); closure adds
 required analytical dependencies automatically. In a clean workspace run online (or with
 available verified caches) so `compose` can execute missing dependencies through the
 standard domain workflows. Known caches can be supplied with `--cache`,
 `--demography-cache`, `--finance-cache`, `--housing-cache`, `--spatial-cache`,
-`--services-cache`, `--commuting-cache`, `--transport-cache`;
+`--services-cache`, `--commuting-cache`, `--transport-cache`, `--waste-cache`;
 `--peers auto|none|CODE,CODE` and `--peer-min`/`--peer-max` control peers for an
 automatically acquired finance run; `--offline` reuses only existing validated runs and
 verified cached sources and does not acquire missing domains.
 `--no-execute-missing` disables automatic execution. Explicit validated overrides can be
 passed with `--demography-run`, `--finance-run`, `--rud-run`, `--housing-run`,
 `--fiscal-run`, `--housing-demand-run`, `--spatial-run`, `--spatial-planning-run`,
-`--spatial-capacity-run`, `--services-run`, `--commuting-run`, `--transport-run` and `--population-peers-run`. A
-population-peers run whose window differs from the demographic history window is not
-reused. Do not override with failed, tampered, wrong-municipality or
+`--spatial-capacity-run`, `--services-run`, `--commuting-run`, `--transport-run`,
+`--population-peers-run` and `--waste-run`. A population-peers run whose window differs from
+the demographic history window, or a waste run that does not cover exactly the available
+years of that window, is not reused. A single available waste year is extended by its
+neighbour, because the comparison needs two years. The scope coverage lists requested years
+without waste data, unavailable waste sources and non-default peer settings; a run without
+such gaps is preferred. Do not override with failed, tampered, wrong-municipality or
 incompatible runs; they are rejected with a reason.
 
 Spatial options and local adapters are propagated through `compose` and into

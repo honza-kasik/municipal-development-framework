@@ -940,7 +940,7 @@ def _declared_observation_window(kind, candidate):
     if kind == "rud":
         request = ((candidate.get("identity") or {}).get("request") or {})
         return _int(request.get("first")), _int(request.get("last"))
-    if kind == "population-peers":
+    if kind in {"population-peers", "waste"}:
         return _int(candidate.get("first_year")), _int(candidate.get("last_year"))
     return None, None
 
@@ -1583,6 +1583,60 @@ def _clip_domain_data(data, effective_horizon):
     return data
 
 
+WASTE_YEARS_OUTSIDE_DATA = "requested_years_outside_waste_data"
+
+
+def _waste_scope(scope, candidate, selected, options):
+    """Record requested, covered and missing waste years and return the coverage issues."""
+    from municipal_framework import waste
+
+    first, through = _population_peers_window(options, selected)
+    requested = _years_between(first, through)
+    actual = _years_between(candidate.get("first_year"), candidate.get("last_year"))
+    outside = [year for year in requested if not waste.FIRST_YEAR <= year <= waste.LAST_YEAR]
+    supported = [year for year in requested if year not in outside]
+    validation = candidate.get("validation") or {}
+    unavailable = sorted(
+        {
+            *(f"source:{name}" for name in validation.get("unavailable_sources") or []),
+            *(
+                f"budget_year:{issue.get('year')}"
+                for issue in validation.get("issues") or []
+                if issue.get("check") == "budget_year"
+            ),
+        }
+    )
+    scope["requested_scope"]["observation_window"] = {
+        "first": first,
+        "through": through,
+        "basis": "selected_demographic_history"
+        if selected.get("demography") is not None
+        else "explicit_composition_options"
+        if options.get("first") is not None or options.get("through") is not None
+        else "domain_default_window",
+    }
+    peer_options = (candidate.get("parameters") or {}).get("options")
+    scope["actual_years"] = actual
+    scope["actual_scope"].update(observation_years=actual, peer_options=peer_options)
+    scope["coverage"].update(
+        requested_years=requested,
+        supported_requested_years=supported,
+        covered_years=[year for year in supported if year in actual],
+        omitted_requested_years=[year for year in supported if year not in actual],
+        years_outside_waste_data=outside,
+        extra_actual_years=[year for year in actual if year not in requested],
+        unavailable_inputs=unavailable,
+    )
+    issues = []
+    if outside:
+        issues.append(WASTE_YEARS_OUTSIDE_DATA)
+    if unavailable:
+        issues.append("waste_sources_or_budget_years_unavailable")
+    if peer_options != waste.peer_options():
+        issues.append("waste_peer_options_differ_from_defaults")
+    return issues
+
+
 def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_to):
     explicit_first = options.get("first")
     explicit_through = options.get("through")
@@ -2165,6 +2219,9 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         scope["coverage"]["unsupported_requested_years"] = unsupported_years
         scope["coverage"]["partially_covered_years"] = partial_years
         scope["coverage"]["extra_actual_years"] = extra_years
+    if kind == "waste":
+        issues = _waste_scope(scope, candidate, selected, options)
+        scope["coverage"]["issues"] = issues
     # Dependency minimum usable scope (recorded separately from requested scope).
     if kind == "finance" and "fiscal" in options["closure"] and "demography" in selected:
         required_year = selected["demography"]["closing_year"]
@@ -2269,6 +2326,11 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
     elif kind == "population-peers":
         dependency_min = {
             "purpose": "independent_population_comparison_domain",
+            "status": "not_applicable",
+        }
+    elif kind == "waste":
+        dependency_min = {
+            "purpose": "independent_municipal_waste_domain",
             "status": "not_applicable",
         }
     elif kind == "spatial-planning":
@@ -2497,6 +2559,9 @@ def _build_scope_summary(selected, requested, failures, options, requested_to):
                         else "domain_default_window"
                     ),
                 }
+            if kind == "waste":
+                first, through = _population_peers_window(options, selected)
+                requested_scope["observation_window"] = {"first": first, "through": through}
             if kind == "finance":
                 requested_scope["peers"] = _normalized_peer_request(options)
             if kind == "rud":
@@ -2820,6 +2885,16 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 f"population-peers window {actual[0]}-{actual[1]} differs from the "
                 f"demographic history window {expected_first}-{expected_last}"
             )
+    elif kind == "waste":
+        expected = _waste_window(options, selected)
+        actual = (_int(candidate.get("first_year")), _int(candidate.get("last_year")))
+        if expected is None:
+            reasons.append(_no_waste_years(options, selected))
+        elif actual != expected:
+            reasons.append(
+                f"waste window {actual[0]}-{actual[1]} differs from the years covered by the "
+                f"waste data in the requested window {expected[0]}-{expected[1]}"
+            )
     elif kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
@@ -2919,6 +2994,32 @@ def _population_peers_window(options, selected):
     return (
         int(first) if first is not None else 2000,
         int(through) if through is not None else date.today().year - 1,
+    )
+
+
+def _waste_window(options, selected):
+    """The requested years covered by the waste data, or None when there are none.
+
+    A comparison needs two years, so a single covered year is extended by its neighbour.
+    """
+    from municipal_framework import waste
+
+    first, last = _population_peers_window(options, selected)
+    first, last = max(first, waste.FIRST_YEAR), min(last, waste.LAST_YEAR)
+    if first > last:
+        return None
+    if first == last:
+        return (first - 1, last) if first > waste.FIRST_YEAR else (first, last + 1)
+    return first, last
+
+
+def _no_waste_years(options, selected):
+    from municipal_framework import waste
+
+    first, last = _population_peers_window(options, selected)
+    return (
+        f"no waste data for the requested years {first}-{last}; the data cover "
+        f"{waste.FIRST_YEAR}-{waste.LAST_YEAR}"
     )
 
 
@@ -3243,6 +3344,31 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             cache=demography_cache,
             refresh=refresh,
         )
+    elif kind == "waste":
+        from municipal_framework import waste
+
+        window = _waste_window(options, selected)
+        if window is None:
+            raise ValueError(_no_waste_years(options, selected))
+        first_year, last_year = window
+        waste_cache = Path(options["waste_cache"])
+        out = _auto_run_directory(runs_root, kind, f"from-{first_year}-through-{last_year}")
+        invocation = {
+            "first": first_year,
+            "last": last_year,
+            "cache": _execution_path(waste_cache),
+        }
+        waste.run(
+            query,
+            district=district,
+            first=first_year,
+            last=last_year,
+            out=out,
+            cache=waste_cache,
+            demography_cache=demography_cache,
+            finance_cache=finance_cache,
+            refresh=refresh,
+        )
     elif kind == "spatial-capacity":
         from municipal_framework import spatial_capacity_workflow
 
@@ -3397,6 +3523,7 @@ def _resolve_domains(
             -len(coverage.get("omitted_requested_years") or []),
             -len(coverage.get("unsupported_requested_years") or []),
             -len(coverage.get("issues") or []),
+            -len(coverage.get("unavailable_inputs") or []),
         )
         return priority, scope
 
@@ -3549,6 +3676,8 @@ def _resolve_domains(
             if (
                 options.get("execute_missing")
                 and chosen_scope.get("coverage", {}).get("status") != "consistent"
+                # Another run cannot add years that the waste data do not cover.
+                and chosen_scope["coverage"].get("issues") != [WASTE_YEARS_OUTSIDE_DATA]
             ):
                 try:
                     LOG.info(
@@ -4043,7 +4172,8 @@ def _gate_finding_fields(policy, rows, *, domain, dataset, fields, row_key):
     return gated
 
 
-def _population_peers_highlights(policy, candidate, data):
+def _peer_selection_highlight(policy, candidate, data, domain):
+    """Window, gated peer count and peer identity shared by the comparison domains."""
     validation = candidate.get("validation") or {}
     selection = dict(candidate.get("peer_selection") or {})
     count_gate = _gate_finding_fields(
@@ -4056,7 +4186,7 @@ def _population_peers_highlights(policy, candidate, data):
                 else "validated_with_limitations",
             }
         ],
-        domain="population-peers",
+        domain=domain,
         dataset="peer_membership.csv",
         fields=("peer_count",),
         row_key=lambda row: "selection",
@@ -4099,6 +4229,12 @@ def _population_peers_highlights(policy, candidate, data):
         if selection_usable
         else {},
         "focus_territorial_change_year": focus_change,
+    }
+
+
+def _population_peers_highlights(policy, candidate, data):
+    return {
+        **_peer_selection_highlight(policy, candidate, data, "population-peers"),
         "comparison": _gate_finding_fields(
             policy,
             data.get("peer_comparison"),
@@ -4121,6 +4257,78 @@ def _population_peers_highlights(policy, candidate, data):
             "descriptive comparison with similar-sized municipalities nearby, fixed by "
             "first-year population; rates per 1 000 mid-year residents; peers are context, "
             "not causal controls or targets"
+        ),
+    }
+
+
+def _waste_highlights(policy, candidate, data):
+    """Gated waste quantities, costs and comparison of the municipality.
+
+    Peers appear only through the distribution and the list of members.  The listed
+    corrections carry no amounts; reported and adjusted quantities have their own findings.
+    """
+    from municipal_framework import waste
+
+    money = tuple(waste.MONEY)
+    money_fields = (
+        *(f"{key}_czk" for key in money),
+        *(f"{key}_czk_per_resident" for key in money),
+        "purchased_services_czk",
+        "purchased_services_share_pct",
+    )
+    quantity_fields = (
+        "reported_t", "adjusted_t", "reported_kg_per_resident", "adjusted_kg_per_resident",
+    )
+
+    def focus(name, columns):
+        return [
+            {key: row.get(key) for key in columns}
+            for row in data.get(name) or []
+            if row.get("role") == "focus"
+        ]
+
+    return {
+        **_peer_selection_highlight(policy, candidate, data, "waste"),
+        "comparison": _gate_finding_fields(
+            policy,
+            data.get("waste_comparison"),
+            domain="waste",
+            dataset="waste_comparison.csv",
+            fields=POPULATION_PEERS_COMPARISON_FIELDS,
+            row_key=lambda row: f"{row.get('metric')}:{row.get('year')}",
+        ),
+        "quantities": _gate_finding_fields(
+            policy,
+            focus(
+                "waste_quantities",
+                ("municipality_code", "year", "metric", "metric_label", *quantity_fields,
+                 "adjustment", "status", "reason"),
+            ),
+            domain="waste",
+            dataset="waste_quantities.csv",
+            fields=quantity_fields,
+            row_key=lambda row: (
+                f"{row.get('municipality_code')}:{row.get('year')}:{row.get('metric')}"
+            ),
+        ),
+        "finance": _gate_finding_fields(
+            policy,
+            focus(
+                "waste_finance",
+                ("municipality_code", "year", *money_fields, "status", "limitations"),
+            ),
+            domain="waste",
+            dataset="waste_finance.csv",
+            fields=money_fields,
+            row_key=lambda row: f"{row.get('municipality_code')}:{row.get('year')}",
+        ),
+        "corrections": focus(
+            "waste_corrections", ("year", "waste_code", "waste_name", "correction")
+        ),
+        "interpretation_boundary": (
+            "reported municipal waste per resident on 1 January and budget paragraphs 372x; a "
+            "change in reports is not a change in household behaviour, costs paid through the "
+            "municipality's own organisation may be missing, and peers are context, not targets"
         ),
     }
 
@@ -4192,6 +4400,18 @@ def _load_domain_data(selected, code):
         loaded["population-peers"] = {
             name: _read_csv_optional(result_dir / f"{name}.csv")
             for name in ("peer_comparison", "peer_membership", "peer_series")
+        }
+    if "waste" in selected:
+        result_dir = selected["waste"]["result_dir"]
+        loaded["waste"] = {
+            name: _read_csv_optional(result_dir / f"{name}.csv")
+            for name in (
+                "peer_membership",
+                "waste_comparison",
+                "waste_quantities",
+                "waste_finance",
+                "waste_corrections",
+            )
         }
     return loaded
 
@@ -8239,6 +8459,8 @@ def _domain_highlights(
         }
     if kind == "population-peers":
         return _population_peers_highlights(policy, candidate, data["population-peers"])
+    if kind == "waste":
+        return _waste_highlights(policy, candidate, data["waste"])
     if kind in {"commuting", "transport"}:
         domain_data = data[kind]
 
@@ -11748,6 +11970,7 @@ def run(
     services_cache=None,
     commuting_cache=None,
     transport_cache=None,
+    waste_cache=None,
     grid_size_m=None,
     grid_min_buildings=None,
     grid_min_dwelling_coverage=None,
@@ -11894,6 +12117,9 @@ def run(
         "transport_cache": Path(transport_cache)
         if transport_cache is not None
         else cache_root / "cz-transport",
+        "waste_cache": Path(waste_cache)
+        if waste_cache is not None
+        else cache_root / "cz-waste",
         "demography_cache": Path(demography_cache)
         if demography_cache is not None
         else cache_root / "cz-demography",
@@ -12026,6 +12252,7 @@ def run(
             "services_cache": _execution_path(options["services_cache"]),
             "commuting_cache": _execution_path(options["commuting_cache"]),
             "transport_cache": _execution_path(options["transport_cache"]),
+            "waste_cache": _execution_path(options["waste_cache"]),
             "spatial_settings": requested_spatial_settings,
         },
         "dependency_resolution": decisions,
@@ -12430,7 +12657,7 @@ def run(
             )
         elif kind == "commuting":
             start = end = (scope.get("reference_dates") or {}).get("census")
-        elif kind == "population-peers":
+        elif kind in {"population-peers", "waste"}:
             start, end = scope.get("first_year"), scope.get("last_year")
         elif kind == "transport":
             days = scope.get("representative_days") or {}

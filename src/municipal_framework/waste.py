@@ -50,7 +50,8 @@ STATUS_VALIDATED = peers.STATUS_VALIDATED
 STATUS_LIMITED = peers.STATUS_LIMITED
 STATUS_UNAVAILABLE = peers.STATUS_UNAVAILABLE
 
-FIRST_YEAR = 2021
+# Years covered by the pinned edition below.
+FIRST_YEAR, LAST_YEAR = 2021, 2024
 EDITION = "2026-11-21"
 _BASE_URL = f"https://odpadyvdatech.cz/data-ke-stazeni/vydani-2024/{EDITION}"
 _COMMON_SPEC = {
@@ -758,6 +759,13 @@ def _report(municipality, selection, comparison, corrections, finance, years, te
 # --------------------------------------------------------------------------- run
 
 
+def peer_options(**overrides):
+    """Peer selection settings; waste may search for peers across the whole country."""
+    if overrides.get("max_radius_km") is None:
+        overrides["max_radius_km"] = MAX_RADIUS_KM
+    return peers._options(**overrides)
+
+
 def _code_hashes():
     root = Path(__file__).resolve().parent
     names = (
@@ -795,9 +803,9 @@ def run(
     if offline and refresh:
         raise ValueError("--offline and --refresh are mutually exclusive")
     today = today or date.today()
-    options = peers._options(
+    options = peer_options(
         radius_km=radius_km,
-        max_radius_km=MAX_RADIUS_KM if max_radius_km is None else max_radius_km,
+        max_radius_km=max_radius_km,
         min_peers=min_peers,
         distribution_threshold=distribution_threshold,
     )
@@ -891,7 +899,7 @@ def run(
         for name, reason in sorted({**mos_missing, **money_missing}.items())
     ]
     issues += [
-        {"check": "budget_year", "status": STATUS_LIMITED, "year": year, "detail": reason}
+        {"check": "budget_year", "status": STATUS_UNAVAILABLE, "year": year, "detail": reason}
         for year, reason in sorted((k, v) for k, v in account_failures.items() if k in years)
     ]
     issues += [
@@ -1016,6 +1024,7 @@ def run(
             "status": state,
             "issues": issues,
             "peer_selection": selection,
+            "unavailable_sources": sorted(unavailable),
             "limitations": list(LIMITATIONS),
             "window": {"first": first, "last": last},
             "counts": {

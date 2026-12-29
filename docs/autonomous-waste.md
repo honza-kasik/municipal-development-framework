@@ -9,7 +9,8 @@ municipality workspace:
 municipal-framework waste Litovel --district Olomouc
 ```
 
-The domain is not part of `compose` or the website yet.
+Compose it with `--domains waste`. The composition uses the requested years that the data
+cover and rejects a run for other years. The website has no waste page yet.
 
 ## Sources
 

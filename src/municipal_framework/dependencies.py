@@ -34,6 +34,7 @@ DOMAIN_ORDER = (
     "commuting",
     "transport",
     "population-peers",
+    "waste",
 )
 DOMAIN_CONTRACTS = {
     "demography": {
@@ -124,6 +125,13 @@ DOMAIN_CONTRACTS = {
         "optional_dependencies": (),
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Population development compared with similar-sized municipalities nearby.",
+    },
+    "waste": {
+        "analytical_contract_version": "1.0.0",
+        "dependencies": (),
+        "optional_dependencies": (),
+        "accepted_states": {"complete", "complete_with_limitations"},
+        "description": "Municipal waste per resident, sorting and net costs compared with similar-sized municipalities.",
     },
 }
 DOMAIN_ALIASES = {
@@ -392,6 +400,8 @@ def detect_domain(result_dir, files=None):
         return "transport"
     if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
         return "population-peers"
+    if {"waste_quantities.csv", "waste_finance.csv", "waste_comparison.csv"} <= names:
+        return "waste"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -469,6 +479,8 @@ def preview_kind(run_dir):
         return "transport"
     if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
         return "population-peers"
+    if {"waste_quantities.csv", "waste_finance.csv", "waste_comparison.csv"} <= names:
+        return "waste"
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -1370,11 +1382,13 @@ def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
     return candidate
 
 
-def _validate_population_peers_candidate(run_dir, checkpoint, result_dir, files):
-    from municipal_framework import population_peers as contract
+def _validate_peer_comparison_candidate(kind, run_dir, checkpoint, result_dir, files):
+    """Validate a run that compares the municipality with automatically selected peers."""
+    from municipal_framework import population_peers, waste
 
+    contract = {"population-peers": population_peers, "waste": waste}[kind]
     candidate = _validate_standalone_candidate(
-        "population-peers", contract, run_dir, checkpoint, result_dir, files
+        kind, contract, run_dir, checkpoint, result_dir, files
     )
     validation = candidate["validation"]
     window = validation.get("window") or {}
@@ -1584,7 +1598,7 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             unavailable_sources=candidate.get("unavailable_sources") or [],
             representative_days=candidate.get("representative_days") or {},
         )
-    elif kind == "population-peers":
+    elif kind in {"population-peers", "waste"}:
         scope.update(
             first_year=candidate.get("first_year"),
             last_year=candidate.get("last_year"),
@@ -1672,8 +1686,10 @@ def validate_candidate(run_dir, runs_root=None):
         candidate = _validate_commuting_candidate(run_dir, checkpoint, result_dir, files)
     elif kind == "transport":
         candidate = _validate_transport_candidate(run_dir, checkpoint, result_dir, files)
-    elif kind == "population-peers":
-        candidate = _validate_population_peers_candidate(run_dir, checkpoint, result_dir, files)
+    elif kind in {"population-peers", "waste"}:
+        candidate = _validate_peer_comparison_candidate(
+            kind, run_dir, checkpoint, result_dir, files
+        )
     else:
         candidate = _validate_composite(kind, run_dir, checkpoint, result_dir, files)
         candidate["analytical_fingerprint"] = checkpoint.get("analytical_fingerprint") or candidate[
