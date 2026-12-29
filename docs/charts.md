@@ -33,7 +33,7 @@ distinction, and an exact table accompanies every chart.
 | Changes from a baseline | housing demand | `_signed_bars_html` | `bar_chart` |
 | Journeys by travel time | transport | `_transport_bars` | `bar_list` |
 | Waste per resident by year | waste | `build_waste_page` | `chart_components.line_chart` |
-| Separated waste, expenditure and revenue | waste | `_waste_pair_chart` | `bar_chart` |
+| Municipality next to the median of similar ones | finance, waste | page builders | `comparison_chart` |
 | Arrivals and departures by municipality | population | `migration_publication` | `bar_list` |
 | Fiscal sensitivities | fiscal scenarios | `fiscal_sensitivity_publication`, `fiscal-sensitivity.js` | `bar_row` markup |
 | Scenario selector | capacity | `ProfileChart` in `lvd.js` | `bar_row` markup |

@@ -9,7 +9,12 @@ neither on the page nor in the public evidence.
 from __future__ import annotations
 
 from municipal_framework import waste
-from municipal_framework.population_peers_publication import _cell, _empty, _int, _number
+from municipal_framework.population_peers_publication import (
+    _cell,
+    _empty,
+    _int,
+    peer_members,
+)
 
 PAGE_SLUG = "odpady"
 SECTION_ANCHOR = "kolik-odpadu"
@@ -82,17 +87,6 @@ def waste_data(highlight):
         }
         for row in highlight.get("finance") or []
     }
-    members = [
-        {
-            "code": str(item.get("municipality_code") or ""),
-            "name": item.get("municipality_name") or "",
-            "district": item.get("district") or "",
-            "distance_km": _number(item.get("distance_km")),
-            "baseline_population": _int(item.get("baseline_population")),
-        }
-        for item in highlight.get("members") or []
-    ]
-    members.sort(key=lambda item: (item["distance_km"] is None, item["distance_km"] or 0))
     return {
         "status": "available",
         "years": list(range(first, last + 1)),
@@ -102,7 +96,7 @@ def waste_data(highlight):
         "corrections": highlight.get("corrections") or [],
         "count": _cell(highlight.get("selection") or {}, "peer_count"),
         "selection": highlight.get("selection") or {},
-        "members": members,
+        "members": peer_members(highlight),
         "focus_territorial_change_year": _int(highlight.get("focus_territorial_change_year")),
         "focus_territorial_change_reason": highlight.get("focus_territorial_change_reason"),
     }

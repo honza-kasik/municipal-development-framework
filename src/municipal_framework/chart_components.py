@@ -120,6 +120,41 @@ def amount_chart(caption, rows, *, legend=()):
     )
 
 
+def comparison_chart(caption, town, pairs, text, *, own_scale=False):
+    """The municipality above the median of similar municipalities.
+
+    ``pairs`` are ``(label, own, median)`` and ``text(value)`` formats a value.  ``own_scale``
+    gives every pair its own axis, for pairs in different units.
+    """
+    pairs = [pair for pair in pairs if pair[1] is not None or pair[2] is not None]
+    if not pairs:
+        return ""
+
+    def known(group):
+        return [value for _label, *values in group for value in values if value is not None]
+
+    rows = []
+    for pair in pairs:
+        label, own, median = pair
+        domain = bar_domain(known([pair] if own_scale else pairs))
+        lines = [
+            bar_line([(0, value, kind)], text(value), domain)
+            for value, kind in (
+                (own, "second" if own is not None and own < 0 else "main"), (median, "context")
+            )
+            if value is not None
+        ]
+        note = "údaj obce není k dispozici" if own is None else ""
+        rows.append(bar_row(label, lines, note, muted=own is None))
+    compared = any(median is not None for _label, _own, median in pairs)
+    return bar_chart(
+        html.escape(caption),
+        rows,
+        value_chars=max(len(text(value)) for value in known(pairs)) + 1,
+        legend=(("main", town), ("context", "podobně velké obce (medián)")) if compared else (),
+    )
+
+
 def _ticks(numbers, digits):
     """Round axis values covering ``numbers`` in about four steps."""
     target = max((max(numbers) - min(numbers)) / 4, 10**-digits)

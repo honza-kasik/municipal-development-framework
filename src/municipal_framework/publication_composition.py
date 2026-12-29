@@ -2226,38 +2226,35 @@ def table_html(caption, columns, rows, ident=""):
     return _edition_table_html(caption, columns, rows, ident)
 
 
-def _value_bars(caption, unit, values, *, kinds=None, legend=(), own_scale=0):
+def _value_bars(caption, unit, values):
     """Bar chart from ``(label, value, lower, upper, status, note)`` tuples.
 
     Bounds without a value are drawn as an outlined range and never presented as an exact
-    value. ``own_scale`` = n gives every n consecutive rows their own axis, for groups of
-    rows in different units.
+    value.
     """
-    rows = []
-    for index, row in enumerate(values):
-        if row[1] is not None or (row[2] is not None and row[3] is not None):
-            rows.append((*row[:5], (kinds or {}).get(index, "main"), index))
+    rows = [
+        row[:5]
+        for row in values
+        if row[1] is not None or (row[2] is not None and row[3] is not None)
+    ]
     if not rows:
         return "<p>Graf nelze zobrazit: nejsou dostupné použitelné hodnoty.</p>"
-
-    def numbers(group):
-        return [
+    domain = chart_components.bar_domain(
+        [
             float(number)
-            for _label, value, lower, upper, *_rest in group
+            for _label, value, lower, upper, _status in rows
             for number in ((value,) if value is not None else (lower, upper))
         ]
-
+    )
     items, longest = [], 0
-    for label, value, lower, upper, status, kind, index in rows:
-        group = [row for row in rows if not own_scale or row[6] // own_scale == index // own_scale]
-        domain = chart_components.bar_domain(numbers(group))
+    for label, value, lower, upper, status in rows:
         if value is not None:
+            negative = float(value) < 0
             if unit == "Kč":
-                text = cz_compact(value, money=True, signed=float(value) < 0)
+                text = cz_compact(value, money=True, signed=negative)
             else:
-                text = cz_number(value, 1 if abs(float(value)) % 1 else 0)
-            negative = kind == "main" and float(value) < 0
-            marks = [(0, value, "second" if negative else kind)]
+                text = _plain_number(value)
+            marks = [(0, value, "second" if negative else "main")]
             note = ""
         else:
             text = f"{cz_number(lower, 0)}–{cz_number(upper, 0)}"
@@ -2267,7 +2264,28 @@ def _value_bars(caption, unit, values, *, kinds=None, legend=(), own_scale=0):
         items.append(
             chart_components.bar_row(label, chart_components.bar_line(marks, text, domain), note)
         )
-    return chart_components.bar_chart(caption, items, value_chars=longest + 1, legend=legend)
+    return chart_components.bar_chart(caption, items, value_chars=longest + 1)
+
+
+def _plain_number(value):
+    return cz_number(value, 1 if abs(float(value)) % 1 else 0)
+
+
+def _peer_member_table(caption, members, baseline_year):
+    """Municipalities of a comparison with their distance and first-year population."""
+    return table_html(
+        caption,
+        [("Obec", "text"), ("Okres", "text"), ("Vzdálenost (km)", "num"),
+         (f"Obyvatel {baseline_year or ''}".strip(), "num")],
+        [
+            [
+                html.escape(member["name"]), html.escape(member["district"]),
+                _format_cell(member["distance_km"], 1),
+                _format_cell(member["baseline_population"], 0),
+            ]
+            for member in members
+        ],
+    )
 
 
 def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
@@ -7419,28 +7437,21 @@ def build_finance_page(context: PublicationContext):
                 '<p class="peer-context">' + "".join(peer_context_bits) + "</p>"
                 + _peer_list_details("Seznam podobně velkých obcí pro finance", peer_names)
             )
-            peer_chart_rows = []
-            for item in benchmarks[:4]:
-                if not isinstance(item, dict):
-                    continue
-                focus = _number(item.get("focus_value"))
-                median = _number(item.get("peer_median"))
-                label = str(item.get("label_cs") or item.get("metric") or "")
-                # Both rows are always added so that each pair keeps its own axis and colours.
-                peer_chart_rows.append((f"{label} – obec", focus, None, None, "limited", ""))
-                peer_chart_rows.append((f"{label} – medián", median, None, None, "limited", ""))
-            chart_html = (
-                _value_bars(
-                "Srovnání obce s mediánem "
-                "podobně velkých obcí u vybraných ukazatelů. Každá dvojice má vlastní měřítko; jednotky jsou v tabulce.",
-                    "jednotky podle tabulky",
-                    peer_chart_rows,
-                    kinds={index: "context" for index in range(1, len(peer_chart_rows), 2)},
-                    legend=(("main", context.town), ("context", "medián podobně velkých obcí")),
-                    own_scale=2,
-                )
-                if peer_chart_rows
-                else ""
+            chart_html = chart_components.comparison_chart(
+                "Srovnání obce s mediánem podobně velkých obcí u vybraných ukazatelů. Každá "
+                "dvojice má vlastní měřítko; jednotky jsou v tabulce.",
+                context.town,
+                [
+                    (
+                        str(item.get("label_cs") or item.get("metric") or ""),
+                        _number(item.get("focus_value")),
+                        _number(item.get("peer_median")),
+                    )
+                    for item in benchmarks[:4]
+                    if isinstance(item, dict)
+                ],
+                _plain_number,
+                own_scale=True,
             )
             body.append(
                 _section(
@@ -11543,27 +11554,9 @@ def build_population_peers_section(context, slug):
         "Sčítání lidu 2001, 2011 a 2021 přepočítala počty obyvatel všech obcí, což se "
         "projevuje v indexu u obce i u srovnávacích obcí."
     )
-    member_rows = [
-        [
-            html.escape(member["name"]),
-            html.escape(member["district"]),
-            _format_cell(member["distance_km"], 1),
-            _format_cell(member["baseline_population"], 0),
-        ]
-        for member in data["members"]
-    ]
     method = "<p>" + " ".join(notes) + "</p>"
-    if member_rows:
-        method += table_html(
-            "Srovnávací obce",
-            [
-                ("Obec", "text"),
-                ("Okres", "text"),
-                ("Vzdálenost (km)", "num"),
-                (f"Obyvatel {baseline_year}", "num"),
-            ],
-            member_rows,
-        )
+    if data["members"]:
+        method += _peer_member_table("Srovnávací obce", data["members"], baseline_year)
     content.append(_exact_values(method, "Jak jsou srovnávací obce vybrané"))
     return _section(section, "".join(content), anchor=module.SECTION_ANCHOR)
 
@@ -12232,10 +12225,7 @@ def _waste_value(context, section, label, cell, digits, unit):
     """Formatted value with its claim; an unavailable value is a dash."""
     if cell["value"] is None:
         return "—"
-    context.add_claim(
-        waste_publication.PAGE_SLUG, section, label, evidence_ids=cell["ids"],
-        value=cell["value"], unit=unit, status=cell["status"],
-    )
+    _peers_claim(context, waste_publication.PAGE_SLUG, section, label, cell, unit)
     return _waste_number(cell["value"], digits, unit)
 
 
@@ -12264,36 +12254,15 @@ def _waste_metric_tables(context, section, data, metrics, unit, digits, what):
 
 
 def _waste_pair_chart(context, data, caption, items, year, digits, unit):
-    """Bars of the municipality above the median of similar municipalities."""
-    pairs = []
-    for metric, label in items:
-        own = waste_publication.cell(data, metric, year)["value"]
-        median = waste_publication.cell(data, metric, year, "peer_median")["value"]
-        if own is not None or median is not None:
-            pairs.append((label, own, median))
-    if not pairs:
-        return ""
-    domain = chart_components.bar_domain(
-        [value for _label, *values in pairs for value in values if value is not None]
-    )
-    compared = any(median is not None for _label, _own, median in pairs)
-    rows = []
-    for label, own, median in pairs:
-        lines = []
-        for value, kind in ((own, "main"), (median, "context")):
-            if value is None:
-                continue
-            kind = "second" if value < 0 and kind == "main" else kind
-            lines.append(
-                chart_components.bar_line(
-                    [(0, value, kind)], f"{_waste_number(value, digits, unit)} {unit}", domain
-                )
-            )
-        note = "údaj obce není k dispozici" if own is None else ""
-        rows.append(chart_components.bar_row(label, lines, note, muted=own is None))
-    legend = (("main", context.town), ("context", "podobně velké obce (medián)"))
-    return chart_components.bar_chart(
-        html.escape(caption), rows, value_chars=10, legend=legend if compared else ()
+    return chart_components.comparison_chart(
+        caption,
+        context.town,
+        [
+            (label, *(waste_publication.cell(data, metric, year, field)["value"]
+                      for field in ("focus_value", "peer_median")))
+            for metric, label in items
+        ],
+        lambda value: f"{_waste_number(value, digits, unit)} {unit}",
     )
 
 
@@ -12606,18 +12575,8 @@ def build_waste_page(context: PublicationContext):
     if data["members"]:
         content.append(
             _exact_values(
-                table_html(
-                    "Srovnávané obce",
-                    [("Obec", "text"), ("Okres", "text"), ("Vzdálenost (km)", "num"),
-                     (f"Obyvatel {data['selection'].get('baseline_year') or ''}".strip(), "num")],
-                    [
-                        [
-                            html.escape(member["name"]), html.escape(member["district"]),
-                            _format_cell(member["distance_km"], 1),
-                            _format_cell(member["baseline_population"], 0),
-                        ]
-                        for member in data["members"]
-                    ],
+                _peer_member_table(
+                    "Srovnávané obce", data["members"], data["selection"].get("baseline_year")
                 ),
                 "Se kterými obcemi srovnáváme",
             )

@@ -38,26 +38,32 @@ def test_labels_and_values_are_escaped():
     assert "<b>" not in chart and "&lt;1" in chart and "a &amp; b" in chart
 
 
-def test_value_bars_keep_bounds_apart_from_values_and_scale_each_pair():
+MARKS = re.compile(r"bar-mark bar-(\w+)\" style=\"left:([\d.]+)%;width:([\d.]+)%")
+
+
+def test_value_bars_keep_bounds_apart_from_values():
     chart = pc._value_bars(
-        "T",
-        "bytů",
-        [
-            ("A", 100, None, None, "", ""),
-            ("A medián", 50, None, None, "", ""),
-            ("B", 2, None, None, "", ""),
-            ("B medián", None, None, None, "", ""),
-            ("C", None, 1, 4, "bounded", ""),
-        ],
-        kinds={1: "context"},
-        own_scale=2,
+        "T", "bytů", [("A", 4, None, None, "", ""), ("C", None, 1, 4, "bounded", "")]
     )
-    assert re.findall(r"bar-mark bar-(\w+)\" style=\"left:([\d.]+)%;width:([\d.]+)%", chart) == [
-        ("main", "0.00", "100.00"),
-        ("context", "0.00", "50.00"),
-        ("main", "0.00", "100.00"),
-        ("range", "25.00", "75.00"),
+    assert MARKS.findall(chart) == [("main", "0.00", "100.00"), ("range", "25.00", "75.00")]
+
+
+def test_comparison_chart_scales_pairs_together_or_each_on_its_own():
+    pairs = [("A", 100, 50), ("B", 2, None), ("C", None, 25), ("D", None, None)]
+    together = cc.comparison_chart("<T>", "Obec", pairs, str)
+    assert MARKS.findall(together) == [
+        ("main", "0.00", "100.00"), ("context", "0.00", "50.00"), ("main", "0.00", "2.00"),
+        ("context", "0.00", "25.00"),
     ]
+    assert together.count("<li class=\"is-muted\">") == 1 and "údaj obce není" in together
+    assert "&lt;T&gt;" in together and "medián" in together
+    alone = cc.comparison_chart("T", "Obec", pairs, str, own_scale=True)
+    assert [width for _kind, _left, width in MARKS.findall(alone)] == [
+        "100.00", "50.00", "100.00", "100.00"
+    ]
+    assert "medián" not in cc.comparison_chart("T", "Obec", [("A", 1, None)], str)
+    assert "bar-second" in cc.comparison_chart("T", "Obec", [("A", -1, 2)], str)
+    assert cc.comparison_chart("T", "Obec", [("D", None, None)], str) == ""
 
 
 def test_negative_values_look_the_same_in_every_bar_chart():
