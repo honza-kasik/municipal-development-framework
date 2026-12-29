@@ -68,10 +68,6 @@ def source_spec(kind):
     return deepcopy(catalogue()[kind])
 
 
-def constraint_specs():
-    return {kind: source_spec(kind) for kind in CONSTRAINT_LAYER_ORDER}
-
-
 def bpej_classification():
     payload = json.loads(
         files("municipal_framework")

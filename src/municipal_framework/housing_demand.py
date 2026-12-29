@@ -54,15 +54,7 @@ ANALYTICAL_OUTPUT_FILES = {
     "run_identity.json",
     "report.md",
 }
-ACCEPTED_DEMOGRAPHY_STATES = {
-    "complete",
-    "complete_with_limitations",
-    "complete_with_projection_limitations",
-}
 ACCEPTED_HOUSING_STATES = {"complete", "complete_with_limitations"}
-ACCEPTED_DEMOGRAPHY_VALIDATION = ACCEPTED_DEMOGRAPHY_STATES | {
-    "complete_with_projection_limitations"
-}
 ACCEPTED_HOUSING_VALIDATION = ACCEPTED_HOUSING_STATES
 FACTOR_KEYS = {
     "private_population_share_delta_2040",
@@ -85,10 +77,6 @@ FRACTION_OPTIONS = {
     "census_vacancy_activation_share",
     "annual_stock_loss_rate",
     "released_units_reusable_share",
-}
-NONNEGATIVE_OPTIONS = {
-    "annual_conversion_rate",
-    "market_reserve_per_occupied",
 }
 DEFAULT_LIMITATIONS = [
     "unverified_demolition_conversion_occupancy_change_flows",
@@ -2755,14 +2743,6 @@ def _load_demography_data(candidate, code, requested_to=None):
 
 def _band(age):
     return housing_history.band_of(int(age))
-
-
-def _scenario_info_with_name(scenario_name, info):
-    return {
-        "ages": info["ages"],
-        "events": info["events"],
-        "status": info["status"],
-    }
 
 
 def _simulate_path(

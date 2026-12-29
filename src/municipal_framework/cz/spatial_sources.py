@@ -345,10 +345,6 @@ def discover_vfr(code, *, cache, snapshot=None, offline=False, refresh=False):
     return selected
 
 
-def _vfr_stamp(value):
-    return value.strftime("%Y%m%d")
-
-
 def vfr_sources(code, selected):
     building_date = selected["building_date"]
     codelist_date = selected["codelist_date"]

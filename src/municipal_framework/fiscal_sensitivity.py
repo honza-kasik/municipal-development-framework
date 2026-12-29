@@ -276,14 +276,6 @@ def _finding_year_range(finding, fallback_first=None, fallback_last=None):
     return first, last
 
 
-def _parse_years(value):
-    return [
-        int(part)
-        for part in re.split(r"[;,]", str(value or ""))
-        if part.strip().isdigit()
-    ]
-
-
 def _gate_effect(finding):
     """Return (usable, value, lower, upper, bounded, status, consumption, reason)."""
     raw_status = str(finding.get("status") or "").strip()

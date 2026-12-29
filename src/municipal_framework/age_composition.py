@@ -335,10 +335,6 @@ def _status_policy(status):
     return True, consumption, None
 
 
-def _unusable_status(status):
-    return not _status_policy(status)[0]
-
-
 def projection_source_lineage(
     verified_sources, scenario_parameters=None, scenarios=()
 ):
@@ -861,33 +857,6 @@ def _aggregate_children_0_14_detail(index, scenario, date):
         "missing_components": missing,
         "raw_items": label_items,
     }
-
-
-def _aggregate_children_0_14(index, scenario, date):
-    detail = _aggregate_children_0_14_detail(index, scenario, date)
-    return detail["value"], detail["status"]
-
-
-def aggregate_group_value(index, scenario, date, group_id):
-    """Return usable ``(value, status)`` for one group using sex=all once.
-
-    ``index`` is the normalized mapping returned by validation. Derived and direct
-    values from unrecognized or restricted statuses preserve that restriction and never
-    become usable numeric values. No overlapping group is ever added implicitly.
-    """
-    group = CATALOG_BY_ID[group_id]
-    if group["derived"]:
-        return _aggregate_children_0_14(index, scenario, date)
-    item = index.get(
-        (scenario, date, group["resolution"], group["source_group"], group["sex"])
-    )
-    if item is None:
-        return None, "unavailable"
-    combined = _combine_input_states([(group["id"], item)])
-    return (
-        item["value"] if combined["usable"] and item["value"] is not None else None,
-        combined["status"] if combined["usable"] else combined["status"],
-    )
 
 
 def _safe_token(value):

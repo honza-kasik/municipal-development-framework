@@ -32,7 +32,6 @@ COVERAGE_FIELDS = (
     "reason",
 )
 DIRECTIONS = ("in", "out")
-DIRECTION_FIELDS = {"in": "dojizdejiciPocet", "out": "vyjizdejiciPocet"}
 DIRECTION_MEANINGS = {
     "in": "dojizdejiciPocet: arrivals into the selected municipality from the peer",
     "out": "vyjizdejiciPocet: departures from the selected municipality to the peer",
