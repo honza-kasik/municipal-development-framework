@@ -1275,6 +1275,14 @@ def run(
                 limitations.add("population_exposure_missing")
             else:
                 population_by_year[year] = value
+    if peer_option["mode"] == "auto" and not population_source_available:
+        issues.append(
+            {
+                "check": "peer_selection_population_unavailable",
+                "reason": "Automatic peer selection requires the ČSÚ population series",
+            }
+        )
+        limitations.add("peer_comparison_unavailable")
     if peer_enabled and selection["selection_status"] != "ok":
         issues.append(
             {
@@ -1287,6 +1295,16 @@ def run(
             }
         )
         limitations.add("peer_comparison_unavailable")
+    if "monitor_ucjed" not in paths:
+        checkpoint.update(
+            state="accounting_registry_unavailable",
+            missing_entity_source=missing.get("monitor_ucjed"),
+        )
+        write_json(checkpoint_path, checkpoint)
+        raise ValueError(
+            "MONITOR accounting registry unavailable: "
+            f"{missing.get('monitor_ucjed', 'not verified')}"
+        )
     peer_codes = selection["peer_codes"]
     all_codes = [code] + [item for item in peer_codes if item != code]
     try:
@@ -1383,191 +1401,6 @@ def run(
     tagged_available_years = []
     peer_year_status = {}
     invalid_peer_years = set()
-    year_skip_reason = {}
-    if "monitor_ucjed" not in paths:
-        checkpoint.update(
-            state="accounting_registry_unavailable",
-            missing_entity_source=missing.get("monitor_ucjed"),
-        )
-        write_json(checkpoint_path, checkpoint)
-        raise ValueError(
-            "MONITOR accounting registry unavailable: "
-            f"{missing.get('monitor_ucjed', 'not verified')}"
-        )
-    code = municipality["code"]
-    population_table = {}
-    population_source_available = False
-    if "csu_population" in paths:
-        try:
-            population_table = load_population_table(
-                paths["csu_population"], range(first - 1, last + 1)
-            )
-            population_source_available = True
-        except (ValueError, OSError) as error:
-            issues.append({"check": "population_source_rejected", "reason": str(error)})
-            limitations.add("population_exposure_unavailable")
-    else:
-        issues.append(
-            {
-                "check": "source_unavailable",
-                "source": "csu_population",
-                "reason": missing.get("csu_population", "unavailable"),
-            }
-        )
-        limitations.add("population_exposure_unavailable")
-    population_by_year = {}
-    if population_source_available:
-        for year in range(first, last + 1):
-            value = population_table.get(code, {}).get(year)
-            if value is None:
-                issues.append(
-                    {
-                        "check": "population_exposure_missing",
-                        "year": year,
-                        "source": "csu_population",
-                    }
-                )
-                limitations.add("population_exposure_missing")
-            elif value <= 0:
-                issues.append(
-                    {
-                        "check": "population_exposure_not_positive",
-                        "year": year,
-                        "value": value,
-                    }
-                )
-                limitations.add("population_exposure_missing")
-            else:
-                population_by_year[year] = value
-    if peer_option["mode"] == "none":
-        selection = peer_analysis.select_peers(
-            population_table, directory, code, first, last, mode="none"
-        )
-    elif peer_option["mode"] == "explicit":
-        selection = peer_analysis.select_peers(
-            population_table,
-            directory,
-            code,
-            first,
-            last,
-            mode="explicit",
-            explicit_codes=explicit_codes,
-        )
-    else:
-        selection = peer_analysis.select_peers(
-            population_table,
-            directory,
-            code,
-            first,
-            last,
-            mode="auto",
-            low=peer_option["peer_min"],
-            high=peer_option["peer_max"],
-        )
-        if not population_source_available:
-            issues.append(
-                {
-                    "check": "peer_selection_population_unavailable",
-                    "reason": "Automatic peer selection requires the ČSÚ population series",
-                }
-            )
-            limitations.add("peer_comparison_unavailable")
-    peer_enabled = peer_option["mode"] != "none"
-    peer_codes = selection["peer_codes"]
-    all_codes = [code] + [item for item in peer_codes if item != code]
-    try:
-        registry, _ = finance_ingest.accounting_records(
-            paths["monitor_ucjed"],
-            set(all_codes),
-            range(first, last + 1),
-        )
-    except (ValueError, OSError) as error:
-        checkpoint.update(state="accounting_registry_rejected", error=str(error))
-        write_json(checkpoint_path, checkpoint)
-        raise ValueError(f"MONITOR accounting registry rejected: {error}") from error
-    entities = []
-    identity_by_year = {}
-    for year in range(first, last + 1):
-        record = registry.get((year, code))
-        if record is None:
-            issues.append(
-                {
-                    "check": "accounting_entity_missing",
-                    "year": year,
-                    "municipality_code": code,
-                }
-            )
-            continue
-        identity_by_year[year] = {**record, "year": year}
-        entities.append(
-            {
-                "year": year,
-                "monitor_entity_id": record["entity"],
-                "ico": record["ico"],
-                "name": record["name"],
-            }
-        )
-    if not identity_by_year:
-        raise ValueError("No MONITOR accounting entity matched this municipality and window")
-    mapped_by_year = {}
-    if "monitor_paragraf" in paths:
-        for year in range(first, last + 1):
-            try:
-                mapped, _labels = finance_ingest.functional_mapping(
-                    paths["monitor_paragraf"], config_classification, [year]
-                )
-                mapped_by_year[year] = mapped.get(year, {})
-            except (ValueError, OSError) as error:
-                issues.append(
-                    {
-                        "check": "functional_classification_rejected",
-                        "year": year,
-                        "reason": str(error),
-                    }
-                )
-                limitations.add("functional_expenditure_unavailable")
-                mapped_by_year[year] = None
-        classification_meta["mapped_paragraphs_by_year"] = {
-            str(year): len(mapped)
-            for year, mapped in sorted(mapped_by_year.items())
-            if mapped is not None
-        }
-    else:
-        issues.append(
-            {
-                "check": "source_unavailable",
-                "source": "monitor_paragraf",
-                "reason": missing.get("monitor_paragraf", "unavailable"),
-            }
-        )
-        limitations.add("functional_expenditure_unavailable")
-        mapped_by_year = {year: None for year in range(first, last + 1)}
-    factors = {}
-    if "csu_cpi" in paths:
-        try:
-            annual_cpi = load_cpi(paths["csu_cpi"], range(first, last + 1))
-            factors = cpi_factors(annual_cpi, base_year=last)
-        except ValueError as error:
-            issues.append({"check": "cpi_rejected", "reason": str(error)})
-            limitations.add("real_values_unavailable")
-            factors = {}
-    else:
-        issues.append(
-            {
-                "check": "source_unavailable",
-                "source": "csu_cpi",
-                "reason": missing.get("csu_cpi", "unavailable"),
-            }
-        )
-        limitations.add("real_values_unavailable")
-    db = duckdb.connect()
-    finance_ingest.prepare_connection(db)
-    rows, peer_rows, functional_rows, functional_reconciliation_rows = [], [], [], []
-    functional_reconciliations = []
-    audits = {}
-    rejected_years, processed_years, copied_lines = [], [], {}
-    tagged_available_years = []
-    peer_year_status = {}
     year_skip_reason = {}
     for year in range(first, last + 1):
         fin_key, roz_key = f"monitor_finm_{year}", f"monitor_rozv_{year}"

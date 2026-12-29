@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from municipal_framework import population_peers as pp
+from municipal_framework import run_store
 
 FOCUS = "100001"
 OPTIONS = dict(pp.DEFAULT_OPTIONS, min_peers=3, distribution_threshold=3)
@@ -250,14 +251,14 @@ def test_run_writes_verified_comparison_and_reuses_checkpoint(tmp_path, monkeypa
     def acquire_local(inputs, *_args, **_kwargs):
         paths = {key: available[key] for key in inputs if key in available}
         records = {
-            key: {"sha256": pp._sha256(path), "url": f"https://example.test/{key}"}
+            key: {"sha256": run_store.file_sha256(path), "url": f"https://example.test/{key}"}
             for key, path in paths.items()
         }
         return paths, records, {key: "Unavailable" for key in inputs if key not in available}
 
     def acquire_dated(*_args, **_kwargs):
         name = "ruian_state_basic_20261130"
-        record = {"sha256": pp._sha256(archive), "url": "https://example.test/state.zip"}
+        record = {"sha256": run_store.file_sha256(archive), "url": "https://example.test/state.zip"}
         return name, pp.ruian_state_spec("20261130"), record, archive, {}
 
     monkeypatch.setattr(pp, "acquire", acquire_local)

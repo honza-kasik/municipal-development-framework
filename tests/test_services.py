@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from municipal_framework import dependencies, services
+from municipal_framework import dependencies, run_store, services
 
 MUNICIPALITY = {"code": "500001", "name": "Testov"}
 PARTS = {"1001": "Testov", "1002": "Ves"}
@@ -295,7 +295,11 @@ def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
         if name not in sources:
             return None, None, {"reason_class": "download_failed", "message": "missing"}
         path = sources[name]
-        record = {"sha256": services._sha256(path), "url": spec["url"], "license": spec["license"]}
+        record = {
+            "sha256": run_store.file_sha256(path),
+            "url": spec["url"],
+            "license": spec["license"],
+        }
         return record, path, None
 
     monkeypatch.setattr(services.spatial_sources, "acquire_one", acquire)

@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from municipal_framework import dependencies, transport
+from municipal_framework import dependencies, run_store, transport
 from municipal_framework.publication_pages import index as page_index
 from municipal_framework.publication_pages import transport as page_transport
 
@@ -408,7 +408,11 @@ def make_run(tmp_path, monkeypatch, *, out=None, destinations=("500002",), **opt
     def acquire(name, spec, cache, *, offline=False, refresh=False):
         if name not in sources:
             return None, None, {"reason_class": "unreachable", "message": name}
-        return {"sha256": transport._sha256(sources[name]), "url": spec["url"]}, sources[name], None
+        return (
+            {"sha256": run_store.file_sha256(sources[name]), "url": spec["url"]},
+            sources[name],
+            None,
+        )
 
     monkeypatch.setattr(transport.spatial_sources, "acquire_one", acquire)
     monkeypatch.setattr(transport.services.spatial_sources, "acquire_one", acquire)
@@ -603,7 +607,11 @@ def test_rail_timetables_cover_every_representative_day(tmp_path, monkeypatch):
         transport.spatial_sources,
         "acquire_one",
         lambda name, spec, cache, **_kw: (
-            ({"sha256": transport._sha256(sources[name]), "url": spec["url"]}, sources[name], None)
+            (
+                {"sha256": run_store.file_sha256(sources[name]), "url": spec["url"]},
+                sources[name],
+                None,
+            )
             if name in sources
             else (None, None, {"reason_class": "unreachable", "message": name})
         ),
@@ -743,7 +751,7 @@ def _rail_run(
     def acquire(name, spec, cache, **_kw):
         other = "sr70.xlsx" if "sr70" in name else "ku.zip" if "bound" in name else "rail.zip"
         path = sources.get(name) or tmp_path / other
-        return {"sha256": transport._sha256(path), "url": spec["url"]}, path, None
+        return {"sha256": run_store.file_sha256(path), "url": spec["url"]}, path, None
 
     monkeypatch.setattr(transport.spatial_sources, "acquire_one", acquire)
     monkeypatch.setattr(transport.services, "_month_end_candidates", lambda today: ["20261130"])

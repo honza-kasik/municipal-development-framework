@@ -23,25 +23,22 @@ import csv
 import io
 import json
 import math
-import platform
 import re
-import shutil
 import zipfile
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree
 
 import duckdb
 
-from municipal_framework import dependencies
 from municipal_framework import population_peers as peers
+from municipal_framework import run_store
 from municipal_framework.cz import finance_ingest, finance_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
 from municipal_framework.services import _acquire_dated, _month_end_candidates
 
 KIND = "waste"
 CONTRACT_VERSION = "1.0.0"
-EXECUTION_METADATA_FILE = "execution.json"
 DEFAULT_OUT = Path("runs/waste")
 DEFAULT_CACHE = Path(".municipal-cache/cz-waste")
 DEFAULT_DEMOGRAPHY_CACHE = Path(".municipal-cache/cz-demography")
@@ -767,8 +764,7 @@ def peer_options(**overrides):
 
 
 def _code_hashes():
-    root = Path(__file__).resolve().parent
-    names = (
+    return run_store.code_hashes(
         "waste.py",
         "population_peers.py",
         "finance_peers.py",
@@ -778,7 +774,6 @@ def _code_hashes():
         "cz/finance_ingest.py",
         "cz/finance_sources.py",
     )
-    return {name: peers._sha256(root / name) for name in names if (root / name).is_file()}
 
 
 def run(
@@ -987,36 +982,19 @@ def run(
         "sources": {name: record["sha256"] for name, record in sorted(all_records.items())},
         "unavailable_sources": sorted(unavailable),
         "code": _code_hashes(),
-        "framework_version": peers._framework_version(),
+        "framework_version": run_store.framework_version(),
     }
-    fingerprint = peers._analytical_fingerprint(identity)
-    existing = peers._verify_existing(out, fingerprint)
-    if existing is not None:
-        return {
-            "state": existing["state"],
-            "fingerprint": fingerprint,
-            "result_directory": existing["result_directory"],
-        }, True
+    fingerprint = run_store.analytical_fingerprint(identity)
+    reused = run_store.reuse(out, fingerprint)
+    if reused is not None:
+        return reused, True
 
-    result_dir = out / "results" / fingerprint
-    if result_dir.exists():
-        shutil.rmtree(result_dir)
-    result_dir.mkdir(parents=True)
+    result_dir = run_store.start(out, fingerprint)
     documents = {
         "parameters.json": parameters,
         "run_identity.json": {**identity, "analytical_fingerprint": fingerprint},
         "sources.json": {
-            "verified_objects": {
-                name: {
-                    "sha256": record["sha256"],
-                    "url": record["url"],
-                    "provider": specs[name]["provider"],
-                    "license": specs[name].get("license", ""),
-                    "reference_period": specs[name]["reference_period"],
-                    "status": "available",
-                }
-                for name, record in sorted(all_records.items())
-            },
+            "verified_objects": run_store.verified_objects(all_records, specs),
             "rejected_or_unavailable": {k: str(v) for k, v in sorted(unavailable.items())},
         },
         "validation.json": {
@@ -1038,7 +1016,7 @@ def run(
         "evidence.json": evidence,
     }
     for name, value in documents.items():
-        peers._write_json(result_dir / name, value)
+        run_store.write_json(result_dir / name, value)
     tables = {
         "peer_membership.csv": candidates,
         "waste_quantities.csv": quantities,
@@ -1047,45 +1025,22 @@ def run(
         "waste_comparison.csv": comparison,
     }
     for name, rows in tables.items():
-        peers._write_csv(result_dir / name, CSV_FIELDS[name], rows)
+        run_store.write_csv(result_dir / name, CSV_FIELDS[name], rows)
     (result_dir / "report.md").write_text(
         _report(
             municipality, selection, comparison, correction_rows, finance, years, focus_year
         ),
         encoding="utf-8",
     )
-    analytical_files = {name: peers._sha256(result_dir / name) for name in ANALYTICAL_OUTPUT_FILES}
-    peers._write_json(
-        result_dir / EXECUTION_METADATA_FILE,
-        {
-            "invocation": {"query": query, "district": district, **mode},
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "source_acquisition": {
+    return run_store.finish(
+        out,
+        fingerprint,
+        state=state,
+        contract_version=CONTRACT_VERSION,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+        invocation={"query": query, "district": district, **mode},
+        source_acquisition={
                 "records": all_records,
                 "failures": json.loads(json.dumps({**unavailable, **ruian_failures}, default=str)),
             },
-            "runtime": {"python": platform.python_version()},
-        },
-    )
-    files = {
-        **analytical_files,
-        EXECUTION_METADATA_FILE: peers._sha256(result_dir / EXECUTION_METADATA_FILE),
-    }
-    checkpoint = {
-        "state": state,
-        "validation_status": state,
-        "contract_version": CONTRACT_VERSION,
-        "fingerprint": fingerprint,
-        "analytical_fingerprint": fingerprint,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(files),
-        "result_directory": f"results/{fingerprint}",
-        "analytical_files": analytical_files,
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "files": files,
-    }
-    peers._write_json(out / "checkpoint.json", checkpoint)
-    return {
-        "state": state,
-        "fingerprint": fingerprint,
-        "result_directory": checkpoint["result_directory"],
-    }, False
+    ), False

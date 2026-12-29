@@ -8,7 +8,7 @@ import zipfile
 import duckdb
 import pytest
 
-from municipal_framework import waste
+from municipal_framework import run_store, waste
 
 FOCUS = "100001"
 WHO = (FOCUS, "Testov", "focus")
@@ -312,7 +312,7 @@ def test_run_compares_with_peers_and_is_reused_only_when_untouched(tmp_path, mon
     sources = json.loads((folder / "sources.json").read_text())["verified_objects"]
     assert evidence and all(set(f["source_ids"]) <= set(sources) for f in evidence)
     assert {p.name for p in folder.iterdir()} == {
-        *waste.ANALYTICAL_OUTPUT_FILES, waste.EXECUTION_METADATA_FILE,
+        *waste.ANALYTICAL_OUTPUT_FILES, run_store.EXECUTION_METADATA_FILE,
     }
     assert "hlášeno 60,0 t, započteno 10,0 t" in (folder / "report.md").read_text()
     assert _run(tmp_path, monkeypatch)[1] is True

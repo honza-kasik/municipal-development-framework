@@ -27,19 +27,15 @@ The comparison is descriptive context, not a causal explanation.
 
 from __future__ import annotations
 
-import csv
-import hashlib
 import json
 import math
-import platform
-import shutil
 import zipfile
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 from statistics import quantiles
 from xml.etree import ElementTree
 
-from municipal_framework import dependencies, finance_peers
+from municipal_framework import finance_peers, run_store
 from municipal_framework.cz import normalize
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
 from municipal_framework.demography import INDICATORS, MOS_UNITS
@@ -47,7 +43,6 @@ from municipal_framework.services import _acquire_dated, _month_end_candidates
 
 KIND = "population-peers"
 CONTRACT_VERSION = "1.0.0"
-EXECUTION_METADATA_FILE = "execution.json"
 DEFAULT_OUT = Path("runs/population-peers")
 DEFAULT_CACHE = Path(".municipal-cache/cz-demography")
 STATUS_VALIDATED = "validated"
@@ -154,50 +149,14 @@ LIMITATIONS = (
 # --------------------------------------------------------------------------- helpers
 
 
-def _sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def _write_json(path, value):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-
-
-def _write_csv(path, fields, rows):
-    with Path(path).open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(
-                {field: "" if row.get(field) is None else row[field] for field in fields}
-            )
-
-
 def _code_hashes():
-    root = Path(__file__).resolve().parent
-    names = (
+    return run_store.code_hashes(
         "population_peers.py",
         "finance_peers.py",
         "dependencies.py",
         "cz/normalize.py",
         "cz/demography_sources.py",
     )
-    return {name: _sha256(root / name) for name in names if (root / name).is_file()}
-
-
-def _framework_version():
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        return version("municipal-development-framework")
-    except PackageNotFoundError:  # pragma: no cover
-        return None
 
 
 def _round(value, digits=6):
@@ -692,32 +651,6 @@ def _report(municipality, selection, members, rows, last):
 # --------------------------------------------------------------------------- run
 
 
-def _analytical_fingerprint(identity):
-    payload = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
-
-
-def _verify_existing(out, fingerprint):
-    checkpoint_path = out / "checkpoint.json"
-    if not checkpoint_path.is_file():
-        return None
-    try:
-        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        if checkpoint.get("analytical_fingerprint") != fingerprint:
-            return None
-        result_dir = out / checkpoint["result_directory"]
-        files = checkpoint["files"]
-        actual = {path.name for path in result_dir.iterdir() if path.is_file()}
-        if actual != set(files):
-            return None
-        for name, digest in files.items():
-            if _sha256(result_dir / name) != digest:
-                return None
-        return checkpoint
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def _options(**overrides):
     options = dict(DEFAULT_OPTIONS)
     for key, value in overrides.items():
@@ -885,87 +818,49 @@ def run(
         "sources": {name: record["sha256"] for name, record in sorted(all_records.items())},
         "unavailable_sources": sorted(missing),
         "code": _code_hashes(),
-        "framework_version": _framework_version(),
+        "framework_version": run_store.framework_version(),
     }
-    fingerprint = _analytical_fingerprint(identity)
-    existing = _verify_existing(out, fingerprint)
-    if existing is not None:
-        return {
-            "state": existing["state"],
-            "fingerprint": fingerprint,
-            "result_directory": existing["result_directory"],
-        }, True
+    fingerprint = run_store.analytical_fingerprint(identity)
+    reused = run_store.reuse(out, fingerprint)
+    if reused is not None:
+        return reused, True
 
-    result_dir = out / "results" / fingerprint
-    if result_dir.exists():
-        shutil.rmtree(result_dir)
-    result_dir.mkdir(parents=True)
-    _write_json(result_dir / "parameters.json", parameters)
-    _write_json(
+    result_dir = run_store.start(out, fingerprint)
+    run_store.write_json(result_dir / "parameters.json", parameters)
+    run_store.write_json(
         result_dir / "run_identity.json", {**identity, "analytical_fingerprint": fingerprint}
     )
-    _write_json(
+    run_store.write_json(
         result_dir / "sources.json",
         {
-            "verified_objects": {
-                name: {
-                    "sha256": record["sha256"],
-                    "url": record["url"],
-                    "provider": specs[name]["provider"],
-                    "license": specs[name].get("license", ""),
-                    "reference_period": specs[name]["reference_period"],
-                    "status": "available",
-                }
-                for name, record in sorted(all_records.items())
-            },
+            "verified_objects": run_store.verified_objects(all_records, specs),
             "rejected_or_unavailable": {name: str(missing[name]) for name in sorted(missing)},
         },
     )
-    _write_json(result_dir / "validation.json", validation)
-    _write_json(result_dir / "evidence.json", evidence)
-    _write_csv(result_dir / "peer_membership.csv", CSV_FIELDS["peer_membership.csv"], candidates)
-    _write_csv(result_dir / "peer_series.csv", CSV_FIELDS["peer_series.csv"], series)
-    _write_csv(result_dir / "peer_comparison.csv", CSV_FIELDS["peer_comparison.csv"], rows)
+    run_store.write_json(result_dir / "validation.json", validation)
+    run_store.write_json(result_dir / "evidence.json", evidence)
+    run_store.write_csv(
+        result_dir / "peer_membership.csv", CSV_FIELDS["peer_membership.csv"], candidates
+    )
+    run_store.write_csv(result_dir / "peer_series.csv", CSV_FIELDS["peer_series.csv"], series)
+    run_store.write_csv(result_dir / "peer_comparison.csv", CSV_FIELDS["peer_comparison.csv"], rows)
     (result_dir / "report.md").write_text(
         _report(municipality, selection, members, rows, last), encoding="utf-8"
     )
-    analytical_files = {name: _sha256(result_dir / name) for name in ANALYTICAL_OUTPUT_FILES}
-    _write_json(
-        result_dir / EXECUTION_METADATA_FILE,
-        {
-            "invocation": {
+    return run_store.finish(
+        out,
+        fingerprint,
+        state=state,
+        contract_version=CONTRACT_VERSION,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+        invocation={
                 "query": query,
                 "district": district,
                 "offline": bool(offline),
                 "refresh": bool(refresh),
             },
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "source_acquisition": {
+        source_acquisition={
                 "records": all_records,
                 "failures": {**{k: str(v) for k, v in missing.items()}, **ruian_failures},
             },
-            "runtime": {"python": platform.python_version()},
-        },
-    )
-    files = {
-        **analytical_files,
-        EXECUTION_METADATA_FILE: _sha256(result_dir / EXECUTION_METADATA_FILE),
-    }
-    checkpoint = {
-        "state": state,
-        "validation_status": state,
-        "contract_version": CONTRACT_VERSION,
-        "fingerprint": fingerprint,
-        "analytical_fingerprint": fingerprint,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(files),
-        "result_directory": f"results/{fingerprint}",
-        "analytical_files": analytical_files,
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "files": files,
-    }
-    _write_json(out / "checkpoint.json", checkpoint)
-    return {
-        "state": state,
-        "fingerprint": fingerprint,
-        "result_directory": checkpoint["result_directory"],
-    }, False
+    ), False

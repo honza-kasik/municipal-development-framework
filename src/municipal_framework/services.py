@@ -24,23 +24,19 @@ of education.
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import math
-import platform
 import re
-import shutil
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from zipfile import ZipFile
 
-from municipal_framework import dependencies
+from municipal_framework import dependencies, run_store
 from municipal_framework.cz import spatial_sources
 
 KIND = "services"
 CONTRACT_VERSION = "1.0.0"
-EXECUTION_METADATA_FILE = "execution.json"
 DEFAULT_OUT = Path("runs/services")
 DEFAULT_CACHE = Path(".municipal-cache/cz-services")
 STATUS_VALIDATED = "validated"
@@ -215,29 +211,6 @@ LIMITATIONS = (
 # --------------------------------------------------------------------------- helpers
 
 
-def _sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def _write_json(path, value):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-
-
-def _write_csv(path, fields, rows):
-    with Path(path).open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({field: _cell(row.get(field)) for field in fields})
-
-
 def _cell(value):
     if value is None:
         return ""
@@ -249,18 +222,12 @@ def _cell(value):
 
 
 def _code_hashes():
-    root = Path(__file__).resolve().parent
-    names = ("services.py", "dependencies.py", "cz/spatial_sources.py", "ingest.py")
-    return {name: _sha256(root / name) for name in names if (root / name).is_file()}
-
-
-def _framework_version():
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        return version("municipal-development-framework")
-    except PackageNotFoundError:  # pragma: no cover - editable checkouts always install
-        return None
+    return run_store.code_hashes(
+        "services.py",
+        "dependencies.py",
+        "cz/spatial_sources.py",
+        "ingest.py",
+    )
 
 
 def _source_spec(provider, url, *, reference_period, fmt, license_text, limitations):
@@ -1031,32 +998,6 @@ def _report(municipality, counts, accessibility, capacity, dates):
     return "\n".join(lines)
 
 
-def _analytical_fingerprint(identity):
-    payload = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
-
-
-def _verify_existing(out, fingerprint):
-    checkpoint_path = out / "checkpoint.json"
-    if not checkpoint_path.is_file():
-        return None
-    try:
-        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        if checkpoint.get("analytical_fingerprint") != fingerprint:
-            return None
-        result_dir = out / checkpoint["result_directory"]
-        files = checkpoint["files"]
-        actual = {path.name for path in result_dir.iterdir() if path.is_file()}
-        if actual != set(files):
-            return None
-        for name, digest in files.items():
-            if _sha256(result_dir / name) != digest:
-                return None
-        return checkpoint
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def run(
     query,
     *,
@@ -1282,39 +1223,22 @@ def run(
             }
         },
         "code": _code_hashes(),
-        "framework_version": _framework_version(),
+        "framework_version": run_store.framework_version(),
     }
-    fingerprint = _analytical_fingerprint(identity)
-    existing = _verify_existing(out, fingerprint)
-    if existing is not None:
-        return {
-            "state": existing["state"],
-            "fingerprint": fingerprint,
-            "result_directory": existing["result_directory"],
-        }, True
+    fingerprint = run_store.analytical_fingerprint(identity)
+    reused = run_store.reuse(out, fingerprint)
+    if reused is not None:
+        return reused, True
 
-    result_dir = out / "results" / fingerprint
-    if result_dir.exists():
-        shutil.rmtree(result_dir)
-    result_dir.mkdir(parents=True)
-    _write_json(result_dir / "parameters.json", parameters)
-    _write_json(
+    result_dir = run_store.start(out, fingerprint)
+    run_store.write_json(result_dir / "parameters.json", parameters)
+    run_store.write_json(
         result_dir / "run_identity.json", {**identity, "analytical_fingerprint": fingerprint}
     )
-    _write_json(
+    run_store.write_json(
         result_dir / "sources.json",
         {
-            "verified_objects": {
-                name: {
-                    "sha256": record["sha256"],
-                    "url": record["url"],
-                    "provider": specs[name]["provider"],
-                    "license": specs[name]["license"],
-                    "reference_period": specs[name]["reference_period"],
-                    "status": "available",
-                }
-                for name, record in sorted(source_records.items())
-            },
+            "verified_objects": run_store.verified_objects(source_records, specs),
             "rejected_or_unavailable": {name: failures[name] for name in unavailable},
             "dependency_fingerprints": {
                 "spatial": {
@@ -1324,62 +1248,49 @@ def run(
             },
         },
     )
-    _write_json(result_dir / "validation.json", validation)
-    _write_json(result_dir / "evidence.json", evidence)
-    _write_csv(result_dir / "service_locations.csv", CSV_FIELDS["service_locations.csv"], locations)
-    _write_csv(
-        result_dir / "service_counts_by_part.csv", CSV_FIELDS["service_counts_by_part.csv"], counts
+    run_store.write_json(result_dir / "validation.json", validation)
+    run_store.write_json(result_dir / "evidence.json", evidence)
+    run_store.write_csv(
+        result_dir / "service_locations.csv", CSV_FIELDS["service_locations.csv"], locations, _cell
     )
-    _write_csv(
+    run_store.write_csv(
+        result_dir / "service_counts_by_part.csv",
+        CSV_FIELDS["service_counts_by_part.csv"],
+        counts,
+        _cell,
+    )
+    run_store.write_csv(
         result_dir / "service_accessibility.csv",
         CSV_FIELDS["service_accessibility.csv"],
-        accessibility,
+        accessibility, _cell)
+    run_store.write_csv(
+        result_dir / "school_capacity.csv", CSV_FIELDS["school_capacity.csv"], capacity, _cell
     )
-    _write_csv(result_dir / "school_capacity.csv", CSV_FIELDS["school_capacity.csv"], capacity)
-    _write_csv(result_dir / "part_centroids.csv", CSV_FIELDS["part_centroids.csv"], centroids)
-    _write_csv(result_dir / "source_coverage.csv", CSV_FIELDS["source_coverage.csv"], coverage)
-    _write_json(result_dir / "service_points.geojson", _geojson(locations))
+    run_store.write_csv(
+        result_dir / "part_centroids.csv", CSV_FIELDS["part_centroids.csv"], centroids, _cell
+    )
+    run_store.write_csv(
+        result_dir / "source_coverage.csv", CSV_FIELDS["source_coverage.csv"], coverage, _cell
+    )
+    run_store.write_json(result_dir / "service_points.geojson", _geojson(locations))
     (result_dir / "report.md").write_text(
         _report(municipality, counts, accessibility, capacity, dates), encoding="utf-8"
     )
-    analytical_files = {name: _sha256(result_dir / name) for name in ANALYTICAL_OUTPUT_FILES}
-    _write_json(
-        result_dir / EXECUTION_METADATA_FILE,
-        {
-            "invocation": {
+    return run_store.finish(
+        out,
+        fingerprint,
+        state=state,
+        contract_version=CONTRACT_VERSION,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+        invocation={
                 "query": query,
                 "district": district,
                 "offline": bool(offline),
                 "refresh": bool(refresh),
                 "spatial_run": str(spatial_run) if spatial_run else None,
             },
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "source_acquisition": {"records": source_records, "failures": failures},
-            "runtime": {"python": platform.python_version()},
-        },
-    )
-    files = {
-        **analytical_files,
-        EXECUTION_METADATA_FILE: _sha256(result_dir / EXECUTION_METADATA_FILE),
-    }
-    checkpoint = {
-        "state": state,
-        "validation_status": state,
-        "contract_version": CONTRACT_VERSION,
-        "fingerprint": fingerprint,
-        "analytical_fingerprint": fingerprint,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(files),
-        "result_directory": f"results/{fingerprint}",
-        "analytical_files": analytical_files,
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "files": files,
-    }
-    _write_json(out / "checkpoint.json", checkpoint)
-    return {
-        "state": state,
-        "fingerprint": fingerprint,
-        "result_directory": checkpoint["result_directory"],
-    }, False
+        source_acquisition={"records": source_records, "failures": failures},
+    ), False
 
 
 __all__ = ["run", "SERVICE_TYPES", "parse_school_register", "parse_nrpzs", "load_addresses"]

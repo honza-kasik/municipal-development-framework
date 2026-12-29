@@ -376,20 +376,8 @@ def demography_contract_mode(result_dir, files=None):
     return None
 
 
-def detect_domain(result_dir, files=None):
-    """Detect an autonomous analytical run contract from its output files."""
-    result_dir = Path(result_dir)
-    names = (
-        set(files)
-        if files is not None
-        else {
-            path.name
-            for path in result_dir.iterdir()
-            if path.is_file()
-        }
-        if result_dir.is_dir()
-        else set()
-    )
+def _domain_from_distinct_files(names):
+    """Recognise the domains whose file names alone identify them."""
     if {"manifest.json", "cross_domain_consistency.csv"} <= names:
         return "composition"
     if {"service_accessibility.csv", "service_counts_by_part.csv", "school_capacity.csv"} <= names:
@@ -425,6 +413,26 @@ def detect_domain(result_dir, files=None):
         return "spatial"
     if {"demand_scenarios_annual.csv", "baseline_stock.csv"} <= names:
         return "housing-demand"
+    return None
+
+
+def detect_domain(result_dir, files=None):
+    """Detect an autonomous analytical run contract from its output files."""
+    result_dir = Path(result_dir)
+    names = (
+        set(files)
+        if files is not None
+        else {
+            path.name
+            for path in result_dir.iterdir()
+            if path.is_file()
+        }
+        if result_dir.is_dir()
+        else set()
+    )
+    domain = _domain_from_distinct_files(names)
+    if domain is not None:
+        return domain
     if {
         "effects_summary.csv",
         "sensitivity.csv",
@@ -469,41 +477,9 @@ def preview_kind(run_dir):
     if not isinstance(files, dict):
         return detect_domain(result_dir) if result_dir.is_dir() else None
     names = set(files)
-    if {"manifest.json", "cross_domain_consistency.csv"} <= names:
-        return "composition"
-    if {"service_accessibility.csv", "service_counts_by_part.csv", "school_capacity.csv"} <= names:
-        return "services"
-    if {"commuting_summary.csv", "commuting_flows.csv"} <= names:
-        return "commuting"
-    if {"transport_connections.csv", "transport_stops.csv"} <= names:
-        return "transport"
-    if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
-        return "population-peers"
-    if {"waste_quantities.csv", "waste_finance.csv", "waste_comparison.csv"} <= names:
-        return "waste"
-    if {
-        "residential_area_inventory.csv",
-        "area_capacity.csv",
-        "capacity_summary.csv",
-        "capacity_demand_comparison.csv",
-    } <= names:
-        return "spatial-capacity"
-    if {
-        "development_area_inventory.csv",
-        "plan_regulations.csv",
-        "plan_documents.csv",
-        "planning_summary.csv",
-    } <= names:
-        return "spatial-planning"
-    if {
-        "territorial_structure.csv",
-        "land_categories.csv",
-        "residential_density.csv",
-        "spatial_layer_validation.csv",
-    } <= names:
-        return "spatial"
-    if {"demand_scenarios_annual.csv", "baseline_stock.csv"} <= names:
-        return "housing-demand"
+    domain = _domain_from_distinct_files(names)
+    if domain is not None:
+        return domain
     if {"effects_summary.csv", "sensitivity.csv", "tax_base_comparison.csv"} <= names:
         return "fiscal"
     if "annual_construction.csv" in names:
