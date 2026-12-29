@@ -674,7 +674,7 @@ def main(argv=None):
         help=(
             "Comma-separated domains: demography,finance,rud,housing,fiscal,housing-demand,"
             "spatial,spatial-planning,spatial-capacity,services,commuting,transport,"
-            "population-peers or all "
+            "population-peers,waste or all "
             "(default: all). Required "
             "dependencies are added automatically."
         ),
@@ -777,6 +777,9 @@ def main(argv=None):
         "--transport-cache",
         type=Path,
         help="Timetable cache override (default: CACHE/cz-transport)",
+    )
+    compose.add_argument(
+        "--waste-cache", type=Path, help="Waste cache override (default: CACHE/cz-waste)"
     )
     compose.add_argument(
         "--snapshot",
@@ -883,6 +886,7 @@ def main(argv=None):
     compose.add_argument(
         "--population-peers-run", type=Path, help="Explicit validated population-peers run"
     )
+    compose.add_argument("--waste-run", type=Path, help="Explicit validated waste run")
     paper = commands.add_parser("publish")
     paper.add_argument("profile", type=Path)
     paper.add_argument("--analysis", type=Path, required=True)
@@ -1295,6 +1299,7 @@ def main(argv=None):
             "commuting": args.commuting_run,
             "transport": args.transport_run,
             "population-peers": args.population_peers_run,
+            "waste": args.waste_run,
         }
         try:
             result, reused = compose_run(
@@ -1331,6 +1336,7 @@ def main(argv=None):
                 services_cache=args.services_cache,
                 commuting_cache=args.commuting_cache,
                 transport_cache=args.transport_cache,
+                waste_cache=args.waste_cache,
                 grid_size_m=args.grid_size_m,
                 grid_min_buildings=args.grid_min_buildings,
                 grid_min_dwelling_coverage=args.grid_min_dwelling_coverage,

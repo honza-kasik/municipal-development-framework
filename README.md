@@ -36,7 +36,7 @@ numbers.**
 
 ## What it answers
 
-Thirteen analytical domains, each an autonomous workflow that acquires and validates its own
+Fourteen analytical domains, each an autonomous workflow that acquires and validates its own
 data:
 
 | Domain | Question it answers | Command |
@@ -153,7 +153,7 @@ and the other domains are still published. See the [workflow guide](docs/workflo
 
 ## Status and roadmap
 
-The thirteen domains above work end to end on real municipalities. Litovel is the reference
+The fourteen domains above work end to end on real municipalities. Litovel is the reference
 case. Planned or open:
 
 - international migration counts

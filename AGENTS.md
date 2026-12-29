@@ -21,7 +21,7 @@ When the user requests a web presentation, read municipal-publication and prefer
 `municipal-framework compose <municipality> --domains demography ... --out COMPOSITION_RUN`
 followed by `municipal-framework publish-composition COMPOSITION_RUN --out SITE` on a
 validated cross-domain composition run (composition contract 2.1.0, any meaningful
-subset of the thirteen domains, including demography alone and history-only demography);
+subset of the thirteen domains other than waste, including demography alone and history-only demography);
 `municipal-framework publish-demography RUN --out SITE` is a deprecated compatibility
 publisher for existing autonomous runs. Add `--interpretation FILE --ai-tool NAME` for a
 separate AI narrative where supported. Use the actual AI tool name. Publication must consume
@@ -362,6 +362,19 @@ missing values unavailable, never zero; and describe peers as context, not causa
 controls or targets. Compose it with `--domains population-peers`. Report the workflows
 and checks actually executed.
 
+When a user asks how much municipal waste a municipality produces or separates, what it
+pays for waste, or how it compares with similar municipalities, read municipal-analysis and
+run `municipal-framework waste` from a separate municipality workspace (see
+docs/autonomous-waste.md). It uses the VISOH2 municipal reports republished by Odpady v
+datech, MONITOR budget paragraphs 372x, ČSÚ MOS and RÚIAN. Keep reported and adjusted
+quantities apart and disclose each correction, use one population for kilograms and crowns,
+and keep missing reports and costs that the budget does not show unavailable, never zero.
+State when the municipality funds its own service organisation that may also pay for waste,
+when revenue exceeds costs and when no fee is recorded. Never present a change in reports as
+a change in household behaviour, and do not derive costs per tonne, the efficiency of
+collection or the supplier from the budget. Compose it with `--domains waste`. Report the
+workflows and checks actually executed.
+
 When a user asks about residential development capacity or a comparison with
 conditional housing demand, read municipal-analysis and carry the analysis through to a
 local, source-linked result in the current turn. Run
@@ -452,8 +465,8 @@ capacity, read municipal-analysis and carry the analysis through to a local,
 source-linked result in the current turn. Run `municipal-framework compose` (alias
 `cross-domain`) from a separate municipality workspace, selecting any meaningful subset
 of demography, finance, rud, housing, fiscal, housing-demand, spatial,
-spatial-planning, spatial-capacity, services, commuting, transport and population-peers
-domains or `all`; the required analytical
+spatial-planning, spatial-capacity, services, commuting, transport, population-peers and
+waste domains or `all`; the required analytical
 dependency closure is added automatically (services requires spatial; spatial-capacity requires spatial and
 spatial-planning; housing-demand is an optional dependency included when a
 capacity-demand comparison is requested or housing-demand is explicitly composed) and

@@ -1722,6 +1722,62 @@ def make_population_peers_run(
     return run_dir, result
 
 
+def make_waste_run(run_dir, *, fingerprint="d" * 64, municipality=None, first=2021, last=2024):
+    from municipal_framework import waste
+
+    municipality = municipality or MUNICIPALITY
+    state = "complete"
+    year, code = last, str(municipality["code"])
+    findings = [
+        {
+            "id": f"WASTE-{dataset}-{field}".upper(), "dataset": dataset, "row_key": key,
+            "field": field, "value": value, "unit": "kg_per_resident", "status": "validated",
+            "source_ids": ["waste_panel"], "kind": "derived", "reference_date": f"{year}-12-31",
+        }
+        for dataset, key, field, value in (
+            ("peer_membership.csv", "selection", "peer_count", 1),
+            ("waste_comparison.csv", f"mixed_waste_kg:{year}", "focus_value", 200.0),
+        )
+    ]
+    tables = {
+        "peer_membership.csv": {"municipality_code": "111111", "municipality_name": "Alfa",
+                                "membership": "member"},
+        "waste_comparison.csv": {"metric": "mixed_waste_kg", "year": year, "focus_value": 200.0,
+                                 "status": "validated"},
+        "waste_quantities.csv": {"municipality_code": code, "role": "focus", "year": year,
+                                 "metric": "mixed_waste", "status": "unavailable"},
+        "waste_finance.csv": {"municipality_code": code, "role": "focus", "year": year,
+                              "status": "unavailable"},
+        "waste_corrections.csv": None,
+    }
+    files = {name: "" for name in waste.ANALYTICAL_OUTPUT_FILES}
+    for name, row in tables.items():
+        fields = waste.CSV_FIELDS[name]
+        files[name] = ",".join(fields) + "\n"
+        if row:
+            files[name] += ",".join(str(row.get(field, "")) for field in fields) + "\n"
+    files |= {
+        "parameters.json": {"municipality": municipality, "first": first, "last": last,
+                            "options": waste.peer_options()},
+        "run_identity.json": {"analytical_fingerprint": fingerprint, "municipality": municipality,
+                              "contract_version": waste.CONTRACT_VERSION},
+        "validation.json": {"status": state, "municipality": municipality, "issues": [],
+                            "window": {"first": first, "last": last},
+                            "peer_selection": {"status": "ok", "peer_count": 1}},
+        "evidence.json": {"status": state, "municipality": municipality, "findings": findings},
+        "sources.json": {
+            "verified_objects": {"waste_panel": {"sha256": "6" * 64, "status": "available",
+                                                 "url": "https://example.invalid/panel.zip"}},
+            "rejected_or_unavailable": {},
+        },
+    }
+    _write_run(run_dir, fingerprint[:12], files, fingerprint, state, execution_metadata={})
+    checkpoint_path = Path(run_dir) / "checkpoint.json"
+    checkpoint = json.loads(checkpoint_path.read_text())
+    checkpoint["contract_version"] = waste.CONTRACT_VERSION
+    checkpoint_path.write_text(json.dumps(checkpoint, indent=2, sort_keys=True) + "\n")
+
+
 def test_population_peers_composition_gates_values_without_findings(tmp_path):
     runs = tmp_path / "runs"
     make_population_peers_run(runs / "population-peers", first=2000, last=2025)
@@ -1856,6 +1912,8 @@ def make_nine_domain_workspace(
     demography = dependencies.validate_candidate(runs / "demography", runs_root=runs)
     first, last = composition._population_peers_window({}, {"demography": demography})
     make_population_peers_run(runs / "population-peers", first=first, last=last)
+    first, last = composition._waste_window({}, {"demography": demography})
+    make_waste_run(runs / "waste", first=first, last=last)
     return runs
 
 

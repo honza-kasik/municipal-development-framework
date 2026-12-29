@@ -422,6 +422,9 @@ SCOPE_ISSUE_CS = {
     "constraint_coverage_partial_or_unavailable": "pokrytí omezení je částečné nebo nedostupné",
     "mixed_or_unknown_spatial_source_dates": "prostorové zdroje mají smíšená nebo neznámá referenční data",
     "non_modelled_opportunities_excluded_from_capacity": "část ploch není v kapacitním modelu zahrnuta",
+    "requested_years_outside_waste_data": "údaje o odpadech nejsou za všechny požadované roky",
+    "waste_sources_or_budget_years_unavailable": "některé zdroje o odpadech nejsou dostupné",
+    "waste_peer_options_differ_from_defaults": "srovnávací obce pro odpady mají upravené nastavení",
     "omitted_requested_observation_years": "některé požadované roky pozorování nejsou dostupné",
     "partial_area_specific_regulation_coverage": "jen část ploch má ověřenou specifickou regulaci",
     "partially_covered_or_incomplete_requested_years": "požadované roky jsou pokryty jen částečně",
@@ -19836,6 +19839,8 @@ def publish_composition(
         raise ValueError("Choose a separate, empty publication directory outside the run")
     upstream = load_upstream_runs(composition)
     context = PublicationContext(composition, upstream, interpretation, ai_tools)
+    if not context.domains:
+        raise ValueError("The composition contains no domain that has a page on the website")
     context.analytics = publication_analytics.load(analytics) if analytics is not None else None
     context.build_digest = publication_release.build_digest(
         contract_version=PUBLICATION_CONTRACT_VERSION,
