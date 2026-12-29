@@ -10,7 +10,9 @@ municipal-framework waste Litovel --district Olomouc
 ```
 
 Compose it with `--domains waste`. The composition uses the requested years that the data
-cover and rejects a run for other years. The website has no waste page yet.
+cover and rejects a run for other years. `publish-composition`
+adds the page `odpady.html` (topic „Lidé“) and `data/odpady.csv`. The page names the
+compared municipalities but publishes only their median, never a ranking or single values.
 
 ## Sources
 

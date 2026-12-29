@@ -35,6 +35,7 @@ from municipal_framework import (
     publication_release,
     services_publication,
     transport_publication,
+    waste_publication,
 )
 from municipal_framework.age_composition_publication import (
     _finding_for as _age_finding_for,
@@ -190,6 +191,7 @@ DOMAIN_ORDER = (
     "commuting",
     "transport",
     "population-peers",
+    "waste",
 )
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
@@ -209,6 +211,7 @@ DOMAIN_PAGES = {
     "services": ("sluzby", "Školy, lékaři a lékárny"),
     "commuting": ("dojizdka", "Dojížďka"),
     "transport": ("spojeni", "Spojení veřejnou dopravou"),
+    "waste": ("odpady", "Odpady"),
 }
 
 UNIT_CS = {
@@ -217,6 +220,8 @@ UNIT_CS = {
     "events": "osob",
     "CZK": "Kč",
     "CZK per person": "Kč na obyvatele",
+    "CZK_per_resident": "Kč na obyvatele",
+    "kg_per_resident": "kg na obyvatele",
     "percent": "%",
     "percentage point": "procentní bod",
     "m2": "m²",
@@ -422,7 +427,7 @@ SCOPE_ISSUE_CS = {
     "constraint_coverage_partial_or_unavailable": "pokrytí omezení je částečné nebo nedostupné",
     "mixed_or_unknown_spatial_source_dates": "prostorové zdroje mají smíšená nebo neznámá referenční data",
     "non_modelled_opportunities_excluded_from_capacity": "část ploch není v kapacitním modelu zahrnuta",
-    "requested_years_outside_waste_data": "údaje o odpadech nejsou za všechny požadované roky",
+    "requested_years_outside_waste_data": "údaje o odpadech jsou jen za část požadovaných let",
     "waste_sources_or_budget_years_unavailable": "některé zdroje o odpadech nejsou dostupné",
     "waste_peer_options_differ_from_defaults": "srovnávací obce pro odpady mají upravené nastavení",
     "omitted_requested_observation_years": "některé požadované roky pozorování nejsou dostupné",
@@ -1562,6 +1567,17 @@ class PublicationContext:
                 self.effective_horizon, finding.get("domain"), finding
             )
         }
+        # Single values of compared municipalities stay in the run (issue #74).
+        self.withheld_peer_finding_ids = {
+            finding.get("id")
+            for finding in self.usable_findings
+            if waste_publication.is_single_peer_value(finding, self.code)
+        }
+        self.usable_findings = [
+            finding
+            for finding in self.usable_findings
+            if finding.get("id") not in self.withheld_peer_finding_ids
+        ]
         self._by_original = defaultdict(list)
         for finding in self.findings:
             self._by_original[(finding.get("domain"), finding.get("original_id"))].append(finding)
@@ -11496,7 +11512,7 @@ def build_population_peers_section(context, slug):
     visible = "Srovnání popisuje okolí obce, nevysvětluje příčiny a srovnávací obce nejsou cílem."
     if change:
         visible = (
-            f"Území obce se v roce {change} změnilo, hodnoty kolem tohoto roku proto nejsou "
+            f"{_territory_text(data, change)}, hodnoty kolem tohoto roku proto nejsou "
             "plně srovnatelné. " + visible
         )
     content.append(_method_note(visible))
@@ -12156,6 +12172,467 @@ def build_transport_page(context: PublicationContext):
         "body": "".join(body),
         "summary": "Kolik spojů autobusem a vlakem jede z obce a jejích částí do okolních měst.",
     }
+
+
+def _territory_text(data, year):
+    """A change of the territory is stated only when the areas prove it."""
+    if data.get("focus_territorial_change_reason") == "territorial_change_in_window":
+        return f"Území obce se v roce {year} změnilo"
+    return f"Území obce se v roce {year} změnilo nebo ho nejde ověřit"
+
+
+def _waste_number(value, digits, unit):
+    """Small quantities keep a decimal, so that they are not read as an observed zero."""
+    if unit.startswith("kg") and digits == 0 and 0 < abs(value) < 10:
+        return cz_number(value, 1) if abs(value) >= 0.05 else "méně než 0,1"
+    return cz_number(value, digits)
+
+
+def waste_publication_data(context):
+    """Municipal waste (#74), cached on the context."""
+    cached = getattr(context, "_waste_cache", None)
+    if cached is None:
+        cached = (
+            waste_publication.waste_data(context.highlights.get("waste"))
+            if "waste" in context.domains
+            else {"status": "unavailable"}
+        )
+        context._waste_cache = cached
+    return cached
+
+
+def build_waste_overview_card(context):
+    data = waste_publication_data(context)
+    if data.get("status") != "available":
+        return ""
+    texts = []
+    year = waste_publication.latest_year(data, "mixed_waste_kg")
+    if year:
+        value = waste_publication.cell(data, "mixed_waste_kg", year)["value"]
+        texts.append(
+            f"V roce {year} připadlo na obyvatele {cz_number(value, 0)} kg směsného odpadu."
+        )
+    year = waste_publication.latest_year(data, "net_contribution_czk")
+    if year:
+        value = waste_publication.cell(data, "net_contribution_czk", year)["value"]
+        texts.append(
+            f"Obec na odpady v roce {year} doplatila {cz_number(value, 0)} Kč na obyvatele."
+            if value >= 0
+            else f"Příjmy z odpadů byly v roce {year} vyšší než výdaje."
+        )
+    text = " ".join(texts) or "Kolik odpadu obec vyprodukuje a co ji to stojí."
+    return (
+        '<article class="overview-card waste-overview-card">'
+        f'<h3><a href="{waste_publication.PAGE_SLUG}.html">Kolik odpadu vyprodukujeme?</a></h3>'
+        f"<p>{html.escape(text)}</p></article>"
+    )
+
+
+def _waste_value(context, section, label, cell, digits, unit):
+    """Formatted value with its claim; an unavailable value is a dash."""
+    if cell["value"] is None:
+        return "—"
+    context.add_claim(
+        waste_publication.PAGE_SLUG, section, label, evidence_ids=cell["ids"],
+        value=cell["value"], unit=unit, status=cell["status"],
+    )
+    return _waste_number(cell["value"], digits, unit)
+
+
+def _waste_metric_tables(context, section, data, metrics, unit, digits, what):
+    """Exact yearly values of the municipality and the medians of similar municipalities."""
+    years = data["years"]
+    tables = []
+    for field, caption in (
+        ("focus_value", f"{what} – {context.town}"),
+        ("peer_median", f"{what} – medián podobně velkých obcí"),
+    ):
+        rows = []
+        for metric, label in metrics:
+            cells = [waste_publication.cell(data, metric, year, field) for year in years]
+            if any(cell["value"] is not None for cell in cells):
+                rows.append([label] + [
+                    _waste_value(context, section, f"{caption}: {label} ({year})", cell, digits,
+                                 unit)
+                    for year, cell in zip(years, cells, strict=True)
+                ])
+        if rows:
+            tables.append(
+                table_html(caption, [("Ukazatel", "text")] + [(str(y), "num") for y in years], rows)
+            )
+    return "".join(tables)
+
+
+def _waste_pair_chart(context, data, caption, items, year, digits, unit):
+    """Bars of the municipality above the median of similar municipalities."""
+    pairs = []
+    for metric, label in items:
+        own = waste_publication.cell(data, metric, year)["value"]
+        median = waste_publication.cell(data, metric, year, "peer_median")["value"]
+        if own is not None or median is not None:
+            pairs.append((label, own, median))
+    if not pairs:
+        return ""
+    domain = chart_components.bar_domain(
+        [value for _label, *values in pairs for value in values if value is not None]
+    )
+    compared = any(median is not None for _label, _own, median in pairs)
+    rows = []
+    for label, own, median in pairs:
+        lines = []
+        for value, kind in ((own, "main"), (median, "context")):
+            if value is None:
+                continue
+            kind = "second" if value < 0 and kind == "main" else kind
+            lines.append(
+                chart_components.bar_line(
+                    [(0, value, kind)], f"{_waste_number(value, digits, unit)} {unit}", domain
+                )
+            )
+        note = "údaj obce není k dispozici" if own is None else ""
+        rows.append(chart_components.bar_row(label, lines, note, muted=own is None))
+    legend = (("main", context.town), ("context", "podobně velké obce (medián)"))
+    return chart_components.bar_chart(
+        html.escape(caption), rows, value_chars=10, legend=legend if compared else ()
+    )
+
+
+def _waste_peer_sentence(data):
+    selection, count = data["selection"], data["count"]["value"]
+    radius = _number(selection.get("effective_radius_km"))
+    within = f"do {cz_number(radius, 0)} km" if radius is not None else "v dosahu výběru"
+    if count is None:
+        return "Srovnání s podobně velkými obcemi není k dispozici."
+    if count == 0:
+        return f"Srovnání chybí, protože {within} není žádná podobně velká obec."
+    if not waste_publication.has_medians(data):
+        known = max((entry["peers"] or 0 for entry in data["comparison"].values()), default=0)
+        if known < count:
+            return (
+                f"Srovnání chybí: podobně velkých obcí je {within} {cz_number(count, 0)}, ale "
+                f"použitelné údaje má nejvýš {known} z nich a to je na obvyklou hodnotu málo."
+            )
+        return (
+            f"Srovnání chybí: podobně velkých obcí je {within} jen {cz_number(count, 0)} a to je "
+            "na obvyklou hodnotu málo."
+        )
+    band = selection.get("population_band") or []
+    size = (
+        f" ({cz_number(band[0], 0)} až {cz_number(band[1], 0)} obyvatel v roce "
+        f"{selection.get('baseline_year')})"
+        if len(band) == 2 and None not in band
+        else ""
+    )
+    return (
+        f"Srovnáváme s podobně velkými obcemi{size} {within}, je jich {cz_number(count, 0)}. "
+        "Obvyklá hodnota je medián: polovina z nich má víc a polovina míň."
+    )
+
+
+def _waste_summary(context, section, data):
+    def shown(metric, year, field="focus_value"):
+        item = waste_publication.cell(data, metric, year, field)
+        unit = "Kč na obyvatele" if metric.endswith("_czk") else "kg na obyvatele"
+        return _waste_value(context, section, f"{metric} {field} {year}", item, 0, unit)
+
+    sentences = []
+    year = waste_publication.latest_year(data, "municipal_waste_kg", "mixed_waste_kg")
+    if year:
+        total, mixed = shown("municipal_waste_kg", year), shown("mixed_waste_kg", year)
+        if "—" not in (total, mixed):
+            text = (
+                f"V roce {year} připadlo na jednoho obyvatele <strong>{total} kg</strong> "
+                f"komunálního odpadu, z toho <strong>{mixed} kg</strong> směsného."
+            )
+        elif mixed != "—":
+            text = f"V roce {year} připadlo na jednoho obyvatele <strong>{mixed} kg</strong> směsného odpadu."
+        else:
+            text = f"V roce {year} připadlo na jednoho obyvatele <strong>{total} kg</strong> komunálního odpadu."
+        usual = [
+            shown(metric, year, "peer_median")
+            for metric, own in (("municipal_waste_kg", total), ("mixed_waste_kg", mixed))
+            if own != "—"
+        ]
+        if "—" not in usual:
+            text += f" V podobně velkých obcích je to obvykle {' a '.join(usual)} kg."
+        sentences.append(text)
+    year = waste_publication.latest_year(data, "net_contribution_czk")
+    if year:
+        value = waste_publication.cell(data, "net_contribution_czk", year)["value"]
+        if value >= 0:
+            text = (
+                f"Obec na odpady v roce {year} doplatila "
+                f"<strong>{shown('net_contribution_czk', year)} Kč</strong> na obyvatele."
+            )
+            usual = shown("net_contribution_czk", year, "peer_median")
+            if usual != "—":
+                text += f" Obvyklý doplatek je {usual} Kč."
+        else:
+            text = f"Příjmy z odpadů byly v roce {year} vyšší než výdaje, obec tedy nedoplácela."
+        sentences.append(text)
+    else:
+        sentences.append("Kolik obec na odpady doplatila, z dostupných údajů nejde určit.")
+    return f"<p>{' '.join(sentences)}</p>"
+
+
+def _waste_notes(context, section, data):
+    """Only the notes that apply to this municipality, after the one that always applies."""
+    from municipal_framework import waste
+
+    def years_text(years):
+        return ", ".join(str(year) for year in years)
+
+    notes = [
+        "Vyšší číslo nemusí znamenat, že lidé víc vyhazují. Mohlo se změnit i to, co obec "
+        "hlásí, a v číslech může být odpad firem nebo jednorázových událostí."
+    ]
+    for material, first, start, last, end in waste_publication.jumps(data):
+        label = waste.QUANTITIES[material][0]
+        values = [
+            _waste_value(context, section, f"{label} {year}", item, 0, "kg na obyvatele")
+            for year, item in ((first, start), (last, end))
+        ]
+        notes.append(
+            f"{html.escape(label)}: {values[0]} kg na obyvatele v roce {first} a {values[1]} kg "
+            f"v roce {last}. Tak velký rozdíl může znamenat změnu v hlášení, důvod data neuvádějí."
+        )
+    corrected, changed = waste_publication.corrections_of(data), []
+    for year in data["years"]:
+        total = data["quantities"].get(("municipal_waste", year))
+        if not total or not total["adjustment"]:
+            continue
+        shown = [
+            _waste_value(context, section, f"Komunální odpad {kind} ({year})", total[key], 0,
+                         "kg na obyvatele")
+            for kind, key in (("hlášený", "reported_kg"), ("započtený", "adjusted_kg"))
+        ]
+        if "—" not in shown and shown[0] != shown[1]:
+            changed.append(f"{year}: hlášeno {shown[0]} kg, započteno {shown[1]} kg")
+    if corrected["years"]:
+        text = (
+            f"Vydavatel dat opravil hlášená množství ({years_text(corrected['years'])}). Důvod: "
+            + "; ".join(
+                f"{reason} ({', '.join(names)})" if names else reason
+                for reason, names in corrected["reasons"].items()
+            )
+            + "."
+        )
+        if changed:
+            text += f" Komunální odpad na obyvatele, {'; '.join(changed)}."
+        notes.append(html.escape(text))
+    missing = [
+        year for year in data["years"]
+        if waste_publication.cell(data, "municipal_waste_kg", year)["value"] is None
+    ]
+    if missing:
+        notes.append(f"Použitelné hlášení o množství odpadu chybí za roky: {years_text(missing)}.")
+    unseen = waste_publication.years_with(data, waste.COSTS_NOT_VISIBLE)
+    unstated = [
+        year for year in data["years"]
+        if waste_publication.cell(data, "net_contribution_czk", year)["value"] is None
+    ]
+    hidden = [
+        year for year in waste_publication.years_with(data, waste.COSTS_INCOMPLETE)
+        if year not in unstated
+    ]
+    if hidden:
+        notes.append(
+            "Doplatek počítáme z výdajů, které má obec v rozpočtu vedené jako odpady. Obec "
+            "zároveň platí příspěvek vlastní organizaci na komunální služby. Pokud z něj hradí "
+            f"i část nákladů na odpady, je skutečný doplatek vyšší ({years_text(hidden)})."
+        )
+    if unseen:
+        notes.append(
+            "Výdaje na odpady nejsou v odpadových položkách rozpočtu vidět, doplatek proto "
+            f"neuvádíme ({years_text(unseen)})."
+        )
+    if other := [year for year in unstated if year not in unseen]:
+        notes.append(
+            f"Doplatek neuvádíme za roky {years_text(other)}: použitelné údaje chybí "
+            "nebo rozpočet žádné výdaje na odpady neobsahuje."
+        )
+    if higher := waste_publication.years_with(data, waste.REVENUE_HIGHER):
+        notes.append(
+            f"Příjmy z odpadů byly vyšší než výdaje ({years_text(higher)}), doplatek je proto "
+            "záporný. Důvod rozpočet neuvádí, může jít i o platby za jiný rok."
+        )
+    if no_fee := waste_publication.years_with(data, waste.NO_FEE):
+        notes.append(
+            f"Rozpočet neuvádí žádný poplatek za odpady ({years_text(no_fee)}). Neznamená to, že "
+            "je svoz zdarma: obyvatelé mohou platit jinak, například za službu."
+        )
+    year = waste_publication.latest_year(data, "net_contribution_czk")
+    flagged = data["comparison"].get(("net_contribution_czk", year), {}).get("incomplete_peers")
+    if flagged and waste_publication.has_medians(data):
+        notes.append(
+            "Také některé srovnávané obce platí příspěvek vlastní organizaci, takže jejich "
+            f"doplatek může být vyšší. Počet takových obcí v roce {year}: {flagged}."
+        )
+    if change := data["focus_territorial_change_year"]:
+        notes.append(
+            f"{_territory_text(data, change)}, roky před ním a po něm nemusí být plně "
+            "srovnatelné."
+        )
+    return "<ul>" + "".join(f"<li>{note}</li>" for note in notes) + "</ul>"
+
+
+def build_waste_page(context: PublicationContext):
+    from municipal_framework import waste
+
+    slug, title = DOMAIN_PAGES["waste"]
+    data = waste_publication_data(context)
+    body = [f"<h1>{html.escape(title)}</h1>", _scope_box(context, "waste")]
+    page = {
+        "slug": slug, "title": title,
+        "summary": "Kolik odpadu obec vyprodukuje, kolik se vytřídí a kolik na něj obec doplácí.",
+    }
+    if data.get("status") != "available":
+        body.append(_unavailable_note("Ověřená data o odpadech nejsou v této edici k dispozici."))
+        return {**page, "body": "".join(body)}
+    years = data["years"]
+    peers_label = "Podobně velké obce (medián)"
+
+    section = "Množství odpadu"
+    charts = []
+    for metric, caption in (
+        ("mixed_waste_kg", "Směsný odpad (kg na obyvatele)"),
+        ("municipal_waste_kg", "Komunální odpad celkem (kg na obyvatele)"),
+    ):
+        series = [
+            (label, values)
+            for label, field in ((context.town, "focus_value"), (peers_label, "peer_median"))
+            if (values := {
+                year: value for year in years
+                if (value := waste_publication.cell(data, metric, year, field)["value"]) is not None
+            })
+        ]
+        if any(label == context.town for label, _values in series):
+            charts.append(
+                chart_components.line_chart(caption, series, zero=True, context=(peers_label,))
+            )
+    totals = [
+        (key, waste.QUANTITIES[key.removesuffix("_kg")][0])
+        for key in ("municipal_waste_kg", "mixed_waste_kg", "bulky_waste_kg")
+    ]
+    content = [
+        _waste_summary(context, section, data),
+        f"<p>Údaje o odpadech jsou za roky {years[0]} až {years[-1]}. "
+        f"{_waste_peer_sentence(data)}</p>",
+        f'<div class="line-chart-pair">{"".join(charts)}</div>' if charts else "",
+    ]
+    if tables := _waste_metric_tables(
+        context, section, data, totals, "kg na obyvatele", 1, "Množství odpadu (kg na obyvatele)"
+    ):
+        content.append(_exact_values(tables, "Zobrazit přesná množství"))
+    body.append(_section(section, "".join(content), waste_publication.SECTION_ANCHOR))
+
+    section = "Co se vytřídí"
+    materials = [(f"{key}_kg", waste.QUANTITIES[key][0]) for key in waste_publication.MATERIALS]
+    year = waste_publication.latest_year(data, *(metric for metric, _label in materials))
+    content = []
+    if rate_year := waste_publication.latest_year(data, "sorting_rate"):
+        rate, usual = (
+            _waste_value(
+                context, section, f"Oficiální míra třídění {field} ({rate_year})",
+                waste_publication.cell(data, "sorting_rate", rate_year, field), 0, "%",
+            )
+            for field in ("focus_value", "peer_median")
+        )
+        text = f"V roce {rate_year} byla oficiální míra třídění <strong>{rate} %</strong>"
+        content.append(f"<p>{text}{f', obvykle je to {usual} %' if usual != '—' else ''}.</p>")
+    if year:
+        content.append(
+            _waste_pair_chart(
+                context, data, f"Vytříděný odpad v roce {year}", materials, year, 0, "kg"
+            )
+        )
+    tables = _waste_metric_tables(
+        context, section, data, materials, "kg na obyvatele", 1, "Vytříděný odpad (kg na obyvatele)"
+    ) + _waste_metric_tables(
+        context, section, data, [("sorting_rate", "Oficiální míra třídění")], "%", 1,
+        "Míra třídění (%)",
+    )
+    if tables:
+        content.append(_exact_values(tables, "Zobrazit přesné hodnoty třídění"))
+    if content:
+        body.append(_section(section, "".join(content), waste_publication.SORTED_ANCHOR))
+
+    section = "Kolik to stojí"
+    money = [(f"{key}_czk", waste_publication.MONEY_LABELS[key]) for key in waste_publication.MONEY]
+    year = waste_publication.latest_year(data, *(metric for metric, _label in money))
+    content = [
+        "<p>Doplatek obce je to, co zbývá z běžných výdajů na odpady po odečtení poplatků a "
+        "ostatních příjmů. Investice v něm nejsou.</p>"
+    ]
+    if year:
+        content.append(
+            _waste_pair_chart(
+                context, data, f"Na jednoho obyvatele v roce {year}", money, year, 0, "Kč"
+            )
+        )
+        share = (data["finance"].get(year) or {}).get("purchased_services_share_pct")
+        if share and share["value"] is not None:
+            shown = _waste_value(
+                context, section, f"Podíl nakoupených služeb ({year})", share, 0, "%"
+            )
+            content.append(
+                f"<p>Nakoupené služby tvoří {shown} % výdajů obce na odpady. Co přesně zahrnují a "
+                "kdo je dodal, rozpočet neuvádí.</p>"
+            )
+        amounts = [
+            [label] + [
+                _waste_value(
+                    context, section, f"{label} celkem ({item})",
+                    (data["finance"].get(item) or {}).get(key) or {"value": None}, 0, "Kč",
+                )
+                for item in years
+            ]
+            for key, label in waste_publication.MONEY_LABELS.items()
+        ]
+        tables = _waste_metric_tables(
+            context, section, data, money, "Kč na obyvatele", 0,
+            "Výdaje a příjmy (Kč na obyvatele)",
+        ) + table_html(
+            f"Výdaje a příjmy celkem (Kč) – {context.town}",
+            [("Ukazatel", "text")] + [(str(item), "num") for item in years], amounts,
+        )
+        content.append(_exact_values(tables, "Zobrazit přesné částky"))
+    else:
+        content.append(_unavailable_note("Výdaje a příjmy obce na odpady se nepodařilo ověřit."))
+    body.append(_section(section, "".join(content), waste_publication.COST_ANCHOR))
+
+    section = "Na co dát pozor"
+    content = [_waste_notes(context, section, data)]
+    if data["members"]:
+        content.append(
+            _exact_values(
+                table_html(
+                    "Srovnávané obce",
+                    [("Obec", "text"), ("Okres", "text"), ("Vzdálenost (km)", "num"),
+                     (f"Obyvatel {data['selection'].get('baseline_year') or ''}".strip(), "num")],
+                    [
+                        [
+                            html.escape(member["name"]), html.escape(member["district"]),
+                            _format_cell(member["distance_km"], 1),
+                            _format_cell(member["baseline_population"], 0),
+                        ]
+                        for member in data["members"]
+                    ],
+                ),
+                "Se kterými obcemi srovnáváme",
+            )
+        )
+    content.append(
+        _method_note(
+            "Zdroj množství: hlášení obcí v systému VISOH2 Ministerstva životního prostředí, "
+            '<a href="https://odpadyvdatech.cz/metodika.html">úprava Odpady v datech (INCIEN)</a>, '
+            "licence CC BY 4.0. Zdroj částek: MONITOR Státní pokladny, paragrafy 3721–3729, "
+            "skutečné částky bez přepočtu na inflaci. Na obyvatele dělíme počtem obyvatel k 1. "
+            "lednu. Cenu za tunu ani kvalitu svozu z těchto dat určit nejde."
+        )
+    )
+    body.append(_section(section, "".join(content), waste_publication.NOTES_ANCHOR))
+    return {**page, "body": "".join(body)}
 
 
 CONSTRAINT_LAYER_LABELS_CS = {
@@ -14784,6 +15261,7 @@ def build_method_page(context: PublicationContext):
         "spatial": "Prostorové ukazatele jsou převzaty z ověřeného prostorového běhu. Registrované kategorie pozemků nejsou fyzickým pokryvem ani využitím; registrované byty nejsou obydlené byty ani počet obyvatel.",
         "spatial-planning": "Do kapacity vstupují pouze účinné a ověřené plánovací plochy; návrhy a překonané dokumenty jsou vyloučeny. Ověřená omezení nejsou sama o sobě právním zákazem ani automatickou srážkou.",
         "population-peers": "Srovnávací obce mají podobný počet obyvatel v prvním roce období (50–150 % obce) a leží v okruhu, který se zvětšuje, dokud jich není dost; výběr je po celé období stejný a obce se změnou území jsou vyřazeny. Míry jsou na 1 000 obyvatel ke středu roku, medián a kvartily se zveřejňují jen při dostatečném počtu obcí. Srovnání je popisné, nevysvětluje příčiny a srovnávací obce nejsou cílem ani kontrolní skupinou.",
+        "waste": "Množství odpadu vychází z hlášení obcí ministerstvu životního prostředí v úpravě vydavatele Odpady v datech; hlášené a započtené množství držíme odděleně. Výdaje a příjmy jsou skutečné částky z rozpočtu obce na paragrafech 3721–3729, investice v nich nejsou. Kilogramy i koruny dělíme stejným počtem obyvatel k 1. lednu. Srovnávací obce mají podobný počet obyvatel v prvním roce období a hledáme je v okruhu, který se zvětšuje, dokud jich není dost; medián zveřejňujeme jen při dostatečném počtu obcí.",
         "spatial-capacity": "Kapacita je podmíněný plánovací výpočet s oddělenými hrubými, přesnými, nahrazovacími, ztrátovými a intervalovými pojmy. Meze nejsou přesné hodnoty a nedostupné hodnoty nejsou nulou; kapacita není stavební připraveností ani právně dostupným pozemkem.",
     }
     if "demography" in context.domains:
@@ -17256,6 +17734,7 @@ def build_index_page(context: PublicationContext):
     services_card = build_services_overview_card(context)
     commuting_card = build_commuting_overview_card(context)
     transport_card = build_transport_overview_card(context)
+    waste_card = build_waste_overview_card(context)
     map_card = build_map_overview_card(context)
     if (
         headlines
@@ -17267,6 +17746,7 @@ def build_index_page(context: PublicationContext):
         or services_card
         or commuting_card
         or transport_card
+        or waste_card
         or map_card
     ):
         cards = []
@@ -17292,6 +17772,8 @@ def build_index_page(context: PublicationContext):
             cards.append(commuting_card)
         if transport_card:
             cards.append(transport_card)
+        if waste_card:
+            cards.append(waste_card)
         if map_card:
             cards.append(map_card)
         body.append(
@@ -17353,7 +17835,10 @@ def _public_evidence_payload(context):
             "composition_contract_version": COMPOSITION_CONTRACT_VERSION,
         },
         "finding_count": len(findings),
-        "excluded_unusable_finding_count": len(context.findings) - len(findings),
+        "excluded_unusable_finding_count": len(context.findings)
+        - len(findings)
+        - len(context.withheld_peer_finding_ids),
+        "withheld_peer_finding_count": len(context.withheld_peer_finding_ids),
         "findings": findings,
     }
 
@@ -17482,6 +17967,11 @@ def _public_data_exports(context):
     transport_export = transport_csv_export(context)
     if transport_export:
         out[transport_publication.CSV_PATH] = transport_export
+    waste_data = waste_publication_data(context)
+    if waste_data.get("status") == "available":
+        out[waste_publication.CSV_PATH] = (
+            list(waste_publication.CSV_FIELDS), waste_publication.csv_rows(waste_data)
+        )
     capacity_coverage_export = capacity_coverage_csv_export(context)
     if capacity_coverage_export:
         out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
@@ -17633,8 +18123,14 @@ def _finding_register_rows(context):
             "rejected",
             "unavailable",
         }
-        beyond_effective_horizon = evidence_id in context.beyond_effective_horizon_finding_ids
-        if beyond_effective_horizon:
+        withheld = (
+            "beyond_effective_composition_horizon"
+            if evidence_id in context.beyond_effective_horizon_finding_ids
+            else "single_value_of_compared_municipality"
+            if evidence_id in context.withheld_peer_finding_ids
+            else ""
+        )
+        if withheld:
             rows.append(
                 {
                     "evidence_id": evidence_id,
@@ -17647,7 +18143,7 @@ def _finding_register_rows(context):
                     "usable": "False",
                     "disposition": "excluded",
                     "public_location": "",
-                    "exclusion_reason": "beyond_effective_composition_horizon",
+                    "exclusion_reason": withheld,
                 }
             )
             continue
@@ -18776,6 +19272,12 @@ def _evidence_public_problems(site: Path, context: PublicationContext) -> list[s
                 f"unusable finding leaked into evidence-public.json: {finding.get('id')}"
             )
             break
+        if finding.get("id") in context.withheld_peer_finding_ids:
+            problems.append(
+                f"single value of a compared municipality in evidence-public.json: "
+                f"{finding.get('id')}"
+            )
+            break
         if finding.get("value") in ("NaN", "nan", "Infinity", "-Infinity"):
             problems.append(f"non-finite value in evidence-public.json: {finding.get('id')}")
     register_path = site / "finding-register.csv"
@@ -19278,7 +19780,7 @@ def _write_text(path: Path, text: str):
 # grouped under a handful of questions a resident recognises.
 TOPIC_GROUPS = (
     ("Přehled", ("index", CROSS_PAGE)),
-    ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka", "spojeni")),
+    ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka", "spojeni", "odpady")),
     ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
     ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
     ("Území", ("uzemi", "uzemni-plany")),
@@ -19292,6 +19794,7 @@ SUBPAGE_LABELS = {
     "sluzby": "Školy, lékaři a lékárny",
     "dojizdka": "Dojížďka",
     "spojeni": "Spojení veřejnou dopravou",
+    "odpady": "Odpady",
     "bydleni": "Byty a výstavba",
     "potreba-bydleni": "Možná potřeba bytů",
     "kapacita": "Kapacita rozvojových ploch",
@@ -19308,6 +19811,7 @@ PAGE_QUESTIONS = {
     "sluzby": "Jak daleko je do školy, k lékaři a do lékárny?",
     "dojizdka": "Kam lidé dojíždějí do práce a do školy?",
     "spojeni": "Kolik spojů jede z obce autobusem a vlakem?",
+    "odpady": "Kolik odpadu obec vyprodukuje a kolik na něj doplácí?",
     "finance": "Jak obec hospodaří?",
     "rud": "Jaký podíl ze sdílených daní obci patří?",
     "fiskalni-scenare": "Co by změna počtu obyvatel znamenala pro příjmy obce?",
@@ -19879,6 +20383,7 @@ def publish_composition(
         "services": build_services_page,
         "commuting": build_commuting_page,
         "transport": build_transport_page,
+        "waste": build_waste_page,
         CROSS_PAGE: build_cross_domain_page,
         MAP_PAGE: build_maps_page,
         METHOD_PAGE: build_method_page,

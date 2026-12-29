@@ -163,6 +163,7 @@ def peers_data(highlight):
         "members": members,
         "exclusion_counts": highlight.get("exclusion_counts") or {},
         "focus_territorial_change_year": _int(highlight.get("focus_territorial_change_year")),
+        "focus_territorial_change_reason": highlight.get("focus_territorial_change_reason"),
         "metrics": metrics,
         "named_peers": any(row["peer_values"] for metric in metrics for row in metric["rows"]),
     }

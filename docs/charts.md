@@ -13,7 +13,7 @@ style or a separate legend to a page.
 | `--chart-3`, `bar-third` | another part of the same total: capital expenditure (hatched) |
 | `--chart-2` to `--chart-7` | further series in this order; an interactive line past the seventh repeats them with a line pattern |
 | `--chart-observed` | observed history next to scenarios |
-| `--chart-context`, `bar-context`, `--chart-band` | median and middle half of similar municipalities |
+| `--chart-context`, `bar-context`, `line-series-context`, `--chart-band` | median and middle half of similar municipalities |
 | `bar-unknown` | not determined or not counted (hatched grey) |
 | `bar-range` | lower and upper bound, never an exact value (outlined) |
 | `--chart-near`, `--chart-slower`, `--chart-much` | ordered steps from good to bad |
@@ -32,6 +32,8 @@ distinction, and an exact table accompanies every chart.
 | Expenditure by function | finance | `_functional_bars_html` | `bar_chart` |
 | Changes from a baseline | housing demand | `_signed_bars_html` | `bar_chart` |
 | Journeys by travel time | transport | `_transport_bars` | `bar_list` |
+| Waste per resident by year | waste | `build_waste_page` | `chart_components.line_chart` |
+| Separated waste, expenditure and revenue | waste | `_waste_pair_chart` | `bar_chart` |
 | Arrivals and departures by municipality | population | `migration_publication` | `bar_list` |
 | Fiscal sensitivities | fiscal scenarios | `fiscal_sensitivity_publication`, `fiscal-sensitivity.js` | `bar_row` markup |
 | Scenario selector | capacity | `ProfileChart` in `lvd.js` | `bar_row` markup |

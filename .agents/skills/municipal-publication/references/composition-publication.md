@@ -237,6 +237,16 @@ a part without a mapped stop is a dash, never zero. Every value is one finding; 
 checked as minutes after midnight. State that scheduled supply on one day is not service
 quality, punctuality, ridership or fares, the transfer rule, and any lines not counted.
 
+For municipal waste (issue #74), a composition that includes `waste` gets the page
+`odpady.html` (topic „Lidé“) from the gated highlight `waste` (`comparison`, `quantities`,
+`finance`, `corrections`, `members`) and its `WASTE-*` findings. State the years covered
+and the median only where enough similar municipalities have a value; otherwise say why the
+comparison is missing. List the compared municipalities, never their single values or a
+ranking; those findings are left out of `evidence-public.json` and marked in the register. Show reported and counted quantities when the publisher corrected them, and the
+notes on possibly hidden costs, revenue above expenditure or no recorded fee only when they
+apply. Never read a change in reports as a change in behaviour, and publish no cost per
+tonne or judgement of the collection. Name VISOH2, Odpady v datech (CC BY 4.0) and MONITOR.
+
 For the comparison with similar-sized municipalities nearby (issue #41), a composition
 that includes `population-peers` gets the section “Jak si obec vede proti podobně velkým
 obcím v okolí?” (`#srovnani-s-obcemi`) on `obyvatelstvo.html` from the gated highlight

@@ -136,10 +136,13 @@ def _year_ticks(years, limit):
     return [first, *inner[:: max(1, math.ceil(len(inner) / (limit - 2)))], last]
 
 
-def line_chart(caption, series, *, digits=0, zero=False, split=None, description=""):
+def line_chart(
+    caption, series, *, digits=0, zero=False, split=None, description="", context=()
+):
     """Static line chart from ``(label, {year: value})`` pairs; a missing year is a gap.
 
     ``split`` names the first scenario year: the first series is then the observed history.
+    Series whose label is in ``context`` describe similar municipalities.
     """
     years = sorted({year for _label, values in series for year in values})
     numbers = [value for _label, values in series for value in values.values()]
@@ -179,7 +182,10 @@ def line_chart(caption, series, *, digits=0, zero=False, split=None, description
     legend, ends = [], []
     for index, (label, values) in enumerate(series):
         observed = split and index == 0
-        css = "line-series-" + ("observed" if observed else str(index + (0 if split else 1)))
+        css = "line-series-" + (
+            "observed" if observed else "context" if label in context
+            else str(index + (0 if split else 1))
+        )
         path = " ".join(
             f"{'L' if year - 1 in values else 'M'} {x(year):.2f} {y(values[year]):.2f}"
             for year in sorted(values)
