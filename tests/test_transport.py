@@ -8,6 +8,8 @@ from zipfile import ZipFile
 import pytest
 
 from municipal_framework import dependencies, transport
+from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import transport as page_transport
 
 CODE = "500001"
 REGISTER = {
@@ -555,8 +557,8 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     assert not manifest.get("failed_domains")
     highlight = manifest["domains"]["transport"]["highlights"]
     context = FakeContext(highlight, evidence["findings"])
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
-    body = pc.build_transport_page(context)["body"]
+    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    body = page_transport.build_transport_page(context)["body"]
     assert f'id="{transport_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
     assert "čtvrtek 7. 1. 2027" in body
@@ -572,13 +574,13 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     page = f"<html><body><main><h1>Spojení</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("spojeni.html", page) == []
     assert page_readability_problems("spojeni.html", page) == []
-    card = pc.build_transport_overview_card(context)
+    card = page_index.build_transport_overview_card(context)
     assert card.count(f'href="spojeni.html#{transport_publication.SECTION_ANCHOR}"') == 1
     fields, rows = pc.transport_csv_export(context)
     assert fields == list(transport_publication.CSV_FIELDS) and rows
     context.domains = []
     context._transport_cache = None
-    assert "nejsou v této edici k dispozici" in pc.build_transport_page(context)["body"]
+    assert "nejsou v této edici k dispozici" in page_transport.build_transport_page(context)["body"]
 
 
 def test_timetable_year_follows_the_december_change():
@@ -814,7 +816,6 @@ def test_unassigned_station_makes_counts_incomplete_and_zero_unavailable(tmp_pat
 
 def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatch):
     from municipal_framework import composition
-    from municipal_framework import publication_composition as pc
 
     _rail_run(tmp_path, monkeypatch, -9005)
     out = tmp_path / "composition"
@@ -827,25 +828,25 @@ def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatc
     highlight = manifest["domains"]["transport"]["highlights"]
     highlight["main_part"] = None  # the whole municipality leads the page
     context = FakeContext(highlight, evidence["findings"])
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
-    body = pc.build_transport_page(context)["body"]
+    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    body = page_transport.build_transport_page(context)["body"]
     assert "Horní Ves – neúplné údaje" in body
     assert "nejde je jednoznačně přiřadit: Horní Ves." in body
     assert "SR70 34152" not in body
-    assert "Údaj není úplný" in pc.build_transport_overview_card(context)
+    assert "Údaj není úplný" in page_index.build_transport_overview_card(context)
 
 
 def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path, monkeypatch):
-    from municipal_framework import publication_composition as pc
 
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
     highlight["main_part"] = None
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
     explanation = "Část obce může mít víc cest než celá obec."
 
     def page():
-        return pc.build_transport_page(FakeContext(highlight, evidence["findings"]))["body"]
+        context = FakeContext(highlight, evidence["findings"])
+        return page_transport.build_transport_page(context)["body"]
 
     assert explanation not in page()
 
@@ -952,12 +953,11 @@ def test_station_without_a_part_makes_the_main_part_incomplete(tmp_path, monkeyp
 
 
 def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
-    from municipal_framework import publication_composition as pc
 
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
     assert highlight["main_part"]["name"] == "Testov"
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
     for item in highlight["connections"]:
         if item["origin_type"] == "municipality" and item["connections"] not in (None, ""):
             item["connections"] = "777"
@@ -970,7 +970,10 @@ def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
 
     def render():
         context = FakeContext(highlight, evidence["findings"])
-        return pc.build_transport_page(context)["body"], pc.build_transport_overview_card(context)
+        return (
+            page_transport.build_transport_page(context)["body"],
+            page_index.build_transport_overview_card(context),
+        )
 
     body, card = render()
     assert "vlakem z části Testov do obce Olomouc <strong>42krát</strong>" in body

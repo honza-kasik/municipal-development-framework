@@ -5,7 +5,13 @@ import json
 
 import pytest
 
-from municipal_framework import composition, dependencies, publication_composition, waste
+from municipal_framework import (
+    composition,
+    dependencies,
+    publication_common,
+    publication_composition,
+    waste,
+)
 from tests.test_waste import FOCUS, _run
 
 
@@ -153,7 +159,8 @@ def test_missing_budget_year_is_acquired_again(tmp_path, monkeypatch):
 
 
 def test_composition_without_a_publishable_domain_is_refused(tmp_path, waste_run, monkeypatch):
-    monkeypatch.setattr(publication_composition, "DOMAIN_ORDER", ("demography",))
+    for module in (publication_common, publication_composition):
+        monkeypatch.setattr(module, "DOMAIN_ORDER", ("demography",))
     _compose(tmp_path, waste_run[0])
     with pytest.raises(ValueError, match="no domain that has a page"):
         publication_composition.publish_composition(tmp_path / "out", tmp_path / "site")

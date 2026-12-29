@@ -4,8 +4,11 @@
 
 from types import SimpleNamespace
 
+from municipal_framework import publication_common
 from municipal_framework import publication_composition as pc
 from municipal_framework.fiscal_sensitivity import assumption_label, regime_label_cs
+from municipal_framework.publication_pages import finance as page_finance
+from municipal_framework.publication_pages import maps as page_maps
 from municipal_framework.publication_readability import (
     caveat_budget_problems,
     internal_identifier_problems,
@@ -133,10 +136,10 @@ def test_cz_compact_boundaries():
 
 
 def test_area_and_price_index_reader_labels():
-    assert pc._area_cs(46_397_364) == f"4{NBSP}640{NBSP}ha"
-    assert pc._area_cs(950) == f"950{NBSP}m²"
-    assert pc._area_cs(None) == "—"
-    label = pc._price_index_cs("ČSÚ CEN0101H annual average consumer price inflation (6134J06)")
+    assert publication_common._area_cs(46_397_364) == f"4{NBSP}640{NBSP}ha"
+    assert publication_common._area_cs(950) == f"950{NBSP}m²"
+    assert publication_common._area_cs(None) == "—"
+    label = page_finance._price_index_cs("ČSÚ CEN0101H annual average consumer price inflation (6134J06)")
     assert "index spotřebitelských cen" in label and "annual" not in label
 
 
@@ -148,7 +151,7 @@ def test_regime_labels_replace_codes():
 
 
 def test_reader_terms_replace_upstream_working_terms():
-    text = pc._reader_terms(
+    text = publication_common._reader_terms(
         "Zaměstnanost je držena na baseline počtu zaměstnanců; školní kritérium je "
         "škálováno proxy podílem populace; jde o proxy za počet žáků."
     )
@@ -159,8 +162,8 @@ def test_reader_terms_replace_upstream_working_terms():
 def test_reader_cleanup_dedupes_keyed_blocks_hints_and_identical_paragraphs():
     long_text = "Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí."
     body = (
-        pc._caveat_box("Obecná výhrada.", key="general")
-        + pc._caveat_box("Obecná výhrada.", key="general")
+        publication_common._caveat_box("Obecná výhrada.", key="general")
+        + publication_common._caveat_box("Obecná výhrada.", key="general")
         + '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap">x</div>'
         + '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap wide-wrap">y</div>'
         + '<p class="table-hint">Širší tabulku lze posouvat.</p><div class="table-wrap wide-wrap">z</div>'
@@ -178,7 +181,7 @@ def test_reader_cleanup_dedupes_keyed_blocks_hints_and_identical_paragraphs():
 
 
 def test_evidence_note_is_one_quiet_source_line_with_machine_readable_ids():
-    note = pc._evidence_note(["finance:FIN-REVENUE-2025", "finance:FIN-EXPENDITURE-2025"])
+    note = publication_common._evidence_note(["finance:FIN-REVENUE-2025", "finance:FIN-EXPENDITURE-2025"])
     assert note.startswith('<p class="source-line" data-evidence="')
     assert "finance:FIN-EXPENDITURE-2025 finance:FIN-REVENUE-2025" in note
     assert "Ověření zdrojů" not in note
@@ -196,7 +199,7 @@ def test_evidence_note_is_one_quiet_source_line_with_machine_readable_ids():
     )
     filled = pc._fill_source_lines(context, note)
     assert "Zdroj: ČSÚ, MONITOR Státní pokladny (MF ČR) · " in filled
-    assert pc.SOURCE_LINE_PLACEHOLDER not in filled
+    assert publication_common.SOURCE_LINE_PLACEHOLDER not in filled
     unknown = pc._fill_source_lines(
         SimpleNamespace(all_findings={}, _public_source_entries_cache={}), note
     )
@@ -221,7 +224,7 @@ def test_scenario_cards_state_shared_values_once_with_exceptions():
             "result_cs": f"Výsledek {label}.",
         }
 
-    cards = pc._scenario_cards(
+    cards = publication_common._scenario_cards(
         [
             entry("a", "A", "Plodnost 2021–2025."),
             entry("b", "B", "Plodnost 2021–2025."),
@@ -236,7 +239,7 @@ def test_scenario_cards_state_shared_values_once_with_exceptions():
 
 
 def test_map_card_text_moves_general_statements_out_and_keeps_legal_status():
-    text, legal = pc._map_card_text(
+    text, legal = page_maps._map_card_text(
         "Ověřená vrstva omezení převzatá z ověřeného běhu. Význam pokrytí: úplný registr. "
         "Chybějící nebo částečná vrstva není ověřenou nepřítomností omezení. "
         "Vizuální překryv v mapě je orientační a není rozhodnutím o stavebním povolení; "
@@ -317,7 +320,7 @@ def test_contents_list_only_for_pages_with_more_than_three_sections():
 
 
 def test_reader_table_normalizes_years_units_and_constant_columns_without_losing_values():
-    table = pc.table_html(
+    table = publication_common.table_html(
         "Scénáře",
         [("Scénář", "text"), ("Horizont", "num"), ("Hodnota", "num"), ("Jednotka", "text"),
          ("Přesné", "num"), ("Stav", "text")],
@@ -332,17 +335,17 @@ def test_reader_table_normalizes_years_units_and_constant_columns_without_losing
     assert "Přesné" in table
     assert ">Stav<" not in table and "(stav všech hodnot: podmíněný odhad)" in table
     assert "1 000" in table and "2 000" in table
-    quiet = pc.table_html("T", [("A", "text"), ("Stav", "text")], [["x", "ověřeno"], ["y", "ověřeno"]])
+    quiet = publication_common.table_html("T", [("A", "text"), ("Stav", "text")], [["x", "ověřeno"], ["y", "ověřeno"]])
     assert "Stav" not in quiet and "ověřeno" not in quiet
-    single = pc.table_html("T", [("A", "text"), ("Výnos", "num")], [["x", "—"]])
+    single = publication_common.table_html("T", [("A", "text"), ("Výnos", "num")], [["x", "—"]])
     assert "Výnos" in single
 
 
 def test_half_open_ranges_are_written_in_words():
-    assert pc._range_cs("85", "—") == "alespoň 85"
-    assert pc._range_cs("—", "90") == "nejvýše 90"
-    assert pc._range_cs("85", "90") == "85–90"
-    assert pc._range_cs("—", "—") == "—"
+    assert publication_common._range_cs("85", "—") == "alespoň 85"
+    assert publication_common._range_cs("—", "90") == "nejvýše 90"
+    assert publication_common._range_cs("85", "90") == "85–90"
+    assert publication_common._range_cs("—", "—") == "—"
 
 
 def test_table_check_fails_on_seeded_violations():
@@ -360,7 +363,7 @@ def test_table_check_fails_on_seeded_violations():
 
 
 def test_budget_bar_annotations_are_rounded_in_money_charts():
-    chart = pc._value_bars("T", "Kč", [("Příjmy", 396_544_109, None, None, "validated", "")])
+    chart = publication_common._value_bars("T", "Kč", [("Příjmy", 396_544_109, None, None, "validated", "")])
     assert f"397{NBSP}mil." in chart and "396 544 109" not in chart
 
 
@@ -389,8 +392,8 @@ def test_method_page_is_exempt_from_word_budget():
 
 
 def test_exact_values_disclosure_keeps_the_whole_table_without_script():
-    table = pc.table_html("Roky", [("Rok", "num"), ("Hodnota", "num")], [["2026", "1"], ["2027", "2"]])
-    wrapped = pc._exact_values(table)
+    table = publication_common.table_html("Roky", [("Rok", "num"), ("Hodnota", "num")], [["2026", "1"], ["2027", "2"]])
+    wrapped = publication_common._exact_values(table)
     assert wrapped.startswith('<details class="exact-values"><summary>Zobrazit přesné roční hodnoty</summary>')
     assert table in wrapped and "<script" not in wrapped
 

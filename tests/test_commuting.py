@@ -7,6 +7,8 @@ import pytest
 
 from municipal_framework import commuting, commuting_publication, composition, dependencies
 from municipal_framework import publication_composition as pc
+from municipal_framework.publication_pages import commuting as page_commuting
+from municipal_framework.publication_pages import index as page_index
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -281,8 +283,8 @@ def _context(tmp_path, monkeypatch):
 
 def test_page_claims_and_readability(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
-    body = pc.build_commuting_page(context)["body"]
+    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    body = page_commuting.build_commuting_page(context)["body"]
     assert f'id="{commuting_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
     assert "saldo +51" in body
@@ -297,7 +299,7 @@ def test_page_claims_and_readability(tmp_path, monkeypatch):
     page = f"<html><body><main><h1>Dojížďka</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("dojizdka.html", page) == []
     assert page_readability_problems("dojizdka.html", page) == []
-    card = pc.build_commuting_overview_card(context)
+    card = page_index.build_commuting_overview_card(context)
     assert card.count(f'href="dojizdka.html#{commuting_publication.SECTION_ANCHOR}"') == 1
     assert "o 51 lidí více" in card
 
@@ -305,9 +307,9 @@ def test_page_claims_and_readability(tmp_path, monkeypatch):
 def test_page_unavailable_without_domain(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
     context.domains = []
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
-    assert "nejsou v této edici k dispozici" in pc.build_commuting_page(context)["body"]
-    assert pc.build_commuting_overview_card(context) == ""
+    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    assert "nejsou v této edici k dispozici" in page_commuting.build_commuting_page(context)["body"]
+    assert page_index.build_commuting_overview_card(context) == ""
     assert pc.commuting_csv_export(context) is None
 
 

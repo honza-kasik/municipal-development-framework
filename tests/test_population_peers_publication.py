@@ -1,5 +1,6 @@
 from municipal_framework import population_peers_publication as pp
 from municipal_framework import publication_composition as pc
+from municipal_framework.publication_pages import demography as page_demography
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -151,7 +152,7 @@ def test_unavailable_without_usable_peer_count():
 def test_section_claims_text_and_readability():
     highlight, findings = fixture()
     context = FakeContext(highlight, findings)
-    body = pc.build_population_peers_section(context, "obyvatelstvo")
+    body = page_demography.build_population_peers_section(context, "obyvatelstvo")
     assert f'id="{pp.SECTION_ANCHOR}"' in body
     assert "s <strong>2</strong> obcemi" in body
     assert "<strong>101,0 %</strong>" in body and "<strong>98,5 %</strong>" in body
@@ -176,7 +177,7 @@ def test_section_claims_text_and_readability():
 def test_section_shows_named_peer_lines_without_a_distribution():
     highlight, findings = fixture(statistics="named_peers_only")
     context = FakeContext(highlight, findings)
-    body = pc.build_population_peers_section(context, "obyvatelstvo")
+    body = page_demography.build_population_peers_section(context, "obyvatelstvo")
     dataset = context.page_datasets["obyvatelstvo"][pp.DATASET]
     assert dataset["groups"] == {}
     assert dataset["featured"] == [CODE, "111111", "222222"]
@@ -186,4 +187,4 @@ def test_section_shows_named_peer_lines_without_a_distribution():
 def test_section_absent_without_the_domain():
     highlight, findings = fixture()
     context = FakeContext(highlight, findings, domains=("demography",))
-    assert pc.build_population_peers_section(context, "obyvatelstvo") == ""
+    assert page_demography.build_population_peers_section(context, "obyvatelstvo") == ""

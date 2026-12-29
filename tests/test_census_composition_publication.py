@@ -10,6 +10,8 @@ from municipal_framework.census_composition_publication import (
     census_composition_data,
     csv_rows,
 )
+from municipal_framework.publication_pages import housing as page_housing
+from municipal_framework.publication_pages import index as page_index
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -184,7 +186,7 @@ class FakeContext:
 
 def test_section_has_exact_tables_csv_link_and_matching_claims():
     context = FakeContext(all_findings())
-    section = pc.build_census_composition_section(context, "bydleni")
+    section = page_housing.build_census_composition_section(context, "bydleni")
     assert 'id="domacnosti-a-byty"' in section
     assert "26. 3. 2021" in section
     assert section.count('<details class="exact-values">') >= 6
@@ -210,12 +212,12 @@ def test_section_has_exact_tables_csv_link_and_matching_claims():
 
 def test_unavailable_blocks_are_explained():
     rows = replace(all_findings(), "dwelling_floor_area_category", {"category": ""}, usable=False, consumption_status="rejected")
-    section = pc.build_census_composition_section(FakeContext(rows), "bydleni")
+    section = page_housing.build_census_composition_section(FakeContext(rows), "bydleni")
     assert "Obydlené byty podle plochy: údaj nezobrazujeme" in section
 
 
 def test_no_admitted_census_findings_means_no_section():
-    assert pc.build_census_composition_section(FakeContext([]), "bydleni") == ""
+    assert page_housing.build_census_composition_section(FakeContext([]), "bydleni") == ""
 
 
 def test_occupied_dwellings_by_kind_of_house_and_children_matrix():
@@ -232,7 +234,7 @@ def test_occupied_dwellings_by_kind_of_house_and_children_matrix():
     comparison = {block["key"]: block for block in data["comparison_2011"]}
     assert comparison["building_type"]["complete"] is True
     assert comparison["tenure"]["old_total"]["ids"]  # 2011 denominator is itself a finding
-    section = pc.build_census_composition_section(FakeContext(all_findings()), "bydleni")
+    section = page_housing.build_census_composition_section(FakeContext(all_findings()), "bydleni")
     assert "V rodinných domech je 51\u00a0% z nich, v bytových domech 48\u00a0%." in section
     assert "údaj nezobrazujeme" not in section
 
@@ -243,7 +245,7 @@ def test_2011_total_without_its_own_finding_is_withheld():
     tenure = next(block for block in data["comparison_2011"] if block["key"] == "tenure")
     assert tenure["old_total"]["value"] is None and tenure["old_total"]["ids"] == []
     context = FakeContext(rows)
-    section = pc.build_census_composition_section(context, "bydleni")
+    section = page_housing.build_census_composition_section(context, "bydleni")
     table = section.split("Obydlené byty podle právního důvodu užívání: sčítání 2011 a 2021")[1].split("</table>")[0]
     assert "3 706" not in table
     assert not [label for label, _ in context.claims if label.startswith("Sčítání 2011: Obydlené byty podle právního") and label.endswith("celkem")]
@@ -253,12 +255,12 @@ def test_2021_categories_without_2011_counterpart_are_named():
     data = census_composition_data(all_findings())
     tenure = next(block for block in data["comparison_2011"] if block["key"] == "tenure")
     assert tenure["new_missing"] == ["Jiné bezplatné užívání", "Jiný důvod užívání", "Nezjištěno"]
-    section = pc.build_census_composition_section(FakeContext(all_findings()), "bydleni")
+    section = page_housing.build_census_composition_section(FakeContext(all_findings()), "bydleni")
     assert "kategorie z roku 2021 bez obdoby v roce 2011 (jiné bezplatné užívání, jiný důvod užívání, nezjištěno)" in section
 
 
 def test_overview_card_depends_only_on_census_data():
     context = FakeContext(all_findings())
-    card = pc.build_census_overview_card(context)
+    card = page_index.build_census_overview_card(context)
     assert 'href="bydleni.html#domacnosti-a-byty"' in card
-    assert pc.build_census_overview_card(FakeContext([])) == ""
+    assert page_index.build_census_overview_card(FakeContext([])) == ""

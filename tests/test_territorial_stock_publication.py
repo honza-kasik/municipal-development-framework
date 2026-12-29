@@ -3,6 +3,8 @@ import math
 import re
 
 from municipal_framework import publication_composition as pc
+from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import spatial as page_spatial
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -180,7 +182,7 @@ def test_missing_counts_with_evidence_are_shown():
     municipal, parts, findings = fixture(missing_evidence=False)
     data = territorial_stock_data(municipal, parts)
     assert data["missing_by_part_available"] is True
-    section = pc.build_territorial_stock_section(FakeContext(municipal, parts, findings), "uzemi")
+    section = page_spatial.build_territorial_stock_section(FakeContext(municipal, parts, findings), "uzemi")
     assert "Budovy bez údaje o počtu bytů" in section
     assert "evidence po částech obce neuvádí" not in section
 
@@ -198,7 +200,7 @@ def test_csv_rows_cover_parts_types_unassigned_and_total():
 def test_section_text_claims_and_readability():
     municipal, parts, findings = fixture()
     context = FakeContext(municipal, parts, findings)
-    section = pc.build_territorial_stock_section(context, "uzemi")
+    section = page_spatial.build_territorial_stock_section(context, "uzemi")
     assert 'id="budovy-podle-casti-obce"' in section
     assert "data/budovy-a-byty-podle-casti-obce.csv" in section
     assert "<script" not in section
@@ -223,15 +225,15 @@ def test_section_text_claims_and_readability():
     page = f"<html><body><main><h1>Území</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("uzemi.html", page) == []
     assert page_readability_problems("uzemi.html", page) == []
-    assert pc.build_territorial_stock_overview_card(context).count('href="uzemi.html#budovy-podle-casti-obce"') == 1
+    assert page_index.build_territorial_stock_overview_card(context).count('href="uzemi.html#budovy-podle-casti-obce"') == 1
 
 
 def test_section_absent_without_spatial_domain():
     municipal, parts, findings = fixture()
     context = FakeContext(municipal, parts, findings)
     context.domains = ["finance"]
-    assert pc.build_territorial_stock_section(context, "uzemi") == ""
-    assert pc.build_territorial_stock_overview_card(context) == ""
+    assert page_spatial.build_territorial_stock_section(context, "uzemi") == ""
+    assert page_index.build_territorial_stock_overview_card(context) == ""
 
 
 def test_review_regressions_unofficial_codes_shares_map_and_claims():
@@ -260,7 +262,7 @@ def test_review_regressions_unofficial_codes_shares_map_and_claims():
     assert data["unofficial"][0]["name"] == "Kód 999 mimo seznam částí obce"
     assert data["reconciliation"]["dwellings"]["status"] == "consistent"
     context = FakeContext(municipal, parts, findings)
-    section = pc.build_territorial_stock_section(context, "uzemi")
+    section = page_spatial.build_territorial_stock_section(context, "uzemi")
     assert "Obec má <strong>2 části obce</strong>" in section
     assert "mimo seznam částí obce“ patří budovám" in section
     assert 'href="mapy.html"' in section
@@ -272,7 +274,7 @@ def test_review_regressions_unofficial_codes_shares_map_and_claims():
     # Without a verified map the section does not promise one.
     context = FakeContext(municipal, parts, findings)
     context.map_data = {"available": False}
-    assert "mapy.html" not in pc.build_territorial_stock_section(context, "uzemi")
+    assert "mapy.html" not in page_spatial.build_territorial_stock_section(context, "uzemi")
 
 
 def test_shares_withheld_when_parts_do_not_reconcile():
@@ -284,7 +286,7 @@ def test_shares_withheld_when_parts_do_not_reconcile():
     assert data["reconciliation"]["dwellings"]["status"] == "inconsistent"
     assert data["shares_available"] is False
     assert all(part["dwelling_share"] is None for part in data["parts"])
-    section = pc.build_territorial_stock_section(FakeContext(municipal, parts, findings), "uzemi")
+    section = page_spatial.build_territorial_stock_section(FakeContext(municipal, parts, findings), "uzemi")
     assert "Podíl na bytech obce" not in section
     assert "více než 99,9" not in section
     assert "Podíly částí na bytech obce neuvádíme" in section

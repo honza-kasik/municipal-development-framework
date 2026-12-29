@@ -5,6 +5,7 @@
 import re
 
 from municipal_framework import publication_composition as pc
+from municipal_framework.publication_pages import housing_demand as page_housing_demand
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -144,11 +145,11 @@ def page(section):
 
 def test_slider_steps_are_the_validated_profiles_ordered_by_household_size():
     context = FakeContext(all_findings())
-    data = pc.housing_profile_data(context)
+    data = page_housing_demand.housing_profile_data(context)
     assert data["profiles"] == [
         "shared_occupancy", "reference", "higher_formation", "declining_household_size",
     ]
-    html_text = pc.build_housing_profile_section(context, "potreba-bydleni")
+    html_text = page_housing_demand.build_housing_profile_section(context, "potreba-bydleni")
     assert 'max="3"' in html_text and 'value="1"' in html_text
     assert "Profil 2 z 4: 2,26 · Referenční vývoj domácností" in html_text
     steps = re.findall(r'<div class="hp-profile" data-step="(\d)"[^>]*?( hidden)?>', html_text)
@@ -163,7 +164,7 @@ def test_slider_steps_are_the_validated_profiles_ordered_by_household_size():
 
 def test_no_js_exact_table_holds_every_profile_and_scenario():
     context = FakeContext(all_findings())
-    html_text = pc.build_housing_profile_section(context, "potreba-bydleni")
+    html_text = page_housing_demand.build_housing_profile_section(context, "potreba-bydleni")
     table = html_text.split("Zobrazit přesné hodnoty pro všechny profily a scénáře")[1]
     table = table.split("</details>")[0]
     assert len(re.findall(r"<tr>", table)) - 1 == len(REQUIREMENT)
@@ -175,8 +176,8 @@ def test_no_js_exact_table_holds_every_profile_and_scenario():
 
 def test_reader_text_has_no_profile_codes_and_passes_editorial_checks():
     context = FakeContext(all_findings())
-    section = pc.build_housing_profile_section(context, "potreba-bydleni")
-    section += pc.build_housing_sensitivity_section(context, "potreba-bydleni")
+    section = page_housing_demand.build_housing_profile_section(context, "potreba-bydleni")
+    section += page_housing_demand.build_housing_sensitivity_section(context, "potreba-bydleni")
     section = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(section)))
     for code in PROFILE_OPTIONS:
         assert code not in re.sub(r'data-[a-z-]+="[^"]*"', "", section)
@@ -186,8 +187,8 @@ def test_reader_text_has_no_profile_codes_and_passes_editorial_checks():
 
 def test_claims_match_their_findings():
     context = FakeContext(all_findings())
-    pc.build_housing_profile_section(context, "potreba-bydleni")
-    pc.build_housing_sensitivity_section(context, "potreba-bydleni")
+    page_housing_demand.build_housing_profile_section(context, "potreba-bydleni")
+    page_housing_demand.build_housing_sensitivity_section(context, "potreba-bydleni")
     assert context.claims
     for _, kwargs in context.claims:
         (evidence_id,) = kwargs["evidence_ids"]
@@ -202,19 +203,19 @@ def test_gated_or_out_of_horizon_profile_rows_stay_absent():
         findings,
         gated={"HDB-SCENARIO-constant_population_declining_household_size_reference-HORIZON-ADDITIONAL-OCCUPIED"},
     )
-    data = pc.housing_profile_data(context)
+    data = page_housing_demand.housing_profile_data(context)
     assert ("constant_population", "declining_household_size") not in data["cells"]
     assert ("recent", "shared_occupancy") not in data["cells"]
     # A profile without a value at the effective horizon is not a slider step.
     assert "shared_occupancy" not in data["profiles"]
-    html_text = pc.build_housing_profile_section(context, "potreba-bydleni")
+    html_text = page_housing_demand.build_housing_profile_section(context, "potreba-bydleni")
     assert "+408" not in html_text and "nelze určit" in html_text
     assert "−780" not in html_text
 
 
 def test_sensitivities_keep_unavailable_results_and_name_the_largest_effect():
     context = FakeContext(all_findings())
-    html_text = pc.build_housing_sensitivity_section(context, "potreba-bydleni")
+    html_text = page_housing_demand.build_housing_sensitivity_section(context, "potreba-bydleni")
     assert 'id="citlivost-bydleni"' in html_text
     assert "každý rok zanikne 1 % bytů: pak by bylo potřeba postavit zhruba 120 bytů navíc" in html_text
     assert "Menší roční úbytek (0,5 %) by výstavbu nevyvolal" in html_text
@@ -227,25 +228,25 @@ def test_sensitivities_keep_unavailable_results_and_name_the_largest_effect():
 
 def test_sensitivity_beyond_effective_horizon_is_not_published():
     context = FakeContext(all_findings(), horizon="2035")
-    html_text = pc.build_housing_sensitivity_section(context, "potreba-bydleni")
+    html_text = page_housing_demand.build_housing_sensitivity_section(context, "potreba-bydleni")
     assert "nejsou v tomto ověřeném běhu k dispozici" in html_text
 
 
 def test_main_result_states_profile_and_zero_dwelling_loss_assumption():
     context = FakeContext(all_findings())
-    text = pc._housing_assumption_statements(context, pc.housing_profile_data(context))
+    text = page_housing_demand._housing_assumption_statements(context, page_housing_demand.housing_profile_data(context))
     assert "profilem domácností „Referenční vývoj domácností“" in text
     assert "žádný byt nezanikne (roční úbytek 0 %" in text
     assert "neznamená bourání" in text
     assert 'href="#citlivost-bydleni"' in text and 'href="#velikost-domacnosti"' in text
     other = FakeContext(all_findings(), loss_rate=0.005)
-    text = pc._housing_assumption_statements(other, pc.housing_profile_data(other))
+    text = page_housing_demand._housing_assumption_statements(other, page_housing_demand.housing_profile_data(other))
     assert "ročním úbytkem 0,5 % bytů" in text and "žádný byt nezanikne" not in text
 
 
 def test_negative_change_is_explained_as_pressure_not_empty_dwellings():
-    text = pc._housing_negative_change_explanation([0.0, -439.0], 2025, 2040)
+    text = page_housing_demand._housing_negative_change_explanation([0.0, -439.0], 2025, 2040)
     assert "stačilo méně obydlených bytů než v roce 2025" in text
     assert "nepočítá s tím, že by přebytek bytů zlevnil bydlení" in text
     assert "ne počet prázdných bytů v roce 2040" in text
-    assert pc._housing_negative_change_explanation([0.0, 12.0, None], 2025, 2040) == ""
+    assert page_housing_demand._housing_negative_change_explanation([0.0, 12.0, None], 2025, 2040) == ""

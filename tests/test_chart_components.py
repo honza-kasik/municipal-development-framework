@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from municipal_framework import chart_components as cc
-from municipal_framework import publication_composition as pc
+from municipal_framework import publication_common
+from municipal_framework.publication_pages import housing_demand as page_housing_demand
+from municipal_framework.publication_pages import index as page_index
 
 PACKAGE = Path(cc.__file__).parent
 HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
@@ -42,7 +44,7 @@ MARKS = re.compile(r"bar-mark bar-(\w+)\" style=\"left:([\d.]+)%;width:([\d.]+)%
 
 
 def test_value_bars_keep_bounds_apart_from_values():
-    chart = pc._value_bars(
+    chart = publication_common._value_bars(
         "T", "bytů", [("A", 4, None, None, "", ""), ("C", None, 1, 4, "bounded", "")]
     )
     assert MARKS.findall(chart) == [("main", "0.00", "100.00"), ("range", "25.00", "75.00")]
@@ -67,8 +69,8 @@ def test_comparison_chart_scales_pairs_together_or_each_on_its_own():
 
 
 def test_negative_values_look_the_same_in_every_bar_chart():
-    values = pc._value_bars("T", "bytů", [("A", -5, None, None, "", "")])
-    signed = pc._signed_bars_html("T", [("A", -5)], 5)
+    values = publication_common._value_bars("T", "bytů", [("A", -5, None, None, "", "")])
+    signed = page_housing_demand._signed_bars_html("T", [("A", -5)], 5)
     assert "bar-second" in values and "bar-second" in signed
 
 
@@ -119,6 +121,6 @@ def test_observed_migration_chart_labels_the_last_value_of_each_line():
         findings_for=lambda domain, **query: [{"kind": "observed"}],
         add_claim=lambda *args, **kwargs: None,
     )
-    chart = pc._outlook_migration_history_chart(context)
+    chart = page_index._outlook_migration_history_chart(context)
     ends = re.findall(r'class="chart-end-value"[^>]*>(\d+)<', chart)
     assert ends == ["41", "17"]
