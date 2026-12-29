@@ -187,6 +187,7 @@ generated site.
   - [similar municipalities](docs/autonomous-population-peers.md)
   - [municipal waste](docs/autonomous-waste.md)
   - [composition](docs/autonomous-composition.md)
+- [Development](docs/development.md): how the code is organised and how to change it
 - [Charts](docs/charts.md): shared palette, components and chart inventory
 
 ## Contributing

@@ -3,6 +3,10 @@
 Use one canonical skill directory under .agents/skills. For provider installation see
 docs/skills.md. Follow the shared evidence, rights and checkpoint guidance in .agents/shared.
 
+Before you add, change, move or review code, tests or page templates of this framework, read
+[docs/development.md](docs/development.md). It sets one responsibility per module, small
+files and functions, and the checks that prove a move changed no result.
+
 When a user asks about the population of a Czech municipality, read municipal-analysis
 and carry the analysis through to a local, source-linked result in the current turn.
 Run the CLI from a separate municipality workspace, including when you start the agent

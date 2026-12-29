@@ -1,0 +1,69 @@
+# Developing the framework
+
+Rules for changing the framework's own code. For the list of modules and what each one
+owns, see [architecture](architecture.md).
+
+## One responsibility per module
+
+Each module has one responsibility that fits in its opening docstring as a single
+sentence. When a change needs an "and" in that sentence, it belongs in another module.
+
+| Responsibility | Where it lives |
+| --- | --- |
+| Download, pin and parse a source | `cz/<domain>_sources.py`, `cz/<domain>_ingest.py` |
+| Calculate from parsed data | the domain's calculation modules, free of file and network access |
+| Order the steps of a run | the domain's `run`, which calls the steps and holds no calculation |
+| Write, verify and reuse result files | `run_store.py` |
+| Prepare a domain's data for the website | `<domain>_publication.py` |
+| Build one page | `publication_pages/<page>.py` |
+| Draw a chart | `chart_components.py` and `lvd.js`, see [charts](charts.md) |
+
+Imports go one way: pages and publication modules import calculation modules, which
+import source modules. Code that two modules need moves to a third module that both
+import.
+
+## Size
+
+A module, script or stylesheet has at most 800 lines and a function at most 80.
+`tests/test_code_size.py` enforces both limits. Older code above them is recorded in
+`tests/code_size_baseline.json` and may only shrink:
+
+- Put new behaviour in a new or a smaller module and call it from the large one.
+- When a change touches a long function, first extract the part you are changing, then
+  change it.
+
+After taking large code apart, run `python tests/test_code_size.py` to lower the recorded
+sizes. Raising a size or adding an entry needs the maintainer's agreement, for example
+for a long table of labels that is a module's only content.
+
+## Functions and classes
+
+Use a class when several functions pass the same group of values to each other, or when
+data must stay consistent between calls. `PublicationContext` is an example. Name it
+after the thing it represents and give it one responsibility. Use a frozen dataclass for
+a record that is only read. Keep a calculation that depends only on its arguments as a
+plain function.
+
+## Reuse
+
+Search for an existing function before writing a helper, a chart or a table. Extend the
+shared one when it nearly fits. Two copies of the same rule drift apart and can end as
+two different numbers on the website.
+
+## Moving code
+
+Keep a move separate from a change of behaviour, in its own commit. A move is done when:
+
+- the moved definitions are identical to the originals,
+- the affected domains, recalculated offline before and after, differ only in code
+  hashes, fingerprints and timestamps,
+- a full generated website differs only in its build digest and fingerprints.
+
+## Before handing over a change
+
+- `python -m ruff check src tests` and `python -m pytest` pass. The tests also report
+  code that nothing uses and code over the size limits.
+- A bug fix has a test that fails on the old code.
+- A new or moved module is in the [architecture](architecture.md) table.
+- Calculation changes are replayed as described in
+  [Verify a change](architecture.md#verify-a-change).

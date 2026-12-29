@@ -190,6 +190,7 @@ Podrobná dokumentace je v angličtině:
   - [podobné obce](autonomous-population-peers.md)
   - [odpady](autonomous-waste.md)
   - [kompozice](autonomous-composition.md)
+- [Vývoj](development.md): jak je kód uspořádaný a jak ho měnit
 
 ## Zapojení
 
