@@ -188,8 +188,6 @@ generated site.
   - [municipal waste](docs/autonomous-waste.md)
   - [composition](docs/autonomous-composition.md)
 - [Charts](docs/charts.md): shared palette, components and chart inventory
-- [Component status](docs/extraction-status.md): extraction from the original Litovel
-  project
 
 ## Contributing
 

@@ -4,11 +4,9 @@
 
 from __future__ import annotations
 
-import csv
 import html
 import json
 import re
-from pathlib import Path
 
 from municipal_framework.publication_render import _inline
 
@@ -31,13 +29,6 @@ def paragraphs(markdown: str) -> list[str]:
         for block in re.split(r"\n\s*\n", markdown.strip())
         if block.strip()
     ]
-
-
-def md_html(markdown: str) -> str:
-    text = TERM.sub(
-        lambda m: f"[{m.group(2) or m.group(1)}]({GLOSSARY_PAGE}#pojem-{m.group(1)})", markdown
-    )
-    return term_class("\n".join(f"<p>{_inline(p)}</p>" for p in paragraphs(text)))
 
 
 def inline(text: str) -> str:
@@ -81,28 +72,6 @@ def table_html(caption: str, columns: list, rows: list, ident: str = "") -> str:
         f"<table{attr}><caption>{html.escape(caption)}</caption>"
         f"<thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
     )
-
-
-def table_md(caption: str, columns: list, rows: list) -> str:
-    marks = ["---:" if kind == "num" else "---" for _, kind in columns]
-    lines = [
-        f"*{caption}*",
-        "",
-        "| " + " | ".join(n for n, _ in columns) + " |",
-        "| " + " | ".join(marks) + " |",
-    ]
-    lines += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
-    return "\n".join(lines)
-
-
-def write_table_csv(out: Path, name: str, columns: list, rows: list) -> str:
-    path = out / "data" / f"{name}.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow([n for n, _ in columns])
-        writer.writerows(rows)
-    return f"data/{name}.csv"
 
 
 def page(

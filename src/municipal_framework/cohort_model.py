@@ -101,34 +101,3 @@ def trajectory(stock, schedule, years):
                 "closing_population": fsum(stock.values()),
             },
         )
-
-
-def with_arrivals(schedule, total, band_shares):
-    if total < 0 or len(band_shares) != len(BAND_CELLS) or not isclose(fsum(band_shares), 1):
-        raise ValueError("Invalid domestic arrival override")
-    return Schedule(
-        schedule.fertility,
-        schedule.mortality,
-        schedule.female_birth_share,
-        {**schedule.flows, "domestic_arrivals": [total * s for s in band_shares]},
-        schedule.arrival_shape,
-    )
-
-
-def solve_arrivals(evaluate, target, upper, tolerance=1e-5):
-    """Solve a monotone continuous count scenario inside a declared finite bracket."""
-    low = 0.0
-    near, far = evaluate(low), evaluate(upper)
-    if not near - tolerance <= target <= far + tolerance:
-        return None
-    if abs(near - target) <= tolerance:
-        return low
-    if abs(far - target) <= tolerance:
-        return upper
-    while upper - low > tolerance:
-        middle = (low + upper) / 2
-        if evaluate(middle) < target:
-            low = middle
-        else:
-            upper = middle
-    return (low + upper) / 2

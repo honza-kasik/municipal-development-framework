@@ -2,11 +2,7 @@
 
 import csv
 import hashlib
-import io
-import json
 import re
-
-import yaml
 
 CLASSIFICATIONS = {
     "observed",
@@ -19,23 +15,6 @@ CLASSIFICATIONS = {
 }
 
 
-class UniqueConfigLoader(yaml.SafeLoader):
-    """Reject duplicate keys in the strategy source, including stable identifiers."""
-
-    def construct_mapping(self, node, deep=False):
-        seen = set()
-        for key_node, _ in node.value:
-            key = self.construct_object(key_node, deep=deep)
-            if key in seen:
-                raise ValueError(f"Duplicate strategy key: {key}")
-            seen.add(key)
-        return super().construct_mapping(node, deep=deep)
-
-
-def read_config(path):
-    return yaml.load(path.read_bytes(), Loader=UniqueConfigLoader)
-
-
 def sha(path):
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -44,18 +23,6 @@ def sha(path):
 def read_csv(path):
     with path.open(newline="") as file:
         return list(csv.DictReader(file))
-
-
-def csv_bytes(rows):
-    with io.StringIO(newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-        return file.getvalue().encode()
-
-
-def json_bytes(data):
-    return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
 
 
 def matches(row, **values):
