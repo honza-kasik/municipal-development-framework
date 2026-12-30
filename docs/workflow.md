@@ -248,7 +248,7 @@ describes that process.
 ### Build a site from autonomous demography
 
 `publish-demography` is deprecated. Prefer a demography-only composition run (composition
-contract 2.1.0 supports any meaningful subset of the fourteen domains, including demography
+contract 2.1.0 supports any meaningful subset of the domains, including demography
 alone and history-only demography) published with `publish-composition`:
 
 ```sh

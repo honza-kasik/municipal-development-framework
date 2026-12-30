@@ -84,3 +84,9 @@ not requested. Do not implement future housing demand, household projections,
 replacement forecasts, affordability, real estate prices, spatial capacity, land
 availability or web publication. Keep municipality findings and narratives in the
 municipality workspace and `publication_approval` pending.
+
+## Rules that always apply
+
+- Keep buildings, dwellings, households and residents distinct.
+- Compare peers only with identical definitions.
+- Verify the exact checkpoint inventory and keep analytical and execution identity apart.

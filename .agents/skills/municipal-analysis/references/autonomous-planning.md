@@ -277,3 +277,9 @@ readiness or feasibility determination, strategic recommendation, cross-domain
 composition or web publication is produced. Gross designated land, unbuilt/forest/
 agricultural parcels and constraint intersections are not legally available or feasible
 construction capacity.
+
+## Rules that always apply
+
+- When footprints are missing, the occupied area is null, not zero.
+- A constraint intersection is neither a standalone legal prohibition nor permit
+  eligibility.
