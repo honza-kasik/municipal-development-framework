@@ -310,6 +310,39 @@ def test_page_claims_and_readability(tmp_path, monkeypatch):
     assert "o 51 lidí více" in card
 
 
+def test_page_data_hold_values_and_no_html(tmp_path, monkeypatch):
+    data = page_commuting.commuting_page(_context(tmp_path, monkeypatch))
+    assert data["balance"] == 51 and data["balance_kind"] == "more_arrive"
+    assert data["directions"][2][3] == "+51"
+    assert "<" not in str(data)
+
+
+def test_page_takes_the_census_day_from_the_data(tmp_path, monkeypatch):
+    context = _context(tmp_path, monkeypatch)
+    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    body = page_commuting.build_commuting_page(context)["body"]
+    assert "Při sčítání 26. 3. 2021" in body and "pandemická opatření" in body
+    context._commuting_cache["census_date"] = "2031-04-01"
+    body = page_commuting.build_commuting_page(context)["body"]
+    assert "Při sčítání 1. 4. 2031" in body and "bytů 2031" in body
+    assert "2021" not in body and "pandemická opatření" not in body
+
+
+@pytest.mark.parametrize(
+    "balance, kind", [(3, "more_arrive"), (-3, "more_leave"), (0, "even"), (None, "even")]
+)
+def test_balance_kind(balance, kind):
+    assert page_commuting._balance_kind(balance) == kind
+
+
+def test_page_escapes_names_from_the_source(tmp_path, monkeypatch):
+    context = _context(tmp_path, monkeypatch)
+    context.highlights["commuting"]["flows"][0]["municipality_name"] = "<script>x</script>"
+    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    body = page_commuting.build_commuting_page(context)["body"]
+    assert "<script" not in body and "&lt;script&gt;" in body
+
+
 def test_page_unavailable_without_domain(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
     context.domains = []

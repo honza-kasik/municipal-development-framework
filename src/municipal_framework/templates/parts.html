@@ -1,0 +1,5 @@
+{# Wrappers that let a page write the text of a shared part between two tags. #}
+{% macro in_section(title, anchor="") %}{{ section(title, caller(), anchor) }}{% endmacro %}
+{% macro caveat() %}{{ caveat_box(caller() | trim) }}{% endmacro %}
+{% macro note() %}{{ method_note(caller() | trim) }}{% endmacro %}
+{% macro unavailable() %}{{ unavailable_note(caller() | trim) }}{% endmacro %}

@@ -16,7 +16,7 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Write, verify and reuse result files | `run_store.py` |
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
-| Build one page | `publication_pages/<page>.py` |
+| Build one page | `publication_pages/<page>.py` selects the values, `templates/<page>.html` holds the text and HTML, see [templates](#page-templates) |
 | Draw a chart | `chart_components.py` and `lvd.js`, see [charts](charts.md) |
 
 Imports go one way: pages and publication modules import calculation modules, which
@@ -50,6 +50,23 @@ plain function.
 Search for an existing function before writing a helper, a chart or a table. Extend the
 shared one when it nearly fits. Two copies of the same rule drift apart and can end as
 two different numbers on the website.
+
+## Page templates
+
+The website moves to Jinja2 templates page by page (issue #86). The commuting page and the
+page frame, `templates/base.html`, are converted. For a converted page:
+
+- The page module returns values, table rows and the names of statement variants, and
+  registers claims. It contains no HTML. The template contains the text and the HTML.
+- `render_body` escapes every value. Use `Markup` only for HTML that another helper of the
+  framework made, never for text from data.
+- Call tables, charts and notes from `publication_parts.py`; do not repeat their HTML.
+- A line break in a template only formats its source. Write a space that separates two tags
+  on the same line.
+- Dates, years and counts come from the page data, not from the text of the template.
+- The template may name a source only when the calculation always uses that one. Its edition,
+  year and date, and every source that depends on the municipality, come from the page data.
+- A name that the data do not define fails the build.
 
 ## Moving code
 

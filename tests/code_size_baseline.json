@@ -182,7 +182,6 @@
     "publication_maps.py:_residential_derived_layers": 153,
     "publication_maps.py:_service_map_layers": 84,
     "publication_maps.py:build_map_presentation": 432,
-    "publication_pages/commuting.py:build_commuting_page": 116,
     "publication_pages/cross_domain.py:build_cross_domain_page": 537,
     "publication_pages/demography.py:build_demography_migration_section": 137,
     "publication_pages/demography.py:build_demography_page": 539,

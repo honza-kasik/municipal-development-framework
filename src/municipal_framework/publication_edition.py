@@ -8,11 +8,15 @@ import html
 import json
 import re
 
+from markupsafe import Markup
+
+from municipal_framework.page_templates import environment
 from municipal_framework.publication_render import _inline
 
 TERM = re.compile(r"\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]")
 
 GLOSSARY_PAGE = "zdroje-metodika-a-omezeni.html"
+FRAME = environment()
 
 
 def term_class(html_text: str) -> str:
@@ -94,59 +98,30 @@ def page(
     navigation_html: str | None = None,
     body_end_html: str = "",
 ) -> str:
-    """Render one edition page; ``footer_note`` is trusted HTML replacing the draft notice."""
-    items = []
-    if footer_note is None:
-        footer_note = (
-            "Toto je pracovní verze k připomínkám, nikoli oficiální dokument obce "
-            f"{html.escape(municipality)}."
-        )
-    brand_subtitle = html.escape(subtitle)
-    if edition_label:
-        brand_subtitle += f" · {html.escape(edition_label)}"
-    for slug, number, label, proposal in nav:
-        cur = ' aria-current="page"' if slug == current else ""
-        cls = ' class="proposal"' if proposal else ""
-        prefix = f"{number}. " if number is not None else ""
-        items.append(f'<li{cls}><a href="{slug}.html"{cur}>{prefix}{html.escape(label)}</a></li>')
-    tags = "".join(f'\n<script src="{src}" defer></script>' for src in scripts)
-    body_attr = f' class="{html.escape(body_class)}"' if body_class else ""
-    print_navigation = (
-        '<p class="links"><a class="print-link" href="tisk.html">Verze k tisku</a></p>'
-        if print_link else ""
+    """Render one page with ``templates/base.html``.
+
+    ``body``, ``identity``, ``footer_note``, ``navigation_html`` and ``body_end_html`` are
+    trusted HTML; everything else is escaped. ``footer_note`` replaces the draft notice.
+    """
+    return FRAME.get_template("base.html").render(
+        nav=nav,
+        current=current,
+        title=title,
+        body=Markup(body),
+        identity=Markup(identity),
+        scripts=scripts,
+        publication_title=publication_title,
+        subtitle=subtitle,
+        edition_label=edition_label,
+        municipality=municipality,
+        method_label=method_label,
+        body_class=body_class,
+        compact_navigation=compact_navigation,
+        footer_note=None if footer_note is None else Markup(footer_note),
+        print_link=print_link,
+        navigation=None if navigation_html is None else Markup(navigation_html),
+        body_end=Markup(body_end_html),
     )
-    sections = f'<nav class="sections" aria-label="Oddíly vydání"><ol>{"".join(items)}</ol></nav>'
-    if navigation_html is not None:
-        sections = navigation_html
-    if compact_navigation:
-        sections = (
-            '<details class="site-navigation"><summary>Všechny oddíly</summary>'
-            + sections + "</details>"
-        )
-    return f"""<!DOCTYPE html>
-<html lang="cs">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title)} – {html.escape(publication_title)}</title>
-<link rel="stylesheet" href="styles.css">{tags}
-</head>
-<body{body_attr}>
-<a class="skip" href="#obsah">Přeskočit na obsah</a>
-<header class="site"><div class="site-inner">
-<a class="name" href="index.html"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="brand-text"><span class="brand-title">{html.escape(publication_title)}</span><span class="brand-sub">{brand_subtitle}</span></span></a>
-{print_navigation}
-</div></header>
-{sections}
-<main id="obsah">
-{body}
-</main>
-<footer><div class="footer-inner"><p>{identity}</p><p>Zdroje, podmínky užití a postup ověření:
-<a href="zdroje-metodika-a-omezeni.html">{html.escape(method_label)}</a>.
-{footer_note}</p></div></footer>{body_end_html}
-</body>
-</html>
-"""
 
 
 def explorer_html(spec: dict, datasets: dict) -> str:

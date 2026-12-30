@@ -1,0 +1,25 @@
+"""Render the HTML templates of the website with automatic escaping."""
+
+from __future__ import annotations
+
+from jinja2 import Environment, PackageLoader, StrictUndefined
+
+from municipal_framework.publication_render import cz_number
+
+
+def environment(**parts) -> Environment:
+    """Return the template environment; ``parts`` are functions that templates may call.
+
+    Every value is escaped unless it is ``Markup``. A name that the page data do not
+    define fails the build instead of leaving a gap in the page.
+    """
+    env = Environment(
+        loader=PackageLoader("municipal_framework", "templates"),
+        autoescape=True,
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["number"] = cz_number
+    env.globals.update(parts)
+    return env
