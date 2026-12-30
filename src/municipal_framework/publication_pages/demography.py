@@ -15,9 +15,9 @@ from municipal_framework.publication_common import (
     PublicationContext,
     _dataset_exact_tables,
     _explorer_block,
-    _kpis,
     _number,
 )
+from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_pages.demography_migration import (
     build_demography_migration_section,
 )
@@ -64,11 +64,11 @@ AGES = range(101)
 
 
 def _key_figures(context, slug, start_year, end_year):
-    return Markup(_kpis(context, slug, "demography", [
+    return key_figures(context, slug, "demography", [
         ("observed_start_population", f"Obyvatelé {start_year}", "osob", 0),
         ("observed_end_population", f"Obyvatelé {end_year}", "osob", 0),
         ("observed_population_change", f"Změna {start_year}–{end_year}", "osob", 0),
-    ]))
+    ])
 
 
 def _history_values(context, by_year, years, first, last):

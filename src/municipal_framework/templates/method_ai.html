@@ -18,14 +18,14 @@ scénáře končí na zvoleném horizontu.</li>
 <p><strong>Co si můžete ověřit sami.</strong> <a href="claim-register.csv">Registr tvrzení</a>
 propojuje zveřejněné hodnoty
 s podklady. Použité zdroje jsou v <a href="data/sources-public.json">seznamu zdrojů</a> a data ke stažení u jednotlivých tabulek. Zdrojový kód je
-v {{ repository }}; se stejnými vstupy dává stejné výsledky.</p>
+v <a href="{{ repository }}">veřejném repozitáři</a>; se stejnými vstupy dává stejné výsledky.</p>
 <p><strong>Úsudek AI.</strong> Případná samostatná interpretace AI není
 deterministický výpočet a opakovaným spuštěním ji nelze přesně zopakovat. Web
 neobsahuje strategická doporučení, hodnocení investiční proveditelnosti ani kauzální
 závěry nad rámec ověřených analytických výstupů.</p>
 {% if release %}
 <p><strong>Vydání.</strong> Odpovědný vydavatel: {{ release.publisher }}.
-Opravy a připomínky: {{ release.contact }}. Vydání schválil(a) {{ release.approved_by }} dne {{ release.approved_on }}.</p>
+Opravy a připomínky: <a href="{{ release.contact_href }}">{{ release.contact }}</a>. Vydání schválil(a) {{ release.approved_by }} dne {{ release.approved_on }}.</p>
 {% else %}
 <p><strong>Stav.</strong> Tento kandidát zatím nebyl schválen vlastníkem k
 vydání; odpovědný vydavatel a kontakt pro opravy se doplní při schválení.</p>

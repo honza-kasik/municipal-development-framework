@@ -12,7 +12,6 @@ from municipal_framework.publication_common import (
     MAP_PAGE,
     PublicationContext,
     _format_cell,
-    _kpis,
     _number,
     _spatial_dates_text,
     cz_number_or_dash,
@@ -20,6 +19,7 @@ from municipal_framework.publication_common import (
     territorial_stock_publication_data,
     unit_cs,
 )
+from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number, cz_share
@@ -387,7 +387,7 @@ def spatial_page(context: PublicationContext) -> dict:
     highlights = context.highlights.get("spatial") or {}
     return {
         "sections": {"land": LAND_SECTION, "density": DENSITY_SECTION},
-        "key_figures": Markup(_kpis(context, slug, "spatial", KEY_FIGURES)),
+        "key_figures": key_figures(context, slug, "spatial", KEY_FIGURES),
         "land": _land(context, slug, highlights.get("land_categories") or []),
         "buildings": _buildings(
             context, slug, highlights.get("registered_building_statistics") or []

@@ -16,8 +16,6 @@ from __future__ import annotations
 import math
 from functools import partial
 
-from markupsafe import Markup, escape
-
 from municipal_framework.page_templates import part
 from municipal_framework.publication_render import cz_change, cz_number
 
@@ -75,9 +73,9 @@ def bar_legend(entries):
 
 
 def bar_chart(caption, rows, *, value_chars=6, legend=(), label=""):
-    """Complete chart frame: caption, legend and rows. ``caption`` is trusted HTML."""
+    """Complete chart frame: caption, legend and rows."""
     return _chart(
-        "bar_chart", Markup(caption), legend, label, content=bar_list(rows, value_chars)
+        "bar_chart", caption, legend, label, content=bar_list(rows, value_chars)
     )
 
 
@@ -144,7 +142,7 @@ def comparison_chart(caption, town, pairs, text, *, own_scale=False):
         rows.append(bar_row(label, lines, note, muted=own is None))
     compared = any(median is not None for _label, _own, median in pairs)
     return bar_chart(
-        str(escape(caption)),
+        caption,
         rows,
         value_chars=max(len(text(value)) for value in known(pairs)) + 1,
         legend=(("main", town), ("context", "podobně velké obce (medián)")) if compared else (),

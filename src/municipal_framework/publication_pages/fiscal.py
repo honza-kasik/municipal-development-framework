@@ -14,7 +14,6 @@ from municipal_framework.publication_common import (
     PublicationContext,
     _format_cell,
     _number,
-    _scenario_glossary_link,
     _status_label,
     fiscal_scenario_catalogue,
     scenario_label,
@@ -148,7 +147,6 @@ def build_fiscal_page(context: PublicationContext):
         "fiscal",
         "fiscal.html",
         "Podmíněné fiskální důsledky demografických scénářů a jejich legislativní omezení.",
-        glossary=Markup(_scenario_glossary_link("scenare-fiskalni")),
         sensitivity=Markup(sensitivity),
         catalogue={
             "family": catalogue["family"],

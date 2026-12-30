@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import html
 import json
 import re
 
@@ -110,14 +109,12 @@ def explorer_html(spec: dict, datasets: dict) -> str:
         config["entityLabel"] = spec["entity_label"]
     if spec.get("max_extra"):
         config["maxExtra"] = spec["max_extra"]
-    payload = html.escape(json.dumps(config, ensure_ascii=False, separators=(",", ":")))
-    return (
-        f'<section class="lvd-explorer" id="{spec["id"]}" data-config="{payload}" '
-        f'aria-labelledby="{spec["id"]}-h">'
-        f'<h3 id="{spec["id"]}-h">{html.escape(spec["title"])}</h3>'
-        f'<p class="lvd-intro">{inline(spec["intro"])}</p>'
-        '<p class="lvd-nojs">Interaktivní graf potřebuje JavaScript. Zjištění výše jsou úplná '
-        "i bez "
-        f'něj; data grafu si můžete stáhnout jako <a href="assets/data/{spec["dataset"]}.json">'
-        "JSON</a>.</p></section>"
+    return part(
+        "explorer",
+        spec["id"],
+        spec["title"],
+        Markup(inline(spec["intro"])),
+        spec["dataset"],
+        json.dumps(config, ensure_ascii=False, separators=(",", ":")),
+        source="explorer.html",
     )

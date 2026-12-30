@@ -21,8 +21,8 @@
 {%- endmacro %}
 
 {# Long exact tables stay complete without scripts but start collapsed. #}
-{% macro exact_values(summary="Zobrazit přesné roční hodnoty") -%}
-<details class="exact-values"><summary>{{ summary }}</summary>{{ caller() }}</details>
+{% macro exact_values(summary="Zobrazit přesné roční hodnoty", anchor="") -%}
+<details class="exact-values"{% if anchor %} id="{{ anchor }}"{% endif %}><summary>{{ summary }}</summary>{{ caller() }}</details>
 {%- endmacro %}
 
 {% macro scope_note(text) -%}
@@ -67,4 +67,25 @@
 
 {% macro figure() -%}
 <div class="outlook-figure">{{ caller() }}</div>
+{%- endmacro %}
+
+{# Quiet source line. ``evidence`` stays machine-readable; the names of the providers replace
+   ``providers`` when the whole page is known. #}
+{% macro source_line(evidence, providers) -%}
+<p class="source-line" data-evidence="{{ evidence }}">Zdroj: {{ providers }}<a href="zdroje-metodika-a-omezeni.html#overeni">jak jsme počítali a ověřovali</a></p>
+{%- endmacro %}
+
+{% macro glossary_link(anchor) -%}
+<p class="scenario-family">Podmíněné varianty podle ověřených vstupů; nejsou předpovědí, pravděpodobností ani doporučením. <a href="zdroje-metodika-a-omezeni.html#{{ anchor }}">Úplný katalog scénářů, předpokladů a slovník pojmů</a>.</p>
+{%- endmacro %}
+
+{# ``peers`` are ``(name, district)`` of the compared municipalities. #}
+{% macro peer_list(title, peers) -%}
+{% if peers %}
+<details class="peer-list-details"><summary>{{ title }} ({{ peers | length }} obcí)</summary><ul class="peer-municipalities">
+{%- for name, district in peers -%}
+<li>{{ name }}{% if district %} <span>(okres {{ district }})</span>{% endif %}</li>
+{%- endfor -%}
+</ul></details>
+{%- endif %}
 {%- endmacro %}

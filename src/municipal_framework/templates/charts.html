@@ -87,3 +87,7 @@
 {%- endfor -%}
 <text x="0" y="{{ height - 6 }}">Osoby; společná stupnice obou stran. Věk 100+ je souhrnný.</text></svg>
 {%- endmacro %}
+
+{% macro no_values() -%}
+<p>Graf nelze zobrazit: nejsou dostupné použitelné hodnoty.</p>
+{%- endmacro %}

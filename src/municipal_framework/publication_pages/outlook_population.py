@@ -6,6 +6,7 @@ from markupsafe import Markup
 
 from municipal_framework import chart_components
 from municipal_framework import publication_outlook as outlook
+from municipal_framework.page_templates import part
 from municipal_framework.publication_common import (
     _reference_scenario_name,
     _year_from_value,
@@ -57,18 +58,18 @@ def _claim_history(context, history):
 
 def _tables(history, lines, years):
     """Exact values: the observed history and the scenarios stay in separate tables."""
-    title = '<p class="outlook-table-title">'
-    observed = table_html(
-        "Počet obyvatel k 31. 12. – skutečný vývoj (osoby)",
-        [("Rok", "num"), ("Počet obyvatel", "num")],
-        [[year, cz_number(value)] for year, value in history.items()],
+    return part(
+        "population_tables",
+        Markup(table_html(
+            "Počet obyvatel k 31. 12. – skutečný vývoj (osoby)",
+            [("Rok", "num"), ("Počet obyvatel", "num")],
+            [[year, cz_number(value)] for year, value in history.items()],
+        )) if history else None,
+        Markup(outlook.annual_table(
+            "Počet obyvatel k 31. 12. – podmíněné scénáře (osoby)", lines, years
+        )),
+        source="population_tables.html",
     )
-    scenarios = outlook.annual_table(
-        "Počet obyvatel k 31. 12. – podmíněné scénáře (osoby)", lines, years
-    )
-    return (
-        f"{title}Skutečný vývoj (pozorováno)</p>{observed}" if history else ""
-    ) + f"{title}Podmíněné scénáře</p>{scenarios}"
 
 
 def population_chart(context, scenarios):

@@ -20,11 +20,9 @@ from municipal_framework.publication_common import (
     _dataset_exact_tables,
     _explorer_block,
     _format_cell,
-    _kpis,
     _money_cs,
     _number,
     _peer_claim,
-    _peer_list_details,
     _plain_number,
     _status_label,
     _unique_peer_names,
@@ -32,6 +30,7 @@ from municipal_framework.publication_common import (
     peer_band_rule_text,
     unit_cs,
 )
+from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import band_limits
@@ -547,9 +546,7 @@ def _peers(context, slug, peer, latest_year):
     return {
         "band": _peer_band(context, slug, parameters.get("peer_comparison") or {}),
         "count": _peer_count(context, slug, benchmarks, names),
-        "members": Markup(
-            _peer_list_details("Seznam podobně velkých obcí pro finance", names)
-        ),
+        "members": names,
         "chart": _peer_chart(
             context, [item for item in recorded[:4] if isinstance(item, dict)]
         ),
@@ -571,7 +568,7 @@ def _peers(context, slug, peer, latest_year):
 
 
 def _key_figures(context, slug, year):
-    return Markup(_kpis(context, slug, "finance", [
+    return key_figures(context, slug, "finance", [
         (f"latest_actual_{field}", f"{label} ({year})", "CZK", 0)
         for field, label in (
             ("total_revenue_czk_nominal", "Celkové příjmy"),
@@ -579,7 +576,7 @@ def _key_figures(context, slug, year):
             ("operating_balance_czk_nominal", "Provozní saldo"),
             ("debt_balance_czk_nominal", "Vybraný dluh"),
         )
-    ]))
+    ])
 
 
 def finance_page(context: PublicationContext) -> dict:

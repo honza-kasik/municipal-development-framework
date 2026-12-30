@@ -246,3 +246,10 @@ def markdown_body(markdown: str, inline_renderer=_inline) -> str:
         i += 1
     flush()
     return "\n".join(out)
+
+
+def wrap_tables(rendered: str) -> str:
+    """Let the tables of rendered Markdown scroll on their own on a narrow screen."""
+    return rendered.replace("<table>", '<div class="table-wrap"><table>').replace(
+        "</table>", "</table></div>"
+    )

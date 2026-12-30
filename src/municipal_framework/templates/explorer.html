@@ -1,0 +1,10 @@
+{# Interactive chart. ``lvd.js`` draws it from ``config``; without scripts the note and the
+   exact tables stay. #}
+{% macro explorer(ident, title, intro, dataset, config) -%}
+<section class="lvd-explorer" id="{{ ident }}" data-config="{{ config }}" aria-labelledby="{{ ident }}-h"><h3 id="{{ ident }}-h">{{ title }}</h3><p class="lvd-intro">{{ intro }}</p><p class="lvd-nojs">Interaktivní graf potřebuje JavaScript. Zjištění výše jsou úplná i bez něj; data grafu si můžete stáhnout jako <a href="assets/data/{{ dataset }}.json">JSON</a>.</p></section>
+{%- endmacro %}
+
+{# What the chart offers and what it shows first. #}
+{% macro explorer_scope(title, offered, shown, indicators) -%}
+<p class="explorer-scope">Graf „{{ title }}“ nabízí {{ offered | join(" a ") }}; zobrazen je nejprve {{ shown | join(" a ") }}. Ukazatele: {{ indicators | join(", ") }}. Přesné hodnoty grafu „{{ title }}“ jsou v tabulkách pod ním.</p>
+{%- endmacro %}

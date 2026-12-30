@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from markupsafe import Markup, escape
+from markupsafe import Markup
 
 from municipal_framework import chart_components
 from municipal_framework.page_templates import part
@@ -158,7 +158,7 @@ def endpoint_chart(context, title, rows, digits):
     domain = chart_components.bar_domain([edge for _, mark, _ in bars for edge in mark[:2]])
     caption = f"{title} ({rows[0][1]['unit']})"
     chart = chart_components.bar_chart(
-        str(escape(caption)),
+        caption,
         [
             chart_components.bar_row(label, chart_components.bar_line([mark], text, domain))
             for label, mark, text in bars

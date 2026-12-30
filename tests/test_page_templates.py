@@ -1,12 +1,14 @@
 """Templates escape values, fail on gaps and keep HTML out of the page data."""
 
+import ast
 import re
 from pathlib import Path
 
 import pytest
 from jinja2 import UndefinedError
 
-from municipal_framework import publication_parts
+from municipal_framework import publication_common, publication_parts
+from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import page
 from municipal_framework.publication_parts import PARTS, render_body
 
@@ -89,3 +91,97 @@ def test_no_line_break_stands_for_a_space_that_gets_lost():
             if _loses_space(*pair):
                 found.append(f"{path.name}:{number}")
     assert not found, f"Write the space on one line: {found}"
+
+
+HTML_TAG = re.compile(r"</?[a-z][a-z0-9]*(?:\s[^<>]*)?/?>|<[a-z][a-z0-9]*\s[a-z-]+=")
+
+
+def html_in_code(source):
+    """Lines of the strings with an HTML tag, except docstrings."""
+    tree = ast.parse(source)
+    documented = (ast.Module, ast.ClassDef, ast.FunctionDef)
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, documented) and node.body and isinstance(node.body[0], ast.Expr)
+    }
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and id(node) not in docstrings and HTML_TAG.search(node.value)
+    ]
+
+
+def test_html_in_code_is_found():
+    assert html_in_code("x = f'<p class=\"{a}\">'") == [1]
+    assert html_in_code("x = a + '</section>'") == [1]
+    assert html_in_code('def f():\n    """Return <p>."""\n    return "a < b, <!--x-->"') == []
+
+
+def test_page_modules_assemble_no_html():
+    package = Path(publication_parts.__file__).parent
+    # The older static editions of ``publish-demography`` keep their own HTML until removed.
+    # The others check or complete a finished page, or render Markdown.
+    exceptions = {
+        "publication.py", "publication_demography.py",
+        "publication_composition.py", "publication_edition.py", "publication_readability.py",
+        "publication_release.py", "publication_checks.py", "publication_render.py",
+        "publication_parts.py",
+    }
+    modules = [
+        *(package / "publication_pages").glob("*.py"),
+        *package.glob("*publication*.py"), package / "chart_components.py",
+        package / "peer_migration.py",
+    ]
+    found = [
+        f"{path.name}:{line}"
+        for path in modules if path.name not in exceptions
+        for line in html_in_code(path.read_text(encoding="utf-8"))
+    ]
+    assert not found, f"Move the HTML to a template: {found}"
+
+
+BAD = "<i>\"&'"
+SAFE = "&lt;i&gt;&#34;&amp;&#39;"
+
+
+def test_shared_parts_escape_text_from_data():
+    bad = BAD
+    card = {"label": bad, "number": bad, "unit": bad, "exact": bad, "status": bad}
+    scenario = {
+        "id": bad, "label": bad, "family": bad, "purpose": bad, "result": bad,
+        "fields": [(bad, bad)],
+    }
+    catalogue = {"shared": [(bad, bad, [bad])], "cards": [scenario]}
+    release = {
+        "publisher": bad, "publisher_url": None, "contact": bad, "contact_href": bad,
+        "independence": bad,
+    }
+    parts = [
+        (12, part("peer_list", bad, [(bad, bad)]) * 4),
+        (5, part("key_figures", [card], None, content="", source="key_figures.html")),
+        (10, part("scenario_cards", catalogue, source="scenario_cards.html")),
+        (6, part("release_footer", bad, bad, release, source="frame.html")),
+        (3, part("topic_navigation", [(bad, "a", None)], bad, [("a", bad)], "a",
+                 source="frame.html")),
+        (2, part("heading", bad, bad, source="frame.html")),
+        (4, part("explorer_scope", bad, [bad], [], [bad], source="explorer.html")),
+    ]
+    for count, rendered in parts:
+        assert rendered.count(SAFE) == count and "<i>" not in rendered
+
+
+def test_table_cells_are_escaped_once():
+    members = [{"name": "A & <B>", "district": "C", "distance_km": 1, "baseline_population": 2}]
+    table = publication_common._peer_member_table("Obce", members, 2000)
+    assert ">A &amp; &lt;B&gt;<" in table
+
+
+def test_status_shared_by_all_cards_is_stated_once():
+    cards = [
+        {"label": label, "number": "1", "unit": "", "exact": None, "status": "podmíněné"}
+        for label in "AB"
+    ]
+    rendered = part("key_figures", cards, "podmíněné", content="", source="key_figures.html")
+    assert rendered.count("podmíněné") == 1 and "kpi-status" not in rendered

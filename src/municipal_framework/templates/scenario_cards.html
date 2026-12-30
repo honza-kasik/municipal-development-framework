@@ -1,0 +1,19 @@
+{# Catalogue of scenarios; what most of them share is stated once above the cards. #}
+{% macro scenario_cards(catalogue) -%}
+{% if catalogue.shared %}
+<div class="scenario-shared"><p><strong>Společné pro scénáře</strong> (liší-li se scénář, je to uvedeno u něj)</p><ul>
+{%- for label, text, exceptions in catalogue.shared -%}
+<li><strong>{{ label }}:</strong> {{ text }}{% if exceptions %} Neplatí pro: {% for name in exceptions %}„{{ name }}“{% if not loop.last %}, {% endif %}{% endfor %} (uvedeno u scénáře).{% endif %}</li>
+{%- endfor -%}
+</ul></div>
+{%- endif -%}
+<div class="scenario-list">
+{%- for card in catalogue.cards -%}
+<article class="scenario-card"><h3>{{ card.label }}</h3><p class="scenario-family">{{ card.family }}</p><p><strong>Význam:</strong> {{ card.purpose }}</p>
+{%- for label, text in card.fields -%}
+<p><strong>{{ label }}:</strong> {{ text }}</p>
+{%- endfor -%}
+<p><strong>Výsledek na efektivním horizontu:</strong> {{ card.result }}</p><details class="technical-details"><summary>Technické údaje scénáře</summary><p class="ids">Identifikátor scénáře v datech: <code>{{ card.id }}</code></p></details></article>
+{%- endfor -%}
+</div><p class="method-note">Identifikátory scénářů v technických údajích slouží k ověření a strojovému zpracování; v textu používáme český název.</p>
+{%- endmacro %}

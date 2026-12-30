@@ -1,14 +1,15 @@
-{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% from "parts.html" import caveat, exact_values, glossary_link, in_section, note, unavailable %}
+{% from "scenario_cards.html" import scenario_cards %}
 {% call in_section("Podmíněné demografické scénáře") %}
 {% if results %}
 {{ annual.explorer }}
 {% if catalogue %}
-{{ glossary }}
+{{ glossary_link("scenare-demografie") }}
 {# The full catalogue is secondary to the results and repeated on the method page, so it
    starts collapsed. #}
 <details class="scenario-assumptions"><summary>Co předpokládají jednotlivé scénáře ({{ catalogue.count }})</summary>
 {% call note("Společná nastavení demografických scénářů") %}{{ catalogue.common }}{% endcall %}
-{{ catalogue.cards }}
+{{ scenario_cards(catalogue.cards) }}
 </details>
 {% endif %}
 <h3>Výsledek scénářů na efektivním horizontu</h3>

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from municipal_framework import publication_common
 from municipal_framework import publication_composition as pc
 from municipal_framework.fiscal_sensitivity import assumption_label, regime_label_cs
+from municipal_framework.page_templates import part
 from municipal_framework.publication_pages import finance as page_finance
 from municipal_framework.publication_pages import maps as page_maps
 from municipal_framework.publication_readability import (
@@ -224,13 +225,14 @@ def test_scenario_cards_state_shared_values_once_with_exceptions():
             "result_cs": f"Výsledek {label}.",
         }
 
-    cards = publication_common._scenario_cards(
+    catalogue = publication_common.scenario_cards(
         [
             entry("a", "A", "Plodnost 2021–2025."),
             entry("b", "B", "Plodnost 2021–2025."),
             entry("c", "C", "Kratší kalibrace plodnosti."),
         ]
     )
+    cards = part("scenario_cards", catalogue, source="scenario_cards.html")
     assert cards.count("Úmrtnost 2021–2025.") == 1
     assert cards.count("Plodnost 2021–2025.") == 1
     assert "Neplatí pro: „C“ (uvedeno u scénáře)." in cards

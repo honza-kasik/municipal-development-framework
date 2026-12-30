@@ -12,6 +12,8 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from markupsafe import Markup
+
 from municipal_framework import (
     chart_components,
     commuting_publication,
@@ -807,14 +809,7 @@ def _evidence_note(evidence_ids):
     per page by :func:`_fill_source_lines`, and a link to the method page.
     """
     ids = sorted({str(item) for item in evidence_ids if item})
-    if not ids:
-        return ""
-    return (
-        f'<p class="source-line" data-evidence="{html.escape(" ".join(ids))}">'
-        f"Zdroj: {SOURCE_LINE_PLACEHOLDER}"
-        '<a href="zdroje-metodika-a-omezeni.html#overeni">jak jsme počítali a ověřovali</a>'
-        "</p>"
-    )
+    return part("source_line", " ".join(ids), Markup(SOURCE_LINE_PLACEHOLDER)) if ids else ""
 
 
 # Upstream assumption texts are validated analytical outputs and stay unchanged there;
@@ -940,7 +935,7 @@ def _value_bars(caption, unit, values):
         if row[1] is not None or (row[2] is not None and row[3] is not None)
     ]
     if not rows:
-        return "<p>Graf nelze zobrazit: nejsou dostupné použitelné hodnoty.</p>"
+        return part("no_values", source="charts.html")
     domain = chart_components.bar_domain(
         [
             float(number)
@@ -981,7 +976,7 @@ def _peer_member_table(caption, members, baseline_year):
          (f"Obyvatel {baseline_year or ''}".strip(), "num")],
         [
             [
-                html.escape(member["name"]), html.escape(member["district"]),
+                member["name"], member["district"],
                 _format_cell(member["distance_km"], 1),
                 _format_cell(member["baseline_population"], 0),
             ]
@@ -990,8 +985,8 @@ def _peer_member_table(caption, members, baseline_year):
     )
 
 
-def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
-    return part("exact_values", summary, content=table)
+def _exact_values(table, summary="Zobrazit přesné roční hodnoty", anchor=""):
+    return part("exact_values", summary, anchor, content=table)
 
 
 def _range_cs(lower, upper):
@@ -1036,12 +1031,7 @@ def _explorer_scope_note(data, indicators, title, entity_forms=None):
             shown.append(f"{every} {_cz_count(len(entities), *entity_forms)}")
         else:
             shown.append(f"{featured_count} z {_cz_count(len(entities), *entity_forms)}")
-    return (
-        '<p class="explorer-scope">'
-        f"Graf „{html.escape(title)}“ nabízí {' a '.join(offered)}; zobrazen je nejprve "
-        f"{' a '.join(shown)}. Ukazatele: {html.escape(', '.join(labels))}. Přesné "
-        f"hodnoty grafu „{html.escape(title)}“ jsou v tabulkách pod ním.</p>"
-    )
+    return part("explorer_scope", title, offered, shown, labels, source="explorer.html")
 
 
 def _dataset_exact_tables(data, groups, summary):
@@ -1086,14 +1076,7 @@ def _dataset_exact_tables(data, groups, summary):
         count = _cz_count(len(keys), "ukazatel", "ukazatele", "ukazatelů")
         lowered = title[:1].lower() + title[1:]
         label = f"{summary}: {lowered} ({count})" if len(groups) > 1 else f"{summary} ({count})"
-        block = _exact_values(table_html(title, columns, rows), label)
-        if anchor:
-            block = block.replace(
-                '<details class="exact-values">',
-                f'<details class="exact-values" id="{html.escape(anchor)}">',
-                1,
-            )
-        blocks.append(block)
+        blocks.append(_exact_values(table_html(title, columns, rows), label, anchor))
     return "".join(blocks)
 
 
@@ -1102,8 +1085,8 @@ def _format_cell(value, digits=0):
         return "—"
     number = _number(value)
     if number is None:
-        return html.escape(str(value))
-    return html.escape(cz_number(number, digits))
+        return str(value)
+    return cz_number(number, digits)
 
 
 # ---------------------------------------------------------------------- scenario catalogues
@@ -1635,78 +1618,52 @@ def _scenario_field_text(entry, keys):
     return " ".join(str(entry.get(key) or "").strip() for key in keys).strip()
 
 
-def _scenario_cards(entries):
-    """Scenario catalogue cards; assumptions shared by every scenario are stated once
-    above the list, so each card shows only what distinguishes the scenario."""
+def _shared_card_fields(entries):
+    """``{field: text}`` that most scenarios share, so a card repeats only its difference."""
+    shared = {}
+    if len(entries) < 2:
+        return shared
+    for label, keys in SCENARIO_CARD_FIELDS:
+        counts = Counter(_scenario_field_text(entry, keys) for entry in entries)
+        value, count = counts.most_common(1)[0]
+        if value and count >= 2 and count * 2 >= len(entries):
+            shared[label] = value
+    return shared
+
+
+def scenario_cards(entries):
+    """Values of the scenario catalogue; shared assumptions are stated once above the cards."""
     entries = list(entries)
-    # label -> value shared by most scenarios; cards repeat a field only where they differ.
-    shared_values = {}
-    shared_rows = []
-    if len(entries) > 1:
-        for label, keys in SCENARIO_CARD_FIELDS:
-            counts = Counter(_scenario_field_text(entry, keys) for entry in entries)
-            value, count = counts.most_common(1)[0]
-            if not value or count < 2 or count * 2 < len(entries):
-                continue
-            shared_values[label] = value
-            exceptions = [
-                entry["label"]
-                for entry in entries
-                if _scenario_field_text(entry, keys) != value
-            ]
-            exception_text = (
-                " Neplatí pro: " + ", ".join(f"„{item}“" for item in exceptions)
-                + " (uvedeno u scénáře)."
-                if exceptions
-                else ""
+    shared = _shared_card_fields(entries)
+    fields = dict(SCENARIO_CARD_FIELDS)
+    return {
+        "shared": [
+            (
+                label,
+                value if value[-1] in ".!?" else f"{value}.",
+                [
+                    entry["label"] for entry in entries
+                    if _scenario_field_text(entry, fields[label]) != value
+                ],
             )
-            value_text = value if value[-1] in ".!?" else f"{value}."
-            shared_rows.append(
-                f"<li><strong>{html.escape(label)}:</strong> {html.escape(value_text)}"
-                f"{html.escape(exception_text)}</li>"
-            )
-    cards = []
-    for entry in entries:
-        fields = "".join(
-            f"<p><strong>{html.escape(label)}:</strong> "
-            f"{html.escape(_scenario_field_text(entry, keys))}</p>"
-            for label, keys in SCENARIO_CARD_FIELDS
-            if shared_values.get(label) != _scenario_field_text(entry, keys)
-        )
-        cards.append(
-            '<article class="scenario-card">'
-            f'<h3>{html.escape(entry["label"])}</h3>'
-            f'<p class="scenario-family">{html.escape(entry.get("family") or "scénář")}</p>'
-            f'<p><strong>Význam:</strong> {html.escape(entry["purpose_cs"])}</p>'
-            + fields
-            + f'<p><strong>Výsledek na efektivním horizontu:</strong> {html.escape(entry["result_cs"])}</p>'
-            '<details class="technical-details"><summary>Technické údaje scénáře</summary>'
-            f'<p class="ids">Identifikátor scénáře v datech: <code>{html.escape(entry["id"])}</code></p>'
-            "</details></article>"
-        )
-    shared = (
-        '<div class="scenario-shared"><p><strong>Společné pro scénáře</strong> '
-        "(liší-li se scénář, je to uvedeno u něj)</p>"
-        f"<ul>{''.join(shared_rows)}</ul></div>"
-        if shared_rows
-        else ""
-    )
-    return (
-        shared
-        + '<div class="scenario-list">'
-        + "".join(cards)
-        + "</div>"
-        + '<p class="method-note">Identifikátory scénářů v technických údajích slouží '
-        "k ověření a strojovému zpracování; v textu používáme český název.</p>"
-    )
-
-
-def _scenario_glossary_link(anchor="scenare"):
-    return (
-        f'<p class="scenario-family">Podmíněné varianty podle ověřených vstupů; nejsou předpovědí, '
-        f'pravděpodobností ani doporučením. <a href="zdroje-metodika-a-omezeni.html#{anchor}">'
-        "Úplný katalog scénářů, předpokladů a slovník pojmů</a>.</p>"
-    )
+            for label, value in shared.items()
+        ],
+        "cards": [
+            {
+                "id": entry["id"],
+                "label": entry["label"],
+                "family": entry.get("family") or "scénář",
+                "purpose": entry["purpose_cs"],
+                "result": entry["result_cs"],
+                "fields": [
+                    (label, _scenario_field_text(entry, keys))
+                    for label, keys in SCENARIO_CARD_FIELDS
+                    if shared.get(label) != _scenario_field_text(entry, keys)
+                ],
+            }
+            for entry in entries
+        ],
+    }
 
 
 # Domains published as a section of another domain's page, not as a page of their own.
@@ -1800,25 +1757,6 @@ def _unique_peer_names(rows, *, cohort_key=None, cohort_value=None, code_key="mu
     return sorted(best.values(), key=lambda item: (item[0].casefold(), item[1].casefold()))
 
 
-def _peer_list_details(title, peers):
-    if not peers:
-        return ""
-    items = "".join(
-        f"<li>{html.escape(name)}"
-        + (f" <span>(okres {html.escape(district)})</span>" if district else "")
-        + "</li>"
-        for name, district in peers
-    )
-    return (
-        '<details class="peer-list-details"><summary>'
-        + html.escape(title)
-        + f" ({len(peers)} obcí)</summary>"
-        + '<ul class="peer-municipalities">'
-        + items
-        + "</ul></details>"
-    )
-
-
 def _peer_claim(context, page, label, value, unit, source_reference):
     if value is None or not isinstance(value, (int, float)) or isinstance(value, bool):
         return
@@ -1829,115 +1767,6 @@ def _peer_claim(context, page, label, value, unit, source_reference):
 
 
 # ---------------------------------------------------------------------- page helpers
-
-
-def _kpis(context, page_slug, domain, metrics, title="Klíčové ukazatele"):
-    cards = []
-    all_evidence = []
-    for item in metrics:
-        if isinstance(item, tuple):
-            metric, label, unit, digits = item[:4]
-        else:
-            metric, label, unit, digits = (
-                item["metric"],
-                item["label"],
-                item["unit"],
-                item.get("digits", 0),
-            )
-        gate = context.highlight_gate(domain, metric, digits=digits, unit=unit)
-        value = gate["value"]
-        evidence = [gate["evidence_id"]] if gate.get("evidence_id") else []
-        if gate.get("usable") and value is not None:
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                numeric_check = True
-                claim_kind = "finding_value"
-                finding = context.all_findings.get(evidence[0]) if evidence else None
-                if (
-                    finding
-                    and isinstance(finding.get("value"), (int, float))
-                    and not math.isclose(
-                        float(value), float(finding["value"]), rel_tol=1e-9, abs_tol=1e-6
-                    )
-                ):
-                    # A highlight can be window-specific while its composition status
-                    # links a broader aggregate finding; retain the highlight source.
-                    numeric_check = False
-                    claim_kind = "manifest_highlight"
-                context.add_claim(
-                    page_slug,
-                    title,
-                    label,
-                    evidence_ids=evidence,
-                    value=float(value),
-                    unit=unit,
-                    status=gate.get("consumption_status") or gate.get("status"),
-                    kind=claim_kind,
-                    source_reference=(
-                        "" if evidence else f"composition:manifest.highlights:{domain}:{metric}"
-                    ),
-                    numeric_check=numeric_check,
-                )
-        status = _status_label(gate.get("status"), gate.get("consumption_status"))
-        if gate.get("usable"):
-            number = _number(value)
-            money = unit_cs(unit) == "Kč"
-            if number is not None and unit_cs(unit) == "m²" and abs(number) >= 10_000:
-                area = _area_cs(number)
-                display, area_unit = area.rsplit("\u00a0", 1)
-            elif number is not None and (money or abs(number) >= 1e6):
-                compact = cz_compact(number, money=money)
-                display = compact if compact != cz_number(number, 0) else gate["display"]
-            else:
-                display = gate["display"]
-            exact = gate["display"] + " " + unit_cs(unit)
-            title_attr = (
-                f' title="Přesně: {html.escape(exact)}"' if display != gate["display"] else ""
-            )
-            shown_unit = area_unit if number is not None and unit_cs(unit) == "m²" and abs(
-                number
-            ) >= 10_000 else unit_cs(unit)
-            shown = (
-                f'<span class="kpi-number"{title_attr}>{display}</span> '
-                f'<span class="unit">{html.escape(shown_unit)}</span>'
-            )
-            # Validated values carry no badge; only statuses that change the reading do.
-            consumption = str(gate.get("consumption_status") or gate.get("status") or "")
-            shown_note = (
-                ""
-                if consumption in {"validated", "observed", "calculated", ""}
-                else f'<p class="kpi-status">{html.escape(status)}</p>'
-            )
-        else:
-            shown = '<span class="kpi-unavailable">—</span>'
-            shown_note = (
-                '<p class="kpi-status">Hodnota není použitelná nebo není v ověřeném běhu '
-                f"dostupná ({html.escape(status)}).</p>"
-            )
-        all_evidence.extend(evidence)
-        cards.append(
-            '<div class="kpi">'
-            f'<span class="kpi-label">{html.escape(label)}</span>'
-            f'<span class="kpi-value">{shown}</span>{shown_note}'
-            "</div>"
-        )
-    # A status shared by every card is stated once below the grid, not on each card.
-    notes = [re.search(r'<p class="kpi-status">.*?</p>', card) for card in cards]
-    shared_note = ""
-    if len(cards) > 1 and all(notes) and len({note.group(0) for note in notes}) == 1:
-        status_html = notes[0].group(0)
-        cards = [card.replace(status_html, "") for card in cards]
-        shared_note = (
-            '<p class="method-note">Stav všech hodnot: '
-            + re.sub(r"</?p[^>]*>", "", status_html)
-            + "</p>"
-        )
-    return (
-        '<div class="kpi-grid">'
-        + "".join(cards)
-        + "</div>"
-        + shared_note
-        + _evidence_note(all_evidence)
-    )
 
 
 SCOPE_FIELD_CS = {

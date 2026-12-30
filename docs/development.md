@@ -62,17 +62,16 @@ leaves nothing to reuse.
 
 ## Page templates
 
-The website moves to Jinja2 templates page by page (issue #86). Converted are the page frame
-(`base.html`), tables and notes (`parts.html`), charts (`charts.html`), the pages on commuting,
-tax sharing, land-use plans, fiscal scenarios, public transport, services, waste, territory,
-maps, finance, housing, population, capacity, housing demand, overview, cross-domain links and methods, and the sections on age composition, domestic migration
-and fiscal sensitivities. For a converted
-page or section:
+Jinja2 templates in `templates/` hold the text and the HTML of the composed website. A page has
+a template with the name of its module. Shared are the page frame (`base.html`, `frame.html`,
+`page_intro.html`), notes and tables (`parts.html`), key figures (`key_figures.html`), scenario
+cards (`scenario_cards.html`) and charts (`charts.html`, `explorer.html`).
 
 - The page module returns values, table rows and the names of statement variants, and
-  registers claims. It contains no HTML. The template contains the text and the HTML.
-- `render_body` escapes every value. Use `Markup` only for HTML that another helper of the
-  framework made, never for text from data.
+  registers claims. It contains no HTML, which `tests/test_page_templates.py` checks. The
+  template contains the text and the HTML.
+- A template escapes every value, so pass plain text and do not escape it yourself. Use
+  `Markup` only for HTML that another helper of the framework made, never for text from data.
 - Import notes, sections and collapsed tables from `templates/parts.html`, and call `table` and
   `amount_chart`; do not repeat their HTML. Build the page with `domain_page`.
 - A line break in a template only formats its source. Write a space that separates two tags,

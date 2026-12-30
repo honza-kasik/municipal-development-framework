@@ -1,4 +1,4 @@
-{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% from "parts.html" import caveat, exact_values, glossary_link, in_section, note, unavailable %}
 {% macro variants(heading, caption, columns, rows) %}
 {% if rows %}
 <h3>{{ heading }}</h3>
@@ -42,7 +42,7 @@ dostupnou rozvojovou kapacitou.
 {{ household_profiles }}
 {{ sensitivity }}
 {% call in_section("Předpoklady scénářů bydlení", "predpoklady-bydleni") %}
-{{ glossary }}
+{{ glossary_link("scenare-bydleni") }}
 <p class="scenario-family">Rodina scénářů: <strong>{{ catalogue.family }}</strong>.
 Vybraný profil domácností: <strong>{{ catalogue.profile_label }}</strong>;
 vybraná zásoba bytů: <strong>{{ catalogue.stock_label }}</strong>.</p>

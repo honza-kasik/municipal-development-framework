@@ -21,7 +21,6 @@ from municipal_framework.publication_common import (
     _capacity_unit_context_label,
     _domain_label,
     _human_unavailable,
-    _scenario_cards,
     _unavailable_table_html,
     capacity_scenario_catalogue,
     demographic_scenario_catalogue,
@@ -29,11 +28,12 @@ from municipal_framework.publication_common import (
     domain_status_cs,
     fiscal_scenario_catalogue,
     housing_scenario_catalogue,
+    scenario_cards,
 )
 from municipal_framework.publication_demography import safe_inline
 from municipal_framework.publication_pages.demography_migration import has_domestic_migration
 from municipal_framework.publication_parts import render_body
-from municipal_framework.publication_render import markdown_body
+from municipal_framework.publication_render import markdown_body, wrap_tables
 
 PUBLICATION_CONTRACT_VERSION = "1.0.0"
 COMPOSITION_CONTRACT_VERSION = "2.1.0"
@@ -52,9 +52,8 @@ INTERPRETATION_LINKS = frozenset({
 def narrative(text, downloads=()):
     """Safe HTML of a Markdown text whose headings stay below the title of the page."""
     text = re.sub(r"^(#{1,3}) ", r"#\1 ", text, flags=re.MULTILINE)
-    rendered = markdown_body(text, inline_renderer=lambda line: safe_inline(line, set(downloads)))
-    return rendered.replace("<table>", '<div class="table-wrap"><table>').replace(
-        "</table>", "</table></div>"
+    return wrap_tables(
+        markdown_body(text, inline_renderer=lambda line: safe_inline(line, set(downloads)))
     )
 
 
@@ -123,7 +122,7 @@ def _scenario_catalogues(context):
         catalogues["demography"] = {
             "reference": demography.get("reference_label") or "—",
             "common": demography["common_cs"] if entries else None,
-            "cards": Markup(_scenario_cards(entries)) if entries else None,
+            "cards": scenario_cards(entries) if entries else None,
         }
     if "housing-demand" in context.domains:
         catalogues["housing"] = housing_scenario_catalogue(context)
@@ -225,9 +224,8 @@ def _release(context):
         "publisher": release["publisher"],
         "by_municipality": release.get("publisher_is_municipality"),
         "human_check": release.get("human_check_statement"),
-        "contact": Markup(publication_release.link(
-            publication_release.contact_href(contact), publication_release.contact_label(contact)
-        )),
+        "contact": publication_release.contact_label(contact),
+        "contact_href": publication_release.contact_href(contact),
     }
 
 
@@ -249,9 +247,7 @@ def method_page(context: PublicationContext) -> dict:
         ),
         "source_rows": _source_attribution_rows(context)[:120],
         "scenario_series": SCENARIO_SERIES_EXPORT if context.scenario_series else None,
-        "repository": Markup(
-            publication_release.link(_repository_url(context), "veřejném repozitáři")
-        ),
+        "repository": _repository_url(context),
         "ai_tools": context.ai_tools,
         "interpretation": None if text is None else Markup(narrative(text, INTERPRETATION_LINKS)),
         "analytics": Markup(publication_analytics.disclosure_html(context.analytics)),

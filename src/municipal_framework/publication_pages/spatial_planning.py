@@ -8,11 +8,11 @@ from municipal_framework.publication_common import (
     DOMAIN_PAGES,
     MAP_PAGE,
     PublicationContext,
-    _kpis,
     _number,
     _status_label,
     unit_cs,
 )
+from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 
@@ -160,7 +160,7 @@ def _constraints(context, slug):
 def build_spatial_planning_page(context: PublicationContext):
     slug = DOMAIN_PAGES["spatial-planning"][0]
     highlights = context.highlights.get("spatial-planning") or {}
-    indicators = _kpis(
+    indicators = key_figures(
         context,
         slug,
         "spatial-planning",

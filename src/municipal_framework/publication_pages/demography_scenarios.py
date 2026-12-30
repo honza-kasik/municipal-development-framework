@@ -15,11 +15,10 @@ from municipal_framework.publication_common import (
     _explorer_block,
     _format_cell,
     _number,
-    _scenario_cards,
-    _scenario_glossary_link,
     _status_label,
     _year_from_value,
     demographic_scenario_catalogue,
+    scenario_cards,
     scenario_label,
 )
 from municipal_framework.publication_parts import render_body
@@ -91,7 +90,7 @@ def _catalogue(context):
     return {
         "count": len(entries),
         "common": catalogue["common_cs"],
-        "cards": Markup(_scenario_cards(entries)),
+        "cards": scenario_cards(entries),
     }
 
 
@@ -173,7 +172,6 @@ def build_demography_scenarios(context, slug, scenarios):
     if usable:
         page |= {
             "horizon": context.effective_horizon,
-            "glossary": Markup(_scenario_glossary_link("scenare-demografie")),
             "catalogue": _catalogue(context),
             "annual": _annual(context, slug, usable, horizon),
         }

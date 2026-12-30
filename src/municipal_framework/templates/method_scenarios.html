@@ -1,4 +1,5 @@
 {% from "parts.html" import caveat, note, unavailable %}
+{% from "scenario_cards.html" import scenario_cards %}
 {% call caveat(title="Jak číst scénáře") %}
 Scénáře jsou podmíněné varianty podle ověřených vstupů. Nejsou předpovědí,
 pravděpodobnostním odhadem, právním nárokem ani strategickým doporučením.
@@ -17,7 +18,7 @@ kde vstup v běhu není k dispozici, je to výslovně uvedeno.
 <p class="scenario-family">Rodina: <strong>demografický scénář</strong>. Referenční scénář: <strong>{{ scenarios.demography.reference }}</strong>.</p>
 {% if scenarios.demography.cards is not none %}
 {% call note(title="Společná nastavení demografických scénářů") %}{{ scenarios.demography.common }}{% endcall %}
-{{ scenarios.demography.cards }}
+{{ scenario_cards(scenarios.demography.cards) }}
 {% else %}
 {% call unavailable() %}Podrobné definice demografických scénářů nejsou v ověřených vstupech k dispozici.{% endcall %}
 {% endif %}

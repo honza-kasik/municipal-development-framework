@@ -12,15 +12,14 @@ from municipal_framework.publication_common import (
     PublicationContext,
     _dataset_exact_tables,
     _explorer_block,
-    _kpis,
     _number,
     _peer_claim,
-    _peer_list_details,
     _unique_peer_names,
     peer_band_rule_text,
     status_cs,
     unit_cs,
 )
+from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_pages.housing_census import (
     build_census_composition_section,
     census_day,
@@ -94,12 +93,12 @@ HOUSEHOLD_FIELDS = (
 
 def _key_figures(context, slug, highlights):
     completed = f"Dokončené byty ({highlights.get('latest_annual_construction_year')})"
-    return Markup(_kpis(context, slug, "housing", [
+    return key_figures(context, slug, "housing", [
         ("census_2021_dwellings_total", "Byty celkem (Census 2021)", "bytů", 0),
         ("census_2021_dwellings_occupied", "Obydlené byty (Census 2021)", "bytů", 0),
         ("census_2021_dwellings_unoccupied", "Neobydlené byty (Census 2021)", "bytů", 0),
         ("latest_annual_completed_dwellings", completed, "bytů", 0),
-    ]))
+    ])
 
 
 def _households(context, slug):
@@ -361,12 +360,8 @@ def _peers(context, slug):
             context, slug, validation.get("census_peer_selection") or recorded,
             len(census) or len(recorded.get("peer_codes") or []),
         ),
-        "annual_members": Markup(
-            _peer_list_details("Seznam podobně velkých obcí pro roční výstavbu", annual)
-        ),
-        "census_members": Markup(
-            _peer_list_details("Seznam podobně velkých obcí pro sčítání 2021", census)
-        ),
+        "annual_members": annual,
+        "census_members": census,
         "rows": rows,
         "evidence_ids": evidence_ids,
     }

@@ -1,0 +1,37 @@
+{# Parts of the page frame around the content that a page module prepares. #}
+
+{# ``topics`` are ``(label, first page, state)``; ``subpages`` belong to the current topic. #}
+{% macro topic_navigation(topics, topic, subpages, current) -%}
+<nav class="sections topic-nav" aria-label="Témata"><ol>
+{%- for label, slug, state in topics -%}
+<li><a href="{{ slug }}.html"{% if state %} aria-current="{{ state }}"{% endif %}>{{ label }}</a></li>
+{%- endfor -%}
+</ol></nav>
+{%- if subpages -%}
+<nav class="subnav" aria-label="Stránky v tématu {{ topic }}"><ol>
+{%- for slug, label in subpages -%}
+<li><a href="{{ slug }}.html"{% if slug == current %} aria-current="page"{% endif %}>{{ label }}</a></li>
+{%- endfor -%}
+</ol></nav>
+{%- endif %}
+{%- endmacro %}
+
+{% macro heading(eyebrow, question) -%}
+<p class="page-eyebrow">{{ eyebrow }}</p><h1>{{ question }}</h1>
+{%- endmacro %}
+
+{# ``entries`` are ``(anchor, title)`` of the sections. #}
+{% macro contents(label, entries, compact) -%}
+<nav id="obsah-stranky" class="page-contents{% if compact %} compact-contents{% endif %}" aria-label="{{ label }}"><p><strong>{{ label }}</strong></p><ol>
+{%- for anchor, title in entries -%}
+<li><a href="#{{ anchor }}">{{ title }}</a></li>
+{%- endfor -%}
+</ol></nav>
+{%- endmacro %}
+
+{% macro release_footer(repository, framework, release) -%}
+{% if release -%}
+Vydává {% if release.publisher_url %}<a href="{{ release.publisher_url }}">{{ release.publisher }}</a>{% else %}{{ release.publisher }}{% endif %}. Opravy a připomínky: <a href="{{ release.contact_href }}">{{ release.contact }}</a>. {% if release.independence %}{{ release.independence }} {% endif -%}
+{% endif -%}
+Vytvořeno nástrojem <a href="{{ repository }}">{{ framework }}</a> (otevřený zdrojový kód).
+{%- endmacro %}

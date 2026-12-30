@@ -25,6 +25,8 @@ from pathlib import Path
 from shutil import copyfile
 from unicodedata import normalize
 
+from markupsafe import Markup, escape
+
 from municipal_framework import (
     dependencies,
     peer_migration,
@@ -43,6 +45,7 @@ from municipal_framework.fiscal_sensitivity_publication import (
 from municipal_framework.fiscal_sensitivity_publication import (
     fiscal_sensitivity_csv_export,
 )
+from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets
 from municipal_framework.publication_checks import (
@@ -510,7 +513,7 @@ def _fill_source_lines(context, body):
         names = _source_provider_names(context, ids)
         label = (", ".join(names) if names else "ověřené výstupy frameworku") + " · "
         return match.group(1) + match.group(3).replace(
-            SOURCE_LINE_PLACEHOLDER, html.escape(label), 1
+            SOURCE_LINE_PLACEHOLDER, str(escape(label)), 1
         )
 
     return re.sub(
@@ -1184,30 +1187,21 @@ def _release_footer_note(context):
     """Footer of every page: publisher and contact of an approved edition, its
     independence from the municipality and the framework credit (issue #50)."""
     release = getattr(context, "release", None)
-    framework = (
-        "Vytvořeno nástrojem "
-        + publication_release.link(_repository_url(context), publication_release.FRAMEWORK_NAME)
-        + " (otevřený zdrojový kód)."
+    shown = None
+    if release:
+        contact = release["correction_contact"]
+        shown = {
+            "publisher": release["publisher"],
+            "publisher_url": release.get("publisher_url"),
+            "contact": publication_release.contact_label(contact),
+            "contact_href": publication_release.contact_href(contact),
+            "independence": None if release.get("publisher_is_municipality")
+            else publication_release.independence_note(context.town),
+        }
+    return part(
+        "release_footer", _repository_url(context), publication_release.FRAMEWORK_NAME, shown,
+        source="frame.html",
     )
-    if not release:
-        return framework
-    contact = release["correction_contact"]
-    publisher = (
-        publication_release.link(release["publisher_url"], release["publisher"])
-        if release.get("publisher_url")
-        else html.escape(release["publisher"])
-    )
-    parts = [
-        f"Vydává {publisher}. Opravy a připomínky: "
-        + publication_release.link(
-            publication_release.contact_href(contact), publication_release.contact_label(contact)
-        )
-        + "."
-    ]
-    if not release.get("publisher_is_municipality"):
-        parts.append(publication_release.independence_note(context.town))
-    parts.append(framework)
-    return " ".join(parts)
 
 
 def _release_attribution_note(context):
@@ -2001,31 +1995,16 @@ def _topic_groups(context):
 
 def _topic_navigation_html(context, current):
     labels = dict(context.page_specs)
-    topics = []
-    subnav = ""
+    topics, open_topic, subpages = [], None, []
     for topic, pages in _topic_groups(context):
+        state = None
         if current in pages:
-            state = ' aria-current="page"' if pages[0] == current else ' aria-current="true"'
-        else:
-            state = ""
-        topics.append(f'<li><a href="{pages[0]}.html"{state}>{html.escape(topic)}</a></li>')
-        if current in pages and len(pages) > 1:
-            items = "".join(
-                f'<li><a href="{slug}.html"'
-                + (' aria-current="page"' if slug == current else "")
-                + f">{html.escape(SUBPAGE_LABELS.get(slug, labels[slug]))}</a></li>"
-                for slug in pages
-            )
-            subnav = (
-                f'<nav class="subnav" aria-label="Stránky v tématu {html.escape(topic)}">'
-                f"<ol>{items}</ol></nav>"
-            )
-    return (
-        '<nav class="sections topic-nav" aria-label="Témata"><ol>'
-        + "".join(topics)
-        + "</ol></nav>"
-        + subnav
-    )
+            state = "page" if pages[0] == current else "true"
+            if len(pages) > 1:
+                open_topic = topic
+                subpages = [(slug, SUBPAGE_LABELS.get(slug, labels[slug])) for slug in pages]
+        topics.append((topic, pages[0], state))
+    return part("topic_navigation", topics, open_topic, subpages, current, source="frame.html")
 
 
 def _page_heading(context, slug, body):
@@ -2035,9 +2014,9 @@ def _page_heading(context, slug, body):
     if not question or not match:
         return body
     topic = next((name for name, pages in _topic_groups(context) if slug in pages), "")
-    label = SUBPAGE_LABELS.get(slug, re.sub(r"<[^>]+>", "", match.group(1)))
-    eyebrow = html.escape(f"{topic} · {label}" if topic and topic != label else label)
-    heading = f'<p class="page-eyebrow">{eyebrow}</p><h1>{html.escape(question)}</h1>'
+    label = SUBPAGE_LABELS.get(slug, html.unescape(re.sub(r"<[^>]+>", "", match.group(1))))
+    eyebrow = f"{topic} · {label}" if topic and topic != label else label
+    heading = part("heading", eyebrow, question, source="frame.html")
     return body[: match.start()] + heading + body[match.end() :]
 
 
@@ -2071,8 +2050,8 @@ def _page_contents(body, *, compact=False):
             "vyhled-finance": "Příjmy města",
         }
         if anchor in labels:
-            topics.append(f'<li><a href="#{anchor}">{labels[anchor]}</a></li>')
-        entries.append(f'<li><a href="#{anchor}">{title}</a></li>')
+            topics.append((anchor, labels[anchor]))
+        entries.append((anchor, Markup(title)))
         if match["anchor"]:
             return match[0]
         if section:
@@ -2086,12 +2065,8 @@ def _page_contents(body, *, compact=False):
     if not quick and len(entries) <= 3:
         # Short pages need no table of contents; the anchors stay for links.
         return updated
-    layout = "page-contents compact-contents" if quick else "page-contents"
     label = "Témata výhledu" if quick else "Na této stránce"
-    contents = (
-        f'<nav id="obsah-stranky" class="{layout}" aria-label="{label}">'
-        f'<p><strong>{label}</strong></p><ol>' + "".join(topics if quick else entries) + "</ol></nav>"
-    )
+    contents = part("contents", label, topics if quick else entries, quick, source="frame.html")
     _, closing, rest = updated.partition("</h1>")
     if not closing:
         return contents + updated
@@ -2105,96 +2080,20 @@ def _page_contents(body, *, compact=False):
     return intro + contents + rest
 
 
-PLAIN_INTROS = {
-    "obyvatelstvo": (
-        "Kolik lidí v obci žije, kolik se jich rodí a umírá a jak se lidé stěhují? "
-        "Stránka ukazuje minulý vývoj a několik <a class=\"term\" href=\"zdroje-metodika-a-omezeni.html#pojem-podmineny-scenar\">podmíněných scénářů</a>. "
-        "Scénář není předpověď: ukazuje, co by se stalo za určitých předpokladů o stěhování, narozených dětech a délce života."
-    ),
-    "finance": (
-        "Kolik peněz obec přijala a vydala, z čeho je platí a kolik dluží? "
-        "Údaje jsou za skutečné rozpočtové roky v běžných cenách. Srovnání s podobně velkými obcemi je jen orientační – ukazuje, jak si obec stojí, ne kdo je lepší."
-    ),
-    "rud": (
-        "Jak velký podíl ze sdílených daní obci patří podle zákona? "
-        "Zákonný podíl je vypočtený z ověřených pravidel. <a class=\"term\" href=\"zdroje-metodika-a-omezeni.html#pojem-rud-rozdil\">Modelový výnos</a> je jen podmíněný odhad, ne slib, že obec přesně tolik peněz dostane."
-    ),
-    "fiskalni-scenare": (
-        "Co by pro příjmy obce znamenalo, kdyby se počet obyvatel změnil? "
-        "Porovnáváme scénář s variantou, kde počet obyvatel zůstává stejný. Nejde o celý rozpočet obce ani o předpověď – sledujeme jen sdílené daňové příjmy podle použitých pravidel."
-    ),
-    "bydleni": (
-        "Kolik je v obci bytů, kolik se jich staví a z jaké doby pocházejí domy? "
-        "Údaje ze sčítání 2021 popisují stav k 26. 3. 2021, roční výstavba je tok v kalendářním roce. "
-        "Neobydlený byt ještě neznamená, že je volný k nastěhování."
-    ),
-    "potreba-bydleni": (
-        "Kolik bytů by obec mohla potřebovat, kdyby se domácnosti zmenšovaly nebo rostly? "
-        "Domácnost není totéž co byt a byt není totéž co člověk. Výsledky jsou podmíněné odhady podle zvolených předpokladů – nejsou to tržní poptávka ani návrh, kolik se má postavit."
-    ),
-    "uzemi": (
-        "Jak je území obce členěno, jaké pozemky a budovy v něm evidujeme? "
-        "Registrované kategorie pozemků jsou úřední evidence, ne skutečné využití půdy v terénu. Registrované byty nejsou totéž co obydlené byty nebo počet obyvatel."
-    ),
-    "uzemni-plany": (
-        "Co připouští územní plán a jaká omezení v území platí? "
-        "Do budoucí kapacity vstupují jen účinné ověřené plochy – návrhy a překonané dokumenty se nepoužívají. Plocha označená jako rozvojová ještě neznamená, že na ní lze hned stavět."
-    ),
-    "kapacita": (
-        "Kolik bytů by se teoreticky mohlo vejít na vytipované plochy? "
-        "Výsledek je podmíněný: závisí na hustotě zástavby, podílu bydlení, omezeních a tempu výstavby. "
-        "Čísla jsou <a class=\"term\" href=\"zdroje-metodika-a-omezeni.html#pojem-meze\">meze a odhady</a>, ne hotový plán ani zaručená výstavba."
-    ),
-    "souvislosti": (
-        "Jak spolu souvisí obyvatelé, bydlení, rozpočet a rozvojové plochy? "
-        "Stejný scénář znamená stejné předpoklady o vývoji populace. Souvislost ale neznamená příčinu a podmíněný požadavek na bydlení není poptávka na trhu."
-    ),
-    "mapy": (
-        "Kde se území, plochy a omezení v obci nacházejí? "
-        "Mapy ukazují zjednodušené ověřené vrstvy pro přehled. Nejsou právním výstupem pro stavební povolení ani rozhodnutím úřadu."
-    ),
-    "zdroje-metodika-a-omezeni": (
-        "Odkud data pocházejí, co znamenají odborné pojmy a co tento web neříká? "
-        "Tato stránka je určená pro hlubší ověření. Jednotlivé pojmy najdete ve slovníku a u každého čísla je uvedeno, odkud pochází."
-    ),
-}
-
-
-def _plain_intro_text(slug):
-    """The plain answer without its opening question, which is now the page H1."""
-    text = PLAIN_INTROS.get(slug) or ""
-    if slug in PAGE_QUESTIONS and "? " in text and "<" not in text.split("? ", 1)[0]:
-        text = text.split("? ", 1)[1]
-    return text
-
-
-def _plain_intro_aside(slug, scope_html=""):
-    text = _plain_intro_text(slug)
-    if not text:
-        return ""
-    return (
-        '<div class="page-intro plain-intro">'
-        f'<p class="page-answer">{text}</p>'
-        + scope_html
-        + '<p class="plain-intro-more"><a href="zdroje-metodika-a-omezeni.html#slovnik">'
-        "Co znamenají odborné pojmy? Otevřít slovník</a></p></div>"
-    )
-
-
 def _with_plain_intro(body, slug, *, after_marker=None):
     """One short intro under the H1: plain answer, data scope and glossary link.
 
     The domain lead and the separate scope note are merged into it, so a reader meets
     one block before the numbers instead of three.
     """
-    if not _plain_intro_text(slug):
-        return body
-    scope_html = ""
     scope = re.search(r'<p class="scope-note">.*?</p>', body, flags=re.DOTALL)
+    aside = part(
+        "page_intro", slug, Markup(scope.group(0) if scope else ""), source="page_intro.html"
+    )
+    if not aside:
+        return body
     if scope:
-        scope_html = scope.group(0)
         body = body[: scope.start()] + body[scope.end() :]
-    aside = _plain_intro_aside(slug, scope_html)
     if after_marker and after_marker in body:
         return body.replace(after_marker, after_marker + aside, 1)
     match = re.search(r'<p class="lead">.*?</p>', body, flags=re.DOTALL)

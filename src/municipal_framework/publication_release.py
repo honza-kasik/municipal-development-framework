@@ -182,7 +182,7 @@ def independence_note(municipality: str) -> str:
     """Fixed wording, so an edition cannot use it to imply municipal endorsement."""
     return (
         f"{INDEPENDENCE_MARKER}, nikoli oficiální dokument ani stanovisko obce "
-        f"{html.escape(municipality)}."
+        f"{municipality}."
     )
 
 
@@ -201,10 +201,6 @@ def contact_label(contact: str) -> str:
 def cz_date(value: str) -> str:
     parsed = date.fromisoformat(value)
     return f"{parsed.day}. {parsed.month}. {parsed.year}"
-
-
-def link(href: str, label: str | None = None) -> str:
-    return f'<a href="{html.escape(href, quote=True)}">{html.escape(label or href)}</a>'
 
 
 def _visible_text(path: Path) -> str:

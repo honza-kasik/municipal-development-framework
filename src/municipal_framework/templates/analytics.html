@@ -1,0 +1,21 @@
+{# Declared visit measurement: its tags before ``</body>`` and the statement for readers. #}
+{% macro measurement(scripts, image) -%}
+{% for script in scripts %}
+<script src="{{ script.src }}"
+{%- for name, value in script.attributes %} {{ name }}="{{ value }}"{% endfor -%}
+{%- if script.crossorigin %} crossorigin="{{ script.crossorigin }}"{% endif -%}
+{%- if script.integrity %} integrity="{{ script.integrity }}"{% endif -%}
+{%- if script.async %} async{% endif %}{% if script.defer %} defer{% endif %}></script>
+{% endfor %}
+{% if image %}
+<noscript><img src="{{ image }}" alt="" referrerpolicy="no-referrer-when-downgrade"></noscript>
+{% endif %}
+{%- endmacro %}
+
+{% macro disclosure(config, hosts) -%}
+{% if not config -%}
+<p>Stránky nepoužívají žádné měření návštěvnosti ani jiné externí skripty.</p>
+{%- else -%}
+<p>Návštěvnost stránek měříme službou {{ config.provider }}. {% if config.uses_cookies %}Služba ukládá do prohlížeče cookies.{% else %}Služba podle svého provozovatele nepoužívá cookies.{% endif %} Měřicí skript se načítá z adresy {{ hosts | join(", ") }}; data obce ani výpočty neovlivňuje a stránky fungují i bez něj. <a href="{{ config.privacy_url }}">Zásady ochrany soukromí služby</a>.</p>
+{%- endif %}
+{%- endmacro %}

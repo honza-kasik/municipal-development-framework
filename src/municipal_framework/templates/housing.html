@@ -1,4 +1,4 @@
-{% from "parts.html" import caveat, in_section, note, unavailable %}
+{% from "parts.html" import caveat, in_section, note, peer_list, unavailable %}
 <h1>{{ title }}</h1>
 <p class="lead">Historická bytová výstavba, sčítání {{ census.year }}, stáří domovního fondu
 a popisné srovnání s podobně velkými obcemi.</p>
@@ -61,8 +61,8 @@ Pro ukazatele ze sčítání {{ census.year }} se používá skupina
 {{ town }} není součástí ani jedné srovnávací skupiny. Nejde jen o sousední
 obce ani o kauzální kontrolní skupinu – srovnání je popisný kontext.
 <a class="term" href="zdroje-metodika-a-omezeni.html#pojem-vrstevnici">Co znamenají podobně velké obce?</a></p>
-{{ peers.annual_members }}
-{{ peers.census_members }}
+{{ peer_list("Seznam podobně velkých obcí pro roční výstavbu", peers.annual_members) }}
+{{ peer_list("Seznam podobně velkých obcí pro sčítání 2021", peers.census_members) }}
 {{ table("Vybrané ukazatele bydlení a medián podobně velkých obcí", [("Ukazatel", "text"), ("Obec", "num"), ("Medián podobně velkých obcí", "num"), ("Mezi 25. a 75. percentilem", "text"), ("Podobně velkých obcí (pozorováno/způsobilí)", "text"), ("Rok", "num")], peers.rows) }}
 {{ evidence_note(peers.evidence_ids) }}
 {% call caveat() %}

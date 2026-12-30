@@ -11,11 +11,12 @@ the method page.
 from __future__ import annotations
 
 import hashlib
-import html
 import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from municipal_framework.page_templates import part
 
 FIELDS = {"provider", "privacy_url", "uses_cookies", "scripts", "noscript_image"}
 SCRIPT_FIELDS = {"src", "async", "defer", "crossorigin", "integrity", "attributes"}
@@ -132,40 +133,16 @@ def body_html(config) -> str:
     """Script (and optional no-script image) tags placed before ``</body>``."""
     if not config:
         return ""
-    tags = []
-    for script in config["scripts"]:
-        attrs = [f'src="{html.escape(script["src"])}"']
-        for name, value in script["attributes"].items():
-            attrs.append(f'{name}="{html.escape(value)}"')
-        if script["crossorigin"]:
-            attrs.append(f'crossorigin="{script["crossorigin"]}"')
-        if script["integrity"]:
-            attrs.append(f'integrity="{html.escape(script["integrity"])}"')
-        for flag in ("async", "defer"):
-            if script[flag]:
-                attrs.append(flag)
-        tags.append(f"<script {' '.join(attrs)}></script>")
-    if config["noscript_image"]:
-        tags.append(
-            f'<noscript><img src="{html.escape(config["noscript_image"])}" alt="" '
-            'referrerpolicy="no-referrer-when-downgrade"></noscript>'
-        )
-    return "\n" + "\n".join(tags)
+    # Names of attributes are checked by ``normalize``; the template escapes their values.
+    scripts = [
+        {**script, "attributes": list(script["attributes"].items())}
+        for script in config["scripts"]
+    ]
+    tags = part("measurement", scripts, config["noscript_image"], source="analytics.html")
+    return "\n" + tags.strip()
 
 
 def disclosure_html(config) -> str:
     """Reader-facing statement for the method page."""
-    if not config:
-        return "<p>Stránky nepoužívají žádné měření návštěvnosti ani jiné externí skripty.</p>"
-    cookies = (
-        "Služba ukládá do prohlížeče cookies."
-        if config["uses_cookies"]
-        else "Služba podle svého provozovatele nepoužívá cookies."
-    )
-    hosts = sorted({html.escape(urlsplit(s["src"]).netloc) for s in config["scripts"]})
-    return (
-        f"<p>Návštěvnost stránek měříme službou {html.escape(config['provider'])}. "
-        f"{cookies} Měřicí skript se načítá z adresy {', '.join(hosts)}; data obce ani "
-        "výpočty neovlivňuje a stránky fungují i bez něj. "
-        f'<a href="{html.escape(config["privacy_url"])}">Zásady ochrany soukromí služby</a>.</p>'
-    )
+    hosts = sorted({urlsplit(s["src"]).netloc for s in config["scripts"]}) if config else []
+    return part("disclosure", config, hosts, source="analytics.html")

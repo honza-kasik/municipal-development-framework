@@ -1,4 +1,4 @@
-{% from "parts.html" import caveat, in_section, note, unavailable %}
+{% from "parts.html" import caveat, in_section, note, peer_list, unavailable %}
 <h1>{{ title }}</h1>
 <p class="lead">Historické hospodaření obce, jeho struktura, dluhová pozice a
 popisné srovnání s podobně velkými obcemi.</p>
@@ -69,7 +69,7 @@ po celé srovnávané období, takže se v čase nemění.
 {{ town }} není součástí srovnávací skupiny. Nejde jen o sousední nebo
 okresní obce a nejde o kauzální kontrolní skupinu – srovnání je popisný kontext.
 <a class="term" href="zdroje-metodika-a-omezeni.html#pojem-vrstevnici">Co znamenají podobně velké obce?</a></p>
-{{ peers.members }}
+{{ peer_list("Seznam podobně velkých obcí pro finance", peers.members) }}
 {{ peers.chart }}
 {{ table("Vybrané ukazatele a medián podobně velkých obcí", [("Ukazatel", "text"), ("Obec", "num"), ("Medián podobně velkých obcí", "num"), ("Jednotka", "text"), ("Pozorovaní / způsobilí", "text"), ("Rok", "num")], peers.rows) }}
 {{ evidence_note(peers.evidence_ids) }}

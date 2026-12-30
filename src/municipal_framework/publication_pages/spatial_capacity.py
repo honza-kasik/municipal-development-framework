@@ -14,7 +14,6 @@ from municipal_framework.publication_common import (
     _format_cell,
     _number,
     _range_cs,
-    _scenario_glossary_link,
     _status_label,
     capacity_scenario_catalogue,
     cz_number_or_dash,
@@ -404,7 +403,6 @@ def _is_usable(highlights):
 def build_spatial_capacity_page(context: PublicationContext):
     highlights = context.highlights.get("spatial-capacity") or {}
     page = {
-        "glossary": Markup(_scenario_glossary_link("scenare-kapacity")),
         **_assumptions(context),
         "withheld": _withheld(highlights.get("comparison_withheld_reason")),
     }

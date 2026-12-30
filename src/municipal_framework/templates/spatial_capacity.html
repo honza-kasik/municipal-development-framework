@@ -1,4 +1,4 @@
-{% from "parts.html" import caveat, in_section, note, unavailable %}
+{% from "parts.html" import caveat, glossary_link, in_section, note, unavailable %}
 {% macro withheld_code() %}
 {% if withheld %}
 <details class="verification-details"><summary>Technické údaje srovnání</summary><p class="ids">Původní důvod: <code>{{ withheld.code }}</code></p></details>
@@ -9,7 +9,7 @@
 ploch, její nejisté meze a slučitelné srovnání s podmíněnou potřebou bydlení.</p>
 {{ scope }}
 {% call in_section("Kapacitní scénáře: předpoklady a význam") %}
-{{ glossary }}
+{{ glossary_link("scenare-kapacity") }}
 <p class="scenario-family">Rodina scénářů: <strong>scénář rozvojové kapacity</strong>.
 Kapacitní scénáře jsou citlivostní analytické předpoklady, nikoli zákonné limity,
 zaručená dodávka ani právně dostupné pozemky.</p>
