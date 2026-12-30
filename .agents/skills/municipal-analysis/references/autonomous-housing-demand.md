@@ -84,3 +84,9 @@ workspace. Do not implement spatial capacity, development-area assessment, land
 availability, housing affordability, real-estate prices or web publication, and never
 describe conditional requirements as market demand, financially feasible construction or
 legally available development capacity.
+
+## Rules that always apply
+
+- Do not infer demolition, condition, renovation or lifetime from building age.
+- Keep the absolute number of completions next to every intensity.
+- Evidence IDs are unique. Verify checkpoint reuse, tamper detection and offline replay.

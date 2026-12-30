@@ -29,6 +29,11 @@ into:
     `spatial-planning`; `housing-demand` is an optional dependency included when a
     capacity-demand comparison or housing-demand is requested, and standalone capacity
     composition without housing-demand remains valid);
+  - schools, doctors and pharmacies → `services` (auto-adds `spatial`);
+  - commuting to work and school → `commuting`;
+  - scheduled bus and train connections → `transport`;
+  - population development against similar municipalities → `population-peers`;
+  - municipal waste → `waste`;
 - requested observation window and final horizon `--to YEAR`, plus relevant spatial
   options and local adapters when spatial domains are involved.
 
@@ -267,3 +272,21 @@ component-level distribution rights inventory, licence attribution and an unauth
 keyboard, disabled JavaScript, offline and A4 print/PDF is required before delivery; no
 deployment, publication approval or external release is performed; see the
 `municipal-publication` skill procedure.
+
+## Rules that always apply
+
+- Never reduce the requested scope silently.
+- These are hard contradictions: different population at the same reference date; scenario
+  identities, effective horizons or population inputs of required dependencies that do not
+  match; wrong identities of required dependencies; spatial snapshots, plan dates or adapters
+  that do not match; broken source integrity and duplicate evidence IDs.
+- These are not contradictions: a longer upstream horizon that is clipped to the effective
+  one, and an optional housing-demand dependency that does not match the capacity run. The
+  second withholds only the capacity-demand comparison; static capacity stays usable.
+- Mixed spatial source vintages and historical legislative regimes are methodological
+  differences, not contradictions.
+- Normalized failure outcomes are part of the analytical identity, so that a reused partial
+  failure cannot serve stale diagnostics. Paths and raw error text stay in execution
+  metadata.
+- Reuse the domain runners and their dependency resolution. Never repeat a domain
+  calculation in the composition.

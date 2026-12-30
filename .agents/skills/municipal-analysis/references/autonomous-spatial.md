@@ -82,3 +82,10 @@ Do not implement land-use plan acquisition, legally designated development-area
 inventories, flood/soil/constraint overlays, available-land estimates, future residential
 capacity, housing-demand versus spatial-capacity comparisons, strategic recommendations or
 web publication from a spatial run. Spatial domain composition is provided by the existing `compose` workflow; do not implement new analytical models, land-availability determinations or publication from a spatial run.
+
+## Rules that always apply
+
+- Keep buildings, dwellings, addresses, parcels and residents distinct.
+- Never treat unbuilt, garden or agricultural land as available development land.
+- Never infer technical condition from the completion year.
+- Never use a RÚIAN date as the date of a VFR or parcel field.

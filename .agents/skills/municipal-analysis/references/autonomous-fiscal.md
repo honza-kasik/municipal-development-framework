@@ -174,3 +174,8 @@ output as a legal entitlement, budget forecast, net fiscal impact or approved pu
 commitment. Do not implement web publication or publication approval from a fiscal run;
 keep municipality findings and narratives in the municipality workspace and
 `publication_approval` pending.
+
+## Rules that always apply
+
+- Never substitute zero for an unknown effect.
+- Do not forecast expenditure from a fiscal scenario run.

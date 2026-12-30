@@ -40,3 +40,12 @@ demography ... --out COMPOSITION_RUN`) followed by
 --ai-tool NAME`; `publish-demography RUN --out SITE` is a deprecated compatibility path
 for existing runs. Use the actual run directory, separate narrative and agent name.
 Verify the candidate. Human approval and any external publication remain separate steps.
+
+## Rules that always apply
+
+- Check the population balance and the scenario assumptions before you interpret a
+  projection.
+- Check the age reconstruction, the deviation of the first projected births and deaths from
+  the observed ones, and the migration regimes.
+- A prepared profile or a supplied data file is optional. For a pinned historical profile
+  use the `analyse` workflow and keep its original numerical behaviour.

@@ -35,7 +35,7 @@ modely řídí postup a vysvětlují výsledky. **Čísla nikdy nevytvářejí.*
 
 ## Na co odpovídá
 
-Čtrnáct analytických oblastí. Každá je samostatný automatizovaný postup, který si sám
+Analytické oblasti. Každá je samostatný automatizovaný postup, který si sám
 získá a ověří data:
 
 | Oblast | Na jakou otázku odpovídá | Příkaz |
@@ -155,7 +155,7 @@ zveřejní. Všechny volby popisuje [průvodce postupy](workflow.md).
 
 ## Stav a plány
 
-Všech čtrnáct oblastí funguje od začátku do konce na skutečných obcích a referenčním
+Všechny oblasti fungují od začátku do konce na skutečných obcích a referenčním
 případem je Litovel. Plánované nebo otevřené:
 
 - počty zahraničního stěhování

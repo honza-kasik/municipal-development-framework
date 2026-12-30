@@ -319,3 +319,8 @@ investment feasibility, ownership/title analysis, infrastructure-capacity infere
 legal availability determination or construction-readiness determination is
 implemented. Keep municipality-specific findings, acceptance narratives and legal
 decisions in the municipality workspace.
+
+## Rules that always apply
+
+- Never treat every residential functional polygon as available development land.
+- Never equate a requirement or a theoretical capacity with deliverable supply.

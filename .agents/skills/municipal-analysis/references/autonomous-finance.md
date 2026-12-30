@@ -94,3 +94,9 @@ report cohort size, dynamic sensitivity, audit exclusions and missing coverage i
 comparison claim. Cite `FIN-PEER-*` evidence IDs; use `direct_source_ids`,
 `selection_source_ids`, `membership_reference` and `selection_reference` to distinguish
 metric-data provenance from selection dependencies.
+
+## Rules that always apply
+
+- Exclude an incomplete current year from the window.
+- Verify the resolved municipality and its accounting entity before you quote a value.
+- Do not integrate housing into a finance run.
