@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from municipal_framework import dependencies, run_store, transport
+from municipal_framework import dependencies, publication_common, run_store, transport
 from municipal_framework.publication_pages import index as page_index
 from municipal_framework.publication_pages import transport as page_transport
 
@@ -561,7 +561,7 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     assert not manifest.get("failed_domains")
     highlight = manifest["domains"]["transport"]["highlights"]
     context = FakeContext(highlight, evidence["findings"])
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_transport.build_transport_page(context)["body"]
     assert f'id="{transport_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
@@ -836,7 +836,7 @@ def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatc
     highlight = manifest["domains"]["transport"]["highlights"]
     highlight["main_part"] = None  # the whole municipality leads the page
     context = FakeContext(highlight, evidence["findings"])
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_transport.build_transport_page(context)["body"]
     assert "Horní Ves – neúplné údaje" in body
     assert "nejde je jednoznačně přiřadit: Horní Ves." in body
@@ -849,7 +849,7 @@ def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path,
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
     highlight["main_part"] = None
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     explanation = "Část obce může mít víc cest než celá obec."
 
     def page():
@@ -965,7 +965,7 @@ def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
     assert highlight["main_part"]["name"] == "Testov"
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     for item in highlight["connections"]:
         if item["origin_type"] == "municipality" and item["connections"] not in (None, ""):
             item["connections"] = "777"
@@ -1042,3 +1042,18 @@ def test_travel_time_bands_are_relative_to_the_fastest_journey():
     assert [summary[m] for m in ("near_fastest", "slower", "much_slower")] == [2, 2, 1]
     empty = transport.summarise([])
     assert [empty[m] for m in ("near_fastest", "slower", "much_slower")] == [0, 0, 0]
+
+
+def test_page_escapes_the_name_of_the_main_part_once(tmp_path, monkeypatch):
+    _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
+    highlight = manifest["domains"]["transport"]["highlights"]
+    part = next(row for row in highlight["connections"] if row["origin_type"] == "part")
+    highlight["main_part"] = {"code": part["origin_code"], "name": "Horní & <i>"}
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
+    context = FakeContext(highlight, evidence["findings"])
+    data = page_transport.transport_page(context)
+    assert data["main_part"] == "Horní & <i>" and data["opening"][0]["total"]
+    assert not data["explain_part_counts"]
+    body = page_transport.build_transport_page(context)["body"]
+    assert "zpět do části Horní &amp; &lt;i&gt; (" in body
+    assert "<i>" not in body and "&amp;lt;" not in body

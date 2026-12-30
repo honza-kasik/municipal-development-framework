@@ -25,8 +25,15 @@ def _amount_chart(caption, bars):
     return chart_components.amount_chart(str(escape(caption)), bars)
 
 
+def _value_bars(caption, unit, values):
+    return publication_common._value_bars(str(escape(caption)), unit, values)
+
+
 PARTS = environment(
-    amount_chart=_markup(_amount_chart), table=_markup(publication_common.table_html)
+    amount_chart=_markup(_amount_chart),
+    evidence_note=_markup(publication_common._evidence_note),
+    table=_markup(publication_common.table_html),
+    value_bars=_markup(_value_bars),
 )
 
 
@@ -34,8 +41,17 @@ def render_body(template: str, **data) -> str:
     """Render the content of one page.
 
     Line breaks in a template only format its source: one between two tags disappears and
-    one inside a sentence is a space.
+    one inside a sentence is a space. A paragraph starts and ends without a space.
     """
     text = PARTS.get_template(template).render(**data)
     text = re.sub(r">\s*\n\s*<", "><", text.strip())
+    text = re.sub(r"(<p\b[^>]*>)\s+|\s+(?=</p>)", r"\1", text)
     return re.sub(r"[ \t]*\n\s*", " ", text)
+
+
+def domain_page(context, domain: str, template: str, summary: str, **data) -> dict:
+    """Render the page of one domain with its title and the box on the scope of its data."""
+    slug, title = publication_common.DOMAIN_PAGES[domain]
+    scope = Markup(publication_common._scope_box(context, domain))
+    body = render_body(template, title=title, scope=scope, **data)
+    return {"slug": slug, "title": title, "body": body, "summary": summary}

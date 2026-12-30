@@ -5,16 +5,13 @@ from __future__ import annotations
 from datetime import date
 from functools import partial
 
-from markupsafe import Markup
-
 from municipal_framework import commuting_publication
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
     PublicationContext,
-    _scope_box,
     commuting_publication_data,
 )
-from municipal_framework.publication_parts import render_body
+from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number
 
@@ -128,19 +125,14 @@ def commuting_page(context: PublicationContext) -> dict:
 
 
 def build_commuting_page(context: PublicationContext):
-    slug, title = DOMAIN_PAGES["commuting"]
     data = commuting_page(context)
-    body = render_body(
+    return domain_page(
+        context,
+        "commuting",
         "commuting.html",
-        title=title,
-        scope=Markup(_scope_box(context, "commuting")),
+        "Kam obyvatelé dojíždějí do práce a do školy a kolik lidí do obce přijíždí."
+        if data["available"]
+        else DOMAIN_PAGES["commuting"][1],
         anchor=commuting_publication.SECTION_ANCHOR,
         **data,
     )
-    summary = "Kam obyvatelé dojíždějí do práce a do školy a kolik lidí do obce přijíždí."
-    return {
-        "slug": slug,
-        "title": title,
-        "body": body,
-        "summary": summary if data["available"] else title,
-    }

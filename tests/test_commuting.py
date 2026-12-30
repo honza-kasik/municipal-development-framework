@@ -10,6 +10,7 @@ from municipal_framework import (
     commuting_publication,
     composition,
     dependencies,
+    publication_common,
     run_store,
 )
 from municipal_framework import publication_composition as pc
@@ -289,7 +290,7 @@ def _context(tmp_path, monkeypatch):
 
 def test_page_claims_and_readability(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
-    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_commuting.build_commuting_page(context)["body"]
     assert f'id="{commuting_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
@@ -319,7 +320,7 @@ def test_page_data_hold_values_and_no_html(tmp_path, monkeypatch):
 
 def test_page_takes_the_census_day_from_the_data(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
-    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_commuting.build_commuting_page(context)["body"]
     assert "Při sčítání 26. 3. 2021" in body and "pandemická opatření" in body
     context._commuting_cache["census_date"] = "2031-04-01"
@@ -338,7 +339,7 @@ def test_balance_kind(balance, kind):
 def test_page_escapes_names_from_the_source(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
     context.highlights["commuting"]["flows"][0]["municipality_name"] = "<script>x</script>"
-    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_commuting.build_commuting_page(context)["body"]
     assert "<script" not in body and "&lt;script&gt;" in body
 
@@ -346,7 +347,7 @@ def test_page_escapes_names_from_the_source(tmp_path, monkeypatch):
 def test_page_unavailable_without_domain(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
     context.domains = []
-    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     assert "nejsou v této edici k dispozici" in page_commuting.build_commuting_page(context)["body"]
     assert page_index.build_commuting_overview_card(context) == ""
     assert pc.commuting_csv_export(context) is None

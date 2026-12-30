@@ -54,8 +54,8 @@ two different numbers on the website.
 ## Page templates
 
 The website moves to Jinja2 templates page by page (issue #86). Converted are the page frame
-(`base.html`), tables and notes (`parts.html`), charts (`charts.html`), the commuting page and
-the sections on age composition, domestic migration and fiscal sensitivities. For a converted
+(`base.html`), tables and notes (`parts.html`), charts (`charts.html`), the pages on commuting,
+tax sharing, land-use plans, fiscal scenarios and public transport, and the sections on age composition, domestic migration and fiscal sensitivities. For a converted
 page or section:
 
 - The page module returns values, table rows and the names of statement variants, and
@@ -63,7 +63,7 @@ page or section:
 - `render_body` escapes every value. Use `Markup` only for HTML that another helper of the
   framework made, never for text from data.
 - Import notes, sections and collapsed tables from `templates/parts.html`, and call `table` and
-  `amount_chart`; do not repeat their HTML.
+  `amount_chart`; do not repeat their HTML. Build the page with `domain_page`.
 - A line break in a template only formats its source. Write a space that separates two tags
   on the same line.
 - Dates, years and counts come from the page data, not from the text of the template.

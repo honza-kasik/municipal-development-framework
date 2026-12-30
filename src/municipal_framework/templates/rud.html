@@ -1,0 +1,41 @@
+{% from "parts.html" import caveat, in_section, note %}
+<h1>{{ title }}</h1>
+<p class="lead">Zákonný podíl obce na sdílených daních, jeho ověření a podmíněná
+návaznost na demografické scénáře.</p>
+{{ scope }}
+<p>Právní rámec: {{ legal_framework }}.</p>
+{{ table("Poslední ověřené období RUD",
+         [("Rok", "num"), ("Vyhláška", "text"), ("Přepočtený podíl (%)", "num"),
+          ("Zveřejněný podíl (%)", "num"), ("Modelový výnos (Kč)", "num")], latest_rows) }}
+{% if latest_rows %}
+<details class="verification-details"><summary>Technické údaje posledního období</summary>
+<p class="ids">Identifikátor období: <code>{{ period_id }}</code></p>
+</details>
+{% endif %}
+{% call note() %}
+Zákonný podíl je vypočten z ověřených vstupů a porovnán se zveřejněným podílem.
+Modelový výnos je podmíněný výpočet podle zákonných sazeb a národních výnosů,
+nikoli právní nárok ani závazný rozpočtový výpočet. Podíl je uveden v procentech
+(0,0655 % odpovídá podílu 0,000655).
+{% endcall %}
+{% if results %}
+{% call in_section("Výsledky podle období a roku") %}
+{{ table("Ověřené hodnoty RUD",
+         [("Rok", "num"), ("Ukazatel", "text"), ("Hodnota", "num"), ("Jednotka", "text"),
+          ("Stav", "text")], results) }}
+{{ evidence_note(evidence_ids) }}
+{% endcall %}
+{% endif %}
+{% if show_observed %}
+{{ table("Stav ročních pozorovaných daňových příjmů",
+         [("Rok", "text"), ("Skutečný sdílený příjem", "text"),
+          ("Skutečný celkový daňový příjem", "text")], observed) }}
+{% call note() %}
+Skutečné roční příjmy a modelové dílčí období jsou oddělené pojmy;
+neúplný kalendářní rok není vydáván za konečné pozorování.
+{% endcall %}
+{% endif %}
+{% call caveat() %}
+Dodatečné příjmy RUD nejsou čistým přínosem pro rozpočet obce: nezahrnují
+ostatní příjmy, výdaje, úroky ani budoucí legislativní změny.
+{% endcall %}

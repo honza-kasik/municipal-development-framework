@@ -54,4 +54,4 @@ def test_missing_value_fails_the_build():
 def test_line_breaks_only_format_the_source(monkeypatch):
     template = PARTS.from_string("<p>\n  <b>a</b> <i>b</i>\n  c\n</p>\n<p>{{ x }}</p>")
     monkeypatch.setattr(PARTS, "get_template", lambda _name: template)
-    assert render_body("x", x="<d>") == "<p><b>a</b> <i>b</i> c </p><p>&lt;d&gt;</p>"
+    assert render_body("x", x="<d>") == "<p><b>a</b> <i>b</i> c</p><p>&lt;d&gt;</p>"

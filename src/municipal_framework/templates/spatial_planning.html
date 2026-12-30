@@ -1,0 +1,42 @@
+{% from "parts.html" import caveat, in_section, unavailable %}
+<h1>{{ title }}</h1>
+<p class="lead">Účinné územně plánovací dokumenty, plochy změn, podmínky
+a překryvy ověřených omezení.</p>
+{{ scope }}
+{% if not has_effective_areas %}
+{% call unavailable() %}
+Pro tento ověřený běh není k dispozici účinná strojově čitelná geometrie
+územního plánu. Plochy ani odvozené kapacitní mapy se nevytvářejí;
+ostatní domény zůstávají použitelné podle svého rozsahu.
+{% endcall %}
+{% endif %}
+{{ indicators }}
+{% if summary_rows %}
+{% call in_section("Souhrn plánovacích dokumentů a omezení") %}
+{{ table("Souhrnné ukazatele územního plánu",
+         [("Ukazatel", "text"), ("Hodnota", "num"), ("Jednotka", "text"), ("Stav", "text")],
+         summary_rows) }}
+{{ evidence_note(summary_ids) }}
+{% call caveat() %}
+Do kapacity mohou vstupovat pouze účinné a ověřené plochy; návrhy,
+překonané ani neznámé dokumenty se nezapočítávají. Ověřená omezení
+nejsou sama o sobě právním zákazem ani automatickou analytickou srážkou.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if constraint_rows %}
+{% call in_section("Ověřená prostorová omezení") %}
+{{ table("Pokrytí území obce jednotlivými deskriptory omezení",
+         [("Deskriptor", "text"), ("Plocha pokrytí (m²)", "num"), ("Jednotka", "text"),
+          ("Stav", "text")], constraint_rows) }}
+{{ evidence_note(constraint_ids) }}
+{% call caveat() %}
+Vrstvy omezení mají různé právní statusy a účinky; chybějící nebo
+částečná vrstva není ověřenou nepřítomností omezení. Překryv není
+rozhodnutím o stavebním povolení.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if map_page %}
+<p><a href="{{ map_page }}.html">Zobrazit ověřené plochy a překryvy omezení</a></p>
+{% endif %}
