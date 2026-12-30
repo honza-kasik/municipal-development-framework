@@ -1,0 +1,72 @@
+{% from "parts.html" import exact_values, in_section, note, unavailable %}
+{% set amounts = [("Běžné výdaje (Kč)", "num"), ("Kapitálové výdaje (Kč)", "num"), ("Celkem (Kč)", "num"), ("Na obyvatele (Kč, ceny " ~ base_year ~ ")", "num")] %}
+{% call in_section(title, "vydaje-podle-oblasti") %}
+{% if not years %}
+{% call unavailable() %}
+Výdaje podle oblastí nejsou v tomto ověřeném běhu k dispozici
+(chybí ověřený rozpad nebo nesouhlasí jeho kontrolní součet).
+{% endcall %}
+{% else %}
+<p>V roce {{ latest }} obec vydala na jednotlivé oblasti celkem {{ total }}.
+{% if top %}
+Nejvíc šlo na {% for item in top %}{{ item.label }} ({{ item.amount }}){% if not loop.last %}, {% endif %}{% endfor %}.
+{% endif %}
+{% if matches_total %}
+Součet oblastí odpovídá celkovým výdajům obce.
+{% endif %}
+</p>
+<div class="fx" data-fx id="fx-years">
+<div class="fx-controls" hidden><label>Rok <select data-fx-year aria-controls="fx-years">
+{% for block in years | reverse %}
+<option value="{{ block.year }}"{% if block.year == latest %} selected{% endif %}>{{ block.year }}</option>
+{% endfor %}
+</select></label> <span class="fx-status" aria-live="polite">Zobrazen rok {{ latest }} z {{ years | length }} dostupných let.</span></div>
+{% for block in years %}
+<div class="fx-year" data-year="{{ block.year }}"{% if block.year != latest %} hidden{% endif %}>
+{% if block.chart %}
+{{ block.chart }}
+{% else %}
+<p>Graf nelze zobrazit: v tomto roce nejsou kladné výdaje.</p>
+{% endif %}
+{% if block.difference %}
+{% call note() %}
+V roce {{ block.year }} je součet oblastí o {{ block.difference.amount }}
+{% if block.difference.lower %}
+nižší
+{% else %}
+vyšší
+{% endif %}
+než celkové výdaje obce v souhrnném výkazu.
+{% endcall %}
+{% endif %}
+{% if block.without_spending %}
+{% call note() %}Bez výdajů v roce {{ block.year }}: {{ block.without_spending | join(", ") }}.{% endcall %}
+{% endif %}
+{% call exact_values("Zobrazit přesné hodnoty za rok " ~ block.year) %}
+{{ table("Výdaje podle oblastí v roce " ~ block.year, [("Oblast", "text")] + amounts, block.rows) }}
+{% endcall %}
+</div>
+{% endfor %}
+</div>
+{% set span = years[0].year ~ "–" ~ latest %}
+{% call exact_values("Zobrazit všechny roky " ~ span ~ " v tabulce") %}
+{{ table("Výdaje podle oblastí " ~ span, [("Rok", "num"), ("Oblast", "text")] + amounts, all_rows) }}
+{% endcall %}
+{% call note() %}<a href="{{ export }}">Data (CSV)</a>{% endcall %}
+{{ evidence_note(evidence_ids) }}
+{% call note(key="functional-expenditure-method") %}
+Oblasti jsou skupiny oficiálních paragrafů rozpočtové skladby podle klasifikace
+frameworku. Zahrnuty jsou jen skutečně utracené peníze, ne schválený ani upravený
+rozpočet. Převody mezi vlastními účty obce (paragraf 6330) jsou jen přesuny peněz,
+ne výdaj na službu, proto nejsou započteny{% if excluded %} (v roce {{ latest }} celkem {{ excluded }}){% endif %}.
+Kapitálové výdaje (investice) se rok od roku výrazně mění, jedna stavba může
+oblast na rok výrazně zvýšit. Částky jsou v běžných cenách; údaj na obyvatele je
+přepočten na ceny roku {{ base_year }} a vztažen k počtu obyvatel k 31. 12.
+{% if differing_years %}
+V letech {{ differing_years | join(", ") }} se součet oblastí liší od celkových výdajů v souhrnném
+výkazu, ačkoli podrobný výkaz podle paragrafů je úplný; rozdíl uvádíme u daného roku
+a nedopočítáváme ho.
+{% endif %}
+{% endcall %}
+{% endif %}
+{% endcall %}
