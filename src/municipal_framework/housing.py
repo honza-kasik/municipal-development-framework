@@ -47,29 +47,6 @@ ANALYTICAL_OUTPUT_FILES = {
     "report.md",
 }
 REQUIRED_OUTPUT_FILES = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-PREFIXES = (
-    "completed_dwellings",
-    "completed_dwellings_family_mos",
-    "completed_dwellings_apartment_mos",
-    "population",
-    "population_midyear",
-    "births",
-    "deaths",
-    "immigration",
-    "emigration",
-    "natural_change",
-    "net_migration",
-    "area",
-    "average_age",
-    "natural_change_reported",
-    "net_migration_reported",
-    "age_0_14",
-    "age_15_64",
-    "age_65_plus",
-    "average_age",
-    "housing_stock_2011",
-    "housing_stock_2021",
-)
 
 
 def _dec(value):

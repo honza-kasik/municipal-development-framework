@@ -40,7 +40,6 @@ DEFAULT_TAX_BASE_GROWTH_SENSITIVITIES = (-1.0, 1.0)
 ZERO = Decimal(0)
 ONE = Decimal(1)
 D100 = Decimal(100)
-D1000000 = Decimal(1_000_000)
 
 
 def _dec(value):

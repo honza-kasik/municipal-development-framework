@@ -190,7 +190,6 @@ Podrobná dokumentace je v angličtině:
   - [podobné obce](autonomous-population-peers.md)
   - [odpady](autonomous-waste.md)
   - [kompozice](autonomous-composition.md)
-- [Stav komponent](extraction-status.md): převzetí z původního projektu pro Litovel
 
 ## Zapojení
 

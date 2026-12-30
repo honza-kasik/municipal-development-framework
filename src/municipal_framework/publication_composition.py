@@ -335,16 +335,6 @@ DOMAIN_ROLE_CS = {
     "optional_dependency": "volitelná závislost",
 }
 
-SCENARIO_FAMILY_CS = {
-    "demographic": "demografický scénář",
-    "demography": "demografický scénář",
-    "housing_assumption": "předpoklad vývoje domácností",
-    "housing_stock": "předpoklad vývoje zásoby bytů",
-    "housing_construction": "srovnání dodávky nové výstavby",
-    "fiscal_legislation": "fiskální legislativní rámec",
-    "fiscal_tax_base": "fiskální citlivost daňového základu",
-    "capacity": "scénář rozvojové kapacity",
-}
 
 DEMOGRAPHIC_SCENARIO_LABELS_CS = {
     **SCENARIOS_CS,
@@ -833,7 +823,6 @@ RESIDENTIAL_CONDITIONAL_STYLE = {
     "pattern": "dots",
 }
 RESIDENTIAL_ACCEPTED_STATUSES = {"validated", "validated_with_limitations"}
-MAP_OVERLAP_SHORT_NOTE = OVERLAP_ASSESSMENT_NOTE
 
 OTHER_CONSTRAINT_STYLE_PALETTE = (
     ("#2f7d32", "diagonal", "8 4"),
@@ -1127,10 +1116,6 @@ def narrative(text, downloads=()):
     return rendered.replace("<table>", '<div class="table-wrap"><table>').replace(
         "</table>", "</table></div>"
     )
-
-
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def _verify_inventory(directory: Path, checkpoint: dict, *, composition: bool):
@@ -2144,19 +2129,6 @@ def _reader_cleanup(context, body):
 def _section(title, body, anchor=""):
     attr = f' id="{html.escape(anchor)}"' if anchor else ""
     return f'<section class="finding"{attr}><h2>{html.escape(title)}</h2>{body}</section>'
-
-
-def _metric_table(rows, caption):
-    columns = [
-        ("Ukazatel", "text"),
-        ("Hodnota", "num"),
-        ("Jednotka", "text"),
-        ("Stav", "text"),
-        ("Období / scénář", "text"),
-    ]
-    return table_html(caption, columns, rows)
-
-
 
 
 # ---------------------------------------------------------------------- static SVG charts

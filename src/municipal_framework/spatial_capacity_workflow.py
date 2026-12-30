@@ -732,12 +732,6 @@ def _int_or_none(value):
     return int(round(number))
 
 
-def _safe_divide(numerator, denominator):
-    if numerator is None or denominator in (None, 0):
-        return None
-    return numerator / denominator
-
-
 def _sha256(path):
     return checksum(Path(path))
 

@@ -23,48 +23,6 @@ def records(cursor):
     return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
-def panel_checks(db, indicators):
-    coverage = records(
-        db.execute(
-            """
-        WITH expected AS (
-            SELECT year, count(*) AS municipality_years FROM territories GROUP BY year
-        ), available AS (
-            SELECT year, indicator, count(*) AS recorded,
-                   count(value) AS observed,
-                   count(*) FILTER (WHERE status = 'protected') AS protected
-            FROM observations GROUP BY year, indicator
-        )
-        SELECT year, indicator, municipality_years,
-               coalesce(recorded, 0) AS recorded, coalesce(observed, 0) AS observed,
-               coalesce(protected, 0) AS protected,
-               municipality_years - coalesce(recorded, 0) AS missing_records
-        FROM expected CROSS JOIN unnest(?) i(indicator) LEFT JOIN available USING (year, indicator)
-        ORDER BY year, indicator
-    """,
-            [list(indicators)],
-        )
-    )
-    discrepancies = records(
-        db.execute("""
-        SELECT municipality_code, year, census_break, territorial_break, accounting_basis,
-               population_accounting_residual, opening_transition_residual,
-               natural_change_reported - natural_change_calculated AS natural_residual,
-               net_migration_reported - net_migration_calculated AS migration_residual,
-               age_0_14 + age_15_64 + age_65_plus - population AS age_residual,
-               completed_dwellings_mos - completed_dwellings AS housing_mos_residual,
-               completed_dwellings_family + completed_dwellings_apartment
-                   - completed_dwellings AS housing_component_excess
-        FROM panel
-        WHERE population_accounting_residual <> 0 OR opening_transition_residual <> 0
-              OR housing_mos_residual <> 0 OR natural_residual <> 0
-              OR migration_residual <> 0 OR age_residual <> 0 OR housing_component_excess > 0
-        ORDER BY year, municipality_code
-    """)
-    )
-    return coverage, discrepancies
-
-
 def reconcile(db, paths, focus, fixtures_path):
     targets = records(
         db.execute(

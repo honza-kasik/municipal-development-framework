@@ -47,12 +47,6 @@ ANALYTICAL_CONTRACT_VERSION = "1.2.0"
 GEOPARQUET_SCHEMA_VERSION = "1.1.0"
 OUTPUT_DIRECTORY = "results"
 BOUNDARY_TOLERANCE_M2 = 5.0
-GRID_SIZE_M = 200
-GRID_MIN_BUILDINGS = 4
-GRID_MIN_DWELLING_COVERAGE = 0.9
-GRID_FAMILY_THRESHOLD = 0.8
-CORE_DENSITY_THRESHOLD = 10.0
-DOMINANT_SETTLEMENT_SHARE = 0.6
 MIN_PLAUSIBLE_COMPLETION_YEAR = 1000
 MAX_PLAUSIBLE_COMPLETION_YEAR = 2100
 _UNSPECIFIED = object()
@@ -83,20 +77,10 @@ LAND_GROUPS = {
     "13": "built_up",
     "14": "other",
 }
-LAND_GROUP_LABELS = {
-    "agricultural": "zemědělská půda",
-    "forest": "lesní pozemek",
-    "water": "vodní plocha",
-    "built_up": "zastavěná plocha a nádvoří",
-    "other": "ostatní plocha",
-    "missing": "neuvedená kategorie",
-    "unmapped": "nepřiřazený kód",
-}
 STATUS_VALIDATED = "validated"
 STATUS_LIMITED = "validated_with_limitations"
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_REJECTED = "rejected"
-ACCEPTED_STATUSES = {STATUS_VALIDATED, STATUS_LIMITED}
 RESOLUTION_STATUSES = {"complete", "complete_with_limitations"}
 
 CSV_FIELDS = {
@@ -626,14 +610,6 @@ def _write_json(path, value):
     path.write_text(text + "\n", encoding="utf-8")
 
 
-def _sort_key(row, keys):
-    values = []
-    for key in keys:
-        value = row.get(key)
-        values.append("" if value is None else str(value))
-    return tuple(values)
-
-
 def _canonical_geojson(frame, key, fields):
     ordered = frame.sort_values(key).reset_index(drop=True)
     web = ordered.to_crs(WEB_CRS)
@@ -692,16 +668,6 @@ def _median_or_none(values):
 
 def _quantile(values, q):
     return float(np.quantile(values, q)) if values else None
-
-
-def _sum_or_none(values):
-    return float(sum(values)) if values else None
-
-
-def _safe_ratio(numerator, denominator):
-    if numerator is None or denominator in (None, 0):
-        return None
-    return float(numerator) / float(denominator)
 
 
 def _temporal_summary(dates):
@@ -911,14 +877,6 @@ def _source_record(name, spec, record, extra=None):
     if extra:
         entry.update(extra)
     return entry
-
-
-def _source_state_entry(name, record, failure):
-    if record is not None:
-        return {"status": "available", "sha256": record.get("sha256")}
-    reason = (failure or {}).get("reason_class", "source_unavailable")
-    status = "rejected" if reason in {"source_invalid", "source_validation_failed"} else "unavailable"
-    return {"status": status, "failure_class": reason}
 
 
 def _load_ruian(code, cache, offline, refresh, issues):

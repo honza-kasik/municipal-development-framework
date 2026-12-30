@@ -24,8 +24,6 @@ PROGRESSIVE_STEPS = (
     (D(30000), None, D("1.3663")),
 )
 
-SHARED_BUDGET_ITEMS = {"1111", "1112", "1113", "1121", "1211"}
-
 
 @dataclass(frozen=True)
 class AnnexRow:
@@ -205,11 +203,6 @@ def annex_records(rows, note=None):
         raise ValueError("Incomplete RUD annex")
     validate_annex_inputs(records)
     return records, note
-
-
-def read_annex(path, read_sheet):
-    rows = read_sheet(path.read_bytes())["Priloha_2"]
-    return annex_records(rows)
 
 
 def reconciliation(
@@ -649,20 +642,6 @@ def population_sensitivity(
             }
         )
     return result
-
-
-def _parse_monitor_value(raw_value):
-    raw_value = str(raw_value).strip()
-    if not raw_value:
-        return None
-    negative = raw_value.endswith("-")
-    if negative:
-        raw_value = raw_value[:-1].strip()
-    value = number(raw_value)
-    if value < 0:
-        negative = True
-        value = -value
-    return -value if negative else value
 
 
 def observed_tax_revenue(

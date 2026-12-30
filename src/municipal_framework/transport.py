@@ -221,7 +221,6 @@ DISTRICT_TOWN = {
     "Brno-venkov": None,
 }
 
-DAY_TYPES = ("working", "sunday")
 DIRECTIONS = ("to", "from")
 METRICS = (
     "connections",

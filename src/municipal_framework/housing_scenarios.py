@@ -1,12 +1,8 @@
 """Shared components extracted from housing scenarios."""
 
-from collections import defaultdict
 from math import fsum, isclose
 
 from municipal_framework.cohort_model import DIRECTIONS
-from municipal_framework.housing_history import (
-    band_of,
-)
 from municipal_framework.housing_history import (
     value as census_value,
 )
@@ -17,43 +13,6 @@ from municipal_framework.housing_model import (
     opening_dwelling_stock,
     turnover_equivalents,
 )
-
-ANNUAL_VARIANTS = {"reference", "lower_build_pressure", "higher_build_pressure"}
-
-
-def parse_age_rows(rows, codes, selected, opening=False):
-    result = defaultdict(lambda: defaultdict(float))
-    seen = set()
-    for r in rows:
-        code = r["municipality_code"]
-        if (
-            code not in codes
-            or r["resolution"] != "five_year"
-            or r["sex"] not in ("male", "female")
-        ):
-            continue
-        label = r["scenario_or_method"]
-        if opening and selected.get(code) != label:
-            continue
-        if not opening and label not in selected:
-            continue
-        year = int(r["reference_date"][:4])
-        group = r["age_group"]
-        key = (code, year) if opening else (code, label, year)
-        cell = (*key, r["sex"], group)
-        if cell in seen:
-            raise ValueError(f"Duplicate projection age group: {cell}")
-        seen.add(cell)
-        result[key][r["sex"], band_of(int(group.split("_")[0]))] += float(r["population"])
-    return {k: dict(v) for k, v in result.items()}
-
-
-def parse_age_schedule(mapped):
-    result = {}
-    for key, value in mapped.items():
-        sex, age = key.split(":")
-        result[sex, int(age)] = value
-    return result
 
 
 def opening_stock_parameters(code, census, panel, opening_year):

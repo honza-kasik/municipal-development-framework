@@ -59,26 +59,6 @@ def _path(geom, origin, tolerance) -> str:
     return "".join(parts)
 
 
-def limit_extract(dataset: dict) -> dict:
-    """Keep individual series only for the featured towns.
-
-    The full panel (every municipality of the comparison group, every year) would republish a
-    substantial part of the ČSÚ and MF MONITOR datasets, whose redistribution terms are not
-    approved by the consuming project. The group statistics
-    (median and quartiles) are derived aggregates and stay; they are computed above from the
-    full panel before this step, so they are unchanged.
-    """
-    keep = set(dataset["featured"]) | {dataset["highlight"]}
-    dataset["entities"] = {c: n for c, n in dataset["entities"].items() if c in keep}
-    for indicator in dataset["indicators"].values():
-        for variant in indicator["variants"].values():
-            variant["values"] = {c: v for c, v in variant["values"].items() if c in keep}
-    dataset["extract_policy"] = (
-        "individual series only for the featured towns; group statistics from the full panel"
-    )
-    return dataset
-
-
 def write(out: Path, datasets: dict) -> dict[str, str]:
     folder = out / "assets" / "data"
     folder.mkdir(parents=True, exist_ok=True)

@@ -6,17 +6,6 @@ ROLLING = (
     "migration_per_1000",
     "dwellings_per_1000",
 )
-BENCHMARK = (
-    "population_growth_pct",
-    "population_index",
-    "natural_per_1000",
-    "migration_per_1000",
-    "dwellings_per_1000",
-    "dwellings_per_1000_5yr",
-    "age_65_plus_pct",
-    "average_age",
-    "age_dependency_pct",
-)
 
 
 def make_panel(db, base_year, indicators):
@@ -123,32 +112,3 @@ def make_panel(db, base_year, indicators):
                rolling_window AS (PARTITION BY municipality_code ORDER BY year
                             ROWS BETWEEN 4 PRECEDING AND CURRENT ROW)
     """)
-
-
-def make_benchmark(db, code, population_range):
-    low, high = map(int, population_range)
-    measures = ", ".join(
-        f"({order}, '{name}', p.{name}, f.{name})" for order, name in enumerate(BENCHMARK)
-    )
-    db.execute(
-        f"""
-        CREATE TABLE benchmark AS
-        WITH cohort AS (
-            SELECT * FROM panel WHERE population BETWEEN {low} AND {high}
-                AND municipality_code <> ?
-        ), focus AS MATERIALIZED (
-            SELECT * FROM panel WHERE municipality_code = ?
-        )
-        SELECT f.year, v.metric, v.focus_value,
-               count(p.municipality_code) AS peer_count,
-               count(v.peer_value) AS observed_peer_count,
-               quantile_cont(v.peer_value, 0.25) AS peer_q1,
-               median(v.peer_value) AS peer_median,
-               quantile_cont(v.peer_value, 0.75) AS peer_q3
-        FROM focus f LEFT JOIN cohort p USING (year)
-        CROSS JOIN LATERAL (VALUES {measures}) v (position, metric, peer_value, focus_value)
-        GROUP BY f.year, v.position, v.metric, v.focus_value
-        ORDER BY f.year, v.position
-    """,
-        [code, code],
-    )

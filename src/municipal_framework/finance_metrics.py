@@ -51,7 +51,6 @@ DETAIL_FILTERS = {
 PRINCIPAL = ("8112", "8114", "8122", "8124", "8212", "8214", "8222", "8224")
 DEBT_ACCOUNTS = ("281", "282", "283", "289", "322", "326", "362", "451", "452", "453", "456", "457")
 CASH_ACCOUNTS = ("068", "231", "236", "241", "244", "261")
-FUNCTIONAL_EXCLUSIONS = ("534", "636")
 NON_MONEY_BUDGET_FIELDS = {
     "debt_accounts_observed",
     "debt_accounts_missing",

@@ -62,12 +62,6 @@ STATUS_UNAVAILABLE = "unavailable"
 STATUS_REJECTED = "rejected"
 ACCEPTED_UPSTREAM_STATES = {"complete", "complete_with_limitations"}
 SUPPORTED_UPSTREAM_SPATIAL_CONTRACTS = {"1.2.0"}
-COVERAGE_VERIFIED_LOCAL_SEMANTICS = {
-    "complete_registry",
-    "complete_national_agricultural_mapping",
-    "complete_cadastral_inventory",
-    "local_adapter_verified_complete_layer",
-}
 CHECK_STATUS_MAP = {
     STATUS_VALIDATED: "passed",
     STATUS_LIMITED: "limited",
@@ -2060,11 +2054,6 @@ def _descriptor_policy(descriptor):
         "absence_authoritative": bool(absence_authoritative and mode == "verified_absent"),
         "complete": bool(complete and numeric_known),
     }
-
-
-def _descriptor_contains_geometry(descriptor):
-    features = descriptor.get("features")
-    return features is not None and not features.empty
 
 
 def _build_constraint_descriptor(

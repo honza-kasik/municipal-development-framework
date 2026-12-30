@@ -7,7 +7,6 @@ import polars as pl
 AGES = range(101)
 BANDS = {"total": range(101), "0_14": range(15), "15_64": range(15, 65), "65_plus": range(65, 101)}
 CENSUS_DATE = "2021-03-26"
-SEX = {"0": "total", "1": "male", "2": "female"}
 
 
 def select(path, geographic, places, columns, **filters):
@@ -51,45 +50,3 @@ def exact_age(label):
         return 100
     match = re.fullmatch(r"(\d+)(?: (?:let|rok|roky))?", label)
     return int(match[1]) if match else "unknown"
-
-
-def read_population(
-    paths, places, regions, *, census_codes, last_year=2025, census_date=CENSUS_DATE
-):
-    broad = {"VEKC": "total", "VEK014": "0_14", "VEK1564": "15_64", "VEK65AV": "65_plus"}
-    rows = select(
-        paths["OBY02E"],
-        "UZ01234596C",
-        places,
-        ["IndicatorType", "CasRB", "POHL2", "VekSkupZakl", "Hodnota"],
-    )
-    municipal = unique_map(
-        (code, int(year), indicator, SEX.get(sex, "unknown"), broad[age], count(value))
-        for code, indicator, year, sex, age, value in rows
-        if int(year) <= last_year
-    )
-    rows = select(
-        paths["OBY02B"],
-        "UZ01234B",
-        regions,
-        ["IndicatorType", "CasRB", "POHL2", "Věk (roky)", "Hodnota"],
-    )
-    regional = unique_map(
-        (code, int(year), indicator, SEX.get(sex, "unknown"), exact_age(age), count(value))
-        for code, indicator, year, sex, age, value in rows
-        if int(year) <= last_year
-    )
-    rows = select(
-        paths["ql_csu_population_age"],
-        "uzemi_kod",
-        census_codes,
-        ["pohlavi_kod", "vek_txt", "hodnota"],
-        uzemi_cis=["43"],
-        ukaz_kod=["3162"],
-        sldb_datum=[census_date],
-    )
-    census = unique_map(
-        (code, SEX.get(sex or "0", "unknown"), exact_age(age), count(value))
-        for code, sex, age, value in rows
-    )
-    return municipal, regional, census

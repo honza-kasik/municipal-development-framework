@@ -308,28 +308,3 @@ def page_readability_problems(page_name, page_html, *, method_page=False):
         + prose_number_problems(page_name, page_html)
     )
 
-
-def page_metrics(page_html):
-    """Reader-facing metrics used for before/after reports."""
-    text = visible_reader_text(page_html)
-    repeated = Counter(_prose_sentences(page_html))
-    record_repeated = Counter(
-        sentence
-        for block in _blocks(_reader_region(page_html, drop_tables=True, drop_labels=True))
-        for sentence in _sentences(block)
-    )
-    return {
-        "words": len(text.split()),
-        "visible_words": visible_word_count(page_html),
-        "caveats": len(re.findall(r'<aside class="caveat\b', _main(page_html))),
-        "repeated_sentences": sum(count - 1 for count in repeated.values() if count > 1),
-        "repeated_incl_cards": sum(
-            count - 1 for count in record_repeated.values() if count > 1
-        ),
-        "internal_identifiers": sum(
-            len(pattern.findall(text)) for pattern in INTERNAL_IDENTIFIER_PATTERNS
-        ),
-        "internal_terms": len(INTERNAL_TERMS.findall(text)),
-        "scroll_hints": page_html.count('<p class="table-hint">'),
-        "unrounded_prose_numbers": len(prose_number_problems("", page_html)),
-    }
