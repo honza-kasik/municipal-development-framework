@@ -19,6 +19,8 @@ from __future__ import annotations
 import math
 import re
 
+from municipal_framework import status_rules
+
 REFERENCE_DATE_2021 = "2021-03-26"
 REFERENCE_DATE_2011 = "2011-03-26"
 SECTION_ANCHOR = "domacnosti-a-byty"
@@ -201,11 +203,7 @@ def _code(finding, key="category"):
 
 
 def _usable(finding):
-    return (
-        finding.get("usable") is True
-        and finding.get("consumption_status") not in {"rejected", "unavailable"}
-        and _number(finding.get("value")) is not None
-    )
+    return status_rules.finding_usable(finding) and _number(finding.get("value")) is not None
 
 
 def _close(left, right):

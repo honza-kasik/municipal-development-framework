@@ -15,6 +15,7 @@ import math
 import re
 from collections import defaultdict
 
+from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 
 VOLATILE_TOLERANCE = 1e-4
@@ -115,19 +116,6 @@ def sensitive_group_id(effect_type="", dimension=""):
 
 def group_label(group_id):
     return GROUP_LABELS.get(group_id, str(group_id).replace("_", " "))
-
-
-def _status_policy(status):
-    from municipal_framework.composition import EVIDENCE_STATUS_MAP
-
-    key = str(status or "").strip().casefold()
-    mapped = EVIDENCE_STATUS_MAP.get(key)
-    if mapped is None:
-        return False, "unavailable", f"unrecognized_status:{status}"
-    consumption, display = mapped
-    if consumption in {"rejected", "unavailable"}:
-        return False, consumption, f"status_not_usable:{display or status}"
-    return True, consumption, None
 
 
 def normalize_comparison_basis(value):
@@ -281,7 +269,7 @@ def _gate_effect(finding):
     raw_status = str(finding.get("status") or "").strip()
     usable_flag = finding.get("usable")
     consumption_field = str(finding.get("consumption_status") or "").strip()
-    if usable_flag is False or consumption_field in {"rejected", "unavailable"}:
+    if usable_flag is False or status_rules.forbids_use(consumption_field):
         return (
             False,
             None,
@@ -299,9 +287,9 @@ def _gate_effect(finding):
     upper = _finite_number(finding.get("value_upper"))
     if not raw_status:
         raw_status = consumption_field or "unavailable"
-    policy_usable, consumption, reason = _status_policy(raw_status)
+    policy_usable, consumption, reason = status_rules.status_policy(raw_status)
     if usable_flag is True and not consumption_field:
-        if consumption in {"rejected", "unavailable"}:
+        if not status_rules.is_usable(consumption):
             usable_flag = False
     if usable_flag is False or not policy_usable:
         return (
@@ -315,7 +303,7 @@ def _gate_effect(finding):
             reason or finding.get("reason") or "finding_not_usable",
         )
     wrapped = finding.get("source_row_status_gate") or {}
-    if wrapped.get("consumption_status") in {"rejected", "unavailable"}:
+    if status_rules.forbids_use(wrapped.get("consumption_status")):
         return (
             False,
             None,
@@ -326,7 +314,7 @@ def _gate_effect(finding):
             wrapped.get("consumption_status") or "unavailable",
             wrapped.get("reason") or "source_status_not_usable",
         )
-    if consumption in {"rejected", "unavailable"}:
+    if not status_rules.is_usable(consumption):
         return (
             False,
             None,
@@ -805,7 +793,7 @@ def parse_sensitivity_rows(rows, *, horizon=None):
         lower = _finite_number(row.get("effect_vs_core_lower_czk"))
         upper = _finite_number(row.get("effect_vs_core_upper_czk"))
         core_total = _finite_number(row.get("core_total_revenue_czk"))
-        usable, consumption, reason = _status_policy(status)
+        usable, consumption, reason = status_rules.status_policy(status)
         bounded = False
         if usable and (
             consumption == "bounded"
@@ -1267,7 +1255,7 @@ def fiscal_sensitivity_integrity_problems(findings):
         complete_result = (
             finding.get("coverage_status") == "complete"
             and status in {"exact", "bounded", "bounded_uncertain_raw_area"}
-            and finding.get("consumption_status") not in {"rejected", "unavailable"}
+            and not status_rules.forbids_use(finding.get("consumption_status"))
         )
         if complete_result:
             if len(annuals) != len(years) or set(annual_years) != set(years):
@@ -1297,7 +1285,7 @@ def fiscal_sensitivity_integrity_problems(findings):
             problems.append(f"{fid}:missing_price_basis")
         if not complete_result:
             continue
-        if finding.get("consumption_status") in {"rejected", "unavailable"}:
+        if status_rules.forbids_use(finding.get("consumption_status")):
             continue
         if status == "exact":
             values = [_finite_number(annual.get("value")) for annual in annuals]

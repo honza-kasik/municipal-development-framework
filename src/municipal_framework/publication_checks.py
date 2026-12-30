@@ -12,6 +12,7 @@ from pathlib import Path
 from municipal_framework import (
     publication_analytics,
     publication_release,
+    status_rules,
 )
 from municipal_framework.migration_evidence import (
     finding_is_usable,
@@ -408,10 +409,7 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
                     f"claim {claim.get('claim_id')} references unknown evidence {finding_id}"
                 )
                 continue
-            if not (
-                finding.get("usable") is True
-                and finding.get("consumption_status") not in {"rejected", "unavailable"}
-            ):
+            if not status_rules.finding_usable(finding):
                 problems.append(
                     f"claim {claim.get('claim_id')} references unusable evidence {finding_id}"
                 )
@@ -524,10 +522,7 @@ def _evidence_public_problems(site: Path, context: PublicationContext) -> list[s
     if len(ids) != len(set(ids)):
         problems.append("evidence-public.json contains duplicate IDs")
     for finding in findings:
-        if finding.get("usable") is not True or finding.get("consumption_status") in {
-            "rejected",
-            "unavailable",
-        }:
+        if not status_rules.finding_usable(finding):
             problems.append(
                 f"unusable finding leaked into evidence-public.json: {finding.get('id')}"
             )
@@ -664,10 +659,7 @@ def _hidden_unavailable_leak_problems(site: Path, context: PublicationContext) -
     cap_path = site / "data" / "capacity-scenarios.csv"
     if cap_path.is_file():
         for row in _read_csv(cap_path):
-            if row.get("status") in {"unavailable", "rejected"} and row.get("value") not in {
-                "",
-                None,
-            }:
+            if not status_rules.row_usable(row.get("status")) and row.get("value") not in {"", None}:
                 problems.append(
                     "capacity-scenarios.csv contains value for unavailable/rejected metric"
                 )

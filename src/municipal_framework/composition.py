@@ -22,7 +22,7 @@ from importlib.metadata import version
 from math import isclose, isfinite
 from pathlib import Path
 
-from municipal_framework import dependencies
+from municipal_framework import dependencies, status_rules
 from municipal_framework.age_composition import build_age_composition_findings
 from municipal_framework.dependencies import read_csv, read_json
 from municipal_framework.fiscal_sensitivity import (
@@ -60,7 +60,6 @@ ANALYTICAL_OUTPUT_FILES = {
     "report.md",
 }
 REQUIRED_OUTPUT_FILES = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-ACCEPTED_COMPOSITION_STATES = {"complete", "complete_with_limitations", "partial_failure"}
 COMPOSITION_CONTRACT = {
     "name": "municipal-cross-domain-composition",
     "version": "2.1.0",
@@ -1031,7 +1030,7 @@ def _actual_observation_years(kind, candidate):
             year = _int(row.get("year"))
             if year is None:
                 continue
-            if row.get("status") in {"rejected", "unavailable"}:
+            if not status_rules.row_usable(row.get("status")):
                 continue
             if (
                 row.get("population_status") in {"verified", "limited", "observed"}
@@ -1730,10 +1729,10 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                 scenario = row.get("scenario")
                 if not scenario or _int(row.get("last_year")) != effective_horizon:
                     continue
-                consumption, _display, error = _classify_metric_status(
+                consumption, _display, error = status_rules.classify_metric(
                     row.get("status"), default_consumption="conditional"
                 )
-                if error or consumption in {"rejected", "unavailable"}:
+                if error or not status_rules.is_usable(consumption):
                     unavailable.append(scenario)
                 else:
                     present.add(scenario)
@@ -1741,10 +1740,10 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                 for scenario, row in annual_at_horizon.items():
                     if scenario in present:
                         continue
-                    consumption, _display, error = _classify_metric_status(
+                    consumption, _display, error = status_rules.classify_metric(
                         row.get("status"), default_consumption="conditional"
                     )
-                    if error or consumption in {"rejected", "unavailable"}:
+                    if error or not status_rules.is_usable(consumption):
                         unavailable.append(scenario)
                     else:
                         present.add(scenario)
@@ -1770,10 +1769,10 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                     None,
                 )
                 if row is not None:
-                    consumption, _display, error = _classify_metric_status(
+                    consumption, _display, error = status_rules.classify_metric(
                         row.get("status"), default_consumption="conditional"
                     )
-                    if error or consumption in {"rejected", "unavailable"}:
+                    if error or not status_rules.is_usable(consumption):
                         scope["actual_scope"][
                             "unavailable_fiscal_scenario_endpoints"
                         ] = sorted(
@@ -1797,10 +1796,10 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                     and row.get("stock_scenario") == stock
                     and _int(row.get("horizon_year")) == effective_horizon
                 ):
-                    consumption, _display, error = _classify_metric_status(
+                    consumption, _display, error = status_rules.classify_metric(
                         row.get("status"), default_consumption="conditional"
                     )
-                    if not error and consumption not in {"rejected", "unavailable"}:
+                    if not error and status_rules.is_usable(consumption):
                         present.append(row.get("scenario_id"))
             if scope["actual_scope"].get("clipped_to_requested_horizon"):
                 for row in annual_rows:
@@ -1812,10 +1811,10 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                         scenario_id = row.get("scenario_id") or (
                             f"{row.get('demographic_scenario')}|{profile}|{stock}"
                         )
-                        consumption, _display, error = _classify_metric_status(
+                        consumption, _display, error = status_rules.classify_metric(
                             row.get("status"), default_consumption="conditional"
                         )
-                        if not error and consumption not in {"rejected", "unavailable"}:
+                        if not error and status_rules.is_usable(consumption):
                             present.append(scenario_id)
             scope["actual_scope"]["present_housing_demand_endpoints"] = sorted(
                 {str(item) for item in present if item}
@@ -5118,7 +5117,7 @@ def _build_consistency(
             row
             for row in _read_csv_optional(selected["housing"]["result_dir"] / "census_dwellings.csv")
             if str(row.get("municipality_code")) == str(code)
-            and row.get("status") not in {"rejected", "unavailable"}
+            and status_rules.row_usable(row.get("status"))
         ]
         categories = {}
         for row in dwelling_rows:
@@ -7364,12 +7363,12 @@ def _domain_highlights(
                 dimension_codes = {}
             category = str(dimension_codes.get("category", ""))
             raw_status = row.get("status")
-            consumption, display, error = _classify_metric_status(
-                raw_status, default_consumption="validated"
+            consumption, display, error = status_rules.classify_and_report(
+                policy["unclassified"], "housing", f"dwelling_occupancy:{category}", raw_status
             )
-            if error or consumption in {"rejected", "unavailable"}:
+            if error or not status_rules.is_usable(consumption):
                 dwelling_status[category] = {
-                    "status": consumption if consumption in {"rejected", "unavailable"} else "unavailable",
+                    "status": consumption if not status_rules.is_usable(consumption) else "unavailable",
                     "usable": False,
                     "reason": error or "metric_status_not_usable",
                 }
@@ -7416,10 +7415,10 @@ def _domain_highlights(
         for row in historical:
             if str(row.get("municipality_code")) != code:
                 continue
-            consumption, display, error = _classify_metric_status(
-                row.get("status"), default_consumption="validated"
+            consumption, display, error = status_rules.classify_and_report(
+                policy["unclassified"], "housing", row.get("indicator"), row.get("status")
             )
-            if error or consumption in {"rejected", "unavailable"}:
+            if error or not status_rules.is_usable(consumption):
                 continue
             key = f"{row.get('indicator')}_{row.get('census_year')}"
             historical_values[key] = {
@@ -8595,38 +8594,6 @@ def _collect_unavailable_areas(kind, candidate):
     return sorted(set(unavailable))
 
 
-EVIDENCE_STATUS_MAP = {
-    "validated": ("validated", "validated"),
-    "observed": ("validated", "observed"),
-    "observed_zero": ("validated", "observed_zero"),
-    "calculated": ("validated", "calculated"),
-    "derived": ("validated", "derived"),
-    "supported": ("validated", "validated"),
-    "validated_with_limitations": ("limited", "validated_with_limitations"),
-    "derived_with_limitations": ("limited", "validated_with_limitations"),
-    "limited": ("limited", "limited"),
-    "partial": ("limited", "partial"),
-    "conditional_scenario": ("conditional", "conditional_scenario"),
-    "conditional_assumption": ("conditional", "conditional_assumption"),
-    "conditional": ("conditional", "conditional"),
-    "conditional_user_definition": ("conditional", "conditional_user_definition"),
-    "modelled": ("conditional", "modelled"),
-    "exact": ("conditional", "exact"),
-    "bounded": ("bounded", "bounded"),
-    "bounded_estimate": ("bounded", "bounded"),
-    "bounded_uncertain_raw_area": ("bounded", "bounded"),
-    "uncertain_raw_area": ("bounded", "bounded"),
-    "contextual": ("contextual", "contextual"),
-    "contextual_only": ("contextual", "contextual"),
-    "rejected": ("rejected", "rejected"),
-    "invalid": ("rejected", "rejected"),
-    "failed": ("rejected", "rejected"),
-    "unavailable": ("unavailable", "unavailable"),
-    "partial_unavailable": ("unavailable", "partial_unavailable"),
-    "suppressed": ("unavailable", "suppressed"),
-    "unsupported": ("unavailable", "unavailable"),
-    "missing": ("unavailable", "unavailable"),
-}
 DOMAIN_NULL_STATUS_ALLOWED = {"demography", "finance"}
 
 
@@ -8640,20 +8607,20 @@ def _classify_finding_status(domain, finding, domain_state):
         if value is None or str(value).strip() == "":
             continue
         key = str(value).strip().casefold()
-        mapped = EVIDENCE_STATUS_MAP.get(key)
+        mapped = status_rules.VALUE_STATUSES.get(key)
         if mapped is None:
             return "unavailable", f"unrecognized_{field}:{value}"
-        consumption, _display = mapped
-        if consumption in {"rejected", "unavailable"}:
+        consumption = mapped.consumption
+        if not status_rules.is_usable(consumption):
             return consumption, None
     if raw_status is None or str(raw_status).strip() == "":
         if domain not in DOMAIN_NULL_STATUS_ALLOWED:
             return "unavailable", "missing_contract_evidence_status"
     consumption = "validated"
     if raw_status is not None and str(raw_status).strip():
-        consumption = EVIDENCE_STATUS_MAP[str(raw_status).strip().casefold()][0]
+        consumption = status_rules.VALUE_STATUSES[str(raw_status).strip().casefold()][0]
     elif numeric_status is not None and str(numeric_status).strip():
-        consumption = EVIDENCE_STATUS_MAP[str(numeric_status).strip().casefold()][0]
+        consumption = status_rules.VALUE_STATUSES[str(numeric_status).strip().casefold()][0]
     if (
         kind in {"conditional_scenario", "conditional_assumption", "modelled"}
         or "conditional" in kind
@@ -8682,24 +8649,6 @@ def _usage_scope(status):
     if status == "limited":
         return "validated_with_documented_limitations"
     return "observed_or_calculated_evidence"
-
-
-def _classify_metric_status(raw_status, *, default_consumption="validated"):
-    if raw_status is None or str(raw_status).strip() == "":
-        return default_consumption, None, None
-    key = str(raw_status).strip().casefold()
-    mapped = EVIDENCE_STATUS_MAP.get(key)
-    if mapped is not None:
-        consumption, display = mapped
-        return consumption, display, None
-    known_limited = {
-        "incomparable_method_break",
-        "incomplete_not_final",
-        "partial",
-    }
-    if key in known_limited:
-        return "limited", str(raw_status).strip(), None
-    return "unavailable", "unavailable", f"unrecognized_metric_status:{raw_status}"
 
 
 def _build_evidence_policy(findings, *, terminal=False):
@@ -8802,26 +8751,21 @@ def _gate_value(
             "evidence_id": finding.get("id") if finding else None,
             "reason": "composition_validation_failed",
         }
-    raw_consumption, raw_display, raw_error = _classify_metric_status(
-        raw_status, default_consumption=default_consumption
+    raw_consumption, raw_display, raw_error = status_rules.classify_and_report(
+        policy["unclassified"],
+        domain,
+        original_id or field,
+        raw_status,
+        default_consumption=default_consumption,
     )
-    if raw_error:
-        return {
-            "value": None,
-            "status": "unavailable",
-            "consumption_status": "unavailable",
-            "usable": False,
-            "evidence_id": finding.get("id") if finding else None,
-            "reason": raw_error,
-        }
-    if raw_consumption in {"rejected", "unavailable"}:
+    if not status_rules.is_usable(raw_consumption):
         return {
             "value": None,
             "status": raw_consumption,
             "consumption_status": raw_consumption,
             "usable": False,
             "evidence_id": finding.get("id") if finding else None,
-            "reason": "metric_status_not_usable",
+            "reason": status_rules.refusal_reason(raw_status, raw_error),
         }
     if finding is not None and not finding.get("usable"):
         consumption = finding.get("consumption_status") or "unavailable"
@@ -8988,10 +8932,10 @@ def _capacity_row_status(row):
 
 
 def _capacity_row_status_usable(row):
-    consumption, _display, error = _classify_metric_status(
+    consumption, _display, error = status_rules.classify_metric(
         _capacity_row_status(row), default_consumption="limited"
     )
-    return not error and consumption not in {"rejected", "unavailable"}
+    return not error and status_rules.is_usable(consumption)
 
 
 def _capacity_summary_gate(policy, row, field, *, scenario=None, bounded=None):
@@ -10132,16 +10076,16 @@ def _assemble_evidence(
                             ("capacity_summary.csv", "status", f"scenario:{scenario_candidate}")
                         )
             if source_row_status is not None and source_row_status:
-                row_consumption, _row_display, row_error = _classify_metric_status(
+                row_consumption, _row_display, row_error = status_rules.classify_metric(
                     source_row_status, default_consumption="limited"
                 )
-                if row_error or row_consumption in {"rejected", "unavailable"}:
+                if row_error or not status_rules.is_usable(row_consumption):
                     source_consumption = (
                         "rejected" if row_consumption == "rejected" else "unavailable"
                     )
                     if consumption != "rejected":
                         consumption = source_consumption
-                    classification_error = None
+                    classification_error = row_error
                     source_row_status_gate = {
                         "source_row_status": source_row_status,
                         "consumption_status": source_consumption,
@@ -10150,7 +10094,7 @@ def _assemble_evidence(
             if out_of_scope:
                 consumption = "unavailable"
                 classification_error = None
-            usable = consumption not in {"rejected", "unavailable"}
+            usable = status_rules.is_usable(consumption)
             output = dict(finding)
             if kind == "fiscal" and finding.get("kind") in {
                 "conditional_sensitivity",
@@ -10642,33 +10586,13 @@ def _integrated_indicators(selected, highlights, findings_by_original):
                     consumption_status = status_info.get("consumption_status")
             if finding is None and status_info.get("evidence_id"):
                 finding = {"id": status_info.get("evidence_id")}
-        if status in {"rejected", "unavailable", "validation_failed"}:
-            value = None
-            usable = False
-            consumption_status = (
-                "rejected" if status in {"rejected", "validation_failed"} else "unavailable"
-            )
-        if usable is None:
-            usable = status not in {"rejected", "unavailable", "validation_failed"}
-        if not usable:
-            value = None
         if value is None and status is None:
             return
-        if value is None and status in {"validated", "observed"} and usable:
+        if value is None and status in {"validated", "observed"} and usable is not False:
             return
-        if consumption_status is None:
-            if status in {"conditional_scenario", "exact", "conditional_assumption", "modelled", "conditional"}:
-                consumption_status = "conditional"
-            elif status in {"bounded", "bounded_estimate", "uncertain_raw_area"}:
-                consumption_status = "bounded"
-            elif status and "limit" in str(status):
-                consumption_status = "limited"
-            elif status in {"rejected", "validation_failed"}:
-                consumption_status = "rejected"
-            elif status == "unavailable":
-                consumption_status = "unavailable"
-            else:
-                consumption_status = "validated"
+        consumption_status, usable = status_rules.settle(status, consumption_status, usable)
+        if not usable:
+            value = None
         rows.append(
             {
                 "indicator_id": f"{domain}:{metric}:{year or ''}:{scenario or ''}".strip(":"),
@@ -10680,7 +10604,7 @@ def _integrated_indicators(selected, highlights, findings_by_original):
                 "unit": unit,
                 "status": status or consumption_status,
                 "consumption_status": consumption_status,
-                "usable": bool(usable),
+                "usable": usable,
                 "evidence_id": finding.get("id")
                 if finding
                 else evidence_id
@@ -11914,7 +11838,7 @@ def _identity_contract():
 def _reusable_checkpoint(checkpoint, digest, destination):
     if checkpoint.get("fingerprint") != digest:
         return False
-    if checkpoint.get("state") not in ACCEPTED_COMPOSITION_STATES:
+    if checkpoint.get("state") not in status_rules.ACCEPTED_COMPOSITION_STATES:
         return False
     analytical_files = checkpoint.get("analytical_files")
     if not isinstance(analytical_files, dict):
@@ -12502,7 +12426,7 @@ def run(
         integrity_failed = True
     # Recompute usability/status after cross-domain append; ensure no rejected leaks through.
     for finding in findings:
-        if finding.get("consumption_status") in {"rejected", "unavailable"}:
+        if not status_rules.is_usable(finding.get("consumption_status")):
             finding["usable"] = False
             finding["value"] = None
     if integrity_failed:
@@ -12589,8 +12513,7 @@ def run(
                 for check in consistency_checks
             )
             or any(
-                finding.get("consumption_status")
-                in {"limited", "unavailable", "rejected", "bounded"}
+                finding.get("consumption_status") not in {"validated", "conditional", "contextual"}
                 for finding in findings
             )
             or scope_status == "limited"
@@ -12951,9 +12874,10 @@ def run(
         for kind in SPATIAL_DOMAINS
         if kind in selected
     }
-    integrated_rows = _integrated_indicators(
-        selected, highlights, findings_by_original
-    )
+    integrated_rows = _integrated_indicators(selected, highlights, findings_by_original)
+    policy["unclassified"].extend(status_rules.unrecognized(integrated_rows))
+    if policy["unclassified"] and validation_status == "complete":
+        validation_status = "complete_with_limitations"
     validation = {
         "status": validation_status,
         "contract": COMPOSITION_CONTRACT,
@@ -13044,7 +12968,7 @@ def run(
             "rejected_findings_not_usable": all(
                 not finding.get("usable")
                 for finding in findings
-                if finding.get("consumption_status") in {"rejected", "unavailable"}
+                if not status_rules.is_usable(finding.get("consumption_status"))
             ),
             "namespaces": sorted({finding.get("domain") for finding in findings}),
             "per_domain_status_counts": per_domain_counts,
