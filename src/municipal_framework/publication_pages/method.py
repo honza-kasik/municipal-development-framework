@@ -31,6 +31,7 @@ from municipal_framework.publication_common import (
     housing_scenario_catalogue,
 )
 from municipal_framework.publication_demography import safe_inline
+from municipal_framework.publication_pages.demography_migration import has_domestic_migration
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import markdown_body
 
@@ -212,13 +213,6 @@ def _domain_notes(context):
     return notes
 
 
-def _uses_domestic_migration(context):
-    if "demography" not in context.domains:
-        return False
-    migration = demography_migration_data(context)
-    return migration.get("status") == "present" and bool(migration.get("coverage"))
-
-
 def _release(context):
     """The approval of this edition, or ``None`` for a candidate."""
     release = getattr(context, "release", None)
@@ -247,7 +241,7 @@ def method_page(context: PublicationContext) -> dict:
         "release": _release(context),
         "scenarios": _scenario_catalogues(context),
         "domain_notes": _domain_notes(context),
-        "domestic_migration": _uses_domestic_migration(context),
+        "domestic_migration": has_domestic_migration(context),
         "peer_migration": getattr(context, "peer_migration", None) or {},
         "limitations": _limitation_lists(context.manifest.get("limitations")),
         "unavailable_areas": Markup(

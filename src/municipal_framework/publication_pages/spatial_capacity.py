@@ -25,7 +25,7 @@ from municipal_framework.publication_pages.capacity_coverage import (
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
-from municipal_framework.publication_values import finding_or_reference
+from municipal_framework.publication_values import finding_or_reference, usable_number
 
 SCENARIOS = ("low", "central", "high")
 PROFILE = "kapacitni_scenare"
@@ -144,11 +144,7 @@ def _scenarios(highlights):
             "name": name,
             "label": scenario_label(name, "capacity"),
             "statuses": statuses,
-            "values": {
-                field: _number(value)
-                for field, value in summary.items()
-                if (statuses.get(field) or {}).get("usable") is not False
-            },
+            "values": {field: usable_number(summary, statuses, field) for field in summary},
         })
     return scenarios
 

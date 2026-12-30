@@ -20,7 +20,7 @@ from municipal_framework.publication_common import (
     scenario_label,
 )
 from municipal_framework.publication_parts import domain_page
-from municipal_framework.publication_values import defer_derived
+from municipal_framework.publication_values import defer_derived, usable_number
 
 EFFECT = "cumulative_demographic_effect_czk"
 REVENUE = "cumulative_revenue_czk"
@@ -37,20 +37,14 @@ CLAIMED_FIELDS = (
 def _scenario_values(row):
     """Numbers of one scenario; a value that its status does not admit is missing."""
     statuses = row.get("metric_status") or {}
-    usable = row.get("usable") is not False
-
-    def admitted(field):
-        return usable and (statuses.get(field) or {}).get("usable") is not False
-
+    usable = row if row.get("usable") is not False else {}
     return {
         "first_year": _number(row.get("first_year")),
         "last_year": _number(row.get("last_year")),
-        "final_population_input": _number(row.get("final_population_input")) if usable else None,
-        EFFECT: _number(row.get(EFFECT)) if usable else None,
-        REVENUE: _number(row.get(REVENUE)) if admitted(REVENUE) else None,
-        BASELINE_REVENUE: (
-            _number(row.get(BASELINE_REVENUE)) if admitted(BASELINE_REVENUE) else None
-        ),
+        "final_population_input": _number(usable.get("final_population_input")),
+        EFFECT: _number(usable.get(EFFECT)),
+        REVENUE: usable_number(usable, statuses, REVENUE),
+        BASELINE_REVENUE: usable_number(usable, statuses, BASELINE_REVENUE),
     }
 
 

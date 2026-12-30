@@ -1,0 +1,55 @@
+{# Migration of the municipality next to the median of the similar ones. #}
+{% from "parts.html" import unavailable %}
+{% if not available %}
+{% call unavailable() %}
+Srovnání stěhování mezi obcemi není v tomto ověřeném běhu
+dostupné; chybějící hodnoty nedosazujeme.
+{% endcall %}
+{% else %}
+<p class="outlook-answer"><strong>Krátká odpověď:</strong> Do obce {{ town }} přicházelo
+{% if arrivals %}{{ "více" if arrivals > 0 else "méně" }} lidí než do{% else %}přibližně stejně lidí jako do{% endif %} {{ "typické podobně velké obce" if adaptive else "typické obce ze srovnávané skupiny" }}.
+{% if departures %}
+Současně z ní {{ "více" if departures > 0 else "méně" }} lidí odcházelo.
+{% else %}
+Současně z ní odcházelo přibližně stejně lidí.
+{% endif %}
+Srovnání popisuje pozorované rozdíly a nevysvětluje motivaci jednotlivých lidí.</p>
+<p>Ve skutečnosti obec {{ town }} za {{ period }}
+{% if net < -0.5 %}
+ztratila stěhováním <strong>{{ net | abs | number }}</strong> lidí
+{%- elif net > 0.5 %}
+získala stěhováním <strong>{{ net | number }}</strong> lidí
+{%- else %}
+stěhováním neztratila ani nezískala obyvatele
+{%- endif %}
+{% if natural is none %}
+; údaj o přirozeném pohybu není k dispozici.
+{% elif natural < -0.5 %}
+{{ " " }}a převahou úmrtí nad narozeními dalších <strong>{{ natural | abs | number }}</strong>.
+{% elif natural > 0.5 %}
+{{ " " }}a převahou narození nad úmrtími přibylo <strong>{{ natural | number }}</strong> lidí.
+{% else %}
+{{ " " }}a narození a úmrtí byla vyrovnaná.
+{% endif %}
+</p>
+<p>V letech {{ first }}–{{ last }} připadalo na 1 000 obyvatel ročně
+<strong>{{ rates.immigration_per_1000 | number(1) }}</strong> přistěhovalých a
+<strong>{{ rates.emigration_per_1000 | number(1) }}</strong> vystěhovalých,
+saldo {{ rates.net_migration_per_1000 | number(1, true) }}.
+Medián {{ included }} podobně velkých obcí činil
+{{ medians.immigration_per_1000 | number(1) }} přistěhovalých a
+{{ medians.emigration_per_1000 | number(1) }} vystěhovalých,
+saldo {{ medians.net_migration_per_1000 | number(1, true) }}.</p>
+{{ table(section ~ " – roční průměr " ~ first ~ "–" ~ last ~ " (na 1 000 obyvatel)",
+         [("Ukazatel", "text"), ("Obec " ~ town, "num"),
+          (("Podobně velké obce" if adaptive else "Srovnávané obce") ~ " – medián", "num"),
+          ("Rozdíl obce proti mediánu", "num")], rows) }}
+<p class="peer-rule">Pravidlo výběru:
+{{ "výslovně vybrané obce" if explicit else "pevná skupina obcí z ověřeného bytového běhu" -}}
+{% if band %} v pásmu {{ band[0] | number }}–{{ band[1] | number }} obyvatel{% endif -%}
+; z {{ cohort }} obcí bylo zařazeno <strong>{{ included }}</strong> obcí s úplnými
+a územně srovnatelnými údaji za {{ period }} (
+{%- if excluded %}{{ excluded }} vyřazeno pro chybějící, odmítnuté nebo územně nesrovnatelné údaje{% else %}žádná obec nebyla vyřazena{% endif -%}
+; chybějící údaje nenahrazujeme nulou). Obec sama není součástí srovnávací skupiny.
+<a href="bydleni.html#podobne-velke-obce">Seznam srovnávaných obcí</a>.</p>
+{% endif %}

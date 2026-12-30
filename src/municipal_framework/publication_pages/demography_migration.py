@@ -43,6 +43,14 @@ COVERAGE_FILE = (
 )
 
 
+def has_domestic_migration(context):
+    """Whether the website shows migration by municipality (issue #35)."""
+    if "demography" not in context.domains:
+        return False
+    migration = demography_migration_data(context)
+    return migration.get("status") == "present" and bool(migration.get("coverage"))
+
+
 def _add_claim(context, page_slug, spec):
     """Register a claim of the migration section with the evidence of the composition."""
     prefix = "demography:"

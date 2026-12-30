@@ -9,13 +9,12 @@ from collections import defaultdict
 
 from markupsafe import Markup
 
-from municipal_framework import publication_series
+from municipal_framework import publication_outlook, publication_series
 from municipal_framework.publication_common import (
     DEMOGRAPHIC_SCENARIO_ORDER,
     _explorer_block,
     _format_cell,
     _number,
-    _outlook_line_chart,
     _scenario_cards,
     _scenario_glossary_link,
     _status_label,
@@ -158,7 +157,7 @@ def _migration_charts(context, slug, scenarios):
     shown = [name for name in ("recent", "zero", "stress") if name in scenarios]
     shown = shown or list(scenarios)[:3]
     return Markup("".join(
-        _outlook_line_chart(
+        publication_outlook.scenario_chart(
             context, shown, "demography", field, f"{label} ročně podle scénářů",
             unit="osob/rok", digits=0, page=slug,
         )

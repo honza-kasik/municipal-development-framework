@@ -20,6 +20,7 @@ from municipal_framework.publication_common import (
     scenario_label,
 )
 from municipal_framework.publication_parts import render_body
+from municipal_framework.publication_values import usable_number
 
 SCENARIO_CLAIMS = "Scénáře podle domén"
 CHECK_STATUS_CS = {
@@ -203,8 +204,7 @@ def _capacity_row(context, highlight, scenario, difference):
     label = scenario_label(scenario, "capacity")
 
     def shown(field):
-        usable = (entries.get(field) or {}).get("usable") is not False
-        return _format_cell(_number(values.get(field)) if usable else None, 0)
+        return _format_cell(usable_number(values, entries, field), 0)
 
     field = "gross_new_stock_capacity_dwellings"
     gross = _number(values.get(field))

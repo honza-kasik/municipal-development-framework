@@ -59,3 +59,12 @@
 {%- endmacro %}
 
 {% macro _key(key) %}{% if key %} data-text-key="{{ key }}"{% endif %}{% endmacro %}
+
+{# A chart of the outlook with its exact table, which starts collapsed. #}
+{% macro chart_values(chart, summary) -%}
+{{ chart }}<details class="outlook-annual-values"><summary>{{ summary }}</summary>{{ caller() }}</details>
+{%- endmacro %}
+
+{% macro figure() -%}
+<div class="outlook-figure">{{ caller() }}</div>
+{%- endmacro %}

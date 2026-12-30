@@ -27,6 +27,20 @@ def whole_number(value):
     return None if result is None else int(result)
 
 
+def usable_rows(rows):
+    """Rows of a highlight that the composition lets the website use."""
+    return [
+        row for row in rows or [] if isinstance(row, dict) and row.get("usable") is not False
+    ]
+
+
+def usable_number(values, statuses, field):
+    """The number of ``field``, or ``None`` when it is missing or its status forbids it."""
+    if ((statuses or {}).get(field) or {}).get("usable") is False:
+        return None
+    return number((values or {}).get(field), decimal_comma=True)
+
+
 def band_limits(selection, key="population_band"):
     """Recorded lower and upper limit of a peer selection, or ``None`` when one is unknown."""
     limits = [number(limit) for limit in selection.get(key) or []]

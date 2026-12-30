@@ -14,7 +14,7 @@ from municipal_framework import (
     run_store,
     transport,
 )
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import transport as page_transport
 
 CODE = "500001"
@@ -584,7 +584,7 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     page = f"<html><body><main><h1>Spojení</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("spojeni.html", page) == []
     assert page_readability_problems("spojeni.html", page) == []
-    card = page_index.build_transport_overview_card(context)
+    card = overview_cards.build_transport_overview_card(context)
     assert card.count(f'href="spojeni.html#{transport_publication.SECTION_ANCHOR}"') == 1
     fields, rows = publication_exports.domain_export(context, transport_publication)
     assert fields == list(transport_publication.CSV_FIELDS) and rows
@@ -858,7 +858,7 @@ def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatc
     assert "Horní Ves – neúplné údaje" in body
     assert "nejde je jednoznačně přiřadit: Horní Ves." in body
     assert "SR70 34152" not in body
-    assert "Údaj není úplný" in page_index.build_transport_overview_card(context)
+    assert "Údaj není úplný" in overview_cards.build_transport_overview_card(context)
 
 
 def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path, monkeypatch):
@@ -997,7 +997,7 @@ def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
         context = FakeContext(highlight, evidence["findings"])
         return (
             page_transport.build_transport_page(context)["body"],
-            page_index.build_transport_overview_card(context),
+            overview_cards.build_transport_overview_card(context),
         )
 
     body, card = render()

@@ -27,6 +27,7 @@ from unicodedata import normalize
 
 from municipal_framework import (
     dependencies,
+    peer_migration,
     publication_analytics,
     publication_release,
     status_rules,
@@ -108,9 +109,7 @@ from municipal_framework.publication_pages.housing_sensitivity import (
     housing_sensitivity_csv_export,
 )
 from municipal_framework.publication_pages.index import (
-    PEER_MIGRATION_EXPORT,
     build_index_page,
-    peer_migration_comparison,
 )
 from municipal_framework.publication_pages.maps import (
     build_maps_page,
@@ -636,12 +635,6 @@ def functional_expenditure_csv_export(context):
     return FUNCTIONAL_EXPORT_FIELDS, rows
 
 
-PEER_MIGRATION_COLUMNS = (
-    "period_start", "period_end", "cohort", "cohort_rule",
-    "fixed_cohort_municipalities", "included_municipalities", "excluded_municipalities",
-    "focus_municipality_code", "focus_municipality_name", "metric",
-    "focus_value", "peer_median", "unit", "status", "source_reference",
-)
 SCENARIO_SERIES_COLUMNS = (
     "municipality_code", "domain", "scenario", "demographic_scenario",
     "housing_profile", "housing_stock", "year", "reference_date", "price_base_year",
@@ -662,56 +655,6 @@ FISCAL_SERIES_FIELDS = {
     "annual_difference_vs_constant_population_czk": "status",
     "cumulative_difference_vs_constant_population_czk": "cumulative_status",
 }
-
-
-def peer_migration_export_rows(comparison):
-    if not comparison or not comparison.get("available"):
-        return []
-    base = {
-        "period_start": comparison["period_start"],
-        "period_end": comparison["period_end"],
-        "cohort": comparison["cohort"],
-        "cohort_rule": comparison["cohort_rule"],
-        "fixed_cohort_municipalities": comparison["fixed_cohort_municipalities"],
-        "included_municipalities": comparison["included_municipalities"],
-        "excluded_municipalities": comparison["excluded_municipalities"],
-        "focus_municipality_code": comparison["focus_municipality_code"],
-        "focus_municipality_name": comparison["focus_municipality_name"],
-        "status": "derived_from_validated_observations",
-        "source_reference": comparison["source_reference"],
-    }
-    rows = []
-    metric_specs = (
-        ("immigration_per_1000", "osob na 1 000 obyvatel a rok"),
-        ("emigration_per_1000", "osob na 1 000 obyvatel a rok"),
-        ("net_migration_per_1000", "osob na 1 000 obyvatel a rok"),
-    )
-    for metric, unit in metric_specs:
-        rows.append({
-            **base,
-            "metric": metric,
-            "focus_value": round(comparison["focus_rates"][metric], 6),
-            "peer_median": round(comparison["peer_median_rates"][metric], 6),
-            "unit": unit,
-        })
-    for metric, unit in (
-        ("immigration_total", "osob"),
-        ("emigration_total", "osob"),
-        ("net_migration_total", "osob"),
-        ("natural_change_total", "osob"),
-        ("population_midyear_sum", "osob"),
-    ):
-        value = comparison["focus_totals"].get(metric)
-        if value is None:
-            continue
-        rows.append({
-            **base,
-            "metric": metric,
-            "focus_value": round(value, 6),
-            "peer_median": "",
-            "unit": unit,
-        })
-    return rows
 
 
 def _scenario_series(context):
@@ -994,9 +937,9 @@ def _public_data_exports(context):
         out[FISCAL_SENSITIVITY_CSV_PATH] = fiscal_sensitivity_export
     if context.scenario_series:
         out[SCENARIO_SERIES_EXPORT] = (SCENARIO_SERIES_COLUMNS, context.scenario_series)
-    peer_rows = peer_migration_export_rows(getattr(context, "peer_migration", None))
+    peer_rows = peer_migration.export_rows(getattr(context, "peer_migration", None))
     if peer_rows:
-        out[PEER_MIGRATION_EXPORT] = (PEER_MIGRATION_COLUMNS, peer_rows)
+        out[peer_migration.EXPORT] = (peer_migration.EXPORT_COLUMNS, peer_rows)
     # Scenario linkage extract: keep only rows within the effective composition horizon.
     source_linkage = context.composition["result_dir"] / "scenario_linkage.csv"
     effective_years = _year_from_value(context.effective_horizon)
@@ -1941,7 +1884,7 @@ def _fiscal_sensitivity_provenance_problems(context, site: Path) -> list[str]:
 def _peer_migration_export_problems(site: Path, context: PublicationContext) -> list[str]:
     problems = []
     data = getattr(context, "peer_migration", None) or {}
-    path = site / PEER_MIGRATION_EXPORT
+    path = site / peer_migration.EXPORT
     if not data.get("available"):
         if path.exists():
             problems.append("peer-migration-comparison.csv exists although comparison is unavailable")
@@ -1949,7 +1892,7 @@ def _peer_migration_export_problems(site: Path, context: PublicationContext) -> 
     if not path.is_file():
         return ["peer-migration-comparison.csv missing although comparison is available"]
     rows = _read_csv(path)
-    expected = peer_migration_export_rows(data)
+    expected = peer_migration.export_rows(data)
     if len(rows) != len(expected):
         return ["peer-migration-comparison.csv row count differs from shared derived layer"]
     for row, wanted in zip(rows, expected):
@@ -2562,7 +2505,7 @@ def publish_composition(
         pass
     context.map_data = build_map_presentation(context)
     context.scenario_series = _scenario_series(context)
-    context.peer_migration = peer_migration_comparison(context)
+    context.peer_migration = peer_migration.peer_migration_comparison(context)
     pages = {}
     builders = {
         "index": build_index_page,

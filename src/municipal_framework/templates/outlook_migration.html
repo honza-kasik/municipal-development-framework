@@ -1,0 +1,35 @@
+{% from "parts.html" import in_section %}
+{% call in_section("Jak se lidé stěhují", "vyhled-stehovani") %}
+{{ history }}
+{{ peers }}
+{% if scenarios %}
+<p class="outlook-scenario-summary">
+{% if scenarios.reference %}
+V referenčním scénáři „{{ scenarios.reference.label }}“ představuje
+{{ scenarios.reference.arrivals | number }} příchodů a {{ scenarios.reference.departures | number }} odchodů
+ročně saldo {{ scenarios.reference.net_migration | number(0, true) }} lidí ročně.
+{% endif %}
+{% if scenarios.worst %}
+V nepříznivé variantě „{{ scenarios.worst.label }}“ je to {{ scenarios.worst.arrivals | number }} příchodů a
+{{ scenarios.worst.departures | number }} odchodů, tedy {{ scenarios.worst.net_migration | number(0, true) }} lidí ročně.
+{% endif %}
+{% if scenarios.constant %}
+Budoucí roční počty jsou v těchto scénářích konstantní. Podrobné křivky
+a přesné roční tabulky jsou v detailu.
+{% else %}
+Roční počty se v některých scénářích v čase mění; v tabulce jsou průměrné
+roční hodnoty za efektivní horizont.
+{% endif %}
+</p>
+{{ table("Předpoklady a saldo stěhování podle scénářů (roční hodnoty)",
+         [("Scénář", "text"), ("Přistěhovalí ročně", "num"), ("Vystěhovalí ročně", "num"),
+          ("Saldo ročně", "num")], scenarios.rows) }}
+<p><a href="obyvatelstvo.html#stehovani-podle-scenaru">Podrobné křivky a přesné roční tabulky stěhování podle scénářů</a></p>
+{% endif %}
+{% if by_municipality %}
+<p class="topic-route"><a href="obyvatelstvo.html#stehovani">Odkud se lidé do obce stěhují a kam odcházejí (podle obcí)</a></p>
+{% endif %}
+<p>Přistěhovalí jsou lidé, kteří se do obce během roku přistěhovali;
+vystěhovalí se z obce odstěhovali. Skutečný vývoj je oddělený od podmíněných
+scénářů; podrobné roční údaje najdete v <a href="obyvatelstvo.html">kapitole Obyvatelstvo</a>.</p>
+{% endcall %}

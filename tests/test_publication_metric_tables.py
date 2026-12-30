@@ -8,7 +8,7 @@ import pytest
 
 from municipal_framework.publication_common import _dataset_exact_tables, _explorer_scope_note
 from municipal_framework.publication_composition import publish_composition
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import demography_migration
 from municipal_framework.publication_pages.finance import FINANCE_METRIC_GROUPS
 from municipal_framework.publication_render import cz_number
 
@@ -121,6 +121,6 @@ def test_overview_links_migration_by_municipality_only_with_data(
     from types import SimpleNamespace
 
 
-    monkeypatch.setattr(page_index, "demography_migration_data", lambda _context: data)
-    route = page_index._overview_migration_route(SimpleNamespace(domains=domains))
-    assert ('href="obyvatelstvo.html#stehovani"' in route) is linked
+    monkeypatch.setattr(demography_migration, "demography_migration_data", lambda _context: data)
+    context = SimpleNamespace(domains=domains)
+    assert demography_migration.has_domestic_migration(context) is linked

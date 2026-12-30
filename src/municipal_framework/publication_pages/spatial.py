@@ -23,7 +23,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number, cz_share
-from municipal_framework.publication_values import claim_cell
+from municipal_framework.publication_values import claim_cell, usable_number
 from municipal_framework.territorial_stock_publication import (
     BUILDING_TYPES as TERRITORIAL_BUILDING_TYPES,
 )
@@ -293,8 +293,8 @@ def _land(context, slug, categories):
     rows, bars, evidence_ids, excluded = [], [], [], 0
     for category in categories:
         entry = (category.get("metric_status") or {}).get("registered_area_m2") or {}
-        area = _number(category.get("registered_area_m2"))
-        if entry.get("usable") is False or area is None:
+        area = usable_number(category, category.get("metric_status"), "registered_area_m2")
+        if area is None:
             excluded += 1
             continue
         name = str(category.get("category_name") or category.get("category_code") or "—")
@@ -327,10 +327,9 @@ def _buildings(context, slug, statistics):
         row = [group]
         for field, label, digits, unit in BUILDING_FIELDS:
             entry = entries.get(field) or {}
-            usable = entry.get("usable") is not False
-            value = _number(item.get(field)) if usable else None
+            value = usable_number(item, entries, field)
             row.append(_format_cell(value, digits))
-            if usable and entry.get("evidence_id"):
+            if entry.get("usable") is not False and entry.get("evidence_id"):
                 evidence_ids.append(entry["evidence_id"])
             if value is not None and entry.get("evidence_id"):
                 context.add_claim(

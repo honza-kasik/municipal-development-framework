@@ -39,7 +39,7 @@ distinction, and an exact table accompanies every chart.
 | Fiscal sensitivities | fiscal scenarios | `fiscal_sensitivity_publication`, `fiscal-sensitivity.js` | `bar_row` markup |
 | Scenario selector | capacity | `ProfileChart` in `lvd.js` | `bar_row` markup |
 | Explorer | population, finance, housing | `Explorer` in `lvd.js` | `drawLines` in `lvd.js` |
-| Overview outlook and migration | overview, housing demand | `_outlook_*_chart` | `chart_components.line_chart` |
+| Overview outlook and migration | overview, housing demand | `publication_outlook` | `chart_components.line_chart` |
 | Age groups | population | `age_composition_publication`, `age-composition.js` | `line_chart` without scripts, `drawLines` with them |
 | Age pyramid | population | `chart_components.pyramid`, `publication_demography` | `chart-fill-1`, `chart-fill-2` |
 

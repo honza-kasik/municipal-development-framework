@@ -31,7 +31,7 @@ from municipal_framework.publication_pages.housing_sensitivity import (
 )
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
-from municipal_framework.publication_values import finding_or_reference
+from municipal_framework.publication_values import finding_or_reference, usable_number, usable_rows
 
 REQUIREMENT_SECTION = "Podmíněné požadavky na bydlení"
 DATASET = "potreba_bydleni"
@@ -72,8 +72,8 @@ def _opening(context, slug, highlights):
     statuses = highlights.get("baseline_observed_status") or {}
     rows, evidence_ids = [], []
     for key, (label, unit, digits) in OPENING_FIELDS.items():
-        entry, value = statuses.get(key) or {}, _number(values.get(key))
-        if entry.get("usable") is False or value is None:
+        entry, value = statuses.get(key) or {}, usable_number(values, statuses, key)
+        if value is None:
             continue
         evidence_id = entry.get("evidence_id")
         status = status_cs(entry.get("status") or "observed")
@@ -103,8 +103,8 @@ def _horizon_rows(context, highlights):
 
     return [
         row
-        for row in highlights.get("reference_profile_horizon_summary") or []
-        if isinstance(row, dict) and row.get("usable") is not False and within(row)
+        for row in usable_rows(highlights.get("reference_profile_horizon_summary"))
+        if within(row)
     ]
 
 
@@ -166,10 +166,7 @@ def _requirement(context, slug, horizon_rows, horizon_label):
         statuses = {
             key: (row.get("metric_status") or {}).get(key) or {} for key in HORIZON_FIELDS
         }
-        values = {
-            key: None if entry.get("usable") is False else _number(row.get(key))
-            for key, entry in statuses.items()
-        }
+        values = {key: usable_number(row, statuses, key) for key in statuses}
         evidence_ids += [entry.get("evidence_id") for entry in statuses.values()]
         smaller = data["cells"].get((name, SMALLER)) if has_smaller else None
         if smaller:

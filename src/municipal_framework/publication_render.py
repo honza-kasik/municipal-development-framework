@@ -49,7 +49,7 @@ def cz_share(value):
 
 def half_up(value):
     """Whole number nearest to the value; a half goes away from zero."""
-    return math.copysign(math.floor(abs(value) + 0.5), value)
+    return int(math.copysign(math.floor(abs(value) + 0.5), value))
 
 
 def cz_change(value):
@@ -57,10 +57,18 @@ def cz_change(value):
     return cz_number(half_up(value), signed=True)
 
 
-def cz_about(value):
-    """Rounded magnitude for prose: tens from 100 up, whole units below."""
+def about(value, tens_from=100):
+    """Rounded magnitude for prose: tens from ``tens_from`` up, whole units below."""
     magnitude = abs(value)
-    return cz_number(round(magnitude, -1) if magnitude >= 100 else half_up(magnitude))
+    return int(round(magnitude, -1)) if magnitude >= tens_from else half_up(magnitude)
+
+
+def cz_about(value):
+    return cz_number(about(value))
+
+
+def cz_period(first, last):
+    return f"roky {first}–{last}" if first != last else f"rok {first}"
 
 
 def cz_percent(share):

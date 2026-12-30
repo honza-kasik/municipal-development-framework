@@ -5,7 +5,7 @@ import re
 from municipal_framework import publication_common
 from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import finance as page_finance
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_readability import (
     page_readability_problems,
     visible_word_count,
@@ -179,8 +179,8 @@ def test_section_passes_editorial_checks_and_hidden_years_do_not_count():
 
 
 def test_overview_card_links_to_the_section():
-    card = page_index.build_functional_expenditure_overview_card(FakeContext(litovel_like()))
+    card = overview_cards.build_functional_expenditure_overview_card(FakeContext(litovel_like()))
     assert 'href="finance.html#vydaje-podle-oblasti"' in card
     assert "za roky 2024–2025" in card
     assert "nejvíc na oblast vodní hospodářství" in card
-    assert page_index.build_functional_expenditure_overview_card(FakeContext([])) == ""
+    assert overview_cards.build_functional_expenditure_overview_card(FakeContext([])) == ""

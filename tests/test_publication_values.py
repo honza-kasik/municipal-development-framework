@@ -11,6 +11,8 @@ from municipal_framework.publication_values import (
     gated_cell,
     number,
     sum_cells,
+    usable_number,
+    usable_rows,
     whole_number,
 )
 
@@ -105,3 +107,15 @@ def test_a_claim_names_its_file_when_no_finding_states_the_value():
         assert (other["kind"], other["source_reference"], other["numeric_check"]) == (
             "manifest", "file", False,
         )
+
+
+def test_a_number_is_used_only_when_its_status_allows_it():
+    values = {"known": "1,5", "rejected": 7, "unmarked": 0, "text": "x"}
+    statuses = {"known": {"usable": True}, "rejected": {"usable": False}}
+    assert usable_number(values, statuses, "known") == 1.5
+    assert usable_number(values, statuses, "rejected") is None
+    assert usable_number(values, statuses, "unmarked") == 0
+    assert usable_number(values, None, "text") is None
+    rows = [{"usable": False}, {"usable": True}, {}, "text"]
+    assert usable_rows(rows) == [{"usable": True}, {}]
+    assert usable_rows(None) == []

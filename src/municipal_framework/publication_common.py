@@ -861,18 +861,6 @@ def _caveat_box(text, title="Důležité omezení", *, key=None):
     return part("caveat", title, key, content=text)
 
 
-def _unavailable_note(text, title="Nedostupné"):
-    return part("unavailable", title, content=text)
-
-
-def _method_note(text, title=None, *, key=None):
-    return part("note", title, key, content=text)
-
-
-def _section(title, body, anchor=""):
-    return part("in_section", title, anchor, content=body)
-
-
 # ---------------------------------------------------------------------- static SVG charts
 
 
@@ -1171,8 +1159,8 @@ def _format_param_value(value):
     return str(value)
 
 
-def projection_opening_population(context, opening_year):
-    """Opening stock of the projection at 31 December of ``opening_year``.
+def projection_opening_population(context, opening_year, scenario=None):
+    """Opening stock of the projection, or of its ``scenario``, at the end of ``opening_year``.
 
     Read from the first projection year of the validated demography run, so a narrower
     historical observation window never substitutes its own last observed value. The observed
@@ -1187,13 +1175,13 @@ def projection_opening_population(context, opening_year):
             continue
         if _year_from_value(str(row.get("reference_date") or "")) != opening_year + 1:
             continue
+        if scenario not in (None, row.get("scenario")):
+            continue
         value = _number(row.get("opening_population"))
         if value is not None and math.isfinite(value):
             values.add(value)
-    if len(values) == 1:
-        return values.pop()
     if values:
-        return None
+        return values.pop() if len(values) == 1 else None
     h = context.highlights.get("demography") or {}
     if _year_from_value(h.get("observed_end_year")) == opening_year:
         observed = context.highlight_gate("demography", "observed_end_population")
@@ -2437,64 +2425,6 @@ def peer_band_rule_text(selection, options=None, adaptive_text=""):
     if str(selection.get("band_source") or "") == "user" or options.get("peer_min") is not None:
         return " (pásmo velikosti zadané při analýze)"
     return ""
-
-
-def _outlook_line_chart(
-    context, scenarios, domain, metric, title, *, unit, divisor=1, digits=2,
-    labels=None, tick_digits=0, page="index",
-):
-    """Draw exact annual scenario values, leaving gaps where a value is unavailable."""
-    series = defaultdict(dict)
-    for row in context.scenario_series:
-        if (
-            row["domain"] == domain and row["metric"] == metric
-            and row["scenario"] in scenarios and row["value"] is not None
-        ):
-            series[row["scenario"]][row["year"]] = row
-    if not series:
-        return ""
-    years = list(range(
-        min(min(points) for points in series.values()),
-        max(max(points) for points in series.values()) + 1,
-    ))
-    if len(years) < 2:
-        return ""
-
-    lines = []
-    for scenario in (name for name in scenarios if name in series):
-        label = (labels or {}).get(scenario) or scenario_label(scenario)
-        points = sorted(series[scenario].items())
-        lines.append((label, {year: item["value"] for year, item in points}))
-        for year, item in points:
-            context.add_claim(
-                page, title, f"{label} ({year})", value=item["value"], unit=item["unit"],
-                status=item["status"], source_reference=item["source_reference"],
-            )
-    table_unit = next(iter(next(iter(series.values())).values()))["unit"]
-    return (
-        chart_components.line_chart(
-            f"{title} ({unit})",
-            [(label, {year: value / divisor for year, value in values.items()})
-             for label, values in lines],
-            digits=tick_digits,
-        )
-        + '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
-        + _annual_values_table(f"{title} ({table_unit})", lines, years, digits)
-        + "</details>"
-    )
-
-
-def _annual_values_table(caption, lines, years, digits=0):
-    """Exact values of a line chart, one column per line; a dash marks a missing year."""
-    return table_html(
-        caption,
-        [("Rok", "num"), *((label, "num") for label, _values in lines)],
-        [
-            [year, *(cz_number(values[year], digits) if year in values else "—"
-                     for _label, values in lines)]
-            for year in years
-        ],
-    )
 
 
 def _capacity_static_requirement(context):

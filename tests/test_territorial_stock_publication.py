@@ -3,7 +3,7 @@ import math
 import re
 
 from municipal_framework import publication_composition as pc
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import spatial as page_spatial
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
@@ -225,7 +225,7 @@ def test_section_text_claims_and_readability():
     page = f"<html><body><main><h1>Území</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("uzemi.html", page) == []
     assert page_readability_problems("uzemi.html", page) == []
-    assert page_index.build_territorial_stock_overview_card(context).count('href="uzemi.html#budovy-podle-casti-obce"') == 1
+    assert overview_cards.build_territorial_stock_overview_card(context).count('href="uzemi.html#budovy-podle-casti-obce"') == 1
 
 
 def test_section_absent_without_spatial_domain():
@@ -233,7 +233,7 @@ def test_section_absent_without_spatial_domain():
     context = FakeContext(municipal, parts, findings)
     context.domains = ["finance"]
     assert page_spatial.build_territorial_stock_section(context, "uzemi") == ""
-    assert page_index.build_territorial_stock_overview_card(context) == ""
+    assert overview_cards.build_territorial_stock_overview_card(context) == ""
 
 
 def test_review_regressions_unofficial_codes_shares_map_and_claims():

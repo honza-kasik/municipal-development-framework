@@ -3,7 +3,7 @@ import math
 from municipal_framework import publication_common, publication_exports, publication_maps
 from municipal_framework import publication_composition as pc
 from municipal_framework import services_publication as sp
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import services as page_services
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
@@ -211,7 +211,7 @@ def test_page_text_claims_and_readability(monkeypatch):
     page = f"<html><body><main><h1>Služby</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("sluzby.html", page) == []
     assert page_readability_problems("sluzby.html", page) == []
-    card = page_index.build_services_overview_card(context)
+    card = overview_cards.build_services_overview_card(context)
     assert card.count(f'href="sluzby.html#{sp.SECTION_ANCHOR}"') == 1
 
 
@@ -220,7 +220,7 @@ def test_page_unavailable_without_services_domain(monkeypatch):
     context = FakeContext(highlight, findings, domains=("spatial",))
     result = _page(monkeypatch, context)
     assert "nejsou v této edici k dispozici" in result["body"]
-    assert page_index.build_services_overview_card(context) == ""
+    assert overview_cards.build_services_overview_card(context) == ""
     assert publication_exports.domain_export(context, sp) is None
 
 

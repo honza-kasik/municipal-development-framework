@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from markupsafe import Markup
 
-from municipal_framework import chart_components, publication_series
+from municipal_framework import chart_components, publication_outlook, publication_series
 from municipal_framework.age_composition_publication import (
     age_composition_data,
     age_public_payload,
@@ -71,15 +71,15 @@ def _key_figures(context, slug, start_year, end_year):
     ]))
 
 
-def _history_values(context, by_year, years, endpoints):
+def _history_values(context, by_year, years, first, last):
     """``{metric: values by year}``; a value whose finding is not usable is missing."""
     values = {
         field: [_number(by_year.get(year, {}).get(field)) for year in years]
         for field in HISTORY_FIELDS
     }
-    for year, metric in endpoints.items():
-        if year in years and not context.highlight_gate("demography", metric)["usable"]:
-            values["population"][years.index(year)] = None
+    population = dict(zip(years, values["population"], strict=True))
+    publication_outlook.drop_unusable_ends(context, population, first, last)
+    values["population"] = [population.get(year) for year in years]
     for field in MOVEMENT_FIELDS:
         if field != "population" and (
             context.first_finding("demography", field=field, kind="calculated") is None
@@ -99,18 +99,13 @@ def _claim_history(context, slug, values, years):
             )
 
 
-def _history(context, slug, annual_rows, endpoints):
+def _history(context, slug, first, last):
     """The chart of annual values and its exact tables, or ``None`` without a year."""
-    by_year = {
-        int(year): row
-        for row in annual_rows
-        if str(row.get("municipality_code")) == context.code
-        and (year := _number(row.get("year"))) is not None
-    }
+    by_year = publication_outlook.annual_rows(context)
     if not by_year:
         return None
     years = list(range(min(by_year), max(by_year) + 1))
-    values = _history_values(context, by_year, years, endpoints)
+    values = _history_values(context, by_year, years, first, last)
     _claim_history(context, slug, values, years)
     indicators = {}
     for field, known in values.items():
@@ -209,12 +204,10 @@ def demography_page(context: PublicationContext) -> dict:
     highlights = context.highlights.get("demography") or {}
     start_year, end_year = (highlights.get(f"observed_{end}_year") for end in ("start", "end"))
     key_figures = _key_figures(context, slug, start_year, end_year)
-    annual_rows = context.historical_rows("demography", "annual.csv")
-    endpoints = {end_year: "observed_end_population", start_year: "observed_start_population"}
     return {
         "key_figures": key_figures,
-        "has_annual_rows": bool(annual_rows),
-        "history": _history(context, slug, annual_rows or [], endpoints),
+        "has_annual_rows": bool(context.historical_rows("demography", "annual.csv")),
+        "history": _history(context, slug, start_year, end_year),
         "breaks": _breaks(highlights.get("breaks") or {}),
         "peers": Markup(build_population_peers_section(context, slug)),
         "migration": Markup(build_demography_migration_section(context, slug)),

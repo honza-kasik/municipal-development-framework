@@ -27,7 +27,7 @@ from municipal_framework.publication_pages.housing_census import (
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
-from municipal_framework.publication_values import band_limits, defer_derived
+from municipal_framework.publication_values import band_limits, defer_derived, usable_number
 
 PEER_SECTION = "Srovnání s podobně velkými obcemi"
 HOUSING_METRIC_LABELS_CS = {
@@ -111,8 +111,8 @@ def _households(context, slug):
     statuses = highlights.get("baseline_observed_status") or {}
     rows, evidence_ids = [], []
     for key, label, unit, digits in HOUSEHOLD_FIELDS:
-        entry, value = statuses.get(key) or {}, _number(observed.get(key))
-        if entry.get("usable") is False or value is None:
+        entry, value = statuses.get(key) or {}, usable_number(observed, statuses, key)
+        if value is None:
             continue
         status = status_cs(entry.get("status") or "observed")
         rows.append([label, cz_number(value, digits), unit, status])

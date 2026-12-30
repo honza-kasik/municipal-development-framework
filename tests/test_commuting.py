@@ -16,7 +16,7 @@ from municipal_framework import (
 )
 from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import commuting as page_commuting
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -307,7 +307,7 @@ def test_page_claims_and_readability(tmp_path, monkeypatch):
     page = f"<html><body><main><h1>Dojížďka</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("dojizdka.html", page) == []
     assert page_readability_problems("dojizdka.html", page) == []
-    card = page_index.build_commuting_overview_card(context)
+    card = overview_cards.build_commuting_overview_card(context)
     assert card.count(f'href="dojizdka.html#{commuting_publication.SECTION_ANCHOR}"') == 1
     assert "o 51 lidí více" in card
 
@@ -350,7 +350,7 @@ def test_page_unavailable_without_domain(tmp_path, monkeypatch):
     context.domains = []
     monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     assert "nejsou v této edici k dispozici" in page_commuting.build_commuting_page(context)["body"]
-    assert page_index.build_commuting_overview_card(context) == ""
+    assert overview_cards.build_commuting_overview_card(context) == ""
     assert publication_exports.domain_export(context, commuting_publication) is None
 
 
