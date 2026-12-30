@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from municipal_framework.publication_render import cz_share
@@ -5,6 +7,7 @@ from municipal_framework.publication_values import (
     band_limits,
     claim_cell,
     csv_export,
+    finding_or_reference,
     gated_cell,
     number,
     sum_cells,
@@ -89,3 +92,16 @@ def test_export_needs_available_data_and_rows():
 )
 def test_a_share_never_hides_that_something_is_left(value, text):
     assert cz_share(value).replace("\u00a0", " ") == text
+
+
+def test_a_claim_names_its_file_when_no_finding_states_the_value():
+    context = SimpleNamespace(all_findings={"a": {"value": 5.0}, "text": {"value": "x"}})
+    found = finding_or_reference(context, ["a", "text"], 5, "file")
+    assert (found["kind"], found["source_reference"], found["numeric_check"]) == (
+        "finding_value", "", True,
+    )
+    for evidence_ids, value in ((["a"], 6), ([], 5)):
+        other = finding_or_reference(context, evidence_ids, value, "file", kind="manifest")
+        assert (other["kind"], other["source_reference"], other["numeric_check"]) == (
+            "manifest", "file", False,
+        )

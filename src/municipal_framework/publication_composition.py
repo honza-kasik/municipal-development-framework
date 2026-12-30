@@ -64,7 +64,6 @@ from municipal_framework.publication_common import (
     SPATIAL_DOMAINS,
     PublicationContext,
     _capacity_static_requirement,
-    _claim_value_matches,
     _load_json,
     _number,
     _read_csv,
@@ -142,6 +141,7 @@ from municipal_framework.publication_pages.waste import (
     build_waste_page,
 )
 from municipal_framework.publication_readability import page_readability_problems
+from municipal_framework.publication_values import matches_findings
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -850,7 +850,7 @@ def _scenario_series(context):
         if (
             evidence and evidence.get("usable") is True and value is not None
             and _year_from_value(evidence.get("year")) == year
-            and _claim_value_matches(context, [evidence["id"]], value)
+            and matches_findings(context, [evidence["id"]], value)
         ):
             evidence_id = evidence["id"]
         series.append({

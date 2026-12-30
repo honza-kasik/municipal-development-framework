@@ -36,7 +36,6 @@ from municipal_framework.publication_common import (
     _area_cs,
     _capacity_static_requirement,
     _caveat_box,
-    _claim_value_matches,
     _housing_stock_loss_rate,
     _method_note,
     _money_cs,
@@ -62,6 +61,7 @@ from municipal_framework.publication_common import (
     waste_publication_data,
 )
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import matches_findings
 from municipal_framework.territorial_stock_publication import (
     SECTION_ANCHOR as TERRITORIAL_STOCK_ANCHOR,
 )
@@ -721,7 +721,7 @@ def _outlook_population_chart(context, scenarios, title):
         observed_rows.append([year, cz_number(value, 0)])
         evidence = context.first_finding("demography", field="population", kind="observed", year=year)
         evidence_ids = context.usable_evidence_ids([evidence.get("id")]) if evidence else []
-        numeric_ok = _claim_value_matches(context, evidence_ids, value)
+        numeric_ok = matches_findings(context, evidence_ids, value)
         context.add_claim(
             "index", title, f"Skutečný počet obyvatel ({year})", value=value, unit="osob",
             status="observed", evidence_ids=evidence_ids,
@@ -853,7 +853,7 @@ def _outlook_capacity(context, demographic_scenario, horizon):
             ),
         ):
             value = static.get(field)
-            if value is not None and ids and _claim_value_matches(context, ids, value):
+            if value is not None and ids and matches_findings(context, ids, value):
                 figures[label] = value
                 context.add_claim(
                     "index", title, label, value=value, unit="bytů",
@@ -1763,7 +1763,7 @@ def build_index_page(context: PublicationContext):
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             return
         ids = context.usable_evidence_ids(evidence_ids)
-        numeric_ok = _claim_value_matches(context, ids, value)
+        numeric_ok = matches_findings(context, ids, value)
         context.add_claim(
             slug,
             "Přehled podle domén",

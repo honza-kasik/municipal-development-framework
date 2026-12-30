@@ -21,8 +21,8 @@ def _markup(function):
     return call
 
 
-def _amount_chart(caption, bars):
-    return chart_components.amount_chart(str(escape(caption)), bars)
+def _amount_chart(caption, bars, legend=()):
+    return chart_components.amount_chart(str(escape(caption)), bars, legend=legend)
 
 
 def _value_bars(caption, unit, values):

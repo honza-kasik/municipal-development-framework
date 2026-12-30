@@ -17,7 +17,6 @@ from municipal_framework.publication_common import (
     HOUSING_PROFILE_SHORT_CS,
     PublicationContext,
     _caveat_box,
-    _claim_value_matches,
     _evidence_note,
     _exact_values,
     _explorer_block,
@@ -39,6 +38,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import matches_findings
 
 HOUSING_PROFILE_EXPORT = "data/potreba-bytu-podle-domacnosti.csv"
 HOUSING_SENSITIVITY_EXPORT = "data/citlivost-potreby-bytu.csv"
@@ -962,7 +962,7 @@ def build_housing_demand_page(context: PublicationContext):
             )
             if value is not None:
                 derived = key == "additional_occupied_requirement"
-                numeric_ok = _claim_value_matches(context, ids_for, value)
+                numeric_ok = matches_findings(context, ids_for, value)
                 context.add_claim(
                     slug,
                     "Podmíněné požadavky na bydlení",

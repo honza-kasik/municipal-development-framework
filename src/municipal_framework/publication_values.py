@@ -78,6 +78,33 @@ def claim_cell(context, page, section, label, cell, unit, *, aggregate_kind=None
     return cell["value"]
 
 
+def matches_findings(context, evidence_ids, value) -> bool:
+    """Whether no numeric finding among the evidence states a different value."""
+    known = [(context.all_findings.get(item) or {}).get("value") for item in evidence_ids]
+    return not isinstance(value, (int, float)) or all(
+        math.isclose(float(value), float(other), rel_tol=1e-9, abs_tol=1e-6)
+        for other in known
+        if isinstance(other, (int, float))
+    )
+
+
+def finding_or_reference(
+    context, evidence_ids, value, reference, *, kind="derived_scenario_linkage"
+) -> dict:
+    """Arguments of a claim that say where its value comes from.
+
+    The value belongs to its findings when they state it. Otherwise ``reference`` names the
+    file and the place in it, and ``kind`` the kind of the claim.
+    """
+    found = bool(evidence_ids) and matches_findings(context, evidence_ids, value)
+    return {
+        "evidence_ids": evidence_ids,
+        "kind": "finding_value" if found else kind,
+        "source_reference": "" if found else reference,
+        "numeric_check": found,
+    }
+
+
 def defer_derived(
     context, page, section, label, value, unit, reference, *, status, evidence_ids=()
 ):

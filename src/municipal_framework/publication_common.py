@@ -796,21 +796,6 @@ class PublicationContext:
         }
 
 
-def _claim_value_matches(context, evidence_ids, value):
-    if value is None or not evidence_ids:
-        return True
-    for evidence_id in evidence_ids:
-        finding = context.all_findings.get(evidence_id)
-        if (
-            finding
-            and isinstance(finding.get("value"), (int, float))
-            and isinstance(value, (int, float))
-        ):
-            if not math.isclose(float(value), float(finding["value"]), rel_tol=1e-9, abs_tol=1e-6):
-                return False
-    return True
-
-
 SOURCE_LINE_PLACEHOLDER = "<!--source-providers-->"
 
 

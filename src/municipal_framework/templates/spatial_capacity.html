@@ -1,0 +1,149 @@
+{% from "parts.html" import caveat, in_section, note, unavailable %}
+{% macro withheld_code() %}
+{% if withheld %}
+<details class="verification-details"><summary>Technické údaje srovnání</summary><p class="ids">Původní důvod: <code>{{ withheld.code }}</code></p></details>
+{% endif %}
+{% endmacro %}
+<h1>{{ title }}</h1>
+<p class="lead">Podmíněná rezidenční rozvojová kapacita z účinných plánovacích
+ploch, její nejisté meze a slučitelné srovnání s podmíněnou potřebou bydlení.</p>
+{{ scope }}
+{% call in_section("Kapacitní scénáře: předpoklady a význam") %}
+{{ glossary }}
+<p class="scenario-family">Rodina scénářů: <strong>scénář rozvojové kapacity</strong>.
+Kapacitní scénáře jsou citlivostní analytické předpoklady, nikoli zákonné limity,
+zaručená dodávka ani právně dostupné pozemky.</p>
+{% if assumptions %}
+<h3>Hodnoty předpokladů nízkého, středního a vysokého scénáře</h3>
+{{ table("Kapacitní scénáře – použité předpoklady a jejich charakter",
+         [("Kapacitní scénář", "text"), ("Předpoklad", "text"), ("Hodnota", "text"),
+          ("Jednotka", "text"), ("Charakter", "text")], assumptions) }}
+{% else %}
+{% call unavailable() %}
+Číselné předpoklady kapacitních scénářů nejsou v ověřeném souboru k dispozici;
+kapacitní hodnoty nelze považovat za plně vysvětlené.
+{% endcall %}
+{% endif %}
+{% if densities %}
+<h3>Pozorovaný kontext hustoty z prostorového běhu</h3>
+{{ table("Pozorovaný kontext hustoty – hrubá mřížka, nikoli čistá rezidenční plocha",
+         [("Kontext", "text"), ("Hodnota", "text"), ("Jednotka", "text"), ("Charakter", "text")],
+         densities) }}
+{% endif %}
+{% call caveat() %}
+Hustoty 12/20/30 bytů na hektar jsou ilustrativní výchozí předpoklady modelu, nikoli
+zákonný limit hustoty, výšky, podlažní plochy nebo velikosti pozemku. Pozorovaná hustota
+z hrubé mřížky má jiný jmenovatel než podmíněná čistá rezidenční plocha, a proto slouží
+jen jako kontextuální kontrola. Meze nejsou přesné odhady: vyjadřují nejistotu při částečné
+evidenci stávajících bytů a neuvedené hodnoty nejsou nulou.
+{% endcall %}
+{% endcall %}
+{% if not capacity %}
+{% call unavailable() %}
+Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné: chybí účinná
+geometrie plánu nebo jsou kapacitní data nedostupná. Kapacitní hodnoty ani
+kapacitní mapa se nevytvářejí; nedostupné hodnoty nejsou nahrazeny nulou.
+Ostatní použitelné domény zůstávají dostupné.
+{% endcall %}
+{% call unavailable() %}
+Srovnání kapacity s podmíněnou potřebou bydlení není pro tento efektivní horizont
+a vybraný validovaný scénář použito
+{%- if withheld and withheld.reason %} ({{ withheld.reason }}){% endif -%}
+; hodnoty nejsou přenášeny ani přepočítávány.
+{% endcall %}
+{{ withheld_code() }}
+{{ table("Stav kapacitních scénářů (bez dopočtených hodnot)",
+         [("Kapacitní scénář", "text"), ("Stav", "text"), ("Hodnoty", "text")], missing) }}
+{% else %}
+{% call in_section("Kapacitní scénáře a meze") %}
+{% if joint %}
+<p><strong>Jak číst tři hlavní kapacitní údaje společně:</strong>
+hrubý potenciál posuzovaných ploch ve střední variantě je
+<strong>{{ joint.capacity | number }} bytů</strong> (statická kapacita za celé plánovací období).
+{% if joint.compared %}
+Ve zbývajícím období do roku {{ horizon }} odpovídá uvažovanému tempu výstavby přibližně
+<strong>{{ joint.deliverable | number }} hrubých bytů</strong> a modelová potřeba nové výstavby
+v referenční variantě bydlení za totéž zbývající období je
+<strong>{{ joint.requirement | number }} bytů</strong> (scénář „{{ joint.scenario }}“).
+Statická kapacita a údaje za zbývající období se vztahují k různým
+obdobím, proto je nesrovnáváme jako stejné období. Nulový modelový
+požadavek neznamená nulovou poptávku po bytech.
+{% else %}
+Ověřené srovnání s podmíněnou potřebou bydlení pro tento horizont není
+k dispozici; statická kapacita zůstává podmíněně použitelná.
+{% endif %}
+</p>
+{% endif %}
+{{ value_bars("Hrubá nová kapacita a meze dodatečných bytů podle scénářů. Meze nejsou přesné hodnoty; tabulka uvádí všechny hodnoty.", "bytů", capacity.bars) }}
+{{ table("Kapacitní scénáře – souhrn (byty)",
+         [("Scénář", "text"), ("Hrubá nová kapacita", "num"), ("Přesné dodatečné", "num"),
+          ("Meze dodatečných", "text"), ("Meze nahrazení", "text"),
+          ("Meze podepsané změny", "text"), ("Meze stávajících bytů", "text"),
+          ("Hrubá kapacita minus požadavek (byty)", "num")], capacity.summary) }}
+{% if capacity.metrics %}
+{{ table("Kapacitní ukazatele podle scénářů s přesnou jednotkou",
+         [("Scénář", "text"), ("Ukazatel", "text"), ("Hodnota", "num"), ("Jednotka", "text"),
+          ("Stav", "text")], capacity.metrics) }}
+{% endif %}
+{{ evidence_note(capacity.evidence_ids) }}
+{% call caveat() %}
+Hrubá nová stavební kapacita, přesné dodatečné byty, nahrazovací jednotky,
+nenahrazená ztráta zásoby, podepsaná čistá změna a podmíněné meze jsou
+odlišné pojmy. Sloupec „Hrubá kapacita minus požadavek“ náleží ke statické
+kapacitě středního scénáře a modelovému požadavku za zbývající období;
+nejde o srovnání kapacity a požadavku za stejné období. Meze nejsou
+povyšovány na přesné hodnoty a nedostupné hodnoty nejsou nulou. Kapacita
+není právně dostupným pozemkem, stavební připraveností ani zaručenou dodávkou.
+{% endcall %}
+{% endcall %}
+{% if coverage %}
+{{ coverage }}
+{% elif coverage_summary %}
+{% call note() %}
+Pokrytí příležitostí: {{ coverage_summary.rows }} řádků; celkem {{ coverage_summary.count }} ploch
+a {{ coverage_summary.area }} hrubé výměry. Některé plochy nejsou z kapacitního modelu vyloučeny
+jako nulové; jsou uvedeny jako nemodelované nebo částečně pokryté.
+{% endcall %}
+{% endif %}
+{% if comparison %}
+{% call in_section("Slučitelné srovnání s podmíněnou potřebou bydlení") %}
+{{ value_bars("Srovnání podmíněného hrubého požadavku a podmíněně dodatelných hrubých bytů pro scénář " ~ comparison.scenario ~ " na horizontu " ~ horizon ~ ".", "bytů", comparison.bars) }}
+{{ table("Srovnání kapacity a podmíněné potřeby bydlení na efektivním horizontu",
+         [("Demografický scénář", "text"), ("Horizont", "num"), ("Zbývající překryv (roky)", "num"),
+          ("Zbývající hrubý požadavek (byty)", "num"), ("Podmíněně dodatelné hrubé byty", "num"),
+          ("Stav srovnání", "text")], comparison.rows) }}
+{{ evidence_note(comparison.evidence_ids) }}
+{% call caveat() %}
+Srovnání je podmíněné a platí pouze pro vybraný validovaný scénář
+podmíněné potřeby bydlení, shodný horizont a platný řez po rozhodném
+datu plánování. Srovnává pouze údaje za zbývající období; statická
+kapacita a její rozdíl jsou uvedeny výše, nikoli jako srovnání za stejné
+období. Nejde o tržní poptávku, splněnou poptávku ani důkaz dostatečné
+nabídky. Přebytek kapacity není automaticky realizovaná výstavba.
+{% endcall %}
+{% endcall %}
+{% else %}
+{% call in_section("Srovnání s podmíněnou potřebou bydlení") %}
+{% call unavailable() %}
+Srovnání kapacity s podmíněnou potřebou bydlení není pro tento efektivní horizont
+({{ horizon }}) a vybraný validovaný scénář použito
+{%- if withheld and withheld.reason %} ({{ withheld.reason }}){% endif -%}
+. Původní delší srovnání se nepřenáší ani lineárně nepřepočítává;
+statická kapacita výše zůstává podmíněně použitelná.
+{% endcall %}
+{{ withheld_code() }}
+{% endcall %}
+{% endif %}
+{% if has_profile %}
+<section class="lvd-profile" id="profil-kapacity" data-config="{&quot;dataset&quot;:&quot;profiles&quot;,&quot;profile&quot;:&quot;{{ profile_name }}&quot;}" aria-labelledby="profil-kapacity-h">
+<h3 id="profil-kapacity-h">Interaktivní výběr scénáře a ukazatele</h3>
+<p class="lvd-intro">Zvolte ukazatel a případně scénář. Přesné hodnoty jsou v tabulkách
+výše; bez JavaScriptu zůstávají tabulky a statický graf úplné.</p>
+<p class="lvd-nojs">Interaktivní přepínač potřebuje JavaScript. Tabulka a statický graf
+výše jsou úplnou alternativou.</p>
+</section>
+{% endif %}
+{% if on_map %}
+<p><a href="mapy.html">Zobrazit ověřené kapacitní vrstvy</a></p>
+{% endif %}
+{% endif %}
