@@ -157,7 +157,7 @@ def _state_archive(path, municipalities, *, file_type="ST_UZSZ"):
         f"<vf:Data><vf:Obce>{obce}</vf:Obce></vf:Data></vf:VymennyFormat>"
     )
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("20261130_ST_UZSZ.xml", xml)
+        archive.writestr(zipfile.ZipInfo("20261130_ST_UZSZ.xml"), xml)
     return path
 
 

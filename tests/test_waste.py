@@ -25,7 +25,8 @@ def _panel(path, rows):
         }
         lines.append(",".join(str(row[field]) for field in fields))
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("panel.csv", "\n".join(lines) + "\n")
+        # A fixed entry date: a rerun must find the same source file at any time.
+        archive.writestr(zipfile.ZipInfo("panel.csv"), "\n".join(lines) + "\n")
     return path
 
 
