@@ -17,6 +17,7 @@ import math
 import re
 from collections import defaultdict
 
+from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 
 TOLERANCE = 1e-4
@@ -321,20 +322,6 @@ def _normalize_status(value):
     return text or "conditional_scenario"
 
 
-def _status_policy(status):
-    """Use the composition consumption policy as the single status authority."""
-    from municipal_framework.composition import EVIDENCE_STATUS_MAP
-
-    key = str(status or "").strip().casefold()
-    mapped = EVIDENCE_STATUS_MAP.get(key)
-    if mapped is None:
-        return False, "unavailable", f"unrecognized_status:{status}"
-    consumption, display = mapped
-    if consumption in {"rejected", "unavailable"}:
-        return False, consumption, f"status_not_usable:{display or status}"
-    return True, consumption, None
-
-
 def projection_source_lineage(
     verified_sources, scenario_parameters=None, scenarios=()
 ):
@@ -626,7 +613,7 @@ def _index_groups(
                 raise ValueError(f"Sex-specific group requires female rows in {context}")
         status = _normalize_status(row.get("status"))
         value = _parse_number(row.get("population"), f"{context} population")
-        usable, consumption, status_reason = _status_policy(status)
+        usable, consumption, status_reason = status_rules.status_policy(status)
         if value is None:
             usable = False
             status_reason = status_reason or "missing_population_value"
@@ -742,7 +729,7 @@ def _combine_input_states(label_items):
         status = item.get("status") or "unavailable"
         input_statuses[label] = status
         statuses.append(status)
-        usable, _consumption, reason = _status_policy(status)
+        usable, _consumption, reason = status_rules.status_policy(status)
         if item.get("value") is None:
             unusable.append(f"{label}=missing_value")
         elif not usable:
@@ -766,7 +753,7 @@ def _combine_input_states(label_items):
             "reason": "input_not_usable:" + "; ".join(unusable),
             "input_statuses": input_statuses,
         }
-    usages = [_status_policy(status)[1] for status in statuses]
+    usages = [status_rules.status_policy(status)[1] for status in statuses]
     unique = set(statuses)
     if len(unique) == 1:
         status = statuses[0]
@@ -895,7 +882,7 @@ def _direct_finding(
     status_reason=None,
     coverage=None,
 ):
-    usable, _consumption, reason = _status_policy(status)
+    usable, _consumption, reason = status_rules.status_policy(status)
     if value is None:
         usable = False
         reason = reason or "missing_population_value"
@@ -1150,7 +1137,7 @@ def _facts_and_findings(
                             [item["row_key"]],
                             [item["source_row_number"]],
                         )
-                    usable, _consumption, _policy_reason = _status_policy(status)
+                    usable, _consumption, _policy_reason = status_rules.status_policy(status)
                     usable = usable and raw_value is not None
                     finding = _direct_finding(
                         group,
@@ -1266,12 +1253,12 @@ def _facts_and_findings(
                 )
                 baseline_usable = (
                     baseline_detail["usable"]
-                    and _status_policy(baseline_status)[0]
+                    and status_rules.status_policy(baseline_status)[0]
                     and baseline_detail["raw_value"] is not None
                 )
                 current_usable = (
                     current_detail["usable"]
-                    and _status_policy(current_status)[0]
+                    and status_rules.status_policy(current_status)[0]
                     and current_detail["raw_value"] is not None
                 )
                 usable = bool(combined["usable"] and baseline_usable and current_usable)
@@ -1476,10 +1463,8 @@ def _presentation_from_facts(
             continue
         key = (str(finding.get("age_group")), str(finding.get("scenario")))
         value = finding.get("value")
-        if finding.get("usable") is False or finding.get("consumption_status") in {
-            "rejected",
-            "unavailable",
-        }:
+        consumption = finding.get("consumption_status")
+        if finding.get("usable") is False or status_rules.forbids_use(consumption):
             value = None
         if value is not None:
             try:
@@ -1647,10 +1632,8 @@ def presentation_from_findings(
         reference_dates[scenario][year] = date
         seen_keys.add((group_id, scenario, year))
         value = finding.get("value")
-        if finding.get("usable") is False or finding.get("consumption_status") in {
-            "rejected",
-            "unavailable",
-        }:
+        consumption = finding.get("consumption_status")
+        if finding.get("usable") is False or status_rules.forbids_use(consumption):
             value = None
         if value is not None:
             try:

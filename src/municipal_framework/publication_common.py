@@ -16,6 +16,7 @@ from municipal_framework import (
     chart_components,
     commuting_publication,
     services_publication,
+    status_rules,
     transport_publication,
     waste_publication,
 )
@@ -487,8 +488,7 @@ class PublicationContext:
         self.usable_findings = [
             finding
             for finding in self.findings
-            if finding.get("usable") is True
-            and finding.get("consumption_status") not in {"rejected", "unavailable"}
+            if status_rules.finding_usable(finding)
             and not _finding_beyond_effective_horizon(
                 self.effective_horizon, finding.get("domain"), finding
             )
@@ -496,8 +496,7 @@ class PublicationContext:
         self.beyond_effective_horizon_finding_ids = {
             finding.get("id")
             for finding in self.findings
-            if finding.get("usable") is True
-            and finding.get("consumption_status") not in {"rejected", "unavailable"}
+            if status_rules.finding_usable(finding)
             and _finding_beyond_effective_horizon(
                 self.effective_horizon, finding.get("domain"), finding
             )
@@ -542,7 +541,7 @@ class PublicationContext:
         for row in _read_csv(path):
             if (
                 str(row.get("usable")).casefold() in {"true", "1"}
-                and row.get("consumption_status") not in {"rejected", "unavailable"}
+                and status_rules.is_usable(row.get("consumption_status"))
                 and not _indicator_beyond_effective_horizon(self.effective_horizon, row)
             ):
                 if row.get("domain") == "demography" and row.get("metric") == "population":
@@ -585,8 +584,7 @@ class PublicationContext:
     def usable_original(self, domain, original_id):
         for finding in self._by_original.get((domain, original_id), ()):
             if (
-                finding.get("usable") is True
-                and finding.get("consumption_status") not in {"rejected", "unavailable"}
+                status_rules.finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, domain, finding
                 )
@@ -602,8 +600,7 @@ class PublicationContext:
             finding = self.all_findings.get(str(item))
             if (
                 finding
-                and finding.get("usable") is True
-                and finding.get("consumption_status") not in {"rejected", "unavailable"}
+                and status_rules.finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, finding.get("domain"), finding
                 )
@@ -617,8 +614,7 @@ class PublicationContext:
             if finding.get("domain") != domain:
                 continue
             if usable and not (
-                finding.get("usable") is True
-                and finding.get("consumption_status") not in {"rejected", "unavailable"}
+                status_rules.finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, domain, finding
                 )

@@ -14,6 +14,7 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Calculate from parsed data | the domain's calculation modules, free of file and network access |
 | Order the steps of a run | the domain's `run`, which calls the steps and holds no calculation |
 | Write, verify and reuse result files | `run_store.py` |
+| List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
 | Build one page | `publication_pages/<page>.py` |
 | Draw a chart | `chart_components.py` and `lvd.js`, see [charts](charts.md) |

@@ -1,5 +1,7 @@
 """Shared analytical findings for verified inter-municipal migration outputs."""
 
+from municipal_framework.status_rules import is_usable
+
 MIGRATION_UNIT = "events"
 MIGRATION_EXPORT_UNIT = "registered_internal_migration_events"
 USABLE_FINDING_STATUSES = frozenset({"observed", "observed_zero", "calculated", "partial"})
@@ -17,10 +19,7 @@ def finding_is_usable(finding):
     if not isinstance(finding, dict):
         return False
     if "usable" in finding:
-        return bool(finding.get("usable")) and finding.get("consumption_status") not in {
-            "rejected",
-            "unavailable",
-        }
+        return bool(finding.get("usable")) and is_usable(finding.get("consumption_status"))
     return str(finding.get("status") or "").casefold() in USABLE_FINDING_STATUSES
 
 

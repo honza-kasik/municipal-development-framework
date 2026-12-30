@@ -32,6 +32,7 @@ from municipal_framework import (
     publication_analytics,
     publication_release,
     services_publication,
+    status_rules,
     transport_publication,
     waste_publication,
 )
@@ -181,11 +182,6 @@ from municipal_framework.territorial_stock_publication import (
     csv_rows as territorial_csv_rows,
 )
 
-ACCEPTED_COMPOSITION_STATES = {
-    "complete",
-    "complete_with_limitations",
-    "partial_failure",
-}
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
     "domain_summary.csv",
@@ -206,7 +202,7 @@ def _verify_inventory(directory: Path, checkpoint: dict, *, composition: bool):
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid composition checkpoint analytical fingerprint")
     state = checkpoint.get("state")
-    if state not in ACCEPTED_COMPOSITION_STATES:
+    if state not in status_rules.ACCEPTED_COMPOSITION_STATES:
         raise ValueError(f"Composition run state {state!r} is not an accepted publication input")
     relative = f"results/{digest}"
     if checkpoint.get("result_directory") != relative:
@@ -282,7 +278,7 @@ def _verify_analytical_fingerprints(
         if payload.get("analytical_fingerprint") != digest:
             raise ValueError(f"{label} analytical fingerprint differs from checkpoint")
     status = manifest.get("status")
-    if status != validation.get("status") or status not in ACCEPTED_COMPOSITION_STATES:
+    if status != validation.get("status") or status not in status_rules.ACCEPTED_COMPOSITION_STATES:
         raise ValueError("Composition manifest/validation status is not accepted")
     if manifest.get("publication_approval") != "pending":
         raise ValueError("Composition publication approval is not pending in a review input")
@@ -302,7 +298,10 @@ def _verify_analytical_fingerprints(
     if len(ids) != len(set(ids)):
         raise ValueError("Composition evidence contains duplicate finding identifiers")
     for finding in findings:
-        if finding.get("consumption_status") in {"rejected", "unavailable"}:
+        consumption = finding.get("consumption_status")
+        if consumption not in status_rules.CONSUMPTION_STATUSES:
+            raise ValueError(f"Finding {finding.get('id')} has unknown status {consumption!r}")
+        if not status_rules.is_usable(consumption):
             if finding.get("usable") is True or finding.get("value") is not None:
                 raise ValueError(
                     "Composition evidence has a rejected/unavailable finding with a usable value"
@@ -1322,10 +1321,7 @@ def _finding_register_rows(context):
     rows = []
     for finding in sorted(context.findings, key=lambda item: str(item.get("id"))):
         evidence_id = str(finding.get("id"))
-        usable = finding.get("usable") is True and finding.get("consumption_status") not in {
-            "rejected",
-            "unavailable",
-        }
+        usable = status_rules.finding_usable(finding)
         withheld = (
             "beyond_effective_composition_horizon"
             if evidence_id in context.beyond_effective_horizon_finding_ids

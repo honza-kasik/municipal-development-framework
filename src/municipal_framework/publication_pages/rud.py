@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html
 
+from municipal_framework import status_rules
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
     PublicationContext,
@@ -82,8 +83,7 @@ def build_rud_page(context: PublicationContext):
                 _format_cell(share, 6),
                 _format_cell(published, 6),
                 _format_cell(latest.get("modelled_total_shared_tax_revenue_czk"), 0)
-                if latest.get("modelled_total_shared_tax_revenue_status")
-                not in {"unavailable", "rejected"}
+                if status_rules.row_usable(latest.get("modelled_total_shared_tax_revenue_status"))
                 else "—",
             ]
         )
