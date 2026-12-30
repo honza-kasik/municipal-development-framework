@@ -923,6 +923,35 @@ def test_missing_population_year_leaves_per_capita_missing(sources, tmp_path, mo
     assert actual["debt_pct_current_revenue"] == "250.0"
 
 
+@pytest.mark.parametrize("missing", ["csu_population", "csu_cpi", "monitor_paragraf"])
+def test_unavailable_source_is_reported_once(sources, tmp_path, monkeypatch, missing):
+    paths = {name: path for name, path in sources.items() if name != missing}
+    monkeypatch.setattr(finance, "acquire", fake_acquire_from(paths))
+    kwargs = run_kwargs(tmp_path, peers="auto")
+    result, _ = finance.run("Testov", **kwargs)
+    folder = kwargs["out"] / result["result_directory"]
+    issues = json.loads((folder / "validation.json").read_text(encoding="utf-8"))["issues"]
+    reported = [
+        issue for issue in issues
+        if issue["check"] == "source_unavailable" and issue["source"] == missing
+    ]
+    assert len(reported) == 1
+    selection = [
+        issue for issue in issues if issue["check"] == "peer_selection_population_unavailable"
+    ]
+    assert len(selection) == (1 if missing == "csu_population" else 0)
+
+
+def test_missing_accounting_registry_stops_with_a_clear_reason(sources, tmp_path, monkeypatch):
+    paths = {name: path for name, path in sources.items() if name != "monitor_ucjed"}
+    monkeypatch.setattr(finance, "acquire", fake_acquire_from(paths))
+    kwargs = run_kwargs(tmp_path)
+    with pytest.raises(ValueError, match="MONITOR accounting registry unavailable"):
+        finance.run("Testov", **kwargs)
+    checkpoint = json.loads((kwargs["out"] / "checkpoint.json").read_text(encoding="utf-8"))
+    assert checkpoint["state"] == "accounting_registry_unavailable"
+
+
 def test_missing_balance_sheet_preserves_flows_and_leaves_debt_unavailable(
     sources, tmp_path, monkeypatch
 ):

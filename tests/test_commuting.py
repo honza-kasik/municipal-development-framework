@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from municipal_framework import commuting, commuting_publication, composition, dependencies
+from municipal_framework import (
+    commuting,
+    commuting_publication,
+    composition,
+    dependencies,
+    run_store,
+)
 from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import commuting as page_commuting
 from municipal_framework.publication_pages import index as page_index
@@ -133,7 +139,7 @@ def make_run(tmp_path, monkeypatch, *, census_total=171, out=None, **source_opti
 
     def acquire(name, spec, cache, *, offline=False, refresh=False):
         path = sources[name]
-        return {"sha256": commuting._sha256(path), "url": spec["url"]}, path, None
+        return {"sha256": run_store.file_sha256(path), "url": spec["url"]}, path, None
 
     monkeypatch.setattr(commuting.spatial_sources, "acquire_one", acquire)
     monkeypatch.setattr(

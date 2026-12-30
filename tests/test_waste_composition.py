@@ -10,6 +10,7 @@ from municipal_framework import (
     dependencies,
     publication_common,
     publication_composition,
+    run_store,
     waste,
 )
 from tests.test_waste import FOCUS, _run
@@ -38,7 +39,7 @@ def _edit(folder, name, change):
     path.write_text(json.dumps(data))
     checkpoint_path = folder.parents[1] / "checkpoint.json"
     checkpoint = json.loads(checkpoint_path.read_text())
-    digest = waste.peers._sha256(path)
+    digest = run_store.file_sha256(path)
     checkpoint["files"][name] = checkpoint["analytical_files"][name] = digest
     checkpoint["artifact_fingerprint"] = dependencies.artifact_fingerprint(checkpoint["files"])
     checkpoint_path.write_text(json.dumps(checkpoint))
