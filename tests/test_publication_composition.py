@@ -14,10 +14,8 @@ import pytest
 
 from municipal_framework import composition
 from municipal_framework.cli import main
-from municipal_framework.publication_composition import (
-    publish_composition,
-    verify_composition_publication,
-)
+from municipal_framework.publication_checks import verify_composition_publication
+from municipal_framework.publication_composition import publish_composition
 from municipal_framework.publication_release import REQUIRED_DECISIONS, release_gate
 from tests import test_composition as ct
 from tests.test_composition_spatial import make_nine_domain_workspace
@@ -563,10 +561,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
     # The complete canonical demographic label set and the clarification of zero migration are
     # reused from the shared Czech demography labels rather than duplicated raw identifiers.
     from municipal_framework.cz.demography_labels import SCENARIOS_CS
-    from municipal_framework.publication_composition import (
-        DEMOGRAPHIC_PURPOSE_CS,
-        scenario_label,
-    )
+    from municipal_framework.publication_common import DEMOGRAPHIC_PURPOSE_CS, scenario_label
 
     assert scenario_label("recent", "demography") == SCENARIOS_CS["recent"]
     assert scenario_label("zero", "demography") == "Bez přistěhování a vystěhování"
@@ -596,7 +591,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         "Podrobné číselné předpoklady nejsou v ověřeném souboru parametrů k dispozici",
     ):
         assert phrase in housing_demand
-    from municipal_framework.publication_composition import HOUSING_OPTION_LABELS_CS
+    from municipal_framework.publication_common import HOUSING_OPTION_LABELS_CS
 
     assert HOUSING_OPTION_LABELS_CS["households_per_dwelling_factor_2040"] == (
         "Faktor změny počtu domácností na obydlený byt"
@@ -768,7 +763,7 @@ def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds():
 def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_composition import _outlook_line_chart
+    from municipal_framework.publication_common import _outlook_line_chart
 
     metric = "annual_difference_vs_constant_population_czk"
     claims = []
@@ -820,10 +815,10 @@ def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
 def test_peer_migration_fixed_cohort_rates_export_and_incomplete_exclusions():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_composition import (
+    from municipal_framework.publication_composition import peer_migration_export_rows
+    from municipal_framework.publication_pages.index import (
         _outlook_peer_migration_html,
         _peer_migration_rates,
-        peer_migration_export_rows,
     )
 
     def row(code, year, immigration, emigration, net, population, **extra):
@@ -974,7 +969,7 @@ def test_publication_narrow_history_window_binds_population_evidence_to_exact_ye
 
 
 def test_peer_band_wording_claims_50_150_only_for_adaptive_band():
-    from municipal_framework.publication_composition import (
+    from municipal_framework.publication_common import (
         peer_band_is_adaptive_50_150,
         peer_band_rule_text,
     )
@@ -999,7 +994,7 @@ def test_peer_band_wording_claims_50_150_only_for_adaptive_band():
 def test_fiscal_catalogue_shows_only_verified_sensitivities():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_composition import fiscal_scenario_catalogue
+    from municipal_framework.publication_common import fiscal_scenario_catalogue
 
     highlights = {"fiscal": {"tax_base_year": 2025, "baseline_population": 1000.0, "first_fiscal_year": 2026}}
 
@@ -1023,7 +1018,7 @@ def test_fiscal_catalogue_shows_only_verified_sensitivities():
 def test_population_decline_decomposition_and_missing_or_residual_components():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_composition import _population_decline_explanation
+    from municipal_framework.publication_pages.index import _population_decline_explanation
 
     def context_for(*, final_population=9145.0, missing_year=None, residual=0.0):
         rows = []
@@ -1548,7 +1543,7 @@ def _split_test_payload():
 
 
 def test_map_constraint_layers_are_split_by_verified_identifiers(tmp_path):
-    from municipal_framework.publication_composition import build_map_presentation
+    from municipal_framework.publication_maps import build_map_presentation
 
     features, coverage = _split_test_payload()
     context = _make_map_context(tmp_path, features, coverage)
@@ -1638,7 +1633,7 @@ def test_map_constraint_layers_are_split_by_verified_identifiers(tmp_path):
     assert catalog["other:nature_contractual_protection"]["status"] == "verified_absence"
     assert "ověřená nepřítomnost" in catalog["other:nature_contractual_protection"]["status_label"]
     # A verified_absent flag without authoritative completeness is not treated as verified absence.
-    from municipal_framework.publication_composition import _constraint_catalog_status
+    from municipal_framework.publication_pages.maps import _constraint_catalog_status
 
     assert (
         _constraint_catalog_status(
@@ -1657,7 +1652,7 @@ def test_map_constraint_layers_are_split_by_verified_identifiers(tmp_path):
     data_dir.mkdir(parents=True)
     (data_dir / "geoMap.json").write_text(json.dumps(map_data, ensure_ascii=False), encoding="utf-8")
     (data_dir / "geoMap.js").write_text("window.LVD=window.LVD||{};LVD.data={};", encoding="utf-8")
-    from municipal_framework.publication_composition import _map_data_problems
+    from municipal_framework.publication_checks import _map_data_problems
 
     assert _map_data_problems(tmp_path / "site", context) == []
     unsplit = dict(map_data)
@@ -1672,10 +1667,8 @@ def test_map_constraint_layers_are_split_by_verified_identifiers(tmp_path):
 
 
 def test_map_layers_page_describes_enabled_layers_without_javascript(tmp_path):
-    from municipal_framework.publication_composition import (
-        build_map_presentation,
-        build_maps_page,
-    )
+    from municipal_framework.publication_maps import build_map_presentation
+    from municipal_framework.publication_pages.maps import build_maps_page
 
     features, coverage = _split_test_payload()
     context = _make_map_context(tmp_path, features, coverage)
@@ -1708,10 +1701,8 @@ def test_map_layers_page_describes_enabled_layers_without_javascript(tmp_path):
 
 
 def test_map_missing_constraint_layer_is_not_offered_as_verified_absence(tmp_path):
-    from municipal_framework.publication_composition import (
-        build_map_presentation,
-        build_maps_page,
-    )
+    from municipal_framework.publication_maps import build_map_presentation
+    from municipal_framework.publication_pages.maps import build_maps_page
 
     context = _make_map_context(
         tmp_path,
@@ -1765,7 +1756,7 @@ def test_map_interactive_assets_include_legend_patterns_and_keyboard_controls():
     import tempfile
     from pathlib import Path
 
-    from municipal_framework.publication_composition import copy_publication_assets
+    from municipal_framework.publication import copy_publication_assets
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
@@ -1839,7 +1830,7 @@ def test_map_wheel_zoom_is_hover_activated_without_toggle_button():
     import tempfile
     from pathlib import Path
 
-    from municipal_framework.publication_composition import copy_publication_assets
+    from municipal_framework.publication import copy_publication_assets
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
@@ -1922,10 +1913,8 @@ def _make_residential_map_context(tmp_path, features, planning_as_of="2031-05-05
 
 
 def test_map_housing_layers_filter_litovel_eligibility_and_exclude_agricultural_areas(tmp_path):
-    from municipal_framework.publication_composition import (
-        _map_data_problems,
-        build_map_presentation,
-    )
+    from municipal_framework.publication_checks import _map_data_problems
+    from municipal_framework.publication_maps import build_map_presentation
 
     features = []
     index = 0
@@ -2028,7 +2017,7 @@ def test_map_housing_layers_filter_litovel_eligibility_and_exclude_agricultural_
 
 
 def test_map_housing_layers_respect_usable_status(tmp_path):
-    from municipal_framework.publication_composition import build_map_presentation
+    from municipal_framework.publication_maps import build_map_presentation
 
     features = [
         _residential_feature(0, "yes", "existing_stabilized_residential", "stabilized", "Plocha A", status="validated"),
@@ -2167,7 +2156,7 @@ def _make_search_map_context(tmp_path):
 
 
 def test_map_search_index_contains_only_verified_territorial_and_plan_names(tmp_path):
-    from municipal_framework.publication_composition import build_map_presentation
+    from municipal_framework.publication_maps import build_map_presentation
 
     context = _make_search_map_context(tmp_path)
     map_data = build_map_presentation(context)
@@ -2209,7 +2198,7 @@ def test_map_search_index_contains_only_verified_territorial_and_plan_names(tmp_
     assert any("přípustnosti bydlení" in note for note in notes)
     assert any("posuzovaných pro výstavbu" in note for note in notes)
     # Page structure puts the map before long intros, descriptions and catalogs.
-    from municipal_framework.publication_composition import build_maps_page
+    from municipal_framework.publication_pages.maps import build_maps_page
 
     context.map_data = map_data
     body = build_maps_page(context)["body"]
@@ -2501,7 +2490,7 @@ def test_composition_publication_clips_migration_to_observation_scope(tmp_path):
 
 
 def test_effective_horizon_check_includes_migration_exports(tmp_path):
-    from municipal_framework.publication_composition import _effective_horizon_scope_problems
+    from municipal_framework.publication_checks import _effective_horizon_scope_problems
 
     class Context:
         effective_horizon = "2024"

@@ -115,7 +115,7 @@ def test_analytics_is_on_every_page_bound_to_the_build_and_disclosed(tmp_path):
 
 
 def test_an_undeclared_external_script_still_fails_verification(tmp_path):
-    from municipal_framework.publication_composition import verify_composition_publication
+    from municipal_framework.publication_checks import verify_composition_publication
 
     run, _, _ = _compose(tmp_path, ["demography"])
     config = tmp_path / "analytics.json"

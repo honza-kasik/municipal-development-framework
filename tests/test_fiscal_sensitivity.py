@@ -12,10 +12,8 @@ import pytest
 from municipal_framework import composition
 from municipal_framework import fiscal_sensitivity as fs
 from municipal_framework.fiscal_sensitivity_publication import SECTION_TITLE
-from municipal_framework.publication_composition import (
-    publish_composition,
-    verify_composition_publication,
-)
+from municipal_framework.publication_checks import verify_composition_publication
+from municipal_framework.publication_composition import publish_composition
 from tests import test_composition as ct
 
 FIELDS = [

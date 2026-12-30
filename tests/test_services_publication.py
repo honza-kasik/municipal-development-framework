@@ -1,7 +1,10 @@
 import math
 
 from municipal_framework import publication_composition as pc
+from municipal_framework import publication_maps
 from municipal_framework import services_publication as sp
+from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import services as page_services
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -125,9 +128,11 @@ class FakeContext:
 
 
 def _page(monkeypatch, context):
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
-    monkeypatch.setattr(pc, "age_composition_data", lambda _context: {"status": "unavailable"})
-    return pc.build_services_page(context)
+    monkeypatch.setattr(page_services, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(
+        page_services, "age_composition_data", lambda _context: {"status": "unavailable"}
+    )
+    return page_services.build_services_page(context)
 
 
 def test_data_keeps_observed_zeros_and_gates_unusable_distances():
@@ -206,7 +211,7 @@ def test_page_text_claims_and_readability(monkeypatch):
     page = f"<html><body><main><h1>Služby</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("sluzby.html", page) == []
     assert page_readability_problems("sluzby.html", page) == []
-    card = pc.build_services_overview_card(context)
+    card = page_index.build_services_overview_card(context)
     assert card.count(f'href="sluzby.html#{sp.SECTION_ANCHOR}"') == 1
 
 
@@ -215,7 +220,7 @@ def test_page_unavailable_without_services_domain(monkeypatch):
     context = FakeContext(highlight, findings, domains=("spatial",))
     result = _page(monkeypatch, context)
     assert "nejsou v této edici k dispozici" in result["body"]
-    assert pc.build_services_overview_card(context) == ""
+    assert page_index.build_services_overview_card(context) == ""
     assert pc.services_csv_export(context) is None
 
 
@@ -225,12 +230,14 @@ def test_children_context_is_labelled_as_scenario_not_need(monkeypatch):
     findings.append({"id": "demography:AGE-PRE-2040", "value": 40.0, "usable": True})
     context = FakeContext(highlight, findings)
     presentation = {"status": "available", "years": [2026, 2040], "reference_scenario": "recent"}
-    monkeypatch.setattr(pc, "_scope_box", lambda *_args: "")
-    monkeypatch.setattr(pc, "age_composition_data", lambda _context: presentation)
+    monkeypatch.setattr(page_services, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(page_services, "age_composition_data", lambda _context: presentation)
     values = {("preschool_3_5", 2026): 50.0, ("preschool_3_5", 2040): 40.0}
-    monkeypatch.setattr(pc, "_age_value_at", lambda _p, group, _s, year: values.get((group, year)))
     monkeypatch.setattr(
-        pc,
+        page_services, "_age_value_at", lambda _p, group, _s, year: values.get((group, year))
+    )
+    monkeypatch.setattr(
+        page_services,
         "_age_finding_for",
         lambda _c, group, _s, year: (
             {"id": f"demography:AGE-PRE-{year}", "consumption_status": "conditional"}
@@ -238,7 +245,7 @@ def test_children_context_is_labelled_as_scenario_not_need(monkeypatch):
             else None
         ),
     )
-    body = pc.build_services_page(context)["body"]
+    body = page_services.build_services_page(context)["body"]
     assert "Kapacita škol a počet dětí" in body
     assert "podmíněný výhled, ne o předpověď" in body
     assert "nedostatek ani přebytek míst" in body
@@ -277,13 +284,13 @@ def test_service_map_layers_hide_health_provider_names():
         ],
     }
     skipped = []
-    layers = pc._service_map_layers(context, payload, skipped)
+    layers = publication_maps._service_map_layers(context, payload, skipped)
     by_id = {layer["id"]: layer for layer in layers}
     assert set(by_id) == {"service_pharmacy", "service_kindergarten"}
     assert "name" not in by_id["service_pharmacy"]["features"][0]["properties"]
     assert by_id["service_kindergarten"]["features"][0]["properties"]["name"] == "Škola F1"
     assert all(layer["ui_group"] == "services" for layer in layers)
-    assert pc._service_map_layers(context, None, skipped) == []
+    assert publication_maps._service_map_layers(context, None, skipped) == []
     assert skipped[-1]["reason"] == "web_layer_file_missing"
 
 
@@ -331,5 +338,5 @@ def test_service_map_layers_follow_the_page_gate():
         ],
     }
     skipped = []
-    assert pc._service_map_layers(context, payload, skipped) == []
+    assert publication_maps._service_map_layers(context, payload, skipped) == []
     assert skipped[-1]["reason"] == "domain_values_not_consumable"

@@ -6,6 +6,7 @@ from municipal_framework.capacity_coverage_publication import (
     capacity_coverage_data,
     csv_rows,
 )
+from municipal_framework.publication_pages import spatial_capacity as page_spatial_capacity
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -196,7 +197,7 @@ def test_csv_rows_cover_categories_areas_and_conditions():
 
 def test_section_tables_links_claims_and_readability():
     context = FakeContext(all_findings())
-    section = pc.build_capacity_coverage_section(context, "kapacita")
+    section = page_spatial_capacity.build_capacity_coverage_section(context, "kapacita")
     assert 'id="plochy-v-kapacite"' in section
     assert 'id="kapacita-plochy-tabulka"' in section
     assert 'href="mapy.html?plocha=SU.A1"' in section
@@ -220,9 +221,9 @@ def test_section_tables_links_claims_and_readability():
 def test_section_without_map_or_findings():
     context = FakeContext(all_findings())
     context.map_data = {"available": False}
-    section = pc.build_capacity_coverage_section(context, "kapacita")
+    section = page_spatial_capacity.build_capacity_coverage_section(context, "kapacita")
     assert "mapy.html" not in section
-    assert pc.build_capacity_coverage_section(FakeContext([]), "kapacita") == ""
+    assert page_spatial_capacity.build_capacity_coverage_section(FakeContext([]), "kapacita") == ""
 
 
 def test_review_regressions_labels_identifiers_scope_and_gating():
@@ -250,7 +251,7 @@ def test_review_regressions_labels_identifiers_scope_and_gating():
     b1 = next(area for area in data["areas"] if area["area_id"] == "SU.B1")
     assert b1["conditions"][0]["identifier"] == ""
     context = FakeContext(findings)
-    section = pc.build_capacity_coverage_section(context, "kapacita")
+    section = page_spatial_capacity.build_capacity_coverage_section(context, "kapacita")
     row = re.search(r"SU\.A2</a>.*?</tr>", section, re.S).group(0)
     assert "nevyjasněné" in row and "ověřené, nezapočtené" not in row
     assert "area_specific_height_limit_condition" not in section
@@ -258,7 +259,7 @@ def test_review_regressions_labels_identifiers_scope_and_gating():
     # Fail closed: with every finding gated the section is not rendered.
     gated = [dict(item, usable=False) for item in all_findings()]
     assert capacity_coverage_data(gated)["status"] == "unavailable"
-    assert pc.build_capacity_coverage_section(FakeContext(gated), "kapacita") == ""
+    assert page_spatial_capacity.build_capacity_coverage_section(FakeContext(gated), "kapacita") == ""
 
 
 def test_partial_gross_area_marks_total_and_counted_area():
@@ -268,7 +269,7 @@ def test_partial_gross_area_marks_total_and_counted_area():
             item["value"] = 3
         if item["original_id"] == "INV-CATEGORY-DESIGNATED_DEVELOPMENT-UNIQUE-AREA":
             item["consumption_status"] = "limited"
-    section = pc.build_capacity_coverage_section(FakeContext(findings), "kapacita")
+    section = page_spatial_capacity.build_capacity_coverage_section(FakeContext(findings), "kapacita")
     total = re.search(r"Celkem</span></th>.*?</tr>", section, re.S).group(0)
     assert total.count("(část)") == 2
     assert "o celkové výměře nejméně" in section

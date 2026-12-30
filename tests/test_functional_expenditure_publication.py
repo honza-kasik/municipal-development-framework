@@ -2,7 +2,10 @@
 
 import re
 
+from municipal_framework import publication_common
 from municipal_framework import publication_composition as pc
+from municipal_framework.publication_pages import finance as page_finance
+from municipal_framework.publication_pages import index as page_index
 from municipal_framework.publication_readability import (
     page_readability_problems,
     visible_word_count,
@@ -104,7 +107,7 @@ def litovel_like():
 
 def test_section_shows_latest_year_and_keeps_every_year_without_script():
     context = FakeContext(litovel_like())
-    html_text = pc.build_functional_expenditure_section(context, "finance")
+    html_text = page_finance.build_functional_expenditure_section(context, "finance")
     assert 'id="vydaje-podle-oblasti"' in html_text
     # Without JavaScript: latest year visible, other years hidden, selector hidden.
     assert '<div class="fx-year" data-year="2025">' in html_text
@@ -130,13 +133,13 @@ def test_gated_values_stay_absent_and_unreconciled_years_are_not_published():
         item for item in findings if item["original_id"] != "FIN-FUNCTION-RECONCILIATION-2024"
     ]
     context = FakeContext(findings, gated={"FIN-FUNCTION-EDUCATION-CURRENT-2025"})
-    data = pc.functional_expenditure_data(context)
+    data = publication_common.functional_expenditure_data(context)
     assert sorted(data["years"]) == [2025]
     education = next(
         row for row in data["years"][2025]["rows"] if row["function"] == "education"
     )
     assert "current" not in education
-    html_text = pc.build_functional_expenditure_section(context, "finance")
+    html_text = page_finance.build_functional_expenditure_section(context, "finance")
     assert 'data-year="2024"' not in html_text
     claimed = {label for label, _ in context.claims}
     assert "Vzdělávání a školské služby – běžné výdaje (2025)" not in claimed
@@ -149,7 +152,7 @@ def test_gated_values_stay_absent_and_unreconciled_years_are_not_published():
 
 def test_every_displayed_value_is_claimed_against_its_finding():
     context = FakeContext(litovel_like())
-    pc.build_functional_expenditure_section(context, "finance")
+    page_finance.build_functional_expenditure_section(context, "finance")
     for _, kwargs in context.claims:
         (evidence_id,) = kwargs["evidence_ids"]
         assert context.all_findings[evidence_id]["value"] == kwargs["value"]
@@ -157,7 +160,7 @@ def test_every_displayed_value_is_claimed_against_its_finding():
 
 def test_unavailable_breakdown_is_stated_not_zero():
     context = FakeContext([])
-    html_text = pc.build_functional_expenditure_section(context, "finance")
+    html_text = page_finance.build_functional_expenditure_section(context, "finance")
     assert "nejsou v tomto ověřeném běhu k dispozici" in html_text
     assert pc.functional_expenditure_csv_export(context) is None
     assert not re.search(r"\b0 Kč", html_text)
@@ -165,7 +168,7 @@ def test_unavailable_breakdown_is_stated_not_zero():
 
 def test_section_passes_editorial_checks_and_hidden_years_do_not_count():
     context = FakeContext(litovel_like())
-    section = pc.build_functional_expenditure_section(context, "finance")
+    section = page_finance.build_functional_expenditure_section(context, "finance")
     section = pc._dedupe_keyed_blocks(section)
     section = pc._dedupe_identical_paragraphs(section)
     section = pc._dedupe_table_hints(section)
@@ -176,8 +179,8 @@ def test_section_passes_editorial_checks_and_hidden_years_do_not_count():
 
 
 def test_overview_card_links_to_the_section():
-    card = pc.build_functional_expenditure_overview_card(FakeContext(litovel_like()))
+    card = page_index.build_functional_expenditure_overview_card(FakeContext(litovel_like()))
     assert 'href="finance.html#vydaje-podle-oblasti"' in card
     assert "za roky 2024–2025" in card
     assert "nejvíc na oblast vodní hospodářství" in card
-    assert pc.build_functional_expenditure_overview_card(FakeContext([])) == ""
+    assert page_index.build_functional_expenditure_overview_card(FakeContext([])) == ""
