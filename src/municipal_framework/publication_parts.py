@@ -25,12 +25,17 @@ def _amount_chart(caption, bars, legend=()):
     return chart_components.amount_chart(str(escape(caption)), bars, legend=legend)
 
 
+def _change_chart(caption, rows, scale):
+    return chart_components.change_chart(str(escape(caption)), rows, scale)
+
+
 def _value_bars(caption, unit, values):
     return publication_common._value_bars(str(escape(caption)), unit, values)
 
 
 PARTS = environment(
     amount_chart=_markup(_amount_chart),
+    change_chart=_markup(_change_chart),
     evidence_note=_markup(publication_common._evidence_note),
     table=_markup(publication_common.table_html),
     value_bars=_markup(_value_bars),

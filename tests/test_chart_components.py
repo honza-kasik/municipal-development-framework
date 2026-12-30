@@ -7,7 +7,6 @@ import pytest
 
 from municipal_framework import chart_components as cc
 from municipal_framework import publication_common
-from municipal_framework.publication_pages import housing_demand as page_housing_demand
 from municipal_framework.publication_pages import index as page_index
 
 PACKAGE = Path(cc.__file__).parent
@@ -70,7 +69,7 @@ def test_comparison_chart_scales_pairs_together_or_each_on_its_own():
 
 def test_negative_values_look_the_same_in_every_bar_chart():
     values = publication_common._value_bars("T", "bytů", [("A", -5, None, None, "", "")])
-    signed = page_housing_demand._signed_bars_html("T", [("A", -5)], 5)
+    signed = cc.change_chart("T", [("A", -5)], 5)
     assert "bar-second" in values and "bar-second" in signed
 
 

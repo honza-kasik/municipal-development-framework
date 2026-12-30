@@ -19,7 +19,7 @@ from functools import partial
 from markupsafe import Markup, escape
 
 from municipal_framework.page_templates import part
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_change, cz_number
 
 _chart = partial(part, source="charts.html")
 
@@ -94,6 +94,25 @@ def amount_chart(caption, rows, *, legend=()):
         ],
         value_chars=max((len(row[2]) for row in rows), default=0) + 1,
         legend=legend,
+    )
+
+
+def change_chart(caption, rows, scale):
+    """Changes from a baseline as ``(label, value)``; a missing change is named, not drawn.
+
+    Charts with the same ``scale`` can be compared.
+    """
+    texts = ["nelze určit" if value is None else cz_change(value) for _label, value in rows]
+    domain = bar_domain([scale], symmetric=True)
+    return bar_chart(
+        caption,
+        [
+            bar_row(label, bar_line(
+                [(0, value, "second" if value < 0 else "main")] if value else [], text, domain
+            ))
+            for (label, value), text in zip(rows, texts, strict=True)
+        ],
+        value_chars=max(map(len, texts), default=0) + 1,
     )
 
 

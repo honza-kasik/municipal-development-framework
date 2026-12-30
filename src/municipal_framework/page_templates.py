@@ -5,7 +5,7 @@ from __future__ import annotations
 from jinja2 import Environment, PackageLoader, StrictUndefined
 from markupsafe import Markup
 
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_about, cz_change, cz_number, cz_percent
 
 
 def environment(**parts) -> Environment:
@@ -21,7 +21,7 @@ def environment(**parts) -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters["number"] = cz_number
+    env.filters.update(number=cz_number, about=cz_about, change=cz_change, percent=cz_percent)
     env.globals.update(parts)
     return env
 

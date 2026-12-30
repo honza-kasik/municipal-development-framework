@@ -1,0 +1,50 @@
+{# How much the housing requirement depends on each single assumption. #}
+{% from "parts.html" import exact_values, in_section, note, unavailable %}
+{% call in_section(section, anchor) %}
+{% if not available %}
+{% call unavailable() %}Číselné citlivosti potřeby bytů nejsou v tomto ověřeném běhu k dispozici.{% endcall %}
+{% else %}
+<p>Každá citlivost mění jen jeden předpoklad ve scénáři „{{ scenario }}“
+s profilem domácností „{{ profile }}“ a ukazuje, o kolik se v roce
+{{ horizon }} změní potřeba obydlených bytů a součet hrubé nové výstavby.
+{% if baseline %}
+Bez změny předpokladů jde o zhruba {{ baseline.occupied | about }} obydlených bytů
+a hrubou novou výstavbu {{ baseline.gross | about }} bytů.
+{% endif %}
+{% if strongest.gross %}
+Hrubou novou výstavbu mění nejvíc předpoklad, že {{ strongest.gross.assumption }}: pak by bylo
+potřeba postavit zhruba {{ strongest.gross.value | about }} bytů {{ "navíc" if strongest.gross.value > 0 else "méně" }}.
+{% if quiet_losses %}
+Menší roční úbytek ({{ quiet_losses | join(" a ") }}) by výstavbu nevyvolal, protože zbylé byty
+včetně bytů uvolněných poklesem počtu domácností by potřebě stačily.
+{% endif %}
+{% endif %}
+{% if strongest.occupied %}
+Počet potřebných obydlených bytů mění nejvíc předpoklad, že {{ strongest.occupied.assumption }}
+(zhruba o {{ strongest.occupied.value | about }} obydlených bytů {{ "více" if strongest.occupied.value > 0 else "méně" }}).
+{% endif %}
+</p>
+{% if bars %}
+{{ change_chart("Předpoklady, které výsledek v roce " ~ horizon ~ " mění (změna v bytech)", bars, scale) }}
+{% if without_effect %}
+<p>Zbývajících {{ without_effect }} z {{ rows | length }} citlivostí výsledek v roce {{ horizon }}
+nemění nebo jejich vliv nelze určit; všechny jsou v tabulce.</p>
+{% endif %}
+{% else %}
+<p>Žádná citlivost výsledek v roce {{ horizon }} nemění.</p>
+{% endif %}
+{% call exact_values("Zobrazit všech " ~ rows | length ~ " citlivostí v tabulce") %}
+{{ table("Citlivosti potřeby bytů v roce " ~ horizon ~ " (scénář " ~ scenario ~ ")",
+         [("Oblast a výchozí předpoklad", "text"), ("Změněný předpoklad", "text"),
+          ("Změna obydlených bytů", "num"), ("Změna hrubé nové výstavby", "num")], rows) }}
+{% endcall %}
+<p class="method-note"><a href="{{ export }}">Data (CSV)</a></p>
+{{ evidence_note(evidence_ids) }}
+{% call note(key="housing-sensitivity-method") %}
+Citlivosti nejsou interval spolehlivosti ani předpověď. Nulová modelová výstavba
+neznamená nulovou poptávku na trhu s byty. Zánik bytů je předpoklad scénáře,
+ne pozorované bourání, a neobydlené byty ze sčítání se počítají jen jako
+podmíněně využitelné.
+{% endcall %}
+{% endif %}
+{% endcall %}

@@ -1,0 +1,33 @@
+{# How to read the main result: a negative change, the household profile and dwelling losses. #}
+{% if negative %}
+<p>Záporné číslo znamená, že by v roce {{ horizon }} stačilo méně obydlených bytů než
+{% if opening_year %}v roce {{ opening_year }}{% else %}ve výchozím roce{% endif -%}
+: tolik dnes obydlených bytů by při daném počtu obyvatel zůstalo bez
+obyvatel, pokud se nic jiného nepřizpůsobí. Model ale nepočítá s tím, že by přebytek
+bytů zlevnil bydlení, přilákal nové obyvatele nebo vedl k tomu, že lidé budou bydlet
+prostorněji; ve skutečnosti se část přebytku takto nejspíš vyrovná. Číslo proto
+ukazuje tlak na bytový fond, ne počet prázdných bytů v roce {{ horizon }}.</p>
+{% endif %}
+{% if size is not none %}
+<p>Čísla počítají s profilem domácností „{{ profile }}“: v roce {{ profile_year }} v průměru
+{{ size | number(2) }} obyvatele na domácnost. Kdyby se domácnosti zmenšovaly, pokles by byl
+menší, nebo by bytů bylo potřeba víc; viz <a href="#velikost-domacnosti">Kolik bytů by bylo
+potřeba, kdyby se domácnosti zmenšovaly?</a></p>
+{% endif %}
+{% if loss_rate is not none %}
+{% if loss_rate == 0 %}
+<p>Model zároveň předpokládá, že žádný byt nezanikne (roční úbytek 0 %; jde
+o předpoklad, ne o pozorování). Záporné číslo proto neznamená bourání, ale méně
+obydlených bytů než ve výchozím roce.
+{% if no_construction %}
+Z tohoto předpokladu vyplývá i nulová hrubá nová výstavba ve scénářích, kde počet
+obydlených bytů neroste.
+{% endif %}
+Jak by výsledek změnil zánik bytů, ukazuje <a href="#citlivost-bydleni">Jak výsledek závisí
+na dalších předpokladech?</a></p>
+{% else %}
+<p>Model počítá s ročním úbytkem {{ loss_rate | percent }} bytů; jde o předpoklad,
+ne o pozorování. Další varianty ukazuje <a href="#citlivost-bydleni">Jak výsledek závisí
+na dalších předpokladech?</a></p>
+{% endif %}
+{% endif %}

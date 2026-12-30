@@ -65,7 +65,7 @@ leaves nothing to reuse.
 The website moves to Jinja2 templates page by page (issue #86). Converted are the page frame
 (`base.html`), tables and notes (`parts.html`), charts (`charts.html`), the pages on commuting,
 tax sharing, land-use plans, fiscal scenarios, public transport, services, waste, territory,
-maps, finance, housing, population, capacity, cross-domain links and methods, and the sections on age composition, domestic migration
+maps, finance, housing, population, capacity, housing demand, cross-domain links and methods, and the sections on age composition, domestic migration
 and fiscal sensitivities. For a converted
 page or section:
 

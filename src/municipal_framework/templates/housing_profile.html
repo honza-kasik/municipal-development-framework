@@ -1,0 +1,66 @@
+{# Requirement under every household profile, with a slider that shows one profile at a time. #}
+{% from "parts.html" import exact_values, in_section, note, unavailable %}
+{% macro change(value) %}{% if value | abs < 0.5 %}přibližně stejně obydlených bytů jako v roce {{ opening_year }}{% else %}zhruba o {{ value | about }} obydlených bytů {{ "více" if value > 0 else "méně" }} než v roce {{ opening_year }}{% endif %}{% endmacro %}
+{% call in_section(section, anchor) %}
+{% if not available %}
+{% call unavailable() %}
+Výsledky pro jiné předpoklady o velikosti domácností nejsou v tomto ověřeném
+běhu k dispozici; nedopočítáváme je.
+{% endcall %}
+{% else %}
+<p>Hlavní výsledek počítá s tím, že domácnosti budou v roce {{ horizon }} stejně velké
+jako při sčítání 2021: v průměru {{ base.size | number(2) }} obyvatele na domácnost.
+Ve scénáři „{{ scenario }}“ pak vychází {{ change(base.additional) }}.
+{% if smaller %}
+Kdyby se domácnosti zmenšily na {{ smaller.size | number(2) }} obyvatele,
+vycházelo by {{ change(smaller.additional) }}.
+{% endif %}
+</p>
+<div class="hp" data-hp>
+<div class="hp-controls" hidden>
+<label for="hp-range">Průměrná velikost domácnosti v roce {{ horizon }}</label>
+<input type="range" id="hp-range" min="0" max="{{ profiles | length - 1 }}" step="1" value="{{ published_index }}" aria-valuetext="{{ profiles[published_index].step }}">
+<ol class="hp-ticks" aria-hidden="true">
+{% for profile in profiles %}
+<li><strong>{{ profile.size | number(2) }}</strong> {{ profile.short }}</li>
+{% endfor %}
+</ol>
+<p class="hp-status" aria-live="polite">Profil {{ published_index + 1 }} z {{ profiles | length }}: {{ profiles[published_index].step }}</p>
+</div>
+{% for profile in profiles %}
+<div class="hp-profile" data-step="{{ loop.index0 }}" data-label="{{ profile.step }}"{% if loop.index0 != published_index %} hidden{% endif %}>
+<p class="hp-key"><strong>{{ profile.additional | change }}</strong> obydlených bytů v roce {{ horizon }}
+proti roku {{ opening_year }} (scénář „{{ scenario }}“)</p>
+<p>Profil „{{ profile.label }}“: v průměru {{ profile.size | number(2) }} obyvatele na domácnost;
+{{ profile.explanation }}.
+{% if loop.index0 == published_index %}
+Tento profil používá hlavní výsledek.
+{% endif %}
+</p>
+{{ change_chart("Změna potřeby obydlených bytů " ~ opening_year ~ "–" ~ horizon ~ " podle demografických scénářů, profil „" ~ profile.label ~ "“ (byty)", profile.bars, scale) }}
+</div>
+{% endfor %}
+</div>
+{% call exact_values("Zobrazit přesné hodnoty pro všechny profily a scénáře") %}
+{{ table("Potřeba obydlených bytů podle profilu domácností, " ~ opening_year ~ "–" ~ horizon,
+         [("Demografický scénář", "text"), ("Profil domácností", "text"),
+          ("Obyvatel na domácnost " ~ horizon, "num"), ("Domácnosti " ~ horizon, "num"),
+          ("Změna potřeby obydlených bytů " ~ opening_year ~ "–" ~ horizon, "num"),
+          ("Hrubá nová výstavba " ~ opening_year ~ "–" ~ horizon, "num")], rows) }}
+{% endcall %}
+{% call exact_values("Co jednotlivé profily předpokládají") %}
+{{ table("Co jednotlivé profily předpokládají",
+         [("Profil domácností", "text"), ("Obyvatel na domácnost " ~ horizon, "num"),
+          ("Předpoklad", "text")], assumptions) }}
+{% endcall %}
+<p class="method-note"><a href="{{ export }}">Data (CSV)</a></p>
+{{ evidence_note(evidence_ids) }}
+{% call note(key="housing-profile-method") %}
+Profily jsou ilustrativní podmíněné předpoklady, ne kalibrovaná prognóza.
+Stárnutí obyvatel se do počtu jednočlenných domácností samo nepromítá, protože
+pro obec nejsou k dispozici ověřené místní údaje o tom, jak často lidé
+v jednotlivých věkových skupinách žijí sami. Domácnost není byt a obyvatel
+není domácnost.
+{% endcall %}
+{% endif %}
+{% endcall %}

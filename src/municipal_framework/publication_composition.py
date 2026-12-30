@@ -97,11 +97,15 @@ from municipal_framework.publication_pages.housing import (
     build_housing_page,
 )
 from municipal_framework.publication_pages.housing_demand import (
-    HOUSING_PROFILE_EXPORT,
-    HOUSING_SENSITIVITY_EXPORT,
     build_housing_demand_page,
-    housing_profile_data,
-    housing_sensitivity_data,
+)
+from municipal_framework.publication_pages.housing_profile import (
+    HOUSING_PROFILE_EXPORT,
+    housing_profile_csv_export,
+)
+from municipal_framework.publication_pages.housing_sensitivity import (
+    HOUSING_SENSITIVITY_EXPORT,
+    housing_sensitivity_csv_export,
 )
 from municipal_framework.publication_pages.index import (
     PEER_MIGRATION_EXPORT,
@@ -630,90 +634,6 @@ def functional_expenditure_csv_export(context):
                 }
             )
     return FUNCTIONAL_EXPORT_FIELDS, rows
-
-
-def housing_profile_csv_export(context):
-    data = housing_profile_data(context)
-    if data["status"] != "available":
-        return None
-    fields = [
-        "demographic_scenario",
-        "assumption_profile",
-        "stock_scenario",
-        "opening_year",
-        "horizon_year",
-        "persons_per_household",
-        "horizon_households",
-        "additional_occupied_requirement",
-        "cumulative_gross_new_construction",
-        "cumulative_losses",
-        "is_published_profile",
-        "evidence_ids",
-    ]
-    rows = []
-    for scenario in data["scenarios"]:
-        for profile in data["profiles"]:
-            cell = data["cells"].get((scenario, profile))
-            if not cell:
-                continue
-            rows.append(
-                {
-                    "demographic_scenario": scenario,
-                    "assumption_profile": profile,
-                    "stock_scenario": data["stock"],
-                    "opening_year": data["opening_year"] or "",
-                    "horizon_year": data["horizon"],
-                    "persons_per_household": cell.get("size", ""),
-                    "horizon_households": cell.get("households", ""),
-                    "additional_occupied_requirement": cell["additional"],
-                    "cumulative_gross_new_construction": cell.get("gross", ""),
-                    "cumulative_losses": cell.get("losses", ""),
-                    "is_published_profile": profile == data["published"],
-                    "evidence_ids": ";".join(sorted(cell["ids"].values())),
-                }
-            )
-    return fields, rows
-
-
-def housing_sensitivity_csv_export(context):
-    data = housing_sensitivity_data(context)
-    if not data["rows"]:
-        return None
-    fields = [
-        "sensitivity_dimension",
-        "sensitivity_label",
-        "parameter",
-        "base_parameter_value",
-        "parameter_value",
-        "demographic_scenario",
-        "assumption_profile",
-        "stock_scenario",
-        "horizon_year",
-        "occupied_dwellings_delta",
-        "cumulative_gross_new_construction_delta",
-        "unavailable_reason",
-        "evidence_ids",
-    ]
-    rows = []
-    for row in data["rows"]:
-        rows.append(
-            {
-                "sensitivity_dimension": row["dimension"],
-                "sensitivity_label": row["label"],
-                "parameter": row["parameter"],
-                "base_parameter_value": "" if row["base"] is None else row["base"],
-                "parameter_value": "" if row["value"] is None else row["value"],
-                "demographic_scenario": row["scenario"],
-                "assumption_profile": row["profile"],
-                "stock_scenario": row["stock"],
-                "horizon_year": data["horizon"],
-                "occupied_dwellings_delta": row.get("occupied", ""),
-                "cumulative_gross_new_construction_delta": row.get("gross", ""),
-                "unavailable_reason": "; ".join(sorted(set(row["reasons"].values()))),
-                "evidence_ids": ";".join(sorted(row["ids"].values())),
-            }
-        )
-    return fields, rows
 
 
 PEER_MIGRATION_COLUMNS = (

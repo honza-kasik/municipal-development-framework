@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
-from municipal_framework.publication_common import _number
+from municipal_framework.publication_common import _format_cell, _number
 from municipal_framework.publication_edition_interactive import _variant
+from municipal_framework.publication_values import defer_derived
 
 
 def indicator(label, values, years, unit, digits, *, zero):
@@ -81,3 +82,38 @@ def defer_annual_claims(
                 kind="finding_value" if evidence_id else "derived_scenario_linkage",
                 source_reference="" if evidence_id else f"{reference}:{field}:{year}",
             )
+
+
+def scenario_dataset(names, series, fields, source, *, zero):
+    """Data of the annual course of scenarios, or ``None`` when no metric has a value.
+
+    ``names`` maps a scenario to its label in the order of the chart and ``series`` maps it to
+    ``{year: {metric: value}}``.
+    """
+    years = sorted({year for name in names for year in series[name]})
+    indicators = {}
+    for field, (label, unit, digits) in fields.items():
+        values = {
+            name: [(series[name].get(year) or {}).get(field) for year in years] for name in names
+        }
+        if any(value is not None for known in values.values() for value in known):
+            indicators[field] = indicator(label, values, years, unit, digits, zero=field in zero)
+    return dataset(years, dict(names), indicators, source) if indicators else None
+
+
+def scenario_rows(context, slug, section, names, series, fields, years, *, file):
+    """Exact annual values of the scenarios; every number is registered as conditional."""
+    rows = []
+    for name, scenario in names.items():
+        for year in years:
+            values = series[name].get(year) or dict.fromkeys(fields)
+            rows.append([
+                scenario, year,
+                *(_format_cell(values[key], digits) for key, (_, _, digits) in fields.items()),
+            ])
+            for field, (label, unit, _digits) in fields.items():
+                defer_derived(
+                    context, slug, section, f"{label} – {scenario} ({year})", values[field], unit,
+                    f"{file}:scenario={name}:year={year}:field={field}", status="conditional",
+                )
+    return rows

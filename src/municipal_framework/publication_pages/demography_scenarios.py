@@ -24,9 +24,9 @@ from municipal_framework.publication_common import (
     scenario_label,
 )
 from municipal_framework.publication_parts import render_body
-from municipal_framework.publication_values import defer_derived
 
 DATASET = "demograficke_scenare"
+PROJECTION_FILE = "upstream:demography:projection.csv"
 # Label, unit and decimal places of the annual values.
 FIELDS = {
     "closing_population": ("Počet obyvatel k 31. 12.", "osob", 0),
@@ -70,7 +70,7 @@ def _results(context, slug, scenarios):
         if population is None:
             continue
         evidence_ids = [info["evidence_id"]] if info.get("evidence_id") else []
-        reference = f"upstream:demography:projection.csv:scenario={name}:year={year}"
+        reference = f"{PROJECTION_FILE}:scenario={name}:year={year}"
         context.add_claim(
             slug,
             "Podmíněné scénáře",
@@ -112,54 +112,25 @@ def _projection(context, scenarios, horizon):
     return {name: projection[name] for name in scenarios if name in projection}
 
 
-def _annual_rows(context, slug, projection, years):
-    """Exact annual values; every number is registered as a conditional claim."""
-    rows = []
-    for name, by_year in projection.items():
-        label = scenario_label(name, "demography")
-        for year in years:
-            values = by_year.get(year) or dict.fromkeys(FIELDS)
-            rows.append([
-                label, year,
-                *(_format_cell(values[field], FIELDS[field][2]) for field in FIELDS),
-            ])
-            for field, (field_label, unit, _digits) in FIELDS.items():
-                defer_derived(
-                    context, slug, "Roční průběh demografických scénářů",
-                    f"{field_label} – {label} ({year})", values[field], unit,
-                    f"upstream:demography:projection.csv:scenario={name}:year={year}:field={field}",
-                    status="conditional",
-                )
-    return rows
-
-
 def _annual(context, slug, scenarios, horizon):
     """The chart of annual values and its exact table; both are empty without a projection."""
     projection = _projection(context, scenarios, horizon)
-    if not projection:
-        return {"explorer": "", "rows": []}
-    years = sorted({year for by_year in projection.values() for year in by_year})
+    names = {name: scenario_label(name, "demography") for name in projection}
     shown_horizon = context.effective_horizon
-    dataset = publication_series.dataset(
-        years,
-        {name: scenario_label(name, "demography") for name in projection},
-        {
-            field: publication_series.indicator(
-                label,
-                {
-                    name: [(by_year.get(year) or {}).get(field) for year in years]
-                    for name, by_year in projection.items()
-                },
-                years, unit, digits,
-                zero=field != "closing_population",
-            )
-            for field, (label, unit, digits) in FIELDS.items()
-        },
-        "Podmíněné kohortní scénáře z ověřeného demografického běhu; "
-        f"zobrazeno do efektivního horizontu {shown_horizon}",
+    dataset = publication_series.scenario_dataset(
+        names, projection, FIELDS, zero=FIELDS.keys() - {"closing_population"},
+        source=(
+            "Podmíněné kohortní scénáře z ověřeného demografického běhu; "
+            f"zobrazeno do efektivního horizontu {shown_horizon}"
+        ),
     )
+    if dataset is None:
+        return {"explorer": "", "rows": []}
     context.page_datasets.setdefault(slug, {})[DATASET] = dataset
-    rows = _annual_rows(context, slug, projection, years)
+    rows = publication_series.scenario_rows(
+        context, slug, "Roční průběh demografických scénářů", names, projection, FIELDS,
+        dataset["years"], file=PROJECTION_FILE,
+    )
     explorer = _explorer_block(
         context,
         slug,
@@ -173,7 +144,7 @@ def _annual(context, slug, scenarios, horizon):
             for name in projection
             if scenarios[name].get("evidence_id")
         ],
-        source_reference="upstream:demography:projection.csv",
+        source_reference=PROJECTION_FILE,
         note=(
             "Zobrazeny jsou pouze ověřené scénáře a roky do efektivního horizontu "
             f"{shown_horizon}; hodnoty za horizontem nejsou publikovány."

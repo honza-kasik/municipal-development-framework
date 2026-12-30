@@ -31,7 +31,7 @@ distinction, and an exact table accompanies every chart.
 | Census shares | housing | `_census_bars_html` | `amount_chart` |
 | Dwellings, distances, plan areas, commuting flows | territory, services, capacity, commuting | page builders | `amount_chart` |
 | Expenditure by function | finance | `_functional_bars_html` | `bar_chart` |
-| Changes from a baseline | housing demand | `_signed_bars_html` | `bar_chart` |
+| Changes from a baseline | housing demand | page builders | `change_chart` |
 | Journeys by travel time | transport | `_transport_bars` | `bar_list` |
 | Waste per resident by year | waste | `build_waste_page` | `chart_components.line_chart` |
 | Municipality next to the median of similar ones | finance, waste | page builders | `comparison_chart` |

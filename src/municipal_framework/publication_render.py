@@ -12,6 +12,7 @@ An unknown placeholder fails the build, so no number can silently go stale.
 from __future__ import annotations
 
 import html
+import math
 import re
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}|]+?)\s*(?:\|\s*([^{}]*?)\s*)?\}\}")
@@ -44,6 +45,29 @@ def cz_share(value):
     if value >= 99.95:
         return f"více než 99,9{NBSP}%"
     return f"{cz_number(value, 1 if value < 9.95 or value >= 99.5 else 0)}{NBSP}%"
+
+
+def half_up(value):
+    """Whole number nearest to the value; a half goes away from zero."""
+    return math.copysign(math.floor(abs(value) + 0.5), value)
+
+
+def cz_change(value):
+    """Whole number of units with its sign; less than half a unit is ``0``."""
+    return cz_number(half_up(value), signed=True)
+
+
+def cz_about(value):
+    """Rounded magnitude for prose: tens from 100 up, whole units below."""
+    magnitude = abs(value)
+    return cz_number(round(magnitude, -1) if magnitude >= 100 else half_up(magnitude))
+
+
+def cz_percent(share):
+    """A share of one as a percentage with as few of two decimal places as it needs."""
+    percent = share * 100
+    digits = next((n for n in (0, 1) if abs(percent - round(percent, n)) < 1e-9), 2)
+    return f"{cz_number(percent, digits)} %"
 
 
 COMPACT_SCALES = ((1e9, "mld."), (1e6, "mil."), (1e3, "tis."))

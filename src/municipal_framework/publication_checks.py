@@ -31,8 +31,10 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.finance import (
     FUNCTIONAL_EXPORT,
 )
-from municipal_framework.publication_pages.housing_demand import (
+from municipal_framework.publication_pages.housing_profile import (
     HOUSING_PROFILE_EXPORT,
+)
+from municipal_framework.publication_pages.housing_sensitivity import (
     HOUSING_SENSITIVITY_EXPORT,
 )
 from municipal_framework.publication_pages.method import (
