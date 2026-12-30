@@ -38,7 +38,7 @@ from municipal_framework.profile import sha256
 from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
 from municipal_framework.publication_render import cz_compact, cz_number
-from municipal_framework.publication_values import number, whole_number
+from municipal_framework.publication_values import defer_derived, number, whole_number
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
 )
@@ -1849,11 +1849,9 @@ def _peer_list_details(title, peers):
 def _peer_claim(context, page, label, value, unit, source_reference):
     if value is None or not isinstance(value, (int, float)) or isinstance(value, bool):
         return
-    context.defer_claim(
-        page, "Kdo jsou podobně velké obce", label,
-        value=value, unit=unit, status="validated",
-        kind="derived_scenario_linkage", source_reference=source_reference,
-        numeric_check=False,
+    defer_derived(
+        context, page, "Kdo jsou podobně velké obce", label, value, unit, source_reference,
+        status="validated",
     )
 
 

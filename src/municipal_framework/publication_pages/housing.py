@@ -27,7 +27,7 @@ from municipal_framework.publication_pages.housing_census import (
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
-from municipal_framework.publication_values import band_limits
+from municipal_framework.publication_values import band_limits, defer_derived
 
 PEER_SECTION = "Srovnání s podobně velkými obcemi"
 HOUSING_METRIC_LABELS_CS = {
@@ -250,19 +250,12 @@ def _claim_comparison(context, slug, item, label, value, spread):
     for (key, number), name in zip(
         spread.items(), ("Medián", "Dolní kvartil", "Horní kvartil"), strict=True
     ):
-        if number is not None:
-            context.defer_claim(
-                slug,
-                PEER_SECTION,
-                f"{name} podobně velkých obcí: {label} ({item.get('year') or '—'})",
-                evidence_ids=[item.get("id")] if item.get("id") else [],
-                value=number,
-                unit=unit,
-                status="validated",
-                kind="derived_scenario_linkage",
-                source_reference=f"housing:peer_comparison:{item.get('id')}:{key}",
-                numeric_check=False,
-            )
+        defer_derived(
+            context, slug, PEER_SECTION,
+            f"{name} podobně velkých obcí: {label} ({item.get('year') or '—'})",
+            number, unit, f"housing:peer_comparison:{item.get('id')}:{key}",
+            status="validated", evidence_ids=[item.get("id")] if item.get("id") else [],
+        )
 
 
 def _comparison_rows(context, slug):

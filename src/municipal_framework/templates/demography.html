@@ -1,0 +1,50 @@
+{% from "parts.html" import caveat, in_section, note, unavailable %}
+<h1>{{ title }}</h1>
+<p class="lead">Historický vývoj počtu obyvatel, přirozené a migrační bilance,
+věkové struktury a podmíněné demografické scénáře.</p>
+{{ scope }}
+{{ key_figures }}
+{% if has_annual_rows %}
+{% if history %}
+{% call in_section("Historický vývoj v čase") %}
+{{ history.explorer }}
+{{ history.tables }}
+{% call note() %}
+Roční hodnoty pocházejí z ověřeného demografického běhu.
+Případné metodické a územní zlomy jsou uvedeny níže; nejsou slučovány
+do srovnatelných intervalů.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if breaks %}
+{% call note() %}
+Zjištěné zlomy časové řady: {{ breaks | join("; ") }}. Hodnoty před a po zlomu nejsou bez vysvětlení slučovány.
+{% endcall %}
+{% endif %}
+{% else %}
+{% call unavailable() %}
+Podrobná roční řada není v ověřeném upstream běhu k dispozici;
+zobrazujeme pouze konsolidované ukazatele z kompozičního běhu.
+{% endcall %}
+{% endif %}
+{{ peers }}
+{{ migration }}
+{{ age_composition }}
+{% if opening %}
+{% call in_section("Věková struktura na počátku projekce") %}
+<figure class="static-figure"><figcaption>Rekonstruovaná výchozí věková
+struktura podle pohlaví (osoby). Podrobná tabulka je alternativou k obrázku.</figcaption>
+{{ opening.pyramid }}</figure>
+{{ table("Výchozí věková struktura (rekonstrukce, osoby)", [("Věk", "text"), ("Muži", "num"), ("Ženy", "num")], opening.rows) }}
+{% call caveat() %}
+Věková struktura je rekonstruovaný modelový vstup, nikoli přímo
+pozorovaný census osob v jednotlivých pásmech.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{{ scenarios }}
+{% if missing_scenarios %}
+{% call caveat() %}
+Na efektivním horizontu {{ horizon_year }} chybí scénáře: {{ missing_scenarios | join(", ") }}.
+{% endcall %}
+{% endif %}

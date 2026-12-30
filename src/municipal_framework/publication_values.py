@@ -78,6 +78,21 @@ def claim_cell(context, page, section, label, cell, unit, *, aggregate_kind=None
     return cell["value"]
 
 
+def defer_derived(
+    context, page, section, label, value, unit, reference, *, status, evidence_ids=()
+):
+    """Register a displayed number that comes from a result file rather than from a finding.
+
+    ``reference`` names the file and the place in it. A missing number is not registered.
+    """
+    if value is None:
+        return
+    context.defer_claim(
+        page, section, label, evidence_ids=evidence_ids, value=value, unit=unit, status=status,
+        kind="derived_scenario_linkage", source_reference=reference, numeric_check=False,
+    )
+
+
 def csv_export(data, fields, rows):
     """Columns and rows of a public CSV file, or ``None`` when there is nothing to export.
 

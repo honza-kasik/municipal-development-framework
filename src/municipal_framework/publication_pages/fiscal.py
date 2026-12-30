@@ -20,6 +20,7 @@ from municipal_framework.publication_common import (
     scenario_label,
 )
 from municipal_framework.publication_parts import domain_page
+from municipal_framework.publication_values import defer_derived
 
 EFFECT = "cumulative_demographic_effect_czk"
 REVENUE = "cumulative_revenue_czk"
@@ -74,22 +75,11 @@ def _claim_scenario(context, slug, row, label, values):
         )
     # Every other number of the table that a reader sees.
     for field, field_label, unit in CLAIMED_FIELDS:
-        if values[field] is None:
-            continue
-        context.defer_claim(
-            slug,
-            "Podmíněné fiskální scénáře",
-            f"{field_label} – {label}",
-            evidence_ids=[],
-            value=values[field],
-            unit=unit,
+        defer_derived(
+            context, slug, "Podmíněné fiskální scénáře", f"{field_label} – {label}",
+            values[field], unit,
+            f"composition:manifest.highlights:fiscal:horizon_summary:{row.get('scenario')}:{field}",
             status=row.get("consumption_status") or "conditional",
-            kind="derived_scenario_linkage",
-            source_reference=(
-                "composition:manifest.highlights:fiscal:horizon_summary:"
-                f"{row.get('scenario')}:{field}"
-            ),
-            numeric_check=False,
         )
     return ids if claimed else []
 

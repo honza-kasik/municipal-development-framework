@@ -38,3 +38,8 @@
 {%- for href, label in downloads %}<a href="{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor -%}
 </p>{{ chart }}<h3>Odkud se lidé přistěhovali</h3>{{ arrivals }}<h3>Kam se lidé odstěhovali</h3>{{ departures }}<p>Zdrojová data a podmínky užití jsou uvedeny v oddílu <a href="{{ method_href }}">Zdroje a metodika</a>.</p></section>
 {%- endmacro %}
+
+{# States in the place of the section why it has no chart and tables. #}
+{% macro missing_section(title, message) -%}
+<section class="domestic-migration" id="stehovani"><h2>{{ title }}</h2><p class="migration-meta">{{ message }}</p></section>
+{%- endmacro %}

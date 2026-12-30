@@ -1,4 +1,4 @@
-"""Annual values of one municipality: the data of the interactive chart and their claims.
+"""Annual values for the interactive chart and their claims.
 
 ``fields`` maps a metric to its label, unit and decimal places, and ``findings`` maps it to
 ``{year: finding}``.
@@ -10,8 +10,34 @@ from municipal_framework.publication_common import _number
 from municipal_framework.publication_edition_interactive import _variant
 
 
+def indicator(label, values, years, unit, digits, *, zero):
+    """One metric of the chart: ``values`` maps an entity to its value in every year.
+
+    ``zero`` makes the axis always show zero.
+    """
+    return {
+        "label": label,
+        "zero": zero,
+        "variants": {"abs": _variant(values, {}, years, unit, digits, groups=False)},
+    }
+
+
+def dataset(years, entities, indicators, source, *, groups=None):
+    """Data of the interactive chart; it first shows all entities and highlights the first."""
+    return {
+        "years": years,
+        "entities": entities,
+        "featured": list(entities),
+        "highlight": next(iter(entities)),
+        "dims": [{"id": "unit", "label": "Jednotka", "options": [["abs", "Hodnota"]]}],
+        "groups": groups or {},
+        "source": source,
+        "indicators": indicators,
+    }
+
+
 def chart_dataset(context, fields, findings, years, *, zero, source):
-    """Data of the interactive chart, or ``None`` when no metric has a value.
+    """Data of the findings of the municipality, or ``None`` when no metric has a value.
 
     Metrics in ``zero`` can be negative, so their axis always shows zero.
     """
@@ -20,25 +46,12 @@ def chart_dataset(context, fields, findings, years, *, zero, source):
         known = findings.get(field, {})
         values = [_number(known[year].get("value")) if year in known else None for year in years]
         if any(value is not None for value in values):
-            indicators[field] = {
-                "label": label,
-                "zero": field in zero,
-                "variants": {
-                    "abs": _variant({context.code: values}, {}, years, unit, digits, groups=False)
-                },
-            }
+            indicators[field] = indicator(
+                label, {context.code: values}, years, unit, digits, zero=field in zero
+            )
     if not indicators:
         return None
-    return {
-        "years": years,
-        "entities": {context.code: context.town},
-        "featured": [context.code],
-        "highlight": context.code,
-        "dims": [{"id": "unit", "label": "Jednotka", "options": [["abs", "Hodnota"]]}],
-        "groups": {},
-        "source": source,
-        "indicators": indicators,
-    }
+    return dataset(years, {context.code: context.town}, indicators, source)
 
 
 def defer_annual_claims(
