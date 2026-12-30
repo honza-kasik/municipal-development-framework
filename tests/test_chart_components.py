@@ -124,3 +124,18 @@ def test_observed_migration_chart_labels_the_last_value_of_each_line():
     chart = page_index._outlook_migration_history_chart(context)
     ends = re.findall(r'class="chart-end-value"[^>]*>(\d+)<', chart)
     assert ends == ["41", "17"]
+
+
+def test_end_labels_at_the_bottom_stay_apart_and_above_the_axis_labels():
+    series = [
+        ("A", {2026: 0, 2040: 0}),
+        ("B", {2026: 3, 2040: 6}),
+        ("C", {2026: 20, 2040: 216}),
+    ]
+    chart = cc.line_chart("Výstavba", series)
+    ends = sorted(
+        float(y) for y in re.findall(r'class="chart-end-value" x="[\d.]+" y="([\d.]+)"', chart)
+    )
+    years = re.findall(r'<text x="[\d.]+" y="([\d.]+)" text-anchor="middle">2040', chart)
+    assert ends[-1] <= float(years[0]) - 14
+    assert min(b - a for a, b in zip(ends, ends[1:])) >= 14
