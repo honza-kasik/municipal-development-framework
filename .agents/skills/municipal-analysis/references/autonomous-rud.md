@@ -68,3 +68,11 @@ a RUD run; conditional demographic fiscal implications use the separate
 [autonomous fiscal-scenario procedure](autonomous-fiscal.md).
 Keep municipality-specific findings and narratives in the municipality workspace and
 leave publication approval `pending`.
+
+## Rules that always apply
+
+- Never apply current legislation or the parameters of another period backwards, and never
+  invent a missing parameter.
+- Confirm that the ČSÚ opening population and cadastral area match the annex baselines.
+- The share depends on the progressive and city population coefficients, on counted area up
+  to 10 ha per resident and on school criteria. Account for all of them.
