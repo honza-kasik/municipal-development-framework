@@ -61,17 +61,31 @@ def test_line_breaks_only_format_the_source(monkeypatch):
     assert render_body("x", x="<d>") == "<p><b>a</b> <i>b</i> c</p><p>&lt;d&gt;</p>"
 
 
-def test_no_line_break_separates_two_inline_tags():
-    """``render_body`` drops a line break between tags, so a space there would be lost."""
-    inline = "a|strong|em|code|b|i"
-    broken = re.compile(rf"</(?:{inline})>[ \t]*\n\s*<(?:{inline})\b")
+INLINE = "a|strong|em|code|b|i"
+
+
+def _loses_space(line, following):
+    """Whether the line break between two lines of a template stands for a lost space."""
+    # ``render_body`` drops a line break between two tags.
+    if re.search(rf"</(?:{INLINE})>$", line) and re.match(rf"<(?:{INLINE})\b", following):
+        return True
+    # Jinja2 drops a line break after a statement, so the sentence would join the next line.
+    sentence = re.sub(r"\{%.*?%\}", "", line)
+    return (
+        re.search(r"\{% end(?:if|for) %\}$", line) is not None
+        and re.search(r"[^\s>]$", sentence) is not None
+        and re.match(rf"\w|\{{\{{|\(|<(?:{INLINE})\b", following) is not None
+    )
+
+
+def test_no_line_break_stands_for_a_space_that_gets_lost():
     folder = Path(publication_parts.__file__).parent / "templates"
     templates = sorted(folder.glob("*.html"))
     assert templates
-    found = [
-        f"{path.name}:{text.count(chr(10), 0, match.start()) + 1}"
-        for path in templates
-        for text in [path.read_text(encoding="utf-8")]
-        for match in broken.finditer(text)
-    ]
+    found = []
+    for path in templates:
+        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+        for number, pair in enumerate(zip(lines, lines[1:], strict=False), 1):
+            if _loses_space(*pair):
+                found.append(f"{path.name}:{number}")
     assert not found, f"Write the space on one line: {found}"

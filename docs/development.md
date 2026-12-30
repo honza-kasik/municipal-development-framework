@@ -56,7 +56,7 @@ two different numbers on the website.
 The website moves to Jinja2 templates page by page (issue #86). Converted are the page frame
 (`base.html`), tables and notes (`parts.html`), charts (`charts.html`), the pages on commuting,
 tax sharing, land-use plans, fiscal scenarios, public transport, services, waste, territory,
-maps, finance, cross-domain links and methods, and the sections on age composition, domestic migration
+maps, finance, housing, cross-domain links and methods, and the sections on age composition, domestic migration
 and fiscal sensitivities. For a converted
 page or section:
 
@@ -66,8 +66,8 @@ page or section:
   framework made, never for text from data.
 - Import notes, sections and collapsed tables from `templates/parts.html`, and call `table` and
   `amount_chart`; do not repeat their HTML. Build the page with `domain_page`.
-- A line break in a template only formats its source. Write a space that separates two tags
-  on the same line.
+- A line break in a template only formats its source. Write a space that separates two tags,
+  or that follows `{% endif %}` or `{% endfor %}` inside a sentence, on the same line.
 - Dates, years and counts come from the page data, not from the text of the template.
 - The template may name a source only when the calculation always uses that one. Its edition,
   year and date, and every source that depends on the municipality, come from the page data.

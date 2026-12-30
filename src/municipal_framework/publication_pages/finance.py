@@ -12,6 +12,7 @@ from markupsafe import Markup
 
 from municipal_framework import (
     chart_components,
+    publication_series,
 )
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
@@ -31,7 +32,6 @@ from municipal_framework.publication_common import (
     peer_band_rule_text,
     unit_cs,
 )
-from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
 
@@ -320,59 +320,6 @@ def _annual_findings(context):
     return series, sorted(evidence_ids)
 
 
-def _chart_dataset(context, series, years):
-    """Data of the interactive chart, or ``None`` when no metric has a value."""
-    indicators = {}
-    for field, (label, unit, digits) in FINANCE_FIELDS.items():
-        values = [
-            _number(series[field][year].get("value")) if year in series.get(field, {}) else None
-            for year in years
-        ]
-        if any(value is not None for value in values):
-            indicators[field] = {
-                "label": label,
-                "zero": field in BALANCES,
-                "variants": {
-                    "abs": _variant({context.code: values}, {}, years, unit, digits, groups=False)
-                },
-            }
-    if not indicators:
-        return None
-    return {
-        "years": years,
-        "entities": {context.code: context.town},
-        "featured": [context.code],
-        "highlight": context.code,
-        "dims": [{"id": "unit", "label": "Jednotka", "options": [["abs", "Hodnota"]]}],
-        "groups": {},
-        "source": "Ověřené konsolidované finanční výstupy",
-        "indicators": indicators,
-    }
-
-
-def _defer_annual_claims(context, slug, series, dataset):
-    """Register every value of the chart; the exact tables show the same values."""
-    for field in dataset["indicators"]:
-        label, unit, _digits = FINANCE_FIELDS[field]
-        for year in dataset["years"]:
-            finding = series[field].get(year) or {}
-            value = _number(finding.get("value"))
-            if value is None:
-                continue
-            evidence_id = finding.get("id")
-            context.defer_claim(
-                slug,
-                "Roční finanční ukazatele",
-                f"{label} ({year})",
-                evidence_ids=[evidence_id] if evidence_id else [],
-                value=value,
-                unit=unit,
-                status=finding.get("consumption_status") or finding.get("status"),
-                kind="finding_value" if evidence_id else "derived_scenario_linkage",
-                source_reference="" if evidence_id else f"composition:finance:{field}:{year}",
-            )
-
-
 def _metric_guide(indicators):
     """What the metrics of the chart mean, by topic, with the anchor of their exact table."""
     guide = []
@@ -394,7 +341,10 @@ def _metric_guide(indicators):
 
 def _annual_series(context, slug, series, years, evidence_ids):
     """The chart of annual values, its guide and its exact tables."""
-    dataset = _chart_dataset(context, series, years)
+    dataset = publication_series.chart_dataset(
+        context, FINANCE_FIELDS, series, years,
+        zero=BALANCES, source="Ověřené konsolidované finanční výstupy",
+    )
     if dataset is None:
         return None
     context.page_datasets.setdefault(slug, {})["finance"] = dataset
@@ -412,7 +362,10 @@ def _annual_series(context, slug, series, years, evidence_ids):
             "základem."
         ),
     )
-    _defer_annual_claims(context, slug, series, dataset)
+    publication_series.defer_annual_claims(
+        context, slug, "Roční finanční ukazatele", FINANCE_FIELDS, series, dataset,
+        reference="composition:finance",
+    )
     tables = _dataset_exact_tables(
         dataset,
         [(group["table"], group["fields"], group["anchor"]) for group in FINANCE_METRIC_GROUPS],
