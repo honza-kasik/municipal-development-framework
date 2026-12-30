@@ -171,6 +171,18 @@ def _year_ticks(years, limit):
     return [first, *inner[:: max(1, math.ceil(len(inner) / (limit - 2)))], last]
 
 
+def _spread(positions, lowest, gap=14):
+    """Move sorted label positions apart and keep the last one above the axis labels."""
+    places = []
+    for position in positions:
+        places.append(max(position, places[-1] + gap) if places else position)
+    limit = lowest
+    for index in range(len(places) - 1, -1, -1):
+        places[index] = min(places[index], limit)
+        limit = places[index] - gap
+    return places
+
+
 def line_chart(
     caption, series, *, digits=0, zero=False, split=None, description="", context=()
 ):
@@ -236,12 +248,12 @@ def line_chart(
         if not observed:
             last = max(values)
             ends.append((x(last), y(values[last]), cz_number(values[last], digits), css))
-    previous = -math.inf
-    for px, py, text, css in sorted(ends, key=lambda end: end[1]):
-        previous = max(py, previous + 14)
+    ends.sort(key=lambda end: end[1])
+    places = _spread([end[1] for end in ends], bottom)
+    for (px, py, text, css), place in zip(ends, places):
         parts.append(
             f'<circle class="chart-end {css}" cx="{px:.2f}" cy="{py:.2f}" r="4"/>'
-            f'<text class="chart-end-value" x="{px + 8:.2f}" y="{previous + 4:.2f}">{text}</text>'
+            f'<text class="chart-end-value" x="{px + 8:.2f}" y="{place + 4:.2f}">{text}</text>'
         )
     return (
         f'<figure class="line-chart static-figure"><figcaption>{html.escape(caption)}</figcaption>'

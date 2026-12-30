@@ -74,11 +74,11 @@ Two values must equal the tag without the leading `v`:
    ```
 
    The printed version must be `X.Y.Z`.
-6. **Create the GitHub release** from the pushed tag, with generated notes and the built
-   files attached:
+6. **Create the GitHub release** from the pushed tag, with generated notes. GitHub adds
+   the source archives, so do not attach the built files:
 
    ```sh
-   gh release create vX.Y.Z dist/* --verify-tag --title "X.Y.Z" --generate-notes
+   gh release create vX.Y.Z --verify-tag --title "X.Y.Z" --generate-notes
    ```
 
    Edit the generated notes when needed. Add contract version changes, breaking changes

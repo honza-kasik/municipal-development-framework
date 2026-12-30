@@ -199,16 +199,15 @@
         text: lab.text }, svg, true);
     });
     labels.sort(function (a, b) { return a.y - b.y; });
-    var previousY = null;
+    labels.forEach(function (lab, i) { lab.textY = i ? Math.max(lab.y, labels[i - 1].textY + 14) : lab.y; });
+    labels.reduceRight(function (limit, lab) { return (lab.textY = Math.min(lab.textY, limit)) - 14; }, H - m.b);
     labels.forEach(function (lab) {
       endMark(lab);
-      var textY = previousY === null ? lab.y : Math.max(lab.y, previousY + 14);
-      previousY = textY;
-      if (textY - lab.y > 3 && labels.length <= 10) {
-        el("line", { x1: lab.x + 5, x2: lab.x + 11, y1: lab.y, y2: textY, stroke: lab.color,
+      if (Math.abs(lab.textY - lab.y) > 3 && labels.length <= 10) {
+        el("line", { x1: lab.x + 5, x2: lab.x + 11, y1: lab.y, y2: lab.textY, stroke: lab.color,
           class: "lvd-leader" }, svg, true);
       }
-      if (labels.length <= 10) el("text", { x: lab.x + 13, y: textY + 4, class: "chart-end-value", text: lab.text }, svg,
+      if (labels.length <= 10) el("text", { x: lab.x + 13, y: lab.textY + 4, class: "chart-end-value", text: lab.text }, svg,
         true);
     });
     legend.innerHTML = "";
