@@ -947,7 +947,9 @@ def main(argv=None):
         "review-regulation-citations", help="Check local planning citations against a pinned PDF",
     )
     citations.add_argument("pdf", type=Path)
-    citations.add_argument("adapter", type=Path, help="JSON with the PDF pin and proposed citations")
+    citations.add_argument(
+        "adapter", type=Path, help="JSON with the PDF pin and proposed citations",
+    )
     citations.add_argument("--out", type=Path, required=True, help="Local CSV review table")
     review = commands.add_parser("audit-extract")
     review.add_argument("pdf", type=Path)
