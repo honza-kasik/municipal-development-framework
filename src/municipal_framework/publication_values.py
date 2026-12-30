@@ -1,0 +1,87 @@
+"""Building blocks for displayed values: read a gated value, add up, register and export it.
+
+A *cell* is ``{"value", "ids", "status"}``: a number with the findings behind it. A value that
+is unusable or has no finding is ``None``, never zero.
+"""
+
+from __future__ import annotations
+
+import math
+
+
+def number(value, *, decimal_comma=False):
+    """Finite number, or ``None``. A decimal comma is read only where the source writes it."""
+    if isinstance(value, bool):
+        return None
+    if decimal_comma:
+        value = str(value).replace(",", ".")
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def whole_number(value):
+    result = number(value)
+    return None if result is None else int(result)
+
+
+def band_limits(selection, key="population_band"):
+    """Recorded lower and upper limit of a peer selection, or ``None`` when one is unknown."""
+    limits = [number(limit) for limit in selection.get(key) or []]
+    return tuple(limits) if len(limits) == 2 and None not in limits else None
+
+
+def empty_cell(status=None):
+    return {"value": None, "ids": [], "status": status}
+
+
+def gated_cell(row, field):
+    """The value of a composition row that its ``metric_status`` lets the website use."""
+    entry = ((row or {}).get("metric_status") or {}).get(field) or {}
+    value, evidence_id = number((row or {}).get(field)), entry.get("evidence_id")
+    if value is None or entry.get("usable") is False or not evidence_id:
+        return empty_cell(entry.get("consumption_status"))
+    return {
+        "value": value,
+        "ids": [evidence_id],
+        "status": entry.get("consumption_status") or entry.get("status"),
+    }
+
+
+def sum_cells(cells):
+    """Sum of cells, only when every one is available (never a partial total)."""
+    if not cells or any(cell["value"] is None for cell in cells):
+        return empty_cell()
+    statuses = {cell["status"] for cell in cells}
+    return {
+        "value": sum(cell["value"] for cell in cells),
+        "ids": [evidence_id for cell in cells for evidence_id in cell["ids"]],
+        "status": statuses.pop() if len(statuses) == 1 else "limited",
+    }
+
+
+def claim_cell(context, page, section, label, cell, unit, *, aggregate_kind=None):
+    """Register a displayed cell as a claim of the page and return its value.
+
+    ``aggregate_kind`` names a value added up from several findings. Such a value equals none
+    of them, so it is not compared with each one.
+    """
+    if cell["value"] is not None and cell["ids"]:
+        aggregate = aggregate_kind is not None and len(cell["ids"]) > 1
+        context.add_claim(
+            page, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
+            status=cell["status"], kind=aggregate_kind if aggregate else "finding_value",
+            numeric_check=not aggregate,
+        )
+    return cell["value"]
+
+
+def csv_export(data, fields, rows):
+    """Columns and rows of a public CSV file, or ``None`` when there is nothing to export.
+
+    ``rows`` arranges the rows from ``data``.
+    """
+    exported = rows(data) if data.get("status") == "available" else None
+    return (list(fields), exported) if exported else None

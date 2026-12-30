@@ -16,6 +16,8 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Write, verify and reuse result files | `run_store.py` |
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
+| Read a gated value, add up, register or export it | `publication_values.py`; number, share and unit formats are in `publication_render.py` |
+| Export the domains' data as public CSV files | `publication_exports.py` |
 | Build one page | `publication_pages/<page>.py` selects the values, `templates/<page>.html` holds the text and HTML, see [templates](#page-templates) |
 | Draw a chart | `chart_components.py` computes positions, `templates/charts.html` and `lvd.js` hold the markup, see [charts](charts.md) |
 
@@ -47,9 +49,16 @@ plain function.
 
 ## Reuse
 
-Search for an existing function before writing a helper, a chart or a table. Extend the
-shared one when it nearly fits. Two copies of the same rule drift apart and can end as
-two different numbers on the website.
+Build from the bottom up. First find or write the general building block, such as a gated
+value, its claim, a share or a table row, and then compose the page or the step of a run
+from it. Cutting a long function into steps that only it calls meets the size limit, but
+leaves nothing to reuse.
+
+- Search for an existing function before writing a helper, a chart or a table. Extend the
+  shared one when it nearly fits. Two copies of the same rule drift apart and can end as
+  two different numbers on the website.
+- A building block takes the values it needs as arguments and names no page or domain.
+- A function that states something about one page stays in the module of that page.
 
 ## Page templates
 

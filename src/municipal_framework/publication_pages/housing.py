@@ -27,6 +27,7 @@ from municipal_framework.publication_pages.housing_census import (
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import band_limits
 
 PEER_SECTION = "Srovnání s podobně velkými obcemi"
 HOUSING_METRIC_LABELS_CS = {
@@ -289,13 +290,6 @@ def _comparison_rows(context, slug):
     return rows, evidence_ids
 
 
-def _band(selection, key, count):
-    """Recorded population limits of a group with known members, or ``None``."""
-    band = selection.get(key) or []
-    low, high = map(_number, band) if len(band) == 2 else (None, None)
-    return None if not count or low is None or high is None else (low, high)
-
-
 def _claim_group(context, slug, name, source, limits, population, count, count_source):
     """Register the limits, the initial population and the size of a compared group."""
     low, high = limits
@@ -311,7 +305,7 @@ def _claim_group(context, slug, name, source, limits, population, count, count_s
 
 def _annual_group(context, slug, selection, options, count):
     """The fixed group for annual construction, or ``None`` when its limits are unknown."""
-    limits = _band(selection, "population_band", count)
+    limits = band_limits(selection) if count else None
     if limits is None:
         return None
     population = _number(selection.get("focus_population"))
@@ -333,7 +327,7 @@ def _annual_group(context, slug, selection, options, count):
 
 def _census_group(context, slug, selection, count):
     """The group for census metrics, or ``None`` when its limits are unknown."""
-    limits = _band(selection, "band", count)
+    limits = band_limits(selection, "band") if count else None
     if limits is None:
         return None
     _claim_group(

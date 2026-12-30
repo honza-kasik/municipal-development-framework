@@ -24,6 +24,7 @@ from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import csv_export
 
 SECTION_TITLE = "Jak se může změnit věkové složení obyvatel?"
 SECTION_ANCHOR = "vekove-slozeni"
@@ -131,13 +132,7 @@ def age_public_payload(context):
 
 
 def age_csv_export(context):
-    data = age_composition_data(context)
-    if data.get("status") != "available":
-        return None
-    rows = csv_rows_for_presentation(data)
-    if not rows:
-        return None
-    return CSV_FIELDS, rows
+    return csv_export(age_composition_data(context), CSV_FIELDS, csv_rows_for_presentation)
 
 
 def _default_static_table(presentation, scenario, years):

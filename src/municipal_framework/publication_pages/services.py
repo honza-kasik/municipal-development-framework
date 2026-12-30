@@ -28,6 +28,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import claim_cell
 
 SECTION = "Školy, ordinace a lékárny podle částí obce"
 FULL_LABELS = {key: label for key, _column, label, _family in services_publication.SERVICE_TYPES}
@@ -72,14 +73,9 @@ def _km_cs(metres):
 
 
 def _claim(context, label, cell, unit):
-    if cell["value"] is None or not cell["ids"]:
-        return
-    aggregate = len(cell["ids"]) > 1
-    context.add_claim(
-        DOMAIN_PAGES["services"][0], SECTION, label,
-        evidence_ids=cell["ids"], value=cell["value"], unit=unit,
-        status=cell["status"], kind="services_aggregate" if aggregate else "finding_value",
-        numeric_check=not aggregate,
+    claim_cell(
+        context, DOMAIN_PAGES["services"][0], SECTION, label, cell, unit,
+        aggregate_kind="services_aggregate",
     )
 
 

@@ -17,27 +17,27 @@ from municipal_framework.publication_common import (
     transport_publication_data,
 )
 from municipal_framework.publication_parts import domain_page
+from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import claim_cell
 
 SECTION = "Spojení veřejnou dopravou podle jízdních řádů"
 DAY_TYPES = ("working", "sunday")
 
+WEEKDAYS = ("pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle")
 
-def _cz_day(text):
+
+def _cz_date(day, *, weekday=False):
+    """Date for the reader; a missing or invalid one stays as the timetable states it."""
     try:
-        day = date.fromisoformat(str(text))
-    except ValueError:
-        return str(text or "")
-    weekdays = ("pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle")
-    return f"{weekdays[day.weekday()]} {day.day}. {day.month}. {day.year}"
+        text = cz_date(day)
+    except (TypeError, ValueError):
+        return str(day or "")
+    return f"{WEEKDAYS[date.fromisoformat(day).weekday()]} {text}" if weekday else text
 
 
-def _cz_date(text):
-    try:
-        day = date.fromisoformat(str(text))
-    except ValueError:
-        return str(text or "")
-    return f"{day.day}. {day.month}. {day.year}"
+def _cz_day(day):
+    return _cz_date(day, weekday=True)
 
 
 def _transport_value(context, label, cell, metric):
@@ -50,16 +50,7 @@ def _transport_value(context, label, cell, metric):
         shown, unit = transport_publication.duration(cell["value"]), "minut"
     else:
         shown, unit = cz_number(cell["value"], 0), "spojení"
-    if cell["ids"]:
-        context.add_claim(
-            DOMAIN_PAGES["transport"][0],
-            SECTION,
-            label,
-            evidence_ids=cell["ids"],
-            value=cell["value"],
-            unit=unit,
-            status=cell["status"],
-        )
+    claim_cell(context, DOMAIN_PAGES["transport"][0], SECTION, label, cell, unit)
     return shown
 
 

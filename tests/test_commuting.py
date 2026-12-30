@@ -11,6 +11,7 @@ from municipal_framework import (
     composition,
     dependencies,
     publication_common,
+    publication_exports,
     run_store,
 )
 from municipal_framework import publication_composition as pc
@@ -350,7 +351,7 @@ def test_page_unavailable_without_domain(tmp_path, monkeypatch):
     monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     assert "nejsou v této edici k dispozici" in page_commuting.build_commuting_page(context)["body"]
     assert page_index.build_commuting_overview_card(context) == ""
-    assert pc.commuting_csv_export(context) is None
+    assert publication_exports.domain_export(context, commuting_publication) is None
 
 
 def test_rest_aggregate_is_withheld_when_a_value_is_missing():

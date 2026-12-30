@@ -64,6 +64,7 @@ from municipal_framework.publication_common import (
     table_html,
 )
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import claim_cell
 
 COMPARISON_STATUS_CS = {
     "conditional_demand_comparison": "podmíněné srovnání je k dispozici",
@@ -93,15 +94,6 @@ def _ha_cs(value_m2, digits=1):
     if number is None:
         return "—"
     return cz_number(number / 10_000, digits)
-
-
-def _capacity_area_claim(context, slug, section, label, cell, unit):
-    if cell["value"] is None or not cell["ids"]:
-        return
-    context.add_claim(
-        slug, section, label, evidence_ids=cell["ids"], value=cell["value"],
-        unit=unit, status=cell["status"],
-    )
 
 
 def build_capacity_coverage_section(context, slug):
@@ -190,9 +182,9 @@ def build_capacity_coverage_section(context, slug):
                 "ano" if entry["counted"] else "ne",
             ]
         )
-        _capacity_area_claim(context, slug, section, f"{entry['label']} – počet ploch", entry["count"], "ploch")
-        _capacity_area_claim(context, slug, section, f"{entry['label']} – hrubá výměra", entry["gross_area"], "m²")
-        _capacity_area_claim(context, slug, section, f"{entry['label']} – výměra bez překryvů", entry["unique_area"], "m²")
+        claim_cell(context, slug, section, f"{entry['label']} – počet ploch", entry["count"], "ploch")
+        claim_cell(context, slug, section, f"{entry['label']} – hrubá výměra", entry["gross_area"], "m²")
+        claim_cell(context, slug, section, f"{entry['label']} – výměra bez překryvů", entry["unique_area"], "m²")
         evidence.extend(entry["count"]["ids"] + entry["gross_area"]["ids"] + entry["unique_area"]["ids"])
     if total is not None:
         gross_values = [entry["gross_area"]["value"] for entry in present + unavailable]
@@ -242,7 +234,7 @@ def build_capacity_coverage_section(context, slug):
             f" Dalších {cz_number(excluded['count']['value'], 0)} ploch pochází z neúčinných, "
             "navržených nebo nahrazených dokumentů; do celku ani do kapacity se nezapočítávají."
         )
-        _capacity_area_claim(
+        claim_cell(
             context, slug, section, "Plochy mimo účinný územní plán – počet ploch",
             excluded["count"], "ploch",
         )
@@ -380,7 +372,7 @@ def build_capacity_coverage_section(context, slug):
                 ("additional_lower", "dodatečné byty – dolní mez", "bytů"),
                 ("additional_upper", "dodatečné byty – horní mez", "bytů"),
             ):
-                _capacity_area_claim(context, slug, section, f"Plocha {area_id} – {label}", area[field], unit)
+                claim_cell(context, slug, section, f"Plocha {area_id} – {label}", area[field], unit)
                 evidence.extend(area[field]["ids"])
         if data["central_total"] is not None:
             area_rows.append(

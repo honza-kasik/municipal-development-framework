@@ -14,7 +14,7 @@ from municipal_framework.census_composition_publication import (
 from municipal_framework.publication_common import census_household_dwelling_data
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_release import cz_date
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_number, cz_share
 
 CLAIM_SECTION = "Domácnosti a byty (sčítání 2021)"
 DWELLING_BLOCKS = ("building_type", "tenure", "floor", "rooms")
@@ -32,13 +32,6 @@ INDENT = "\u00a0\u00a0"
 def census_day(reference_date=REFERENCE_DATE_2021):
     """Census day and year as the page writes them."""
     return {"day": cz_date(reference_date), "year": reference_date[:4]}
-
-
-def _share_cs(value):
-    """Share for reader text: whole percent from 10 %, one decimal below."""
-    if value is None:
-        return "—"
-    return cz_number(value, 0 if value >= 9.95 else 1) + "\u00a0%"
 
 
 def _count(cell):
@@ -110,7 +103,7 @@ def _partition(claims, block, counted, extra=None):
             (
                 row["label"],
                 row["value"],
-                _share_cs(row["share"]),
+                cz_share(row["share"]),
                 f"{_count(row)} {counted}",
                 "unknown" if row.get("unknown") else "main",
             )
@@ -134,7 +127,7 @@ def _households(claims, block):
             claims, block, "domácností", [*(row["explanation"] for row in block["rows"]), ""]
         ),
         "largest": [
-            {"label": row["label"].lower(), "share": _share_cs(row["share"])}
+            {"label": row["label"].lower(), "share": cz_share(row["share"])}
             for row in ordered[:2]
         ],
     }
@@ -191,7 +184,7 @@ def _tenure_sentence(blocks):
         return None
     share = {row["key"]: row["share"] for row in tenure["rows"]}
     shares = [
-        {"code": code, "share": _share_cs(share[code])} for code in ("1", "2", "4") if code in share
+        {"code": code, "share": cz_share(share[code])} for code in ("1", "2", "4") if code in share
     ]
     if not shares:
         return None
@@ -199,7 +192,7 @@ def _tenure_sentence(blocks):
     return {
         "total": _count(tenure["total"]),
         "shares": shares,
-        "houses": {"family": _share_cs(houses["51"]), "flats": _share_cs(houses["4"])}
+        "houses": {"family": cz_share(houses["51"]), "flats": cz_share(houses["4"])}
         if {"51", "4"} <= set(houses)
         else None,
     }

@@ -15,6 +15,7 @@ from pathlib import Path
 from municipal_framework import (
     chart_components,
     commuting_publication,
+    population_peers_publication,
     services_publication,
     status_rules,
     transport_publication,
@@ -37,6 +38,7 @@ from municipal_framework.profile import sha256
 from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
 from municipal_framework.publication_render import cz_compact, cz_number
+from municipal_framework.publication_values import number, whole_number
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
 )
@@ -360,13 +362,8 @@ def _read_csv(path):
 
 
 def _number(value):
-    if value in (None, ""):
-        return None
-    try:
-        result = float(str(value).replace(",", "."))
-    except (TypeError, ValueError):
-        return None
-    return result if math.isfinite(result) else None
+    """Number from an upstream table, which may write a decimal comma."""
+    return number(value, decimal_comma=True)
 
 
 def _upstream_csv(upstream: dict, domain: str, name: str):
@@ -2293,22 +2290,26 @@ def _spatial_dates_text(dates):
     return "; ".join(bits)
 
 
+def domain_data(context, domain, cache, arrange):
+    """Data of one domain for the website, arranged once and kept on the context."""
+    data = getattr(context, cache, None)
+    if data is None:
+        data = arrange() if domain in context.domains else {"status": "unavailable"}
+        setattr(context, cache, data)
+    return data
+
+
 def territorial_stock_publication_data(context):
-    """Registered buildings and dwellings by municipality part (issue #34), cached."""
-    cached = getattr(context, "_territorial_stock_cache", None)
-    if cached is not None:
-        return cached
-    if "spatial" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        h = context.highlights.get("spatial") or {}
-        data = territorial_stock_data(
-            h.get("registered_building_statistics"),
-            h.get("registered_building_statistics_by_part"),
+    """Registered buildings and dwellings by municipality part (issue #34)."""
+    def arrange():
+        highlight = context.highlights.get("spatial") or {}
+        return territorial_stock_data(
+            highlight.get("registered_building_statistics"),
+            highlight.get("registered_building_statistics_by_part"),
             territorial_attribute_coverage_cells(context.findings_for("spatial")),
         )
-    context._territorial_stock_cache = data
-    return data
+
+    return domain_data(context, "spatial", "_territorial_stock_cache", arrange)
 _CZ_ORDER = "aábcčdďeéěfghchiíjklmnňoópqrřsštťuúůvwxyýzž"
 
 
@@ -2329,56 +2330,43 @@ def _cz_sort_key(text):
 
 
 def services_publication_data(context):
-    """Registered schools, doctors and pharmacies by municipality part (#47), cached."""
-    cached = getattr(context, "_services_cache", None)
-    if cached is not None:
-        return cached
-    if "services" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
+    """Registered schools, doctors and pharmacies by municipality part (#47)."""
+    def arrange():
         data = services_publication.services_data(context.highlights.get("services"))
         if data.get("status") == "available":
             town = str(context.town or "").casefold()
             data["parts"].sort(
                 key=lambda unit: (unit["name"].casefold() != town, _cz_sort_key(unit["name"]))
             )
-    context._services_cache = data
-    return data
+        return data
+
+    return domain_data(context, "services", "_services_cache", arrange)
 
 
 def commuting_publication_data(context):
-    """Census 2021 commuting (#46), cached on the context."""
-    cached = getattr(context, "_commuting_cache", None)
-    if cached is not None:
-        return cached
-    if "commuting" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        data = commuting_publication.commuting_data(context.highlights.get("commuting"))
-    context._commuting_cache = data
-    return data
+    """Census 2021 commuting (#46)."""
+    return domain_data(
+        context, "commuting", "_commuting_cache",
+        lambda: commuting_publication.commuting_data(context.highlights.get("commuting")),
+    )
 
 
-def _peers_claim(context, slug, section, label, cell, unit):
-    if cell["value"] is None or not cell["ids"]:
-        return
-    context.add_claim(
-        slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
-        status=cell["status"],
+def population_peers_publication_data(context):
+    """Population comparison with similar-sized municipalities (#41)."""
+    return domain_data(
+        context, "population-peers", "_population_peers_cache",
+        lambda: population_peers_publication.peers_data(
+            context.highlights.get("population-peers")
+        ),
     )
 
 
 def transport_publication_data(context):
-    """Scheduled public-transport connections (#55), cached on the context."""
-    cached = getattr(context, "_transport_cache", None)
-    if cached is not None:
-        return cached
-    if "transport" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        data = transport_publication.transport_data(context.highlights.get("transport"))
-    context._transport_cache = data
-    return data
+    """Scheduled public-transport connections (#55)."""
+    return domain_data(
+        context, "transport", "_transport_cache",
+        lambda: transport_publication.transport_data(context.highlights.get("transport")),
+    )
 
 
 def _territory_text(data, year):
@@ -2389,16 +2377,11 @@ def _territory_text(data, year):
 
 
 def waste_publication_data(context):
-    """Municipal waste (#74), cached on the context."""
-    cached = getattr(context, "_waste_cache", None)
-    if cached is None:
-        cached = (
-            waste_publication.waste_data(context.highlights.get("waste"))
-            if "waste" in context.domains
-            else {"status": "unavailable"}
-        )
-        context._waste_cache = cached
-    return cached
+    """Municipal waste (#74)."""
+    return domain_data(
+        context, "waste", "_waste_cache",
+        lambda: waste_publication.waste_data(context.highlights.get("waste")),
+    )
 
 
 def _functional_use_names(context):
@@ -2418,25 +2401,19 @@ def _functional_use_names(context):
 
 
 def capacity_coverage_publication_data(context):
-    cached = getattr(context, "_capacity_coverage_cache", None)
-    if cached is not None:
-        return cached
-    if "spatial-capacity" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
+    def arrange():
         total = None
         if "spatial-planning" in context.domains:
             for finding in context.findings_for("spatial-planning", kind="development_area_inventory"):
                 if str(finding.get("original_id")) == "PLAN-EFFECTIVE-GEOMETRY-COUNT":
-                    total = _number(finding.get("value"))
-                    total = int(total) if total is not None else None
-        data = capacity_coverage_data(
+                    total = whole_number(finding.get("value"))
+        return capacity_coverage_data(
             context.findings_for("spatial-capacity", usable=False),
             _functional_use_names(context),
             total,
         )
-    context._capacity_coverage_cache = data
-    return data
+
+    return domain_data(context, "spatial-capacity", "_capacity_coverage_cache", arrange)
 
 
 def _reference_scenario_name(context):

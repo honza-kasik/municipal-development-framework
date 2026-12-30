@@ -8,7 +8,7 @@ one usable finding; a value without evidence is unavailable, never zero.
 
 from __future__ import annotations
 
-import math
+from municipal_framework.publication_values import empty_cell, gated_cell, number, whole_number
 
 SECTION_ANCHOR = "srovnani-s-obcemi"
 DATASET = "srovnani_obci"
@@ -42,39 +42,6 @@ CSV_FIELDS = (
 )
 
 
-def _number(value):
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _int(value):
-    number = _number(value)
-    return int(number) if number is not None else None
-
-
-def _empty():
-    return {"value": None, "ids": [], "status": None}
-
-
-def _cell(row, field):
-    """One gated value with its evidence; unusable or unevidenced values are unavailable."""
-    if row is None:
-        return _empty()
-    entry = (row.get("metric_status") or {}).get(field) or {}
-    value = _number(row.get(field))
-    evidence_id = entry.get("evidence_id")
-    if value is None or entry.get("usable") is False or not evidence_id:
-        return _empty()
-    return {
-        "value": value,
-        "ids": [evidence_id],
-        "status": entry.get("consumption_status") or entry.get("status"),
-    }
-
-
 def peer_members(highlight):
     """Compared municipalities of a gated highlight, the nearest first."""
     members = [
@@ -82,8 +49,8 @@ def peer_members(highlight):
             "code": str(item.get("municipality_code") or ""),
             "name": item.get("municipality_name") or "",
             "district": item.get("district") or "",
-            "distance_km": _number(item.get("distance_km")),
-            "baseline_population": _int(item.get("baseline_population")),
+            "distance_km": number(item.get("distance_km")),
+            "baseline_population": whole_number(item.get("baseline_population")),
         }
         for item in highlight.get("members") or []
     ]
@@ -91,13 +58,23 @@ def peer_members(highlight):
     return members
 
 
+def territorial_change(highlight):
+    """Year and reason of a change of the municipality's territory within the window."""
+    return {
+        "focus_territorial_change_year": whole_number(
+            highlight.get("focus_territorial_change_year")
+        ),
+        "focus_territorial_change_reason": highlight.get("focus_territorial_change_reason"),
+    }
+
+
 def peers_data(highlight):
     """Arrange the gated highlight; ``status`` is ``available`` only with usable values."""
     highlight = highlight or {}
     selection = highlight.get("selection") or {}
-    count = _cell(selection, "peer_count")
+    count = gated_cell(selection, "peer_count")
     window = highlight.get("window") or {}
-    first, last = _int(window.get("first")), _int(window.get("last"))
+    first, last = whole_number(window.get("first")), whole_number(window.get("last"))
     if count["value"] is None or first is None or last is None:
         return {"status": "unavailable"}
     years = list(range(first, last + 1))
@@ -105,27 +82,27 @@ def peers_data(highlight):
     names = {item["code"]: item["name"] for item in members}
     comparison = {}
     for row in highlight.get("comparison") or []:
-        year = _int(row.get("year"))
+        year = whole_number(row.get("year"))
         if year is None:
             continue
         comparison[(row.get("metric"), year)] = {
-            "cells": {field: _cell(row, field) for field in STAT_FIELDS},
-            "peer_members": _int(row.get("peer_members")),
+            "cells": {field: gated_cell(row, field) for field in STAT_FIELDS},
+            "peer_members": whole_number(row.get("peer_members")),
             "statistics": row.get("statistics") or "unavailable",
         }
     named = {}
     for row in highlight.get("peer_series") or []:
-        year = _int(row.get("year"))
+        year = whole_number(row.get("year"))
         code = str(row.get("municipality_code") or "")
         if year is None or code not in names:
             continue
-        named[(row.get("metric"), year, code)] = _cell(row, "value")
+        named[(row.get("metric"), year, code)] = gated_cell(row, "value")
     metrics = []
     for key, label, unit, digits in METRICS:
         rows = []
         for year in years:
             entry = comparison.get((key, year)) or {
-                "cells": {field: _empty() for field in STAT_FIELDS},
+                "cells": {field: empty_cell() for field in STAT_FIELDS},
                 "peer_members": None,
                 "statistics": "unavailable",
             }
@@ -134,10 +111,10 @@ def peers_data(highlight):
             if not distribution:
                 # Quartiles are shown only for a distribution of enough peers.
                 for field in ("peer_p25", "peer_median", "peer_p75"):
-                    cells[field] = _empty()
+                    cells[field] = empty_cell()
             peer_values = (
                 {
-                    member["code"]: named.get((key, year, member["code"])) or _empty()
+                    member["code"]: named.get((key, year, member["code"])) or empty_cell()
                     for member in members
                 }
                 if entry["statistics"] == "named_peers_only"
@@ -168,8 +145,7 @@ def peers_data(highlight):
         "selection": selection,
         "members": members,
         "exclusion_counts": highlight.get("exclusion_counts") or {},
-        "focus_territorial_change_year": _int(highlight.get("focus_territorial_change_year")),
-        "focus_territorial_change_reason": highlight.get("focus_territorial_change_reason"),
+        **territorial_change(highlight),
         "metrics": metrics,
         "named_peers": any(row["peer_values"] for metric in metrics for row in metric["rows"]),
     }

@@ -18,7 +18,7 @@ households or residents.
 # ruff: noqa: E501
 from __future__ import annotations
 
-import math
+from municipal_framework.publication_values import gated_cell, number, sum_cells
 
 SECTION_ANCHOR = "budovy-podle-casti-obce"
 CSV_PATH = "data/budovy-a-byty-podle-casti-obce.csv"
@@ -48,47 +48,6 @@ CSV_FIELDS = (
 )
 
 
-def _number(value):
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _cell(row, field, *, require_evidence=True):
-    """One gated value with its evidence; unusable or unevidenced values are unavailable."""
-    if row is None:
-        return {"value": None, "ids": [], "status": None}
-    entry = (row.get("metric_status") or {}).get(field) or {}
-    value = _number(row.get(field))
-    evidence_id = entry.get("evidence_id")
-    usable = entry.get("usable") is not False
-    if value is None or not usable or (require_evidence and not evidence_id):
-        return {"value": None, "ids": [], "status": entry.get("consumption_status")}
-    return {
-        "value": value,
-        "ids": [evidence_id] if evidence_id else [],
-        "status": entry.get("consumption_status") or entry.get("status"),
-    }
-
-
-def _sum_cells(cells):
-    if not cells or any(cell["value"] is None for cell in cells):
-        return {"value": None, "ids": [], "status": None}
-    ids = []
-    for cell in cells:
-        ids.extend(cell["ids"])
-    statuses = {cell["status"] for cell in cells}
-    return {
-        "value": sum(cell["value"] for cell in cells),
-        "ids": ids,
-        "status": statuses.pop() if len(statuses) == 1 else "limited",
-    }
-
-
 def _group_rows(rows):
     groups = {}
     for row in rows or []:
@@ -103,7 +62,7 @@ def _group_rows(rows):
 def _unit(code, by_type, *, unassigned):
     total_row = by_type.get("all")
     any_row = total_row or next(iter(by_type.values()), {})
-    types = {key: _cell(by_type.get(key), "building_count") for key, _label, _res in BUILDING_TYPES}
+    types = {key: gated_cell(by_type.get(key), "building_count") for key, _label, _res in BUILDING_TYPES}
     official_name = str(any_row.get("geography_name") or "").strip()
     if unassigned:
         name = "Bez uvedené části obce"
@@ -118,11 +77,11 @@ def _unit(code, by_type, *, unassigned):
         # A part code the register uses but the current RÚIAN part inventory does not
         # name is kept as its own row, never counted or presented as an official part.
         "official": not unassigned and bool(official_name),
-        "buildings": _cell(total_row, "building_count"),
+        "buildings": gated_cell(total_row, "building_count"),
         "types": types,
-        "residential_buildings": _sum_cells([types[key] for key in RESIDENTIAL_TYPES]),
-        "dwellings": _cell(total_row, "dwelling_count_sum"),
-        "dwellings_missing": _cell(total_row, "dwelling_count_missing_count"),
+        "residential_buildings": sum_cells([types[key] for key in RESIDENTIAL_TYPES]),
+        "dwellings": gated_cell(total_row, "dwelling_count_sum"),
+        "dwellings_missing": gated_cell(total_row, "dwelling_count_missing_count"),
         "reference_date": str(any_row.get("reference_date") or "") or None,
         "status": any_row.get("upstream_row_status") or any_row.get("status"),
     }
@@ -219,7 +178,7 @@ def attribute_coverage_cells(findings):
         if finding.get("field") != "coverage_pct":
             continue
         key = wanted.get(str(finding.get("row_key")))
-        value = _number(finding.get("value"))
+        value = number(finding.get("value"))
         if key is None or value is None or not finding.get("id"):
             continue
         result[key] = {

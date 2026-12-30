@@ -43,7 +43,6 @@ from municipal_framework.publication_common import (
     _number,
     _outlook_line_chart,
     _peer_member_table,
-    _peers_claim,
     _scenario_cards,
     _scenario_glossary_link,
     _scope_box,
@@ -54,11 +53,13 @@ from municipal_framework.publication_common import (
     _year_from_value,
     demographic_scenario_catalogue,
     demography_migration_data,
+    population_peers_publication_data,
     scenario_label,
     table_html,
 )
 from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import claim_cell
 
 
 def _add_composition_migration_claim(context, page_slug, spec):
@@ -791,21 +792,6 @@ def build_demography_page(context: PublicationContext):
     }
 
 
-def population_peers_publication_data(context):
-    """Population comparison with similar-sized municipalities (#41), cached."""
-    cached = getattr(context, "_population_peers_cache", None)
-    if cached is not None:
-        return cached
-    if "population-peers" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        data = population_peers_publication.peers_data(
-            context.highlights.get("population-peers")
-        )
-    context._population_peers_cache = data
-    return data
-
-
 def build_population_peers_section(context, slug):
     data = population_peers_publication_data(context)
     if data.get("status") != "available":
@@ -819,7 +805,7 @@ def build_population_peers_section(context, slug):
     band_range = selection.get("population_band") or []
     radius = _number(selection.get("effective_radius_km"))
     baseline_year = selection.get("baseline_year") or first
-    _peers_claim(context, slug, section, "Počet srovnávacích obcí", count, "obcí")
+    claim_cell(context, slug, section, "Počet srovnávacích obcí", count, "obcí")
     intro = (
         f"Obec srovnáváme s <strong>{cz_number(count['value'], 0)}</strong> "
         f"{'obcí' if count['value'] == 1 else 'obcemi'}, "
@@ -928,7 +914,7 @@ def build_population_peers_section(context, slug):
             ):
                 cell = cells[field]
                 line.append(_format_cell(cell["value"], digits))
-                _peers_claim(
+                claim_cell(
                     context, slug, section, f"{metric['label']} – {label} ({row['year']})",
                     cell, unit,
                 )
@@ -936,7 +922,7 @@ def build_population_peers_section(context, slug):
             for code in peer_codes:
                 cell = row["peer_values"].get(code) or {"value": None, "ids": []}
                 line.append(_format_cell(cell["value"], digits))
-                _peers_claim(
+                claim_cell(
                     context, slug, section,
                     f"{metric['label']} – {names[code]} ({row['year']})", cell, unit,
                 )

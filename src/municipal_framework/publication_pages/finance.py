@@ -34,6 +34,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import band_limits
 
 FUNCTIONAL_EXPORT = "data/vydaje-podle-oblasti.csv"
 FUNCTIONAL_SECTION = "Na co obec vydává peníze?"
@@ -467,11 +468,11 @@ def _benchmark_rows(context, slug, benchmarks, latest_year):
 
 def _peer_band(context, slug, selection):
     """Population limits of the compared municipalities, or ``None`` when not recorded."""
-    band = selection.get("population_band") or []
-    low, high = map(_number, band) if len(band) == 2 else (None, None)
+    band = band_limits(selection)
     population = _number(selection.get("focus_population"))
     limits = None
-    if low is not None and high is not None:
+    if band:
+        low, high = band
         adaptive = "" if population is None else (
             f", tedy 50–150 % výchozí hodnoty pro obec ({cz_number(population, 0)} osob)"
         )

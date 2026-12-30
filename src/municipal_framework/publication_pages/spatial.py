@@ -22,7 +22,8 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_release import cz_date
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_number, cz_share
+from municipal_framework.publication_values import claim_cell
 from municipal_framework.territorial_stock_publication import (
     BUILDING_TYPES as TERRITORIAL_BUILDING_TYPES,
 )
@@ -92,29 +93,9 @@ SPATIAL_DENSITY_METRIC_CS = {
 }
 
 
-def _stock_share_cs(value):
-    """Share for the part table: never rounds a non-zero share to 0 or a partial one to 100."""
-    if value is None:
-        return "—"
-    if value == 0 or value == 100:
-        return cz_number(value, 0) + "\u00a0%"
-    if value < 0.05:
-        return "méně než 0,1\u00a0%"
-    if value >= 99.95:
-        return "více než 99,9\u00a0%"
-    digits = 1 if value < 9.95 or value >= 99.5 else 0
-    return cz_number(value, digits) + "\u00a0%"
-
-
 def _stock_claim(context, slug, label, cell, unit):
-    if cell["value"] is None or not cell["ids"]:
-        return
-    aggregate = len(cell["ids"]) > 1
-    context.add_claim(
-        slug, STOCK_SECTION, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
-        status=cell["status"],
-        kind="spatial_aggregate" if aggregate else "finding_value",
-        numeric_check=not aggregate,
+    claim_cell(
+        context, slug, STOCK_SECTION, label, cell, unit, aggregate_kind="spatial_aggregate"
     )
 
 
@@ -137,7 +118,7 @@ def _stock_bars(parts):
         if dwellings is None:
             continue
         share = part["dwelling_share"]
-        note = "" if share is None else f"{_stock_share_cs(share)} bytů obce · "
+        note = "" if share is None else f"{cz_share(share)} bytů obce · "
         note += f"{cz_number_or_dash(part['buildings']['value'])} budov"
         bars.append((part["name"], dwellings, cz_number(dwellings, 0), note, "main"))
     return bars
@@ -172,12 +153,12 @@ def _stock_rows(context, slug, data, units):
     for unit in units:
         if shares and unit["dwelling_share"] is not None:
             _share_claim(context, slug, unit, total)
-        share = _stock_share_cs(unit["dwelling_share"]) if shares else None
+        share = cz_share(unit["dwelling_share"]) if shares else None
         rows.append(_stock_row(unit, unit["name"], share, show_missing))
         for key, _column, name, noun in STOCK_COUNTS:
             _stock_claim(context, slug, f"{unit['name']} – {name}", unit[key], noun)
     if total is not None:
-        share = _stock_share_cs(100.0) if shares else None
+        share = cz_share(100.0) if shares else None
         rows.append(_stock_row(total, "Obec celkem", share, show_missing))
         for key, _column, name, noun in STOCK_COUNTS:
             name = "budovy" if key == "buildings" else name
@@ -227,7 +208,7 @@ def _stock_coverage(context, slug, data):
         return None, []
     for name, cell in zip(("všechny budovy", "obytné budovy"), cells, strict=True):
         _stock_claim(context, slug, f"Budovy s uvedeným počtem bytů – {name}", cell, "%")
-    shown = [_stock_share_cs(cell["value"]) for cell in cells]
+    shown = [cz_share(cell["value"]) for cell in cells]
     return {"all": shown[0], "residential": shown[1]}, cells
 
 
@@ -255,7 +236,7 @@ def _biggest_part(parts):
     return {
         "name": parts[0]["name"],
         "dwellings": cz_number(parts[0]["dwellings"]["value"], 0),
-        "share": _stock_share_cs(parts[0]["dwelling_share"]),
+        "share": cz_share(parts[0]["dwelling_share"]),
     }
 
 

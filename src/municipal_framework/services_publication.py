@@ -15,7 +15,7 @@ school (IZO) and is never split between its places of education or parts.
 # ruff: noqa: E501
 from __future__ import annotations
 
-import math
+from municipal_framework.publication_values import gated_cell, number
 
 SECTION_ANCHOR = "skoly-lekari-lekarny"
 CSV_PATH = "data/skoly-lekari-lekarny-podle-casti-obce.csv"
@@ -51,32 +51,6 @@ CSV_FIELDS = (
 )
 
 
-def _number(value):
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _cell(row, field):
-    """One gated value with its evidence; unusable or unevidenced values are unavailable."""
-    if row is None:
-        return {"value": None, "ids": [], "status": None}
-    entry = (row.get("metric_status") or {}).get(field) or {}
-    value = _number(row.get(field))
-    evidence_id = entry.get("evidence_id")
-    if value is None or entry.get("usable") is False or not evidence_id:
-        return {"value": None, "ids": [], "status": entry.get("consumption_status")}
-    return {
-        "value": value,
-        "ids": [evidence_id],
-        "status": entry.get("consumption_status") or entry.get("status"),
-    }
-
-
 def _true(value):
     return str(value).strip().casefold() in {"true", "1", "yes"}
 
@@ -110,7 +84,7 @@ def services_data(highlight):
         if key not in SERVICE_KEYS or not code:
             continue
         unit = part(code, str(row.get("municipality_part_name") or "").strip())
-        cell = _cell(row, "distance_m")
+        cell = gated_cell(row, "distance_m")
         unit["distances"][key] = cell
         if cell["value"] is not None:
             unit["outside"][key] = not _true(row.get("nearest_in_municipality"))
@@ -119,7 +93,7 @@ def services_data(highlight):
         if key not in SERVICE_KEYS:
             continue
         level = row.get("geography_level")
-        cell = _cell(row, "registered_places")
+        cell = gated_cell(row, "registered_places")
         if level == "municipality":
             municipality[key] = cell
         elif level == "municipality_part":
@@ -138,10 +112,10 @@ def services_data(highlight):
                 "service_type": key,
                 "facility_id": str(row.get("facility_id") or ""),
                 "name": str(row.get("name") or "").strip() or "Škola bez uvedeného názvu",
-                "capacity": _cell(row, "capacity"),
+                "capacity": gated_cell(row, "capacity"),
                 "unit": str(row.get("capacity_unit_label") or "").strip(),
                 "part_names": [part_names.get(code, f"část obce {code}") for code in codes],
-                "places_outside": _number(row.get("places_outside_municipality")),
+                "places_outside": number(row.get("places_outside_municipality")),
             }
         )
     facilities.sort(
@@ -154,7 +128,7 @@ def services_data(highlight):
     # Register records naming the municipality that could not be located make every
     # school total incomplete: those schools are missing from the capacity rows.
     unlocated = {
-        str(row.get("service_family") or ""): _number(row.get("unlocated_records_naming_municipality"))
+        str(row.get("service_family") or ""): number(row.get("unlocated_records_naming_municipality"))
         for row in highlight.get("source_coverage") or []
     }
     schools_incomplete = (unlocated.get("school") or 0) > 0

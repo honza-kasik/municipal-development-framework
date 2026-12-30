@@ -7,7 +7,13 @@ from zipfile import ZipFile
 
 import pytest
 
-from municipal_framework import dependencies, publication_common, run_store, transport
+from municipal_framework import (
+    dependencies,
+    publication_common,
+    publication_exports,
+    run_store,
+    transport,
+)
 from municipal_framework.publication_pages import index as page_index
 from municipal_framework.publication_pages import transport as page_transport
 
@@ -580,11 +586,22 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     assert page_readability_problems("spojeni.html", page) == []
     card = page_index.build_transport_overview_card(context)
     assert card.count(f'href="spojeni.html#{transport_publication.SECTION_ANCHOR}"') == 1
-    fields, rows = pc.transport_csv_export(context)
+    fields, rows = publication_exports.domain_export(context, transport_publication)
     assert fields == list(transport_publication.CSV_FIELDS) and rows
+    # Missing dates of the timetable leave out the date, not the page.
+    highlight["representative_days"], context._transport_cache = {}, None
+    body = page_transport.build_transport_page(context)["body"]
+    assert "7. 1. 2027" not in body and "6:10" in body
     context.domains = []
     context._transport_cache = None
     assert "nejsou v této edici k dispozici" in page_transport.build_transport_page(context)["body"]
+
+
+@pytest.mark.parametrize("day", [None, "", "neznámé datum"])
+def test_page_is_built_without_a_valid_date(day):
+    assert page_transport._cz_day(day) == page_transport._cz_date(day) == (day or "")
+    assert page_transport._cz_date("2026-03-08") == "8. 3. 2026"
+    assert page_transport._cz_day("2026-03-08") == "neděle 8. 3. 2026"
 
 
 def test_timetable_year_follows_the_december_change():

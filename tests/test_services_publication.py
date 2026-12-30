@@ -1,6 +1,6 @@
 import math
 
-from municipal_framework import publication_common, publication_maps
+from municipal_framework import publication_common, publication_exports, publication_maps
 from municipal_framework import publication_composition as pc
 from municipal_framework import services_publication as sp
 from municipal_framework.publication_pages import index as page_index
@@ -221,7 +221,7 @@ def test_page_unavailable_without_services_domain(monkeypatch):
     result = _page(monkeypatch, context)
     assert "nejsou v této edici k dispozici" in result["body"]
     assert page_index.build_services_overview_card(context) == ""
-    assert pc.services_csv_export(context) is None
+    assert publication_exports.domain_export(context, sp) is None
 
 
 def test_children_context_is_labelled_as_scenario_not_need(monkeypatch):

@@ -13,12 +13,12 @@ from municipal_framework.publication_common import (
     PublicationContext,
     _number,
     _peer_member_table,
-    _peers_claim,
     _territory_text,
     waste_publication_data,
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import band_limits, claim_cell
 
 AMOUNTS_SECTION = "Množství odpadu"
 SORTED_SECTION = "Co se vytřídí"
@@ -39,7 +39,7 @@ def _waste_value(context, section, label, cell, digits, unit):
     """Formatted value with its claim, or ``None`` when it is unavailable."""
     if cell["value"] is None:
         return None
-    _peers_claim(context, waste_publication.PAGE_SLUG, section, label, cell, unit)
+    claim_cell(context, waste_publication.PAGE_SLUG, section, label, cell, unit)
     return _waste_number(cell["value"], digits, unit)
 
 
@@ -114,11 +114,10 @@ def _peers(data):
     if not waste_publication.has_medians(data):
         known = max((entry["peers"] or 0 for entry in data["comparison"].values()), default=0)
         return {**peers, "state": "few_values" if known < count else "few", "known": known}
-    band = selection.get("population_band") or []
-    known_band = len(band) == 2 and None not in band
+    band = band_limits(selection)
     return {
         **peers, "state": "compared", "baseline_year": selection.get("baseline_year"),
-        "band": [cz_number(limit, 0) for limit in band] if known_band else None,
+        "band": [cz_number(limit, 0) for limit in band] if band else None,
     }
 
 

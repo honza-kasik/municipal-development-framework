@@ -14,6 +14,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import claim_cell, sum_cells
 
 PURPOSES = (
     ("work", "do zaměstnání"),
@@ -25,20 +26,10 @@ PURPOSES = (
 
 def _value(context, section, label, cell):
     """Return the value of a cell and register it as a claim of the page."""
-    if cell["value"] is not None and cell["ids"]:
-        aggregate = len(cell["ids"]) > 1
-        context.add_claim(
-            DOMAIN_PAGES["commuting"][0],
-            section,
-            label,
-            evidence_ids=cell["ids"],
-            value=cell["value"],
-            unit="osob",
-            status=cell["status"],
-            kind="commuting_aggregate" if aggregate else "finding_value",
-            numeric_check=not aggregate,
-        )
-    return cell["value"]
+    return claim_cell(
+        context, DOMAIN_PAGES["commuting"][0], section, label, cell, "osob",
+        aggregate_kind="commuting_aggregate",
+    )
 
 
 def _row(value, label, cells, *, signed=False):
@@ -85,7 +76,7 @@ def commuting_page(context: PublicationContext) -> dict:
     value = partial(_value, context, section)
     outbound, inbound, net = data["outbound"], data["inbound"], data["net"]
     leaving = outbound["other_municipality"]
-    in_town = commuting_publication._sum(
+    in_town = sum_cells(
         [outbound["at_home"]["total"], outbound["within_municipality"]["total"]]
     )
     residents = value("Zaměstnaní, žáci a studenti s bydlištěm v obci", outbound["all"]["total"])

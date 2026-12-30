@@ -26,36 +26,13 @@ from shutil import copyfile
 from unicodedata import normalize
 
 from municipal_framework import (
-    commuting_publication,
     dependencies,
-    population_peers_publication,
     publication_analytics,
     publication_release,
-    services_publication,
     status_rules,
-    transport_publication,
-    waste_publication,
 )
 from municipal_framework.age_composition_publication import (
     age_csv_export,
-)
-from municipal_framework.capacity_coverage_publication import (
-    CSV_FIELDS as CAPACITY_COVERAGE_CSV_FIELDS,
-)
-from municipal_framework.capacity_coverage_publication import (
-    CSV_PATH as CAPACITY_COVERAGE_EXPORT,
-)
-from municipal_framework.capacity_coverage_publication import (
-    csv_rows as capacity_coverage_csv_rows,
-)
-from municipal_framework.census_composition_publication import (
-    CSV_FIELDS as CENSUS_CSV_FIELDS,
-)
-from municipal_framework.census_composition_publication import (
-    CSV_PATH as CENSUS_COMPOSITION_EXPORT,
-)
-from municipal_framework.census_composition_publication import (
-    csv_rows as census_csv_rows,
 )
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
@@ -92,18 +69,12 @@ from municipal_framework.publication_common import (
     _number,
     _read_csv,
     _year_from_value,
-    capacity_coverage_publication_data,
-    census_household_dwelling_data,
-    commuting_publication_data,
     demography_migration_data,
     functional_expenditure_data,
-    services_publication_data,
-    territorial_stock_publication_data,
-    transport_publication_data,
-    waste_publication_data,
 )
 from municipal_framework.publication_edition import page
 from municipal_framework.publication_edition_interactive import write as write_data
+from municipal_framework.publication_exports import domain_exports
 from municipal_framework.publication_maps import (
     build_map_presentation,
 )
@@ -115,7 +86,6 @@ from municipal_framework.publication_pages.cross_domain import (
 )
 from municipal_framework.publication_pages.demography import (
     build_demography_page,
-    population_peers_publication_data,
 )
 from municipal_framework.publication_pages.finance import (
     FUNCTIONAL_EXPORT,
@@ -172,15 +142,6 @@ from municipal_framework.publication_pages.waste import (
     build_waste_page,
 )
 from municipal_framework.publication_readability import page_readability_problems
-from municipal_framework.territorial_stock_publication import (
-    CSV_FIELDS as TERRITORIAL_CSV_FIELDS,
-)
-from municipal_framework.territorial_stock_publication import (
-    CSV_PATH as TERRITORIAL_STOCK_EXPORT,
-)
-from municipal_framework.territorial_stock_publication import (
-    csv_rows as territorial_csv_rows,
-)
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -671,13 +632,6 @@ def functional_expenditure_csv_export(context):
     return FUNCTIONAL_EXPORT_FIELDS, rows
 
 
-def census_composition_csv_export(context):
-    data = census_household_dwelling_data(context)
-    if data["status"] != "available":
-        return None
-    return (list(CENSUS_CSV_FIELDS), census_csv_rows(data))
-
-
 def housing_profile_csv_export(context):
     data = housing_profile_data(context)
     if data["status"] != "available":
@@ -762,49 +716,6 @@ def housing_sensitivity_csv_export(context):
     return fields, rows
 
 
-def territorial_stock_csv_export(context):
-    data = territorial_stock_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(TERRITORIAL_CSV_FIELDS), territorial_csv_rows(data))
-
-
-def services_csv_export(context):
-    data = services_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(services_publication.CSV_FIELDS), services_publication.csv_rows(data))
-
-
-def commuting_csv_export(context):
-    data = commuting_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(commuting_publication.CSV_FIELDS), commuting_publication.csv_rows(data))
-
-
-def population_peers_csv_export(context):
-    data = population_peers_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (
-        list(population_peers_publication.CSV_FIELDS),
-        population_peers_publication.csv_rows(data, context.code, context.town),
-    )
-
-
-def transport_csv_export(context):
-    data = transport_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(transport_publication.CSV_FIELDS), transport_publication.csv_rows(data))
-
-
-def capacity_coverage_csv_export(context):
-    data = capacity_coverage_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(CAPACITY_COVERAGE_CSV_FIELDS), capacity_coverage_csv_rows(data))
 PEER_MIGRATION_COLUMNS = (
     "period_start", "period_end", "cohort", "cohort_rule",
     "fixed_cohort_municipalities", "included_municipalities", "excluded_municipalities",
@@ -1151,32 +1062,7 @@ def _public_data_exports(context):
     functional_export = functional_expenditure_csv_export(context)
     if functional_export:
         out[FUNCTIONAL_EXPORT] = functional_export
-    census_export = census_composition_csv_export(context)
-    if census_export:
-        out[CENSUS_COMPOSITION_EXPORT] = census_export
-    territorial_export = territorial_stock_csv_export(context)
-    if territorial_export:
-        out[TERRITORIAL_STOCK_EXPORT] = territorial_export
-    services_export = services_csv_export(context)
-    if services_export:
-        out[services_publication.CSV_PATH] = services_export
-    commuting_export = commuting_csv_export(context)
-    if commuting_export:
-        out[commuting_publication.CSV_PATH] = commuting_export
-    peers_export = population_peers_csv_export(context)
-    if peers_export:
-        out[population_peers_publication.CSV_PATH] = peers_export
-    transport_export = transport_csv_export(context)
-    if transport_export:
-        out[transport_publication.CSV_PATH] = transport_export
-    waste_data = waste_publication_data(context)
-    if waste_data.get("status") == "available":
-        out[waste_publication.CSV_PATH] = (
-            list(waste_publication.CSV_FIELDS), waste_publication.csv_rows(waste_data)
-        )
-    capacity_coverage_export = capacity_coverage_csv_export(context)
-    if capacity_coverage_export:
-        out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
+    out.update(domain_exports(context))
     profile_export = housing_profile_csv_export(context)
     if profile_export:
         out[HOUSING_PROFILE_EXPORT] = profile_export

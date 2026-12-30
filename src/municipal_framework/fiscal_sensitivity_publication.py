@@ -23,6 +23,7 @@ from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_compact, cz_number
+from municipal_framework.publication_values import csv_export
 
 SECTION_TITLE = "Jak výsledek závisí na předpokladech?"
 SECTION_ANCHOR = "jak-vysledek-zavisi-na-predpokladech"
@@ -176,13 +177,7 @@ def fiscal_sensitivity_public_payload(context):
 
 
 def fiscal_sensitivity_csv_export(context):
-    presentation = fiscal_sensitivity_data(context)
-    if presentation.get("status") != "available":
-        return None
-    rows = csv_rows_for_presentation(presentation)
-    if not rows:
-        return None
-    return CSV_FIELDS, rows
+    return csv_export(fiscal_sensitivity_data(context), CSV_FIELDS, csv_rows_for_presentation)
 
 
 def _bar_marks(entry):

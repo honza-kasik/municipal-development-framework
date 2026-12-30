@@ -30,6 +30,22 @@ def cz_number(value, digits=0, signed=False):
     return text
 
 
+def cz_share(value):
+    """Percentage for a sentence or a chart: whole from 10 %, one decimal place below.
+
+    A share that is not zero is never written as 0 %, nor a partial one as 100 %.
+    """
+    if value is None:
+        return "—"
+    if value in (0, 100):
+        return f"{cz_number(value)}{NBSP}%"
+    if value < 0.05:
+        return f"méně než 0,1{NBSP}%"
+    if value >= 99.95:
+        return f"více než 99,9{NBSP}%"
+    return f"{cz_number(value, 1 if value < 9.95 or value >= 99.5 else 0)}{NBSP}%"
+
+
 COMPACT_SCALES = ((1e9, "mld."), (1e6, "mil."), (1e3, "tis."))
 
 
