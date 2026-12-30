@@ -1,0 +1,107 @@
+{% from "parts.html" import caveat, note, unavailable %}
+{% call caveat(title="Jak číst scénáře") %}
+Scénáře jsou podmíněné varianty podle ověřených vstupů. Nejsou předpovědí,
+pravděpodobnostním odhadem, právním nárokem ani strategickým doporučením.
+Číselné hodnoty a parametry níže pocházejí z připnutých ověřených souborů;
+kde vstup v běhu není k dispozici, je to výslovně uvedeno.
+{% endcall %}
+{{ table("Rodiny scénářů a jejich význam", [("Rodina scénářů", "text"), ("Co mění", "text")], [
+["Demografické scénáře", "migraci, plodnost, úmrtnost nebo výchozí věkovou strukturu populace"],
+["Předpoklady bydlení (profil domácností a zásoba bytů)", "velikost a počet domácností, obsazenost bytů, uvolňování a obnovu zásoby"],
+["Srovnání nové výstavby", "dodávku nových bytů vůči historické intenzitě výstavby"],
+["Fiskální scénáře", "populační vstup spolu s právním rámcem, daňovým základem a jeho citlivostí"],
+["Kapacitní scénáře", "analytické předpoklady hustoty, podílu bydlení, srážek, realizace a doby dodání"],
+]) }}
+{% if scenarios.demography %}
+<section class="method-subsection" id="scenare-demografie">
+<p class="scenario-family">Rodina: <strong>demografický scénář</strong>. Referenční scénář: <strong>{{ scenarios.demography.reference }}</strong>.</p>
+{% if scenarios.demography.cards is not none %}
+{% call note(title="Společná nastavení demografických scénářů") %}{{ scenarios.demography.common }}{% endcall %}
+{{ scenarios.demography.cards }}
+{% else %}
+{% call unavailable() %}Podrobné definice demografických scénářů nejsou v ověřených vstupech k dispozici.{% endcall %}
+{% endif %}
+</section>
+{% endif %}
+{% if scenarios.housing %}
+{% set housing = scenarios.housing %}
+<section class="method-subsection" id="scenare-bydleni">
+<p class="scenario-family">Rodina: <strong>{{ housing.family }}</strong>. Vybraný profil domácností: <strong>{{ housing.profile_label }}</strong>; vybraná zásoba bytů: <strong>{{ housing.stock_label }}</strong>.</p>
+{% if housing.get("selected_rows") %}
+{{ table("Společná nastavení vybraného profilu a zásoby bytů", [("Předpoklad", "text"), ("Hodnota", "text"), ("Charakter", "text")], housing.selected_rows) }}
+{% else %}
+{% call unavailable() %}Číselné hodnoty společných předpokladů bydlení nejsou v ověřeném souboru parametrů k dispozici.{% endcall %}
+{% endif %}
+{% if housing.get("profiles_table") %}
+<h3>Profily domácností</h3>
+{{ table("Přehled profilů domácností", [("Profil", "text"), ("Odchylka od společného základu", "text")], housing.profiles_table) }}
+{% endif %}
+{% if housing.get("stocks_table") %}
+<h3>Zásoba a obnova bytů</h3>
+{{ table("Přehled variant zásoby bytů", [("Varianta zásoby", "text"), ("Odchylka od společného základu", "text")], housing.stocks_table) }}
+{% endif %}
+{% if housing.get("construction_table") %}
+<h3>Srovnání dodávky nové výstavby</h3>
+{{ table("Scénáře srovnání nové výstavby", [("Scénář výstavby", "text"), ("Předpis", "text")], housing.construction_table) }}
+{% endif %}
+{% if housing.get("turnover_table") %}
+<h3>Obměna obyvatel a bytů</h3>
+{{ table("Předpoklady obměny", [("Předpoklad", "text"), ("Hodnota", "text")], housing.turnover_table) }}
+{% endif %}
+{% call caveat() %}
+Bytové scénáře nejsou tržní poptávkou, finančně proveditelnou výstavbou ani právně
+dostupnou kapacitou; domácnost není byt a byt není obyvatel. Předpoklady jsou
+modelové vstupy ověřeného bytového běhu, nikoli zákonné normy.
+{% endcall %}
+</section>
+{% endif %}
+{% if scenarios.fiscal %}
+{% set fiscal = scenarios.fiscal %}
+<section class="method-subsection" id="scenare-fiskalni">
+<p class="scenario-family">Rodina: <strong>{{ fiscal.family }}</strong>.</p>
+{{ table("Fiskální předpoklady a právní rámec", [("Předpoklad", "text"), ("Hodnota", "text"), ("Charakter", "text")], fiscal.get("rows") or []) }}
+<h3>Společné předpoklady fiskálního modelu</h3>
+{% if fiscal.get("assumptions") %}
+<ul>
+{% for item in fiscal.assumptions %}
+<li>{{ item }}</li>
+{% endfor %}
+</ul>
+{% else %}
+{% call unavailable() %}
+Podrobný seznam předpokladů fiskálního modelu není v ověřeném souboru
+parametrů k dispozici.
+{% endcall %}
+{% endif %}
+{% if fiscal.get("technical_rows") %}
+<details class="verification-details"><summary>Technické identifikátory právního režimu</summary>
+{{ table("Technické identifikátory právního rámce", [("Údaj", "text"), ("Hodnota", "text")], fiscal.technical_rows) }}
+</details>
+{% endif %}
+{% call caveat() %}
+Budoucí právní úprava a budoucí daňový základ jsou podmíněné předpoklady, nikoli
+garance. Fiskální výsledky nezahrnují všechny příjmy a výdaje obce, nejsou jejím
+rozpočtem ani čistým přínosem a nezahrnují kauzalitu.
+{% endcall %}
+</section>
+{% endif %}
+{% if scenarios.capacity %}
+<section class="method-subsection" id="scenare-kapacity">
+<p class="scenario-family">Rodina: <strong>scénář rozvojové kapacity</strong>.
+Hodnoty jsou podmíněné analytické předpoklady modelu, nikoli zákonné limity.</p>
+{% if scenarios.capacity.rows %}
+{{ table("Kapacitní scénáře – hodnoty předpokladů", [("Kapacitní scénář", "text"), ("Předpoklad", "text"), ("Hodnota", "text"), ("Jednotka", "text"), ("Charakter", "text")], scenarios.capacity.rows) }}
+{% else %}
+{% call unavailable() %}Číselné předpoklady kapacitních scénářů nejsou v ověřeném souboru k dispozici.{% endcall %}
+{% endif %}
+{% if scenarios.capacity.has_density %}
+<h3>Pozorovaný kontext hustoty (hrubá mřížka)</h3>
+{{ table("Pozorované hodnoty hustoty z hrubé mřížky", [("Kontext", "text"), ("Hodnota", "text"), ("Jednotka", "text"), ("Charakter", "text")], scenarios.capacity.density) }}
+{% endif %}
+{% call caveat() %}
+Hustoty 12/20/30 bytů/ha jsou ilustrativní výchozí předpoklady, nikoli zákonný limit.
+Pozorovaná hustota z hrubé mřížky má jiný jmenovatel než čistá rezidenční plocha.
+Meze nejsou přesné hodnoty a nedostupné hodnoty nejsou nulou.
+{% endcall %}
+</section>
+{% endif %}

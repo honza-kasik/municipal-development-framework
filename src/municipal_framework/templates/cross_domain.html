@@ -1,0 +1,112 @@
+{% from "parts.html" import caveat, in_section, note, unavailable %}
+<h1>{{ title }}</h1>
+<p class="lead">Jak spolu souvisejí ověřené domény, které scénáře sdílejí stejný
+identifikátor a horizont a kde končí platnost jejich srovnání. Propojení scénářů
+nevyjadřuje kauzalitu ani strategické doporučení.</p>
+<aside class="scenario-legend"><p><strong>Scénáře na této stránce:</strong>
+podmíněné varianty podle ověřených vstupů; nejsou předpovědí, pravděpodobností ani doporučením.
+Každý scénář má český název, význam a výchozí předpoklady; zdrojové identifikátory zůstávají v datech a registrech.
+<a href="zdroje-metodika-a-omezeni.html#scenare">úplný katalog scénářů a předpokladů</a>.</p></aside>
+{% if linkage %}
+{% if linkage.scenarios %}
+{% call in_section("Populace a podmíněný fiskální rozdíl podle scénářů") %}
+{{ table("Demografické scénáře, jejich populace na horizontu a podmíněný kumulativní rozdíl příjmů RUD vůči konstantní populaci", linkage.scenarios.columns, linkage.scenarios.rows) }}
+{% call caveat() %}
+Kumulativní demografický rozdíl RUD je rozdíl podmíněných příjmů
+z rozpočtového určení daní vůči konstantní populaci za celý horizont.
+Nejde o celkový rozpočet obce, čistý fiskální přínos ani právní nárok.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if linkage.housing %}
+{% call in_section("Podmíněné požadavky na bydlení podle scénářů") %}
+<p class="scenario-family">Vybraný profil domácností: <strong>{{ linkage.housing.profile }}</strong>; vybraná zásoba bytů: <strong>{{ linkage.housing.stock }}</strong>.</p>
+{{ table("Podmíněná potřeba obydlených bytů a hrubá nová výstavba podle demografických scénářů", [("Scénář", "text"), ("Horizont", "num"), ("Změna počtu potřebných obydlených bytů", "num"), ("Kumulativní hrubá nová výstavba (byty)", "num")], linkage.housing.rows) }}
+{% call caveat() %}
+Změna počtu potřebných obydlených bytů je užší pojem než hrubá nová
+výstavba: hrubá výstavba zahrnuje i náhradu zaniklých bytů, rezervu
+a změny využití. Ani jeden z údajů není tržní poptávkou, finančně
+proveditelnou výstavbou ani právně dostupnou kapacitou.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if linkage.capacity %}
+{% call in_section("Statická rozvojová kapacita (nezávislá na demografickém scénáři)") %}
+<p class="scenario-family">Statická kapacita vychází z účinných plánovacích ploch
+a nezávisí na zvoleném demografickém scénáři. Pro srovnání s potřebou bydlení
+je výslovně vybrán <strong>{{ linkage.compared_capacity }}</strong>; hodnoty nízkého
+a vysokého scénáře jsou uvedeny jako citlivostní meze. Sloupec
+„Hrubá kapacita minus požadavek“ náleží ke statické kapacitě středního
+scénáře a modelovému požadavku za zbývající období; nejde o srovnání
+za stejné období.</p>
+{{ table("Rozvojová kapacita podle kapacitních scénářů (byty)", [("Kapacitní scénář", "text"), ("Hrubá nová kapacita (byty)", "num"), ("Přesné dodatečné byty (pokud dostupné)", "num"), ("Meze dodatečných bytů (byty)", "text"), ("Hrubá kapacita minus požadavek (byty)", "num")], linkage.capacity) }}
+{% call caveat() %}
+Hrubá nová kapacita, přesné dodatečné byty a intervalové meze
+jsou odlišné pojmy. Meze nejsou přesná hodnota; kapacita není
+právně dostupným pozemkem ani zaručenou dodávkou. Podrobnosti jsou na
+<a href="{{ capacity_page }}.html">stránce rozvojové kapacity</a>.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if linkage.comparison %}
+{% call in_section("Srovnání vybraného kapacitního scénáře s podmíněnou potřebou bydlení") %}
+<p class="scenario-family">Vybraný kapacitní scénář pro srovnání: <strong>{{ linkage.compared_capacity }}</strong>.
+Srovnání se použije pouze při shodném efektivním horizontu a odpovídajícím
+validovaném scénáři potřeby bydlení.</p>
+{{ table("Srovnání podmíněného hrubého požadavku na výstavbu a podmíněně dodatelných hrubých bytů ve zbývajícím překryvu horizontu", [("Demografický scénář", "text"), ("Horizont", "num"), ("Zbývající překryv (roky)", "num"), ("Zbývající hrubý požadavek (byty)", "num"), ("Podmíněně dodatelné hrubé byty", "num")], linkage.comparison.rows) }}
+{{ evidence_note(linkage.comparison.evidence_ids) }}
+{% call caveat() %}
+Srovnání je podmíněné a platí jen pro vybraný validovaný scénář
+potřeby bydlení, shodný horizont a platný řez po rozhodném datu
+plánování. Srovnává pouze údaje za zbývající období; statická
+kapacita a její rozdíl jsou uvedeny výše, nikoli jako srovnání za
+stejné období. Přebytek kapacity není splněnou poptávkou, realizovanou
+výstavbou ani důkazem dostatečné nabídky.
+{% endcall %}
+{% endcall %}
+{% elif linkage.comparison_withheld %}
+{% call in_section("Srovnání kapacity s podmíněnou potřebou bydlení") %}
+{% call unavailable() %}
+Srovnání kapacity s podmíněnou potřebou bydlení není pro tento
+efektivní horizont a vybraný validovaný scénář použito; původní delší
+srovnání se nepřenáší ani nepřepočítává. Statická kapacita výše zůstává
+podmíněně použitelná.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{{ evidence_note(linkage.evidence_ids) }}
+{% endif %}
+{% if checks %}
+{% call in_section("Kontrola konzistence mezi doménami") %}
+{{ table("Souhrn kontrol konzistence", [("Kontrola", "text"), ("Výsledek", "text"), ("Význam", "text")], checks.summary) }}
+{{ table("Co kontroly rozlišují", [("Situace", "text"), ("Výklad", "text")], [
+["Skutečný rozpor", "stejné datum, jednotka nebo identita si odporují; hodnoty se neslučují"],
+["Legitimní metodický rozdíl", "census k 26. 3. versus roční stav k 31. 12., územní a metodické zlomy, nominální versus reálné ceny, různé právní režimy nebo smíšená data zdrojů"],
+]) }}
+{% call note() %}
+Metodické rozdíly se nevynucují umělým sjednocením. Kontroly ověřují
+slučitelnost publikace, nikoli kauzalitu mezi doménami.
+{% endcall %}
+<details class="verification-details"><summary>Technické diagnostické údaje
+kontrol (strojové kódy a pravidla)</summary>
+{{ table("Technické diagnostické údaje kontrol konzistence", [("Technický kód kontroly", "text"), ("Domény", "text"), ("Technický stav", "text"), ("Rozpor", "text"), ("Politika", "text")], checks.technical) }}
+<p>Úplný strojový záznam je v <a href="publication-validation.json">publication-validation.json</a>.</p></details>
+{% endcall %}
+{% endif %}
+{% if boundaries %}
+{% call in_section("Meze interpretace") %}
+<p>Co publikované výsledky neříkají a jak je správně číst:</p>
+<ul>
+{% for meaning in boundaries.meanings %}
+<li>{{ meaning }}</li>
+{% endfor %}
+</ul>
+{{ evidence_note(boundaries.evidence_ids) }}
+<details class="verification-details"><summary>Technické kódy vymezení</summary>
+{{ table("Technické kódy a významy vymezení interpretace", [("Kód vymezení", "text"), ("Význam", "text")], boundaries.technical) }}
+</details>
+{% endcall %}
+{% endif %}
+{% if unavailable_areas %}
+{% call in_section("Výslovně nedostupné oblasti") %}{{ unavailable_areas }}{% endcall %}
+{% endif %}

@@ -1,8 +1,12 @@
 """Templates escape values, fail on gaps and keep HTML out of the page data."""
 
+import re
+from pathlib import Path
+
 import pytest
 from jinja2 import UndefinedError
 
+from municipal_framework import publication_parts
 from municipal_framework.publication_edition import page
 from municipal_framework.publication_parts import PARTS, render_body
 
@@ -55,3 +59,19 @@ def test_line_breaks_only_format_the_source(monkeypatch):
     template = PARTS.from_string("<p>\n  <b>a</b> <i>b</i>\n  c\n</p>\n<p>{{ x }}</p>")
     monkeypatch.setattr(PARTS, "get_template", lambda _name: template)
     assert render_body("x", x="<d>") == "<p><b>a</b> <i>b</i> c</p><p>&lt;d&gt;</p>"
+
+
+def test_no_line_break_separates_two_inline_tags():
+    """``render_body`` drops a line break between tags, so a space there would be lost."""
+    inline = "a|strong|em|code|b|i"
+    broken = re.compile(rf"</(?:{inline})>[ \t]*\n\s*<(?:{inline})\b")
+    folder = Path(publication_parts.__file__).parent / "templates"
+    templates = sorted(folder.glob("*.html"))
+    assert templates
+    found = [
+        f"{path.name}:{text.count(chr(10), 0, match.start()) + 1}"
+        for path in templates
+        for text in [path.read_text(encoding="utf-8")]
+        for match in broken.finditer(text)
+    ]
+    assert not found, f"Write the space on one line: {found}"
