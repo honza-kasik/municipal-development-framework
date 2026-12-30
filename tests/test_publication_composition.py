@@ -1607,6 +1607,7 @@ def test_map_constraint_layers_are_split_by_verified_identifiers(tmp_path):
     for layer in (active, q100):
         assert "nemá v ověřených datech uvedeno datum platnosti" in layer["validity_note"]
         assert "2031-05-05" not in layer["validity_note"]
+        assert "5. 5. 2031" not in layer["validity_note"]
         assert layer["snapshot_or_as_of"] is None
         assert layer["source_reference_dates"] == {}
         assert "Vizuální překryv" in layer["description"] and "způsobilost k výstavbě" in layer["description"]

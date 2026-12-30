@@ -13,6 +13,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_values import usable_number
 
 FINDING_FIELDS = {
     "recomputed_share_main_pct": ("Přepočtený hlavní podíl (%)", "%", 6),
@@ -24,16 +25,15 @@ FINDING_FIELDS = {
 
 
 def _latest_row(context, slug, highlights, latest):
-    """Row of the latest verified period; usable shares are registered as claims."""
+    """Row of the latest verified period; a share that its status forbids is a dash."""
     shares = []
     for field, label in (
         ("recomputed_share_main_pct", "Přepočtený hlavní zákonný podíl"),
         ("published_share_main_pct", "Zveřejněný hlavní podíl"),
     ):
-        gate = (highlights.get("metric_status") or {}).get(field) or {}
-        share = _number(latest.get(field))
+        share = usable_number(latest, highlights.get("metric_status"), field)
         shares.append(share)
-        if share is not None and gate.get("usable") is not False:
+        if share is not None:
             context.add_claim(
                 slug,
                 "Aktuální období",

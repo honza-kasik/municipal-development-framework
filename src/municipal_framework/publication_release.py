@@ -9,6 +9,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+from municipal_framework.publication_render import cz_day
+
 SOURCE_REPOSITORY_URL = "https://github.com/honza-kasik/municipal-development-framework"
 FRAMEWORK_NAME = "Municipal Development Framework"
 INDEPENDENCE_MARKER = "Nezávislé zpracování veřejných dat"
@@ -199,8 +201,8 @@ def contact_label(contact: str) -> str:
 
 
 def cz_date(value: str) -> str:
-    parsed = date.fromisoformat(value)
-    return f"{parsed.day}. {parsed.month}. {parsed.year}"
+    """Date of a record that must state one; an invalid date fails the build."""
+    return cz_day(date.fromisoformat(value).isoformat())
 
 
 def _visible_text(path: Path) -> str:

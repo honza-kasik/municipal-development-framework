@@ -17,6 +17,7 @@ from municipal_framework.publication_common import (
     _status_label,
     fiscal_scenario_catalogue,
     scenario_label,
+    verified_period_text,
 )
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_values import defer_derived, usable_number
@@ -111,10 +112,9 @@ def _legislation(highlights):
     legislation = highlights.get("legislation") or {}
     if not legislation:
         return None
-    period = legislation.get("verified_period") or "—"
     return {
         "decree": legislation.get("decree_number") or "—",
-        "period": " až ".join(map(str, period)) if isinstance(period, list) else period,
+        "period": verified_period_text(legislation),
     }
 
 

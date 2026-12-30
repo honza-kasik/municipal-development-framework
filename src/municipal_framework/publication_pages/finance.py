@@ -32,7 +32,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page, render_body
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import band_limits
 
 FUNCTIONAL_EXPORT = "data/vydaje-podle-oblasti.csv"
@@ -478,7 +478,7 @@ def _peer_band(context, slug, selection):
         limits = {
             "low": cz_number(low, 0),
             "high": cz_number(high, 0),
-            "date": str(selection.get("focus_reference_date") or "").strip(),
+            "date": cz_day(selection.get("focus_reference_date")),
             "rule": peer_band_rule_text(selection, adaptive_text=adaptive),
         }
         for name, label, value in (("lower", "Dolní", low), ("upper", "Horní", high)):

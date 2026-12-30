@@ -17,8 +17,7 @@ from municipal_framework.publication_common import (
     transport_publication_data,
 )
 from municipal_framework.publication_parts import domain_page
-from municipal_framework.publication_release import cz_date
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import claim_cell
 
 SECTION = "Spojení veřejnou dopravou podle jízdních řádů"
@@ -27,17 +26,10 @@ DAY_TYPES = ("working", "sunday")
 WEEKDAYS = ("pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle")
 
 
-def _cz_date(day, *, weekday=False):
-    """Date for the reader; a missing or invalid one stays as the timetable states it."""
-    try:
-        text = cz_date(day)
-    except (TypeError, ValueError):
-        return str(day or "")
-    return f"{WEEKDAYS[date.fromisoformat(day).weekday()]} {text}" if weekday else text
-
-
-def _cz_day(day):
-    return _cz_date(day, weekday=True)
+def _weekday(day):
+    """Date with its day of the week; a missing or invalid date stays as it is."""
+    text = cz_day(day)
+    return text if text == (day or "") else f"{WEEKDAYS[date.fromisoformat(day).weekday()]} {text}"
 
 
 def _transport_value(context, label, cell, metric):
@@ -113,7 +105,7 @@ def _transport_bars(items):
 
 
 def _transport_day_label(day_type, day):
-    label, text = transport_publication.DAY_LABELS[day_type], _cz_day(day)
+    label, text = transport_publication.DAY_LABELS[day_type], _weekday(day)
     return text if text.startswith(label) else f"{label} {text}"
 
 
@@ -137,7 +129,7 @@ def _day_opening(value, data, day_type):
     day = data["days"].get(day_type)
     item = {
         "day_type": day_type,
-        "day": _cz_day(day) if day_type == "working" else _cz_date(day),
+        "day": _weekday(day) if day_type == "working" else cz_day(day),
         "total": None,
         "fastest": None,
     }
@@ -265,7 +257,7 @@ def transport_page(context: PublicationContext) -> dict:
         "parts": _parts(context, data),
         "explain_part_counts": not part and transport_publication.part_exceeds_municipality(data),
         "gaps": _gaps(data),
-        "export_date": _cz_date(data.get("export_date")),
+        "export_date": cz_day(data.get("export_date")),
     }
 
 

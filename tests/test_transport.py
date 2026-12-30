@@ -599,9 +599,9 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("day", [None, "", "neznámé datum"])
 def test_page_is_built_without_a_valid_date(day):
-    assert page_transport._cz_day(day) == page_transport._cz_date(day) == (day or "")
-    assert page_transport._cz_date("2026-03-08") == "8. 3. 2026"
-    assert page_transport._cz_day("2026-03-08") == "neděle 8. 3. 2026"
+    assert page_transport._weekday(day) == page_transport.cz_day(day) == (day or "")
+    assert page_transport.cz_day("2026-03-08") == "8. 3. 2026"
+    assert page_transport._weekday("2026-03-08") == "neděle 8. 3. 2026"
 
 
 def test_timetable_year_follows_the_december_change():

@@ -25,7 +25,7 @@ from municipal_framework.publication_pages.housing_census import (
     census_day,
 )
 from municipal_framework.publication_parts import domain_page
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import band_limits, defer_derived, usable_number
 
 PEER_SECTION = "Srovnání s podobně velkými obcemi"
@@ -329,7 +329,7 @@ def _census_group(context, slug, selection, count):
     )
     return {
         "count": count,
-        "date": str(selection.get("population_reference_date") or "").strip(),
+        "date": cz_day(selection.get("population_reference_date")),
         "low": cz_number(limits[0], 0),
         "high": cz_number(limits[1], 0),
         "rule": peer_band_rule_text(

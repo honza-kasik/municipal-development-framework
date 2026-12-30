@@ -39,7 +39,7 @@ from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
-from municipal_framework.publication_render import cz_compact, cz_number
+from municipal_framework.publication_render import cz_compact, cz_day, cz_number
 from municipal_framework.publication_values import defer_derived, number, whole_number
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
@@ -1478,14 +1478,7 @@ def fiscal_scenario_catalogue(context):
                 [
                     "Vyhláška / ověřené období",
                     f"Vyhláška č. {legislation.get('decree_number') or '—'}; ověřené období "
-                    + " až ".join(
-                        str(item)
-                        for item in (
-                            legislation.get("verified_period")
-                            if isinstance(legislation.get("verified_period"), list)
-                            else [legislation.get("verified_period") or "—"]
-                        )
-                    ),
+                    + verified_period_text(legislation),
                     "ověřený právní rámec",
                 ],
                 [
@@ -1812,7 +1805,7 @@ def _scope_box(context, domain):
     for key in ("first", "through", "to", "horizon", "as_of", "snapshot", "planning_as_of"):
         value = requested.get(key)
         if value is not None and not isinstance(value, (dict, list)):
-            req_bits.append(f"{SCOPE_FIELD_CS[key]} {value}")
+            req_bits.append(f"{SCOPE_FIELD_CS[key]} {cz_day(value)}")
     if req_bits:
         parts.append("Rozsah stránky: " + ", ".join(req_bits) + ".")
     actual_bits = []
@@ -1831,7 +1824,7 @@ def _scope_box(context, domain):
                 actual_bits.append(f"data do roku {context.effective_horizon}")
                 clipped_note = True
             else:
-                actual_bits.append(f"{SCOPE_FIELD_CS[key]} {value}")
+                actual_bits.append(f"{SCOPE_FIELD_CS[key]} {cz_day(value)}")
     if clipped_note:
         actual_bits.append("zdrojová data jsou omezena na stejný horizont")
     if actual.get("capacity_status") is not None:
@@ -2057,22 +2050,29 @@ def census_household_dwelling_data(context):
     return data
 
 
+def verified_period_text(legislation):
+    """Period for which the tax-sharing rules of a scenario are verified."""
+    period = legislation.get("verified_period") or "—"
+    return " až ".join(map(cz_day, period if isinstance(period, list) else [period]))
+
+
 def _spatial_dates_text(dates):
     cadastre_dates = sorted(
         str(value) for key, value in dates.items() if str(key).startswith("cadastre_")
     )
     bits = []
     if "ruian" in dates:
-        bits.append(f"RÚIAN {dates['ruian']}")
+        bits.append(f"RÚIAN {cz_day(dates['ruian'])}")
     if "vfr" in dates:
-        bits.append(f"VFR {dates['vfr']}")
+        bits.append(f"VFR {cz_day(dates['vfr'])}")
     if "uhdp" in dates:
-        bits.append(f"ÚHDP {dates['uhdp']}")
+        bits.append(f"ÚHDP {cz_day(dates['uhdp'])}")
     if cadastre_dates:
         if cadastre_dates[0] == cadastre_dates[-1]:
-            bits.append(f"katastrální data {cadastre_dates[0]}")
+            bits.append(f"katastrální data {cz_day(cadastre_dates[0])}")
         else:
-            bits.append(f"katastrální data {cadastre_dates[0]} až {cadastre_dates[-1]}")
+            first, last = cz_day(cadastre_dates[0]), cz_day(cadastre_dates[-1])
+            bits.append(f"katastrální data {first} až {last}")
     date_key_labels = {
         "planning_as_of": "rozhodné datum plánování",
         "planning_dependency_as_of": "rozhodné datum plánovací závislosti",
@@ -2084,7 +2084,7 @@ def _spatial_dates_text(dates):
         if key_text == "local_adapter_inputs":
             bits.append("místní plánovací adaptéry ověřeny kontrolním součtem")
         elif key_text in date_key_labels:
-            bits.append(f"{date_key_labels[key_text]} {value}")
+            bits.append(f"{date_key_labels[key_text]} {cz_day(value)}")
         else:
             bits.append("další referenční datum podle metodiky")
     return "; ".join(bits)

@@ -14,9 +14,19 @@ from __future__ import annotations
 import html
 import math
 import re
+from datetime import date
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}|]+?)\s*(?:\|\s*([^{}]*?)\s*)?\}\}")
 NBSP = " "
+
+
+def cz_day(value):
+    """ISO date as readers write it; a missing or other value stays as it is."""
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return "" if value is None else str(value)
+    return f"{day.day}. {day.month}. {day.year}"
 
 
 def cz_number(value, digits=0, signed=False):

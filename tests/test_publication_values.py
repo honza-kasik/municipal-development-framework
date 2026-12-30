@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from municipal_framework.publication_pages import rud as page_rud
 from municipal_framework.publication_render import cz_share
 from municipal_framework.publication_values import (
     band_limits,
@@ -119,3 +120,13 @@ def test_a_number_is_used_only_when_its_status_allows_it():
     rows = [{"usable": False}, {"usable": True}, {}, "text"]
     assert usable_rows(rows) == [{"usable": True}, {}]
     assert usable_rows(None) == []
+
+
+def test_tax_share_is_hidden_when_its_status_forbids_it():
+    claims = []
+    context = SimpleNamespace(add_claim=lambda _slug, _section, label, **_: claims.append(label))
+    latest = {"recomputed_share_main_pct": 0.0655, "published_share_main_pct": 0.0656}
+    highlights = {"metric_status": {"published_share_main_pct": {"usable": False}}}
+    row = page_rud._latest_row(context, "rud", highlights, latest)
+    assert row[2:4] == ["0,065500", "—"]
+    assert claims == ["Přepočtený hlavní zákonný podíl"]
