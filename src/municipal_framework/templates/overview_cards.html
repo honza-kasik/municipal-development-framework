@@ -1,0 +1,8 @@
+{# Cards of the overview that lead to a section of another page. #}
+{% macro age_composition(sentence) -%}
+<article class="overview-card age-overview-card"><h3><a href="obyvatelstvo.html#vekove-slozeni">Věkové složení</a></h3><p>{{ sentence }}</p><p><a href="obyvatelstvo.html#vekove-slozeni">Jak se může změnit věkové složení obyvatel?</a></p></article>
+{%- endmacro %}
+
+{% macro fiscal_sensitivity(anchor) -%}
+<article class="overview-card fiscal-sensitivity-overview-card"><h3><a href="fiskalni-scenare.html#{{ anchor }}">Jak výsledek závisí na předpokladech?</a></h3><p>Podívejte se, jak se podmíněné modelované sdílené daňové příjmy mění při jiném růstu daňového základu, legislativním režimu, školním kritériu a zaměstnanosti. Nejde o rozpočet obce ani o součet s demografickým efektem.</p><p><a href="fiskalni-scenare.html#{{ anchor }}">Jak výsledek závisí na předpokladech?</a></p></article>
+{%- endmacro %}

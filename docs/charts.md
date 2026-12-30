@@ -2,7 +2,8 @@
 
 All charts share one palette and one set of components (issue #66). Colours are defined
 only as `--chart-*` custom properties in `assets/styles.css`. Do not add a colour, a bar
-style or a separate legend to a page.
+style or a separate legend to a page. `chart_components.py` computes the positions and
+`templates/charts.html` holds the markup.
 
 ## Fixed meanings
 

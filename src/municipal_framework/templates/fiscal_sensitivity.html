@@ -1,0 +1,124 @@
+{% from "parts.html" import caveat %}
+{% macro controls(options) %}
+<div class="fiscal-sensitivity-controls">
+<div class="fiscal-sensitivity-controls-main">
+<div class="fiscal-sensitivity-field">
+<label for="fiscal-sensitivity-scenario">Scénář</label>
+<select id="fiscal-sensitivity-scenario" class="fiscal-sensitivity-scenario">
+{% for scenario in options.scenarios %}
+<option value="{{ scenario.id }}"{% if scenario.id == options.reference %} selected{% endif %}>{{ scenario.label }} ({{ scenario.available_variant_count }} variant)</option>
+{% endfor %}
+</select>
+</div>
+<button type="button" class="fiscal-sensitivity-variants-button" aria-expanded="false" aria-controls="fiscal-sensitivity-variants-panel">Vybrat citlivostní varianty</button>
+</div>
+<div id="fiscal-sensitivity-variants-panel" class="fiscal-sensitivity-variants-panel" hidden>
+<p class="fiscal-sensitivity-panel-note">Zaškrtněte varianty zobrazené v grafu
+a tabulce. Každá varianta se porovnává se základním fiskálním scénářem se
+stejným demografickým scénářem; varianty se mezi sebou nesčítají.</p>
+{% for group in options.groups %}
+<fieldset class="fiscal-sensitivity-group-fieldset"><legend>{{ group.label }}</legend>
+<p class="fiscal-sensitivity-panel-basis">{{ group.basis }}</p>
+{% for id, label in group.variants %}
+<label class="fiscal-sensitivity-variant-option"><input type="checkbox" name="fiscal-sensitivity-variant" value="{{ id }}" checked> <span>{{ label }}</span></label>
+{% endfor %}
+</fieldset>
+{% endfor %}
+</div>
+</div>
+<p class="fiscal-sensitivity-selection-status">Zobrazen scénář <strong class="fiscal-sensitivity-scenario-name">{{ scenario }}</strong> (<strong class="fiscal-sensitivity-scenario-count">1</strong> z <strong>{{ options.scenario_count }}</strong> dostupných scénářů).
+Pro tento scénář je k dispozici <strong class="fiscal-sensitivity-available-count">{{ options.available }}</strong> z <strong class="fiscal-sensitivity-entry-count">{{ options.entry_count }}</strong> evidovaných variant; vybráno <strong class="fiscal-sensitivity-selected-count">{{ options.available }}</strong>.
+Celkem je dostupných <strong>{{ options.total_available }}</strong> variant citlivostí.</p>
+{% endmacro %}
+{% macro bars(chart) %}
+<div class="fiscal-sensitivity-chart bar-chart" id="fiscal-sensitivity-chart">
+{% if not chart %}
+<p>Pro zvolený scénář a výběr není dostupná žádná použitelná citlivostní varianta.</p>
+{% else %}
+<p class="fiscal-sensitivity-chart-title">Citlivosti modelovaných sdílených daňových příjmů – {{ scenario }}, {{ first_year }}–{{ horizon }} ({{ unit }}, reálné ceny roku {{ tax_year }})</p>
+{% for label, basis, rows in chart %}
+<div class="fiscal-sensitivity-group"><h4>{{ label }}</h4>
+<p class="fiscal-sensitivity-basis"><strong>Srovnávací varianta:</strong> {{ basis }}</p>
+{{ rows }}
+</div>
+{% endfor %}
+<p class="fiscal-sensitivity-chart-note">Sloupce ukazují rozdíl vůči základnímu
+fiskálnímu scénáři se stejným demografickým scénářem; nejde o součet s
+demografickým efektem vůči konstantní populaci. Kladný rozdíl znamená vyšší
+modelované sdílené daňové příjmy než srovnávací varianta, záporný nižší.
+Plný a šikmo šrafovaný pruh označuje přesnou podmíněnou hodnotu; ohraničený světlý pruh
+označuje podmíněné rozpětí mezi uvedenými mezemi, nikoli jediné číslo.</p>
+{% endif %}
+</div>
+{% endmacro %}
+<section class="finding fiscal-sensitivity" id="{{ anchor }}"><h2>{{ title }}</h2>
+{% if not available %}
+{% call caveat() %}
+Ověřené citlivosti pro efektivní horizont nejsou v tomto ověřeném
+běhu k dispozici. Chybějící hodnoty nejsou nahrazeny nulou a kumulativní
+hodnota za delší období se do kratší publikace nepřenáší.
+{% endcall %}
+{% else %}
+<p class="fiscal-sensitivity-intro">Tato sekce ukazuje, jak citlivý je podmíněný
+výsledek modelu sdílených daňových příjmů obce na změněný předpoklad.
+Zobrazený horizont je {{ period }}; jednotka je {{ unit }}; cenová báze:
+{{ prices }}. Výchozí referenční demografický scénář je
+<strong>{{ scenario }}</strong>; ostatní dostupné scénáře
+lze přímo vybrat. Všechny citlivosti jsou rozdílem vůči základnímu fiskálnímu
+scénáři se stejným demografickým scénářem, kde se mění pouze uvedený
+předpoklad; nejde o součet s demografickým efektem vůči konstantní populaci.
+Pro scénář konstantní populace nejsou školní a zaměstnanecké citlivosti
+modelovány, protože školní i zaměstnanecké vstupy jsou v něm již drženy na
+výchozí hodnotě; k dispozici jsou proto pouze citlivosti daňového základu a
+legislativního režimu.
+{%- if unavailable_count %} V evidenci je navíc {{ unavailable_count }} explicitně nedostupných variant;
+v tabulce jsou označené pomlčkou a v CSV prázdnou hodnotou, nikoli nulou.{% endif -%}
+</p>
+{{ controls(options) }}
+<div class="fiscal-sensitivity-chart-layout">
+<figure class="static-figure fiscal-sensitivity-static-figure">
+<figcaption>Citlivosti modelovaných sdílených daňových příjmů – {{ scenario }}, {{ period }} ({{ unit }}, reálné ceny roku {{ tax_year }}). Graf zobrazuje rozdíl vůči základnímu fiskálnímu scénáři se stejným
+demografickým scénářem; přesné hodnoty jsou v tabulce.</figcaption>
+{{ bars(chart) }}
+</figure>
+<div class="fiscal-sensitivity-interactive-chart" hidden></div>
+</div>
+<details class="fiscal-sensitivity-exact" open><summary>Zobrazit přesné hodnoty</summary>
+<p class="fiscal-sensitivity-table-note">Tabulka obsahuje úplné přesné hodnoty
+pro zvolený scénář a výběr variant. Pomlčka znamená nedostupnou hodnotu, nikoli
+nulu; podmíněné rozpětí je uvedeno jako rozsah, nikoli jako jediné číslo.</p>
+<div class="fiscal-sensitivity-static-default">{{ default_table }}</div>
+<div class="fiscal-sensitivity-dynamic-values" hidden></div>
+</details>
+<p class="fiscal-sensitivity-downloads"><a href="{{ csv_path }}" download="fiskalni-citlivosti.csv">Stáhnout CSV všech dostupných citlivostí</a> <span class="fiscal-sensitivity-csv-selection-wrap" hidden><a href="#" class="fiscal-sensitivity-csv-selection" download="fiskalni-citlivosti-vyber.csv">Stáhnout CSV zvoleného výběru</a></span></p>
+<details class="fiscal-sensitivity-all-values"><summary>Všechny scénáře a citlivostní varianty (přesné hodnoty bez JavaScriptu)</summary>
+{{ all_table }}
+</details>
+{% if sentences %}
+<div class="fiscal-sensitivity-explanation"><h3>Co výsledky znamenají</h3>
+<p>Výchozí referenční scénář je <strong>{{ scenario }}</strong>;
+uvedené rozdíly platí pro období {% if first_year is none %}do roku {% endif %}{{ period }}, jednotku Kč a cenovou bázi:
+{{ prices }}. Všechny citlivosti jsou podmíněné rozdíly vůči
+základnímu fiskálnímu scénáři se stejným demografickým scénářem, ve kterém se
+mění pouze uvedený předpoklad. Kladný rozdíl znamená vyšší modelované sdílené
+daňové příjmy než srovnávací varianta, záporný rozdíl nižší. Demografický efekt
+vůči konstantní populaci je jiný pojem a s těmito citlivostmi se nesčítá.</p>
+<p>{{ sentences | join(" ") }}</p>
+<p class="fiscal-sensitivity-explanation-note">Jde o podmíněné výsledky modelu
+sdílených daňových příjmů (RUD), nikoli o předpověď, právní nárok nebo rozpočet
+obce. Výdaje města, ostatní příjmy, daň z nemovitých věcí a změny legislativy
+mimo definované varianty tento model nepokrývá.</p>
+</div>
+{% endif %}
+{% call caveat() %}
+Jde o podmíněné výsledky modelu sdílených daňových příjmů (RUD), nikoli o
+předpověď, právní nárok, rozpočet obce nebo čistý fiskální přínos. Model
+nezahrnuje výdaje města, ostatní příjmy obce ani změny legislativy mimo
+definované varianty. Daňový základ je v základním scénáři držen v reálných
+cenách roku {% if tax_year is not none %}{{ tax_year }}{% else %}rozhodného roku{% endif %};
+citlivostní varianty přidávají pouze výslovně zvolený hypotetický růst.
+Kumulativní hodnoty jsou vztažené k efektivnímu horizontu a hodnoty za delším
+horizontem se do kratší publikace nepřenášejí.
+{% endcall %}
+{% endif %}
+</section>

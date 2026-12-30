@@ -9,7 +9,7 @@ never summed into an additive total.
 
 from __future__ import annotations
 
-import html
+from markupsafe import Markup
 
 from municipal_framework.age_composition import (
     CATALOG_BY_ID,
@@ -20,7 +20,9 @@ from municipal_framework.age_composition import (
     scenario_label_cs,
 )
 from municipal_framework.chart_components import line_chart
+from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import table_html
+from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_number
 
 SECTION_TITLE = "Jak se může změnit věkové složení obyvatel?"
@@ -199,91 +201,57 @@ def _all_values_table(presentation):
     )
 
 
-def _controls_html(presentation):
+def _group_option(group, default_groups):
+    return {
+        "id": group["id"],
+        "label": group["label"],
+        "age_range": group["age_range"],
+        "checked": group["id"] in default_groups,
+        "available": bool(group.get("available_with_values") or group.get("values")),
+        "derived": bool(group.get("derived")),
+        "women_only": group.get("sex") == "female",
+    }
+
+
+def _control_options(presentation):
+    """Choices offered by the interactive controls and their default state."""
     groups = presentation.get("groups") or []
     default_groups = presentation.get("default_groups") or []
-    scenarios = presentation.get("scenarios") or []
-    years = presentation.get("years") or []
-    reference = presentation.get("reference_scenario") or DEFAULT_SCENARIO
-    selected_labels = [
-        group["label"] for group in groups if group["id"] in default_groups
-    ]
-    sections = (
-        ("main", "Hlavní přehled"),
-        ("policy", "Věkové skupiny podle věkové politiky"),
-        ("five_year", "Pětiletá věková pásma"),
-    )
-    group_fields = []
-    for section_id, legend in sections:
-        items = [group for group in groups if group.get("section") == section_id]
-        if not items:
-            continue
-        labels = []
-        for group in items:
-            checked = " checked" if group["id"] in default_groups else ""
-            available = group.get("available_with_values") or group.get("values")
-            disabled = "" if available else " disabled"
-            note = " (odvozeno)" if group.get("derived") else ""
-            sex_note = " – pouze ženy" if group.get("sex") == "female" else ""
-            labels.append(
-                '<label class="age-group-option">'
-                f'<input type="checkbox" name="age-group" value="{html.escape(group["id"])}"'
-                f"{checked}{disabled}> "
-                f'<span>{html.escape(group["label"])} '
-                f'({html.escape(group["age_range"])}){note}{sex_note}</span>'
-                "</label>"
-            )
-        group_fields.append(
-            f'<fieldset class="age-group-fieldset"><legend>{html.escape(legend)}</legend>'
-            + "".join(labels)
-            + "</fieldset>"
+    sections = [
+        (
+            legend,
+            [
+                _group_option(group, default_groups)
+                for group in groups
+                if group.get("section") == section_id
+            ],
         )
-    scenario_options = "".join(
-        f'<option value="{html.escape(item["id"])}"'
-        + (" selected" if item["id"] == reference else "")
-        + f'>{html.escape(item["label"])} ({html.escape(item["id"])})</option>'
-        for item in scenarios
-    )
-    year_options = "".join(
-        f'<option value="{year}">{year}</option>' for year in years
-    )
-    return (
-        '<div class="age-controls">'
-        '<div class="age-controls-main">'
-        '<div class="age-field"><label for="age-scenario">Scénář</label>'
-        f'<select id="age-scenario" class="age-scenario">{scenario_options}</select></div>'
-        '<fieldset class="age-field age-period"><legend>Období</legend>'
-        '<label for="age-from">od</label>'
-        f'<select id="age-from" class="age-from">{year_options}</select>'
-        '<label for="age-to">do</label>'
-        f'<select id="age-to" class="age-to">{year_options}</select>'
-        "</fieldset>"
-        '<button type="button" class="age-groups-button" aria-expanded="false" '
-        'aria-controls="age-groups-panel">Vybrat věkové skupiny</button>'
-        "</div>"
-        '<div id="age-groups-panel" class="age-groups-panel" hidden>'
-        '<p class="age-panel-note">Zaškrtněte skupiny, které chcete zobrazit. '
-        "Překrývající se skupiny se zobrazují odděleně a nikdy se nesčítají do celku.</p>"
-        + "".join(group_fields)
-        + "</div>"
-        '<p class="age-selection-status" aria-label="Zobrazeno '
-        f'{len(default_groups)} z {len(groups)} dostupných věkových skupin; scénář 1 z '
-        f'{len(scenarios)} dostupných scénářů"><strong class="age-selected-count">'
-        f"{len(default_groups)}</strong> z <strong>{len(groups)}</strong> dostupných "
-        'věkových skupin; scénář <strong class="age-scenario-count">1</strong> z '
-        f"<strong>{len(scenarios)}</strong> dostupných scénářů. "
-        f'<span class="age-selected-labels">{html.escape(", ".join(selected_labels))}</span></p>'
-        "</div>"
-    )
+        for section_id, legend in (
+            ("main", "Hlavní přehled"),
+            ("policy", "Věkové skupiny podle věkové politiky"),
+            ("five_year", "Pětiletá věková pásma"),
+        )
+    ]
+    return {
+        "scenarios": presentation.get("scenarios") or [],
+        "reference": presentation.get("reference_scenario") or DEFAULT_SCENARIO,
+        "years": presentation.get("years") or [],
+        "sections": [section for section in sections if section[1]],
+        "group_count": len(groups),
+        "selected_count": len(default_groups),
+        "selected_labels": [
+            group["label"] for group in groups if group["id"] in default_groups
+        ],
+    }
 
 
 def _explanation(context, slug, presentation):
-    """Build concise evidence-linked municipality explanation."""
+    """Return the evidence-linked sentences that explain the reference scenario."""
     years = presentation.get("years") or []
     scenario = presentation.get("reference_scenario") or DEFAULT_SCENARIO
     scenario_ids = [item["id"] for item in presentation.get("scenarios") or []]
     if len(years) < 2 or scenario not in scenario_ids:
-        return ""
+        return []
     start_year, end_year = years[0], years[-1]
     scenario_text = scenario_label_cs(scenario)
     claims_added = []
@@ -398,33 +366,15 @@ def _explanation(context, slug, presentation):
             sentence = trend_sentence(data, subjects[group_id])
             if sentence:
                 sentences.append(sentence)
-    if not sentences:
-        return ""
-    return (
-        '<div class="age-explanation">'
-        "<h3>Co z výsledků vyplývá</h3>"
-        "<p>"
-        + html.escape(" ".join(sentences))
-        + "</p>"
-        '<p class="age-explanation-note">Jde o podmíněný scénář podle zadaných předpokladů, '
-        "nikoli o předpověď. Čísla popisují obyvatele podle věku; školní věk 6–14 let "
-        "není počtem žáků a věková struktura sama o sobě nevyjadřuje skutečnou poptávku "
-        "po školách, zdravotních nebo sociálních službách.</p>"
-        "</div>"
-    )
+    return sentences
 
 
 def build_age_composition_section(context, slug="obyvatelstvo"):
     """Return HTML for the age composition section (or an unavailable explanation)."""
     presentation = age_composition_data(context)
     if presentation.get("status") != "available":
-        return (
-            '<section class="finding" id="vekove-slozeni">'
-            f"<h2>{html.escape(SECTION_TITLE)}</h2>"
-            '<aside class="caveat" role="note"><p><strong>Důležité omezení</strong> '
-            "Věkové složení podmíněných scénářů není v tomto ověřeném běhu k dispozici "
-            "v dostupném horizontu. Chybějící údaje nejsou nahrazeny nulou.</p></aside>"
-            "</section>"
+        return render_body(
+            "age_composition.html", available=False, anchor=SECTION_ANCHOR, title=SECTION_TITLE
         )
     years = presentation["years"]
     default_groups = list(presentation.get("default_groups") or [])
@@ -442,10 +392,7 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
         values = {year: float(value) for year, value in values.items() if value is not None}
         if values:
             lines.append((CATALOG_BY_ID[group_id]["label"], values))
-    static_chart = line_chart(
-        chart_title, lines, zero=True,
-    ) if lines else "<p>Graf nelze zobrazit: nejsou dostupné žádné hodnoty.</p>"
-    controls = _controls_html(presentation)
+    static_chart = line_chart(chart_title, lines, zero=True) if lines else ""
     # Default summary values (readable before any JavaScript interaction).
     summary_parts = []
     for group_id in default_groups:
@@ -454,12 +401,6 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
             summary_parts.append(
                 f"{CATALOG_BY_ID[group_id]['label']}: {_format(value, 0)}"
             )
-    static_summary = (
-        f"V posledním zobrazeném roce {years[-1]} podle scénáře "
-        f"„{scenario_label_cs(reference)}“: " + "; ".join(summary_parts) + " osob."
-        if summary_parts
-        else ""
-    )
     # Claims for default chart/table values and dataset linkage.
     default_finding_ids = []
     for group_id in default_groups:
@@ -498,58 +439,23 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
             "skupiny se nikdy nesčítají přes překryv ani přes pohlaví."
         ),
     )
-    explanation = _explanation(context, slug, presentation)
-    overlap_note = (
-        "Vybrané skupiny se věkově překrývají; zobrazují se odděleně a nelze je "
-        "sčítat do společného celku."
-    )
-    body = (
-        '<p class="age-intro">Podmíněné scénáře ukazují, jak by se mohlo měnit '
-        "věkové složení obyvatel obce podle zadaných předpokladů. Podkladová data "
-        "pocházejí z ověřeného demografického běhu (projection_groups.csv). Hodnoty "
-        f"jsou v {units} ke stavu k 31. 12. příslušného roku; referenční datum "
-        "udává počet obyvatel ke konci kalendářního roku, nikoli během roku. "
-        f"Zobrazené období je {years[0]}–{years[-1]} a končí efektivním horizontem "
-        f"{presentation.get('effective_horizon') or years[-1]}.</p>"
-        + controls
-        + f'<p class="age-summary" aria-live="polite">{html.escape(static_summary)}</p>'
-        + f'<p class="age-overlap-warning" role="status" hidden>{html.escape(overlap_note)}</p>'
-        + '<div class="age-chart-layout">'
-        + f'<div class="age-static-figure">{static_chart}</div>'
-        + '<div class="age-interactive-chart" hidden></div>'
-        + "</div>"
-        + '<details class="age-exact" open><summary>Zobrazit přesné hodnoty</summary>'
-        + '<p class="age-table-note">Tabulka obsahuje plné přesné hodnoty pro zvolený '
-        "scénář, věkové skupiny a období. Pomlčka znamená nedostupnou hodnotu, nikoli nulu. "
-        "Skupiny se překrývají pouze tehdy, pokud to ukazuje upozornění; nikdy se "
-        "nesčítají do společného celku.</p>"
-        + f'<div class="age-static-default">{default_table}</div>'
-        + '<div class="age-dynamic-values" hidden></div>'
-        + "</details>"
-        + '<p class="age-downloads">'
-        + f'<a href="{CSV_PATH}" download="vekove-slozeni.csv">'
-        "Stáhnout CSV všech dostupných hodnot</a>"
-        + ' <span class="age-csv-selection-wrap" hidden>'
-        + '<a href="#" class="age-csv-selection" download="vekove-slozeni-vyber.csv">'
-        + "Stáhnout CSV zvoleného výběru</a></span></p>"
-        + '<details class="age-all-values"><summary>Všechny dostupné věkové skupiny '
-        "a scénáře (přesné hodnoty bez JavaScriptu)</summary>"
-        + all_table
-        + "</details>"
-        + explanation
-        + '<aside class="caveat" role="note"><p><strong>Důležité omezení</strong> '
-        "Věkové skupiny popisují podmíněný budoucí počet obyvatel podle věku; "
-        "nejde o předpověď ani o podmíněnou pravděpodobnost. Školní věk 6–14 let "
-        "označuje obyvatele podle věku, nikoli skutečný počet žáků nebo školních míst, "
-        "a věková struktura sama nevyjadřuje skutečnou poptávku po službách. "
-        "Pokud vyberete překrývající se skupiny (například 0–14 a 5–9), zobrazí se "
-        "odděleně s upozorněním a jejich hodnoty se nikdy nesčítají do celku. "
-        "Hodnoty za efektivním horizontem nejsou součástí publikace.</p></aside>"
-    )
-    heading = html.escape(SECTION_TITLE)
-    return (
-        f'<section class="finding age-composition" id="{SECTION_ANCHOR}">'
-        f"<h2>{heading}</h2>{body}</section>"
+    return render_body(
+        "age_composition.html",
+        available=True,
+        anchor=SECTION_ANCHOR,
+        title=SECTION_TITLE,
+        units=units,
+        first_year=years[0],
+        last_year=years[-1],
+        horizon=presentation.get("effective_horizon") or years[-1],
+        scenario=scenario_label_cs(reference),
+        options=_control_options(presentation),
+        summary=summary_parts,
+        chart=Markup(static_chart),
+        default_table=Markup(default_table),
+        all_table=Markup(all_table),
+        csv_path=CSV_PATH,
+        sentences=_explanation(context, slug, presentation),
     )
 
 
@@ -617,11 +523,4 @@ def build_age_overview_card(context, index_slug="index"):
             f" Nejstarší skupina 85+ {direction} z {_format(oldest_start, 0)} na "
             f"{_format(oldest_end, 0)}."
         )
-    return (
-        '<article class="overview-card age-overview-card">'
-        '<h3><a href="obyvatelstvo.html#vekove-slozeni">Věkové složení</a></h3>'
-        f"<p>{html.escape(sentence)}</p>"
-        '<p><a href="obyvatelstvo.html#vekove-slozeni">'
-        "Jak se může změnit věkové složení obyvatel?</a></p>"
-        "</article>"
-    )
+    return part("age_composition", sentence, source="overview_cards.html")

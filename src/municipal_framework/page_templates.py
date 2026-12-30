@@ -29,8 +29,8 @@ def environment(**parts) -> Environment:
 TEMPLATES = environment()
 
 
-def part(name: str, *args, content: str | None = None, **options) -> str:
-    """Render one macro of ``templates/parts.html``; ``content`` is trusted HTML inside it."""
+def part(name: str, *args, content: str | None = None, source="parts.html", **options) -> str:
+    """Render one macro of a template file; ``content`` is trusted HTML inside it."""
     if content is not None:
         options["caller"] = lambda: Markup(content)
-    return str(getattr(TEMPLATES.get_template("parts.html").module, name)(*args, **options))
+    return str(getattr(TEMPLATES.get_template(source).module, name)(*args, **options))

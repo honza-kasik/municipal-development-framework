@@ -17,7 +17,7 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
 | Build one page | `publication_pages/<page>.py` selects the values, `templates/<page>.html` holds the text and HTML, see [templates](#page-templates) |
-| Draw a chart | `chart_components.py` and `lvd.js`, see [charts](charts.md) |
+| Draw a chart | `chart_components.py` computes positions, `templates/charts.html` and `lvd.js` hold the markup, see [charts](charts.md) |
 
 Imports go one way: pages and publication modules import calculation modules, which
 import source modules. Code that two modules need moves to a third module that both
@@ -53,8 +53,10 @@ two different numbers on the website.
 
 ## Page templates
 
-The website moves to Jinja2 templates page by page (issue #86). The commuting page and the
-page frame, `templates/base.html`, are converted. For a converted page:
+The website moves to Jinja2 templates page by page (issue #86). Converted are the page frame
+(`base.html`), tables and notes (`parts.html`), charts (`charts.html`), the commuting page and
+the sections on age composition, domestic migration and fiscal sensitivities. For a converted
+page or section:
 
 - The page module returns values, table rows and the names of statement variants, and
   registers claims. It contains no HTML. The template contains the text and the HTML.

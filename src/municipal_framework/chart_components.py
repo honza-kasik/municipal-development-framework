@@ -1,7 +1,7 @@
 """Shared chart components of the published pages (issue #66).
 
-Every horizontal bar chart uses the markup produced here and the ``.bar-*`` rules in
-``assets/styles.css``; ``lvd.js`` and ``fiscal-sensitivity.js`` emit the same markup.
+This module computes the positions; the markup is in ``templates/charts.html`` and its look
+in the ``.bar-*`` and ``.line-*`` rules of ``assets/styles.css``.
 Colours live only in the ``--chart-*`` custom properties.  Bars are drawn from
 precomputed values, are hidden from screen readers and always carry their value as text.
 
@@ -13,10 +13,15 @@ exact value) and ``near``/``slower``/``much`` (ordered steps from good to bad).
 
 from __future__ import annotations
 
-import html
 import math
+from functools import partial
 
+from markupsafe import Markup, escape
+
+from municipal_framework.page_templates import part
 from municipal_framework.publication_render import cz_number
+
+_chart = partial(part, source="charts.html")
 
 MARK_KINDS = frozenset(
     {"main", "second", "third", "context", "unknown", "range", "near", "slower", "much"}
@@ -32,16 +37,14 @@ def bar_domain(numbers, symmetric=False):
     return (lower, upper) if upper > lower else (0.0, 1.0)
 
 
-def bar_mark(start, end, domain, kind="main"):
+def _bar_mark(start, end, domain, kind):
+    """Kind, left edge and width of a mark in per cent of the axis."""
     if kind not in MARK_KINDS:
         raise ValueError(f"unknown chart mark: {kind}")
     lower, upper = domain
     start, end = sorted((float(start), float(end)))
     left = 100 * (start - lower) / (upper - lower)
-    width = 100 * (end - start) / (upper - lower)
-    return (
-        f'<span class="bar-mark bar-{kind}" style="left:{left:.2f}%;width:{width:.2f}%"></span>'
-    )
+    return kind, f"{left:.2f}", f"{100 * (end - start) / (upper - lower):.2f}"
 
 
 def bar_line(marks, value, domain=(0.0, 1.0), label=None):
@@ -49,58 +52,32 @@ def bar_line(marks, value, domain=(0.0, 1.0), label=None):
     lower, upper = domain
     zero = 100 * (0.0 - lower) / (upper - lower)
     # A zero stays empty; equal bounds are still a mark at their position.
-    drawn = "".join(
-        bar_mark(start, end, domain, kind)
+    drawn = [
+        _bar_mark(start, end, domain, kind)
         for start, end, kind in marks
         if start != end or kind == "range"
-    )
-    series = f'<span class="bar-series">{html.escape(label)}</span>' if label else ""
-    return (
-        f'<span class="bar-line{" has-series" if label else ""}">{series}'
-        f'<span class="bar-track" style="--bar-zero:{zero:.2f}%" aria-hidden="true">'
-        f"{drawn}</span>"
-        f'<span class="bar-value">{html.escape(str(value))}</span></span>'
-    )
+    ]
+    return _chart("bar_line", drawn, value, f"{zero:.2f}", label)
 
 
 def bar_row(label, lines, note="", *, muted=False, title=""):
     lines = lines if isinstance(lines, str) else "".join(lines)
-    return (
-        f'<li{" class=" + chr(34) + "is-muted" + chr(34) if muted else ""}'
-        f'{" title=" + chr(34) + html.escape(title) + chr(34) if title else ""}>'
-        f'<span class="bar-label">{html.escape(str(label))}</span>'
-        f'<span class="bar-body">{lines}'
-        + (f'<span class="bar-note">{html.escape(note)}</span>' if note else "")
-        + "</span></li>"
-    )
+    return _chart("bar_row", label, note, muted, title, content=lines)
 
 
 def bar_list(rows, value_chars=6):
     """Rows of one chart; the value column is as wide as the longest value text."""
-    width = max(4, min(18, value_chars))
-    return f'<ol class="bar-rows" style="--bar-value:{width}ch">{"".join(rows)}</ol>'
+    return _chart("bar_list", max(4, min(18, value_chars)), content="".join(rows))
 
 
 def bar_legend(entries):
-    return (
-        '<ul class="bar-legend">'
-        + "".join(
-            f'<li><span class="bar-key bar-{kind}" aria-hidden="true"></span>'
-            f"{html.escape(text)}</li>"
-            for kind, text in entries
-        )
-        + "</ul>"
-    )
+    return _chart("bar_legend", entries)
 
 
 def bar_chart(caption, rows, *, value_chars=6, legend=(), label=""):
     """Complete chart frame: caption, legend and rows. ``caption`` is trusted HTML."""
-    aria = f' aria-label="{html.escape(label)}"' if label else ""
-    return (
-        f'<figure class="bar-chart"{aria}><figcaption>{caption}</figcaption>'
-        + (bar_legend(legend) if legend else "")
-        + bar_list(rows, value_chars)
-        + "</figure>"
+    return _chart(
+        "bar_chart", Markup(caption), legend, label, content=bar_list(rows, value_chars)
     )
 
 
@@ -148,7 +125,7 @@ def comparison_chart(caption, town, pairs, text, *, own_scale=False):
         rows.append(bar_row(label, lines, note, muted=own is None))
     compared = any(median is not None for _label, _own, median in pairs)
     return bar_chart(
-        html.escape(caption),
+        str(escape(caption)),
         rows,
         value_chars=max(len(text(value)) for value in known(pairs)) + 1,
         legend=(("main", town), ("context", "podobně velké obce (medián)")) if compared else (),
@@ -183,6 +160,53 @@ def _spread(positions, lowest, gap=14):
     return places
 
 
+def _phases(area, x, observed_year, first_year):
+    """Position of the boundary between the observed years and the scenarios."""
+    middle = (x(observed_year) + x(first_year)) / 2
+    return {
+        "width": f"{middle - area['left']:.2f}",
+        "middle": f"{middle:.2f}",
+        "observed_x": f"{(area['left'] + middle) / 2:.2f}",
+        "scenario_x": f"{(middle + area['right']) / 2:.2f}",
+        "first_year": first_year,
+    }
+
+
+def _line(label, values, css, x, y):
+    """Path of one series; a year without neighbours is a separate point."""
+    path = " ".join(
+        f"{'L' if year - 1 in values else 'M'} {x(year):.2f} {y(values[year]):.2f}"
+        for year in sorted(values)
+    )
+    lone = [
+        (f"{x(year):.2f}", f"{y(values[year]):.2f}")
+        for year in values
+        if year - 1 not in values and year + 1 not in values
+    ]
+    return {"label": label, "css": css, "path": path, "lone": lone}
+
+
+def _line_ends(lines, x, y, bottom, digits):
+    """Last point and value of each ``(css, values)`` line, with labels moved apart."""
+    ends = []
+    for css, values in lines:
+        last = max(values)
+        ends.append((x(last), y(values[last]), cz_number(values[last], digits), css))
+    ends.sort(key=lambda end: end[1])
+    places = _spread([end[1] for end in ends], bottom)
+    return [
+        {
+            "css": css,
+            "x": f"{px:.2f}",
+            "y": f"{py:.2f}",
+            "text": text,
+            "text_x": f"{px + 8:.2f}",
+            "text_y": f"{place + 4:.2f}",
+        }
+        for (px, py, text, css), place in zip(ends, places, strict=True)
+    ]
+
+
 def line_chart(
     caption, series, *, digits=0, zero=False, split=None, description="", context=()
 ):
@@ -196,6 +220,7 @@ def line_chart(
     ticks = _ticks(numbers + [0] * zero, digits)
     left, right, top = 66, 382, 38 if split else 24
     bottom = top + 166
+    area = {"left": left, "right": right, "top": top, "bottom": bottom, "height": bottom + 32}
 
     def x(year):
         return left + (year - years[0]) * (right - left) / max(1, years[-1] - years[0])
@@ -203,64 +228,26 @@ def line_chart(
     def y(value):
         return bottom - (value - ticks[0]) * (bottom - top) / (ticks[-1] - ticks[0])
 
-    parts = []
-    if split:
-        middle = (x(max(series[0][1])) + x(split)) / 2
-        parts.append(
-            f'<rect class="line-observed-band" x="{left}" y="{top}" '
-            f'width="{middle - left:.2f}" height="{bottom - top}"/>'
-            f'<line class="line-divider" x1="{middle:.2f}" x2="{middle:.2f}" '
-            f'y1="{top - 8}" y2="{bottom}"/>'
-            f'<text class="line-phase-label" x="{(left + middle) / 2:.2f}" y="{top - 18}" '
-            'text-anchor="middle">skutečný vývoj</text>'
-            f'<text class="line-phase-label" x="{(middle + right) / 2:.2f}" y="{top - 18}" '
-            f'text-anchor="middle">scénáře od {split}</text>'
-        )
-    for tick in ticks:
-        parts.append(
-            f'<path class="chart-grid" d="M {left} {y(tick):.2f} H {right}"/>'
-            f'<text x="{left - 9}" y="{y(tick) + 4:.2f}" text-anchor="end">'
-            f"{cz_number(tick, digits)}</text>"
-        )
-    for year in _year_ticks(years, 7 if split else 5):
-        parts.append(
-            f'<text x="{x(year):.2f}" y="{bottom + 21}" text-anchor="middle">{year}</text>'
-        )
-    legend, ends = [], []
-    for index, (label, values) in enumerate(series):
-        observed = split and index == 0
-        css = "line-series-" + (
-            "observed" if observed else "context" if label in context
-            else str(index + (0 if split else 1))
-        )
-        path = " ".join(
-            f"{'L' if year - 1 in values else 'M'} {x(year):.2f} {y(values[year]):.2f}"
-            for year in sorted(values)
-        )
-        lone = "".join(
-            f'<circle cx="{x(year):.2f}" cy="{y(values[year]):.2f}" r="2.5"/>'
-            for year in values if year - 1 not in values and year + 1 not in values
-        )
-        parts.append(f'<g class="{css}"><path class="line-curve" d="{path}"/>{lone}</g>')
-        legend.append(
-            f'<li><span class="{css}" aria-hidden="true"></span>{html.escape(label)}</li>'
-        )
-        if not observed:
-            last = max(values)
-            ends.append((x(last), y(values[last]), cz_number(values[last], digits), css))
-    ends.sort(key=lambda end: end[1])
-    places = _spread([end[1] for end in ends], bottom)
-    for (px, py, text, css), place in zip(ends, places):
-        parts.append(
-            f'<circle class="chart-end {css}" cx="{px:.2f}" cy="{py:.2f}" r="4"/>'
-            f'<text class="chart-end-value" x="{px + 8:.2f}" y="{place + 4:.2f}">{text}</text>'
-        )
-    return (
-        f'<figure class="line-chart static-figure"><figcaption>{html.escape(caption)}</figcaption>'
-        f'<svg viewBox="0 0 440 {bottom + 32}" aria-hidden="true">'
-        + (f"<desc>{html.escape(description)}</desc>" if description else "")
-        + "".join(parts)
-        + '</svg><ul class="line-legend">' + "".join(legend) + "</ul></figure>"
+    def css(index, label):
+        if split and index == 0:
+            return "line-series-observed"
+        name = "context" if label in context else index + (0 if split else 1)
+        return f"line-series-{name}"
+
+    styled = [(css(index, label), label, values) for index, (label, values) in enumerate(series)]
+    return _chart(
+        "line_chart",
+        caption,
+        description,
+        area,
+        _phases(area, x, max(series[0][1]), split) if split else None,
+        [(f"{y(tick):.2f}", f"{y(tick) + 4:.2f}", cz_number(tick, digits)) for tick in ticks],
+        [(f"{x(year):.2f}", year) for year in _year_ticks(years, 7 if split else 5)],
+        [_line(label, values, name, x, y) for name, label, values in styled],
+        _line_ends(
+            [(name, values) for name, _label, values in styled[1 if split else 0 :]],
+            x, y, bottom, digits,
+        ),
     )
 
 
@@ -269,28 +256,17 @@ def pyramid(title, rows):
     maximum = max([1.0] + [max(abs(m), abs(f)) for _, m, f in rows])
     width, top, row_h, reach, gutter = 560, 26, 18, 236, 30
     left_base, right_base = width / 2 - gutter, width / 2 + gutter
-    bottom = top + len(rows) * row_h
-    parts = [
-        f'<svg viewBox="0 0 {width} {bottom + 22}" width="100%" role="img" '
-        f'aria-label="{html.escape(title)}; přesné hodnoty jsou v tabulce" '
-        'font-size="12" class="static-chart age-pyramid">',
-        f'<text x="{left_base}" y="16" text-anchor="end" font-weight="600">Muži</text>',
-        f'<text x="{right_base}" y="16" font-weight="600">Ženy</text>',
-    ]
-    for i, (label, male, female) in enumerate(rows):
-        y = top + i * row_h
+    drawn = []
+    for index, (label, male, female) in enumerate(rows):
         left = reach * abs(float(male)) / maximum
-        right = reach * abs(float(female)) / maximum
-        parts.append(
-            f'<rect x="{left_base - left:.1f}" y="{y}" width="{left:.1f}" height="14" '
-            'class="chart-fill-1"/>'
-            f'<rect x="{right_base}" y="{y}" width="{right:.1f}" height="14" '
-            'class="chart-fill-2"/>'
-            f'<text x="{width / 2}" y="{y + 11}" text-anchor="middle">{html.escape(label)}</text>'
+        drawn.append(
+            {
+                "label": label,
+                "y": top + index * row_h,
+                "left_x": f"{left_base - left:.1f}",
+                "left": f"{left:.1f}",
+                "right": f"{reach * abs(float(female)) / maximum:.1f}",
+            }
         )
-    parts.append(
-        f'<text x="0" y="{bottom + 16}">Osoby; společná stupnice obou stran. '
-        "Věk 100+ je souhrnný.</text>"
-    )
-    parts.append("</svg>")
-    return "".join(parts)
+    height = top + len(rows) * row_h + 22
+    return _chart("pyramid", title, width, height, left_base, right_base, drawn)

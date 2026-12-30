@@ -544,7 +544,7 @@ def test_bar_geometry_handles_negative_positive_crossing_and_equal_bounds():
 
 
 def test_static_interval_geometry_uses_true_bounds_and_visible_zero_axis():
-    from municipal_framework.fiscal_sensitivity_publication import _bar_chart_html
+    from municipal_framework.fiscal_sensitivity_publication import _chart_groups
 
     findings = [
         _finding(
@@ -576,7 +576,7 @@ def test_static_interval_geometry_uses_true_bounds_and_visible_zero_axis():
         first_fiscal_year=2026,
         tax_base_year=2025,
     )
-    html = _bar_chart_html(presentation, "recent")
+    html = "".join(bars for _label, _basis, bars in _chart_groups(presentation, "recent"))
     assert html.count("--bar-zero:50.00%") == 2
     # Scale is 900 (largest absolute bound): -900..-700 sits 0-11.11% left of zero,
     # 700..900 sits 88.89-100% right of zero; not -900..0 or 0..900.

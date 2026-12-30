@@ -19,7 +19,7 @@ def test_every_mark_kind_has_a_style_and_unknown_kinds_fail():
     for kind in cc.MARK_KINDS:
         assert re.search(rf"\.bar-{kind}\b[^{{]*\{{ background: ", css), kind
     with pytest.raises(ValueError):
-        cc.bar_mark(0, 1, (0, 1), "purple")
+        cc.bar_line([(0, 1, "purple")], "1")
 
 
 def test_chart_renderers_define_no_colours_of_their_own():
@@ -139,3 +139,16 @@ def test_end_labels_at_the_bottom_stay_apart_and_above_the_axis_labels():
     years = re.findall(r'<text x="[\d.]+" y="([\d.]+)" text-anchor="middle">2040', chart)
     assert ends[-1] <= float(years[0]) - 14
     assert min(b - a for a, b in zip(ends, ends[1:])) >= 14
+
+
+def test_every_chart_escapes_its_texts():
+    bad = "<i>&"
+    charts = [
+        cc.line_chart(bad, [(bad, {2020: 1, 2021: 2})], description=bad),
+        cc.pyramid(bad, [(bad, 1, 2)]),
+        cc.bar_row(bad, cc.bar_line([(0, 1, "main")], bad, label=bad), bad, title=bad),
+        cc.bar_legend([("main", bad)]),
+    ]
+    for chart in charts:
+        assert "<i>" not in chart and "&lt;i&gt;&amp;" in chart
+        assert "&amp;lt;" not in chart

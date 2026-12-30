@@ -1,0 +1,89 @@
+{# HTML and SVG of the shared charts. chart_components computes every position; ``lvd.js`` and
+   ``fiscal-sensitivity.js`` emit the same markup. #}
+
+{# One track with its value as text; the bar itself is hidden from screen readers. #}
+{% macro bar_line(marks, value, zero, label=none) -%}
+<span class="bar-line{% if label %} has-series{% endif %}">
+{%- if label %}<span class="bar-series">{{ label }}</span>{% endif -%}
+<span class="bar-track" style="--bar-zero:{{ zero }}%" aria-hidden="true">
+{%- for kind, left, width in marks -%}
+<span class="bar-mark bar-{{ kind }}" style="left:{{ left }}%;width:{{ width }}%"></span>
+{%- endfor -%}
+</span><span class="bar-value">{{ value }}</span></span>
+{%- endmacro %}
+
+{% macro bar_row(label, note, muted, title) -%}
+<li{% if muted %} class="is-muted"{% endif %}{% if title %} title="{{ title }}"{% endif %}>
+{#- -#}
+<span class="bar-label">{{ label }}</span><span class="bar-body">{{ caller() }}
+{%- if note %}<span class="bar-note">{{ note }}</span>{% endif -%}
+</span></li>
+{%- endmacro %}
+
+{% macro bar_list(width) -%}
+<ol class="bar-rows" style="--bar-value:{{ width }}ch">{{ caller() }}</ol>
+{%- endmacro %}
+
+{% macro bar_legend(entries) -%}
+<ul class="bar-legend">
+{%- for kind, text in entries -%}
+<li><span class="bar-key bar-{{ kind }}" aria-hidden="true"></span>{{ text }}</li>
+{%- endfor -%}
+</ul>
+{%- endmacro %}
+
+{% macro bar_chart(caption, legend, label) -%}
+<figure class="bar-chart"{% if label %} aria-label="{{ label }}"{% endif %}><figcaption>{{ caption }}</figcaption>
+{%- if legend %}{{ bar_legend(legend) }}{% endif -%}
+{{ caller() }}</figure>
+{%- endmacro %}
+
+{% macro line_chart(caption, description, area, phases, grid, years, series, ends) -%}
+<figure class="line-chart static-figure"><figcaption>{{ caption }}</figcaption>
+{#- -#}
+<svg viewBox="0 0 440 {{ area.height }}" aria-hidden="true">
+{%- if description %}<desc>{{ description }}</desc>{% endif %}
+{%- if phases -%}
+<rect class="line-observed-band" x="{{ area.left }}" y="{{ area.top }}" width="{{ phases.width }}" height="{{ area.bottom - area.top }}"/>
+{#- -#}
+<line class="line-divider" x1="{{ phases.middle }}" x2="{{ phases.middle }}" y1="{{ area.top - 8 }}" y2="{{ area.bottom }}"/>
+{#- -#}
+<text class="line-phase-label" x="{{ phases.observed_x }}" y="{{ area.top - 18 }}" text-anchor="middle">skutečný vývoj</text>
+{#- -#}
+<text class="line-phase-label" x="{{ phases.scenario_x }}" y="{{ area.top - 18 }}" text-anchor="middle">scénáře od {{ phases.first_year }}</text>
+{%- endif %}
+{%- for y, label_y, text in grid -%}
+<path class="chart-grid" d="M {{ area.left }} {{ y }} H {{ area.right }}"/><text x="{{ area.left - 9 }}" y="{{ label_y }}" text-anchor="end">{{ text }}</text>
+{%- endfor %}
+{%- for x, year in years -%}
+<text x="{{ x }}" y="{{ area.bottom + 21 }}" text-anchor="middle">{{ year }}</text>
+{%- endfor %}
+{%- for line in series -%}
+<g class="{{ line.css }}"><path class="line-curve" d="{{ line.path }}"/>
+{%- for x, y in line.lone %}<circle cx="{{ x }}" cy="{{ y }}" r="2.5"/>{% endfor -%}
+</g>
+{%- endfor %}
+{%- for end in ends -%}
+<circle class="chart-end {{ end.css }}" cx="{{ end.x }}" cy="{{ end.y }}" r="4"/><text class="chart-end-value" x="{{ end.text_x }}" y="{{ end.text_y }}">{{ end.text }}</text>
+{%- endfor -%}
+</svg><ul class="line-legend">
+{%- for line in series -%}
+<li><span class="{{ line.css }}" aria-hidden="true"></span>{{ line.label }}</li>
+{%- endfor -%}
+</ul></figure>
+{%- endmacro %}
+
+{# Men to the left and women to the right of the ages, on one shared scale. #}
+{% macro pyramid(title, width, height, left_base, right_base, rows) -%}
+<svg viewBox="0 0 {{ width }} {{ height }}" width="100%" role="img" aria-label="{{ title }}; přesné hodnoty jsou v tabulce" font-size="12" class="static-chart age-pyramid">
+{#- -#}
+<text x="{{ left_base }}" y="16" text-anchor="end" font-weight="600">Muži</text><text x="{{ right_base }}" y="16" font-weight="600">Ženy</text>
+{%- for row in rows -%}
+<rect x="{{ row.left_x }}" y="{{ row.y }}" width="{{ row.left }}" height="14" class="chart-fill-1"/>
+{#- -#}
+<rect x="{{ right_base }}" y="{{ row.y }}" width="{{ row.right }}" height="14" class="chart-fill-2"/>
+{#- -#}
+<text x="{{ width / 2 }}" y="{{ row.y + 11 }}" text-anchor="middle">{{ row.label }}</text>
+{%- endfor -%}
+<text x="0" y="{{ height - 6 }}">Osoby; společná stupnice obou stran. Věk 100+ je souhrnný.</text></svg>
+{%- endmacro %}
