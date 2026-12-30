@@ -10,13 +10,12 @@ import re
 
 from markupsafe import Markup
 
-from municipal_framework.page_templates import environment
+from municipal_framework.page_templates import TEMPLATES, part
 from municipal_framework.publication_render import _inline
 
 TERM = re.compile(r"\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]")
 
 GLOSSARY_PAGE = "zdroje-metodika-a-omezeni.html"
-FRAME = environment()
 
 
 def term_class(html_text: str) -> str:
@@ -43,39 +42,12 @@ def inline(text: str) -> str:
 
 
 def table_html(caption: str, columns: list, rows: list, ident: str = "") -> str:
-    """Render an accessible data table with a locally scrollable wrapper.
-
-    Numeric cells stay on one line; numeric headers may wrap at word boundaries. The
-    wrapper is keyboard-focusable and named for assistive technology, and a visible
-    hint explains horizontal scrolling without relying on JavaScript.
-    """
-    head = "".join(
-        f'<th scope="col"{" class=\"num-head\"" if kind == "num" else ""}'
-        f">{html.escape(name)}</th>"
-        for name, kind in columns
-    )
-    body = []
-    for row in rows:
-        cells = []
-        for i, (cell, (_, kind)) in enumerate(zip(row, columns, strict=True)):
-            if kind == "num":
-                cls = ' class="num"'
-                text = _inline(str(cell))
-            else:
-                cls = ' class="text-cell"'
-                text = f'<span class="cell-text">{_inline(str(cell))}</span>'
-            cells.append(f'<th scope="row"{cls}>{text}</th>' if i == 0 else f"<td{cls}>{text}</td>")
-        body.append("<tr>" + "".join(cells) + "</tr>")
-    attr = f' id="{ident}"' if ident else ""
-    wide = len(columns) >= 6
-    wrap_class = "table-wrap wide-wrap" if wide else "table-wrap"
-    return (
-        '<p class="table-hint">Širší tabulku lze posouvat vodorovně (klávesy ← →).</p>'
-        f'<div class="{wrap_class}" tabindex="0" role="region" '
-        f'aria-label="{html.escape(caption)} – posuvná tabulka">'
-        f"<table{attr}><caption>{html.escape(caption)}</caption>"
-        f"<thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
-    )
+    """Render a data table; every row has one cell per column."""
+    cells = [
+        [Markup(_inline(str(cell))) for cell, _column in zip(row, columns, strict=True)]
+        for row in rows
+    ]
+    return part("data_table", caption, columns, cells, ident)
 
 
 def page(
@@ -103,7 +75,7 @@ def page(
     ``body``, ``identity``, ``footer_note``, ``navigation_html`` and ``body_end_html`` are
     trusted HTML; everything else is escaped. ``footer_note`` replaces the draft notice.
     """
-    return FRAME.get_template("base.html").render(
+    return TEMPLATES.get_template("base.html").render(
         nav=nav,
         current=current,
         title=title,

@@ -1,5 +1,61 @@
-{# Wrappers that let a page write the text of a shared part between two tags. #}
-{% macro in_section(title, anchor="") %}{{ section(title, caller(), anchor) }}{% endmacro %}
-{% macro caveat() %}{{ caveat_box(caller() | trim) }}{% endmacro %}
-{% macro note() %}{{ method_note(caller() | trim) }}{% endmacro %}
-{% macro unavailable() %}{{ unavailable_note(caller() | trim) }}{% endmacro %}
+{# Shared parts of a page. Python reaches them through page_templates.part. #}
+
+{% macro in_section(title, anchor="") -%}
+<section class="finding"{% if anchor %} id="{{ anchor }}"{% endif %}><h2>{{ title }}</h2>{{ caller() }}</section>
+{%- endmacro %}
+
+{# A limitation that changes how the numbers of a section are read. ``key`` marks a general
+   statement that a page shows at most once. #}
+{% macro caveat(title="Důležité omezení", key=none) -%}
+<aside class="caveat" role="note"{{ _key(key) }}><p><strong>{{ title }}</strong> {{ caller() | trim }}</p></aside>
+{%- endmacro %}
+
+{# A quiet factual note: price index, reference dates, checks, coverage. #}
+{% macro note(title=none, key=none) -%}
+<p class="method-note"{{ _key(key) }}>{% if title %}<strong>{{ title }}:</strong> {% endif %}{{ caller() | trim }}</p>
+{%- endmacro %}
+
+{# States in the place of a result that this run does not have it. #}
+{% macro unavailable(title="Nedostupné") -%}
+<p class="unavailable-note" role="note"><strong>{{ title }}:</strong> {{ caller() | trim }}</p>
+{%- endmacro %}
+
+{# Long exact tables stay complete without scripts but start collapsed. #}
+{% macro exact_values(summary="Zobrazit přesné roční hodnoty") -%}
+<details class="exact-values"><summary>{{ summary }}</summary>{{ caller() }}</details>
+{%- endmacro %}
+
+{% macro scope_note(text) -%}
+<p class="scope-note">{{ text }} <a href="zdroje-metodika-a-omezeni.html#rozsah">Jaká data a omezení platí</a>.</p>
+{%- endmacro %}
+
+{# Columns are ``(name, kind)`` and cells are ``Markup``. Numbers stay on one line, and the
+   wrapper scrolls and takes keyboard focus, so a wide table works without JavaScript. #}
+{% macro data_table(caption, columns, rows, ident="") -%}
+<p class="table-hint">Širší tabulku lze posouvat vodorovně (klávesy ← →).</p>
+{#- -#}
+<div class="table-wrap{% if columns | length >= 6 %} wide-wrap{% endif %}" tabindex="0" role="region" aria-label="{{ caption }} – posuvná tabulka">
+{#- -#}
+<table{% if ident %} id="{{ ident }}"{% endif %}><caption>{{ caption }}</caption><thead><tr>
+{%- for name, kind in columns -%}
+<th scope="col"{% if kind == "num" %} class="num-head"{% endif %}>{{ name }}</th>
+{%- endfor -%}
+</tr></thead><tbody>
+{%- for row in rows -%}
+<tr>
+{%- for cell in row -%}
+{{ _cell(cell, columns[loop.index0][1], loop.first) }}
+{%- endfor -%}
+</tr>
+{%- endfor -%}
+</tbody></table></div>
+{%- endmacro %}
+
+{% macro _cell(cell, kind, heading) -%}
+{% set tag = "th" if heading else "td" %}
+<{{ tag }}{% if heading %} scope="row"{% endif %}
+{%- if kind == "num" %} class="num">{{ cell }}{% else %} class="text-cell"><span class="cell-text">{{ cell }}</span>{% endif -%}
+</{{ tag }}>
+{%- endmacro %}
+
+{% macro _key(key) %}{% if key %} data-text-key="{{ key }}"{% endif %}{% endmacro %}

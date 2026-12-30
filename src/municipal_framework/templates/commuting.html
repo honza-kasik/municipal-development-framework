@@ -1,10 +1,10 @@
-{% from "parts.html" import caveat, in_section, note, unavailable %}
+{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
 {% set purposes = [("Do zaměstnání", "num"), ("Do školy", "num"), ("Celkem", "num"), ("Z toho denně", "num")] %}
 {% macro flows(heading, caption, first_column, flow) %}
 {% if flow.rows %}
 <h3>{{ heading }}</h3>
 {{ amount_chart(caption ~ " (zaměstnaní, žáci a studenti celkem)", flow.bars) }}
-{{ exact_values(table(caption, [(first_column, "text")] + purposes, flow.rows), "Zobrazit přesné počty") }}
+{% call exact_values("Zobrazit přesné počty") %}{{ table(caption, [(first_column, "text")] + purposes, flow.rows) }}{% endcall %}
 {% endif %}
 {% endmacro %}
 <h1>{{ title }}</h1>

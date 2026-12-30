@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from jinja2 import Environment, PackageLoader, StrictUndefined
+from markupsafe import Markup
 
 from municipal_framework.publication_render import cz_number
 
@@ -23,3 +24,13 @@ def environment(**parts) -> Environment:
     env.filters["number"] = cz_number
     env.globals.update(parts)
     return env
+
+
+TEMPLATES = environment()
+
+
+def part(name: str, *args, content: str | None = None, **options) -> str:
+    """Render one macro of ``templates/parts.html``; ``content`` is trusted HTML inside it."""
+    if content is not None:
+        options["caller"] = lambda: Markup(content)
+    return str(getattr(TEMPLATES.get_template("parts.html").module, name)(*args, **options))

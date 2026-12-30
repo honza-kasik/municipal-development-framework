@@ -1,4 +1,4 @@
-"""Shared parts of a page, such as tables, charts and notes, for use in templates."""
+"""Render the content of a page, with the tables and charts that Python still prepares."""
 
 from __future__ import annotations
 
@@ -26,13 +26,7 @@ def _amount_chart(caption, bars):
 
 
 PARTS = environment(
-    amount_chart=_markup(_amount_chart),
-    caveat_box=_markup(publication_common._caveat_box),
-    exact_values=_markup(publication_common._exact_values),
-    method_note=_markup(publication_common._method_note),
-    section=_markup(publication_common._section),
-    table=_markup(publication_common.table_html),
-    unavailable_note=_markup(publication_common._unavailable_note),
+    amount_chart=_markup(_amount_chart), table=_markup(publication_common.table_html)
 )
 
 

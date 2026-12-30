@@ -32,6 +32,7 @@ from municipal_framework.migration_publication import (
     MIGRATION_FILES,
     validate_migration_inputs,
 )
+from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
@@ -875,40 +876,19 @@ def _area_cs(value_m2):
 
 
 def _caveat_box(text, title="Důležité omezení", *, key=None):
-    """Prominent box for a limitation that changes how a section's numbers are read.
-
-    ``key`` marks a general statement from ``publication_texts``; such boxes render at
-    most once per page (see :func:`_reader_cleanup`).
-    """
-    key_attr = f' data-text-key="{html.escape(key)}"' if key else ""
-    return (
-        f'<aside class="caveat" role="note"{key_attr}><p><strong>{html.escape(title)}</strong> '
-        f"{text}</p></aside>"
-    )
+    return part("caveat", title, key, content=text)
 
 
 def _unavailable_note(text, title="Nedostupné"):
-    """Visible statement that a result is unavailable in this verified run.
-
-    Availability is stated plainly where the result would be, without the alarm styling
-    reserved for limitations that change how displayed numbers are read.
-    """
-    return (
-        f'<p class="unavailable-note" role="note"><strong>{html.escape(title)}:</strong> '
-        f"{text}</p>"
-    )
+    return part("unavailable", title, content=text)
 
 
 def _method_note(text, title=None, *, key=None):
-    """Quiet factual note (price index, reference dates, checks, coverage counts)."""
-    key_attr = f' data-text-key="{html.escape(key)}"' if key else ""
-    title_html = f"<strong>{html.escape(title)}:</strong> " if title else ""
-    return f'<p class="method-note"{key_attr}>{title_html}{text}</p>'
+    return part("note", title, key, content=text)
 
 
 def _section(title, body, anchor=""):
-    attr = f' id="{html.escape(anchor)}"' if anchor else ""
-    return f'<section class="finding"{attr}><h2>{html.escape(title)}</h2>{body}</section>'
+    return part("in_section", title, anchor, content=body)
 
 
 # ---------------------------------------------------------------------- static SVG charts
@@ -1041,11 +1021,7 @@ def _peer_member_table(caption, members, baseline_year):
 
 
 def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
-    """Long exact-value tables stay complete and script-free but start collapsed."""
-    return (
-        f'<details class="exact-values"><summary>{html.escape(summary)}</summary>'
-        f"{table}</details>"
-    )
+    return part("exact_values", summary, content=table)
 
 
 def _range_cs(lower, upper):
@@ -2091,11 +2067,8 @@ def _scope_box(context, domain):
             parts.append("Nedostupné nebo částečně pokryté oblasti: " + "; ".join(areas) + ".")
     if not parts:
         return ""
-    return (
-        '<p class="scope-note">'
-        + html.escape(" ".join(parts))
-        + ' <a href="zdroje-metodika-a-omezeni.html#rozsah">Jaká data a omezení platí</a>.</p>'
-    )
+    return part("scope_note", " ".join(parts))
+
 
 def _explorer_block(
     context,

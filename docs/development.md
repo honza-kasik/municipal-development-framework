@@ -60,7 +60,8 @@ page frame, `templates/base.html`, are converted. For a converted page:
   registers claims. It contains no HTML. The template contains the text and the HTML.
 - `render_body` escapes every value. Use `Markup` only for HTML that another helper of the
   framework made, never for text from data.
-- Call tables, charts and notes from `publication_parts.py`; do not repeat their HTML.
+- Import notes, sections and collapsed tables from `templates/parts.html`, and call `table` and
+  `amount_chart`; do not repeat their HTML.
 - A line break in a template only formats its source. Write a space that separates two tags
   on the same line.
 - Dates, years and counts come from the page data, not from the text of the template.
