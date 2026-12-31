@@ -1,6 +1,7 @@
 """Read numbers from run files and describe where a run belongs."""
 
 import re
+from math import isclose
 from pathlib import Path
 
 
@@ -23,6 +24,11 @@ def as_float(value):
     if number != number or number in (float("inf"), float("-inf")):
         return None
     return number
+
+
+def is_close(left, right):
+    """Whether two calculated values are the same except for rounding."""
+    return isclose(left, right, rel_tol=1e-9, abs_tol=1e-6)
 
 
 def is_true(value):

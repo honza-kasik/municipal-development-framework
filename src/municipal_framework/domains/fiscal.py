@@ -2,8 +2,7 @@
 
 from pathlib import Path
 
-from municipal_framework import run_candidates, status_rules
-from municipal_framework.domains.base import Domain, Scope
+from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
 from municipal_framework.evidence_policy import gate_value, scoped_finding_id, set_gated
 from municipal_framework.fiscal_sensitivity import (
     DEFAULT_PRICE_BASIS,
@@ -41,13 +40,6 @@ INTERPRETATION_BOUNDARY = (
     "conditional RUD revenue implications only; not net municipal fiscal benefit, "
     "budget forecast, legal entitlement or guaranteed future legislation"
 )
-
-
-def _usable(row):
-    consumption, _display, error = status_rules.classify_metric(
-        row.get("status"), default_consumption="conditional"
-    )
-    return not error and status_rules.is_usable(consumption)
 
 
 def _years(parameters, validation, run_dir):
@@ -127,8 +119,8 @@ def _scenario_endpoints(folder, horizon, clipped):
         for row in read_csv_optional(folder / "horizon_summary.csv")
         if row.get("scenario") and as_int(row.get("last_year")) == horizon
     ]
-    present = {row["scenario"] for row in endpoints if _usable(row)}
-    unavailable = {row["scenario"] for row in endpoints if not _usable(row)}
+    present = {row["scenario"] for row in endpoints if is_usable_row(row)}
+    unavailable = {row["scenario"] for row in endpoints if not is_usable_row(row)}
     if clipped:
         at_horizon = {
             row["scenario"]: row
@@ -136,7 +128,7 @@ def _scenario_endpoints(folder, horizon, clipped):
             if row.get("scenario") and as_int(row.get("year")) == horizon
         }
         for scenario in at_horizon.keys() - present:
-            (present if _usable(at_horizon[scenario]) else unavailable).add(scenario)
+            (present if is_usable_row(at_horizon[scenario]) else unavailable).add(scenario)
     expected = {row["scenario"] for row in annual if row.get("scenario")} - {BASELINE}
     return sorted(expected - present), sorted(unavailable)
 
@@ -177,7 +169,7 @@ def _gated_row(policy, row, horizon):
     return gated
 
 
-class Fiscal(Domain):
+class Fiscal(ScenarioDomain):
     kind = "fiscal"
     contract = {
         "analytical_contract_version": "1.0.0",
@@ -190,27 +182,20 @@ class Fiscal(Domain):
         {"effects_summary.csv", "sensitivity.csv", "tax_base_comparison.csv"}
     )
 
+    needed_runs = "demography, finance and RUD"
+    last_year_key = "last_fiscal_year"
+    last_year_label = "last year"
+    last_year_column = "last_year"
+    tables_by_year = ("by_scenario_year",)
+    summaries_by_scenario = ("horizon_by_scenario",)
+
     def validate(self, run_dir, checkpoint, result_dir, files):
-        candidate = run_candidates.checked_run(
-            self.kind,
-            self.workflow.ANALYTICAL_OUTPUT_FILES,
-            self.contract,
-            run_dir,
-            checkpoint,
-            result_dir,
-            files,
-        )
+        candidate = self.checked_run(run_dir, checkpoint, result_dir, files)
         parameters = candidate["parameters"]
-        recorded = self.recorded_dependencies(parameters)
-        recorded = recorded or run_candidates.fallback_dependencies(result_dir)
-        missing = set(self.contract["dependencies"]) - set(recorded)
-        if missing:
-            raise ValueError(f"fiscal run lacks dependency identity for {sorted(missing)}")
         candidate.update(
             _years(parameters, candidate["validation"], run_dir),
             requested_to=parameters.get("requested_to"),
             horizon_clipped=bool(parameters.get("horizon_clipped_to_requested_to")),
-            dependencies_recorded=recorded,
         )
         return candidate
 
@@ -231,78 +216,28 @@ class Fiscal(Domain):
     def period(self, summary):
         return summary.get("first_fiscal_year"), summary.get("last_fiscal_year")
 
-    def requested_scope(self, request):
-        return {"horizon": request.requested_to}
-
     def scope(self, candidate, request):
-        horizon = request.effective_horizon
-        upstream = candidate.get("last_fiscal_year")
-        longer = bool(horizon is not None and upstream is not None and upstream > horizon)
-        actual = {
-            "horizon": upstream,
-            "clipped_to_requested_horizon": longer,
-            "upstream_horizon": upstream,
-        }
-        issues = []
-        differs = horizon is not None and upstream != horizon
-        if differs and not (longer and request.requested_to is not None):
-            issues.append("effective_horizon_mismatch")
-        if candidate.get("result_dir") is not None:
-            missing, unavailable = _scenario_endpoints(candidate["result_dir"], horizon, longer)
-            actual["missing_fiscal_scenario_endpoints"] = missing
-            actual["unavailable_fiscal_scenario_endpoints"] = unavailable
-            if missing or unavailable:
-                issues.append("missing_or_unavailable_requested_fiscal_scenario_endpoints")
-                actual["unavailable_fields"] = {"fiscal_scenarios": [*missing, *unavailable]}
-        requested = request.requested_to is not None
-        return Scope(
-            requested=self.requested_scope(request),
-            actual=actual,
-            issues=issues,
-            composition={
-                "requested_to": request.requested_to,
-                "effective_horizon": horizon,
-                "upstream_selected_horizon": upstream,
-                "clipped_to_requested_horizon": longer,
-                "scope_basis": "requested_horizon" if requested else "upstream_selected_horizon",
-            },
+        scope = super().scope(candidate, request)
+        if candidate.get("result_dir") is None:
+            return scope
+        longer = scope.actual["clipped_to_requested_horizon"]
+        missing, unavailable = _scenario_endpoints(
+            candidate["result_dir"], request.effective_horizon, longer
         )
+        scope.actual["missing_fiscal_scenario_endpoints"] = missing
+        scope.actual["unavailable_fiscal_scenario_endpoints"] = unavailable
+        if missing or unavailable:
+            scope.issues.append("missing_or_unavailable_requested_fiscal_scenario_endpoints")
+            scope.actual["unavailable_fields"] = {"fiscal_scenarios": [*missing, *unavailable]}
+        return scope
 
-    def mismatches(self, candidate, request):
-        selected = request.selected
-        names = self.contract["dependencies"]
-        if not all(name in selected for name in names):
-            return ["fiscal requires selected demography, finance and RUD runs"]
-        recorded = self.recorded_dependencies(candidate.get("parameters") or {})
-        recorded = recorded or run_candidates.fallback_dependencies(candidate.get("result_dir"))
-        reasons = [
-            f"fiscal recorded dependency {name} fingerprint {recorded.get(name)!r} differs "
-            f"from selected {selected[name]['fingerprint']}"
-            for name in names
-            if recorded.get(name) != selected[name]["fingerprint"]
+    def opening_mismatches(self, candidate, demography):
+        first, expected = candidate["first_fiscal_year"], demography["opening_year"] + 1
+        if first == expected:
+            return []
+        return [
+            f"fiscal first year {first} differs from demography opening year + 1 ({expected})"
         ]
-        demography = selected["demography"]
-        if not demography.get("projection_available", True):
-            reasons.append(
-                "fiscal requires a validated demography projection run, not history-only demography"
-            )
-        first, last = candidate["first_fiscal_year"], candidate["last_fiscal_year"]
-        expected_first = demography["opening_year"] + 1
-        expected_last = request.effective_horizon
-        if first != expected_first:
-            reasons.append(
-                f"fiscal first year {first} differs from demography opening year + 1 "
-                f"({expected_first})"
-            )
-        if request.requested_to is None and last != expected_last:
-            reasons.append(
-                f"fiscal last year {last} differs from effective horizon {expected_last}"
-            )
-        elif request.requested_to is not None and last < expected_last:
-            reasons.append(
-                f"fiscal last year {last} precedes requested effective horizon {expected_last}"
-            )
-        return reasons
 
     def calculate(self, query, district, request, runs_root):
         paths = {name: request.selected[name]["path"] for name in self.contract["dependencies"]}

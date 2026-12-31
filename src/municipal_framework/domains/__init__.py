@@ -8,6 +8,7 @@ from municipal_framework.domains.demography import Demography
 from municipal_framework.domains.finance import Finance
 from municipal_framework.domains.fiscal import Fiscal
 from municipal_framework.domains.housing import Housing
+from municipal_framework.domains.housing_demand import HousingDemand
 from municipal_framework.domains.population_peers import PopulationPeers
 from municipal_framework.domains.rud import Rud
 from municipal_framework.domains.services import Services
@@ -26,6 +27,7 @@ ANSWERING = (
     Transport(),
     PopulationPeers(),
     Waste(),
+    HousingDemand(),
 )
 DOMAINS = {domain.kind: domain for domain in ANSWERING}
 

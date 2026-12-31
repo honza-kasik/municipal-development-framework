@@ -17,7 +17,6 @@ from municipal_framework import run_store
 from municipal_framework.domains import DOMAINS, find_domain
 from municipal_framework.run_candidates import (
     EXECUTION_METADATA_FILE,
-    checked_run,
     fallback_dependencies,
     municipality_identity,
     normalized,
@@ -49,12 +48,7 @@ DOMAIN_CONTRACTS = {
     "rud": find_domain("rud").contract,
     "housing": find_domain("housing").contract,
     "fiscal": find_domain("fiscal").contract,
-    "housing-demand": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": ("demography", "housing"),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Conditional household, occupied-dwelling and construction requirement scenarios.",
-    },
+    "housing-demand": find_domain("housing-demand").contract,
     "spatial": {
         "analytical_contract_version": "1.2.0",
         "dependencies": (),
@@ -277,8 +271,6 @@ def _domain_from_distinct_files(names, result_dir):
         "spatial_layer_validation.csv",
     } <= names:
         return "spatial"
-    if {"demand_scenarios_annual.csv", "baseline_stock.csv"} <= names:
-        return "housing-demand"
     return None
 
 
@@ -361,43 +353,6 @@ def discover_run_directories(runs_root, explicit=()):
             continue
         independent.append(run_dir)
     return independent, nested
-
-
-def _validate_housing_demand_candidate(run_dir, checkpoint, result_dir, files):
-    from municipal_framework import housing_demand
-
-    kind = "housing-demand"
-    contract = DOMAIN_CONTRACTS[kind]
-    candidate = checked_run(
-        kind,
-        housing_demand.ANALYTICAL_OUTPUT_FILES,
-        contract,
-        run_dir,
-        checkpoint,
-        result_dir,
-        files,
-    )
-    parameters = candidate["parameters"]
-    recorded = _recorded_dependencies(kind, parameters, result_dir)
-    missing = set(contract["dependencies"]) - set(recorded)
-    if missing:
-        raise ValueError(f"{kind} run lacks dependency identity for {sorted(missing)}")
-    try:
-        opening_year, horizon_year = int(parameters["opening_year"]), int(parameters["horizon_year"])
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError(
-            f"Housing-demand run lacks supported horizon/contract fields: {run_dir}"
-        ) from error
-    if opening_year >= horizon_year:
-        raise ValueError(f"Housing-demand run has invalid opening/horizon years: {run_dir}")
-    candidate.update(
-        opening_year=opening_year,
-        horizon_year=horizon_year,
-        requested_to=parameters.get("requested_to"),
-        horizon_clipped=bool(parameters.get("horizon_clipped")),
-        dependencies_recorded=recorded,
-    )
-    return candidate
 
 
 SPATIAL_DOMAIN_CONTRACTS = {
@@ -838,12 +793,6 @@ def _recorded_dependencies(kind, parameters, result_dir):
     domain = find_domain(kind)
     if domain is not None:
         recorded = domain.recorded_dependencies(parameters)
-    elif kind == "housing-demand":
-        for name, item in (parameters.get("dependencies") or {}).items():
-            if isinstance(item, dict) and item.get("fingerprint"):
-                recorded[name] = item["fingerprint"]
-            elif isinstance(item, str):
-                recorded[name] = item
     return recorded or fallback_dependencies(result_dir)
 
 
@@ -852,14 +801,7 @@ def _scope_for(kind, candidate, parameters, validation, identity):
     if domain is not None:
         return domain.summary(candidate)
     scope = {}
-    if kind == "housing-demand":
-        scope.update(
-            opening_year=candidate.get("opening_year"),
-            horizon_year=candidate.get("horizon_year"),
-            requested_to=candidate.get("requested_to"),
-            horizon_clipped=candidate.get("horizon_clipped"),
-        )
-    elif kind == "spatial":
+    if kind == "spatial":
         scope.update(
             requested_snapshot=candidate.get("snapshot"),
             spatial_reference_dates=candidate.get("spatial_reference_dates") or {},
@@ -918,12 +860,10 @@ def validate_candidate(run_dir):
     domain = find_domain(kind)
     if domain is not None:
         candidate = domain.validate(run_dir, checkpoint, result_dir, files)
-    elif kind in {"spatial", "spatial-planning", "spatial-capacity"}:
+    else:
         candidate = _validate_spatial_candidate(
             kind, run_dir, checkpoint, result_dir, files
         )
-    else:
-        candidate = _validate_housing_demand_candidate(run_dir, checkpoint, result_dir, files)
     # Verify common analytical identity / inventory fields irrespective of domain validator.
     if candidate.get("analytical_files") is not None and candidate["analytical_files"] != analytical_files:
         raise ValueError(

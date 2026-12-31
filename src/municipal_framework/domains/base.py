@@ -180,6 +180,10 @@ class Domain:
         folder = candidate["result_dir"]
         return {name: read_csv_optional(folder / f"{name}.csv") for name in self.tables}
 
+    def clip(self, data, horizon):
+        """The loaded tables without the years after the target year."""
+        return data
+
     def highlights(self, policy, candidate, data, horizon, scope):
         """The main values, each with its status and evidence.
 

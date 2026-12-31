@@ -8,6 +8,8 @@ import pytest
 from municipal_framework import dependencies
 from municipal_framework.domains import DOMAINS, find_domain
 from municipal_framework.domains.base import Domain, Request
+from municipal_framework.domains.demand_assumptions import assumptions_match
+from municipal_framework.domains.demand_highlights import rows_at_horizon as demand_at_horizon
 from municipal_framework.domains.demography_runs import HISTORY_FILES
 from municipal_framework.domains.fiscal import BASELINE, rows_at_horizon
 from municipal_framework.domains.observed_years import history_coverage, observation_window
@@ -136,3 +138,34 @@ def test_scenarios_need_a_population_projection(requested_to):
     assert bool(demography.obstacle(request)) == (requested_to is None)
     alone = Request({"closure": ["demography"]}, {}, None)
     assert demography.mismatches(history, alone) == [] and demography.obstacle(alone) is None
+
+
+def test_demand_for_an_earlier_target_year_comes_from_the_annual_table():
+    variant = {"assumption_profile": "reference", "stock_scenario": "reference"}
+    annual = [
+        {"demographic_scenario": "low", "year": year, "population": 1000, **variant, **values}
+        for year, values in (
+            ("2025", {}),
+            ("2030", {"cumulative_gross_new_construction": "50", "status": "x"}),
+            ("2040", {"cumulative_gross_new_construction": "900"}),
+        )
+    ]
+    data = {"annual": annual, "horizon": [{"scenario_id": "last", "horizon_year": 2040, **variant}]}
+    candidate = {"opening_year": 2025, "horizon_year": 2040}
+    [row] = demand_at_horizon(data, candidate, 2030)
+    assert row["scenario_id"] == "low|reference|reference" and row["horizon_year"] == 2030
+    assert row["required_average_annual_construction"] == 10
+    assert row["required_average_annual_intensity_per_1000_population"] == 10
+    assert demand_at_horizon(data, candidate, 2040) == data["horizon"]
+
+
+def test_run_fits_only_the_requested_assumptions():
+    parameters = {
+        "normalized_assumptions": {"loss": {"rate": 1, "from": 2026}},
+        "population_targets": [{"label": "target_1", "population": 100}],
+    }
+    asked = {"loss": {"rate": 1}, "population_targets": [100]}
+    assert assumptions_match(parameters, {"assumptions": asked})
+    assert not assumptions_match(parameters, {"assumptions": {**asked, "loss": {"rate": 2}}})
+    # Targets that nobody asked for make another run.
+    assert not assumptions_match(parameters, {})
