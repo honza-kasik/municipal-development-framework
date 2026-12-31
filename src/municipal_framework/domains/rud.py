@@ -85,7 +85,7 @@ class Rud(HistoricalDomain):
         request = _recorded_request(candidate)
         return as_int(request.get("first")), as_int(request.get("last"))
 
-    def rank(self, candidate):
+    def rank(self, candidate, request):
         period = candidate.get("baseline_period") or candidate.get("latest_period")
         if period is None:
             return 0, "", str(candidate.get("analytical_fingerprint"))

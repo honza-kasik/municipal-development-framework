@@ -4,6 +4,7 @@
 """
 
 from municipal_framework.domains.commuting import Commuting
+from municipal_framework.domains.demography import Demography
 from municipal_framework.domains.finance import Finance
 from municipal_framework.domains.fiscal import Fiscal
 from municipal_framework.domains.housing import Housing
@@ -15,6 +16,7 @@ from municipal_framework.domains.waste import Waste
 
 # The indicators of the composition are written in this order.
 ANSWERING = (
+    Demography(),
     Finance(),
     Rud(),
     Fiscal(),

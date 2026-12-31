@@ -8,6 +8,7 @@ import pytest
 from municipal_framework import dependencies
 from municipal_framework.domains import DOMAINS, find_domain
 from municipal_framework.domains.base import Domain, Request
+from municipal_framework.domains.demography_runs import HISTORY_FILES
 from municipal_framework.domains.fiscal import BASELINE, rows_at_horizon
 from municipal_framework.domains.observed_years import history_coverage, observation_window
 
@@ -34,7 +35,8 @@ def test_domain_answers_every_question(kind, tmp_path):
     missing = [name for name in REQUIRED if getattr(type(domain), name) is getattr(Domain, name)]
     assert missing == []
     outputs = getattr(domain.workflow, "ANALYTICAL_OUTPUT_FILES", None)
-    assert domain.distinct_files <= set(outputs or domain.workflow.REQUIRED_OUTPUT_FILES)
+    if kind != "demography":  # Its output files depend on whether it has a projection.
+        assert domain.distinct_files <= set(outputs or domain.workflow.REQUIRED_OUTPUT_FILES)
     (tmp_path / "annual.csv").write_text("year,budget_stage\n", encoding="utf-8")
     assert dependencies.detect_domain(tmp_path, domain.distinct_files) == kind
 
@@ -113,3 +115,24 @@ def test_damaged_table_does_not_stop_the_search_for_runs(kind, header, tmp_path)
     assert dependencies.detect_domain(tmp_path, names) == kind
     (tmp_path / "annual.csv").unlink()
     assert dependencies.detect_domain(tmp_path, names) == (None if kind == "finance" else kind)
+
+
+def test_population_history_is_recognised_by_its_table(tmp_path):
+    table = tmp_path / "annual.csv"
+    for header, kind in {"year,population": "demography", "year,rate": None, "": None}.items():
+        table.write_text(header, encoding="utf-8")
+        assert dependencies.detect_domain(tmp_path, HISTORY_FILES) == kind
+    table.unlink()
+    assert dependencies.detect_domain(tmp_path, HISTORY_FILES) is None
+
+
+@pytest.mark.parametrize("requested_to", [None, 2040])
+def test_scenarios_need_a_population_projection(requested_to):
+    demography = find_domain("demography")
+    history = {"projection_available": False, "opening_year": 2024, "end_year": None}
+    request = Request({"closure": ["demography", "fiscal"]}, {}, requested_to)
+    assert "history-only" in demography.mismatches(history, request)[0]
+    # Without a target year the projection cannot be calculated either.
+    assert bool(demography.obstacle(request)) == (requested_to is None)
+    alone = Request({"closure": ["demography"]}, {}, None)
+    assert demography.mismatches(history, alone) == [] and demography.obstacle(alone) is None

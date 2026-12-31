@@ -1910,7 +1910,7 @@ def make_nine_domain_workspace(
     make_services_run(runs / "services", spatial_run=runs / "spatial")
     make_commuting_run(runs / "commuting")
     make_transport_run(runs / "transport")
-    demography = dependencies.validate_candidate(runs / "demography", runs_root=runs)
+    demography = dependencies.validate_candidate(runs / "demography")
     first, last = peer_comparison.requested_window({}, {"demography": demography})
     make_population_peers_run(runs / "population-peers", first=first, last=last)
     first, last = domains.find_domain("waste").covered_window(

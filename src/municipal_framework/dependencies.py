@@ -44,16 +44,7 @@ DOMAIN_ORDER = (
     "waste",
 )
 DOMAIN_CONTRACTS = {
-    "demography": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": (),
-        "accepted_states": {
-            "complete",
-            "complete_with_limitations",
-            "complete_with_projection_limitations",
-        },
-        "description": "Observed population series, reconstruction and cohort projection scenarios.",
-    },
+    "demography": find_domain("demography").contract,
     "finance": find_domain("finance").contract,
     "rud": find_domain("rud").contract,
     "housing": find_domain("housing").contract,
@@ -258,31 +249,6 @@ def municipality_matches(municipality, query, district=None):
     return True
 
 
-def demography_contract_mode(result_dir, files=None):
-    """Classify a demography output as projection or history-only contract."""
-    result_dir = Path(result_dir)
-    names = (
-        set(files)
-        if files is not None
-        else {
-            path.name for path in result_dir.iterdir() if path.is_file()
-        }
-        if result_dir.is_dir()
-        else set()
-    )
-    if {"projection.csv", "opening_stock.csv", "projection_groups.csv"} & names:
-        return "projection"
-    if not {"annual.csv", "validation.json", "run_identity.json"} <= names:
-        return None
-    annual_path = result_dir / "annual.csv"
-    if not annual_path.is_file():
-        return None
-    header = annual_path.read_text(encoding="utf-8").splitlines()[0]
-    if "population" in header and "budget_stage" not in header:
-        return "history_only"
-    return None
-
-
 def _domain_from_distinct_files(names, result_dir):
     """Recognise the domains that their files identify."""
     if {"manifest.json", "cross_domain_consistency.csv"} <= names:
@@ -330,19 +296,7 @@ def detect_domain(result_dir, files=None):
         if result_dir.is_dir()
         else set()
     )
-    domain = _domain_from_distinct_files(names, result_dir)
-    if domain is not None:
-        return domain
-    if {"projection.csv", "opening_stock.csv", "projection_groups.csv"} <= names:
-        return "demography"
-    if (
-        {"annual.csv", "validation.json", "run_identity.json", "evidence.json", "sources.json"}
-        <= names
-        and "parameters.json" not in names
-        and demography_contract_mode(result_dir, names) == "history_only"
-    ):
-        return "demography"
-    return None
+    return _domain_from_distinct_files(names, result_dir)
 
 
 def preview_kind(run_dir):
@@ -363,17 +317,6 @@ def preview_kind(run_dir):
     domain = _domain_from_distinct_files(names, result_dir)
     if domain is not None:
         return domain
-    if {"projection.csv", "opening_stock.csv"} <= names:
-        return "demography"
-    if (
-        {"annual.csv", "validation.json", "run_identity.json", "evidence.json", "sources.json"}
-        <= names
-        and "parameters.json" not in names
-        and result_dir.is_dir()
-    ):
-        mode = demography_contract_mode(result_dir, names)
-        if mode == "history_only":
-            return "demography"
     return detect_domain(result_dir) if result_dir.is_dir() else None
 
 
@@ -418,124 +361,6 @@ def discover_run_directories(runs_root, explicit=()):
             continue
         independent.append(run_dir)
     return independent, nested
-
-
-def _validate_history_demography_candidate(run_dir, runs_root=None):
-    run_dir = Path(run_dir)
-    checkpoint, result_dir, files, analytical_files, execution_name = run_store.verify_checkpoint(run_dir)
-    required = {
-        "annual.csv",
-        "validation.json",
-        "evidence.json",
-        "run_identity.json",
-        "sources.json",
-    }
-    missing = required - set(files)
-    if missing:
-        raise ValueError(
-            f"History-only demography run lacks required outputs {sorted(missing)}: {run_dir}"
-        )
-    state = checkpoint.get("state")
-    accepted = DOMAIN_CONTRACTS["demography"]["accepted_states"]
-    if state not in accepted:
-        raise ValueError(f"History-only demography run state {state!r} is not reusable: {run_dir}")
-    validation = read_json(result_dir / "validation.json")
-    if validation.get("status") not in accepted:
-        raise ValueError(
-            "History-only demography validation status "
-            f"{validation.get('status')!r} is not accepted: {run_dir}"
-        )
-    if validation.get("status") != state:
-        raise ValueError(
-            f"History-only demography checkpoint state {state!r} conflicts with validation status: {run_dir}"
-        )
-    identity = read_json(result_dir / "run_identity.json")
-    request = identity.get("request") if isinstance(identity, dict) else None
-    if not isinstance(request, dict) or not isinstance(request.get("municipality"), dict):
-        raise ValueError(f"History-only demography run identity lacks request contract: {run_dir}")
-    if request.get("horizon") is not None:
-        raise ValueError(
-            "History-only demography run identity declares a projection horizon without projection outputs: "
-            f"{run_dir}"
-        )
-    try:
-        request_first = int(request["first"])
-        request_last = int(request["last"])
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError(
-            f"History-only demography run lacks supported request years: {run_dir}"
-        ) from error
-    if request_first > request_last:
-        raise ValueError(f"History-only demography request first exceeds last: {run_dir}")
-    municipality = municipality_identity("demography", result_dir)
-    if not same_municipality(request["municipality"], municipality):
-        raise ValueError(f"History-only demography municipality identity differs: {run_dir}")
-    evidence = read_json(result_dir / "evidence.json")
-    evidence_municipality = evidence.get("municipality") if isinstance(evidence, dict) else None
-    if not same_municipality(evidence_municipality, municipality):
-        raise ValueError(f"History-only demography evidence municipality differs: {run_dir}")
-    sources = read_json(result_dir / "sources.json")
-    if not isinstance(sources.get("verified_objects"), dict):
-        raise ValueError(f"History-only demography sources.json lacks verified_objects: {run_dir}")
-    annual = read_csv(result_dir / "annual.csv")
-    if not annual or "year" not in annual[0] or "population" not in annual[0]:
-        raise ValueError(f"History-only demography annual.csv uses unsupported contract: {run_dir}")
-    observed = {}
-    for row in annual:
-        year_raw = (row.get("year") or "").strip()
-        population_raw = (row.get("population") or "").strip()
-        if not year_raw.isdigit() or not population_raw:
-            continue
-        try:
-            value = float(population_raw)
-        except ValueError as error:
-            raise ValueError(f"Invalid demography annual population: {population_raw}") from error
-        if value < 0:
-            raise ValueError(f"Negative demography annual population: {run_dir}")
-        observed[int(year_raw)] = value
-    if not observed:
-        raise ValueError(f"History-only demography run has no usable observed population: {run_dir}")
-    closing_year = max(observed)
-    opening_year = closing_year
-    candidate = {
-        "kind": "demography",
-        "path": run_dir,
-        "result_dir": result_dir,
-        "checkpoint": checkpoint,
-        "validation": validation,
-        "evidence": evidence,
-        "parameters": {},
-        "identity": identity,
-        "sources": sources,
-        "municipality": municipality,
-        "fingerprint": checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint"),
-        "state": state,
-        "validation_status": validation.get("status"),
-        "files": files,
-        "analytical_files": analytical_files,
-        "analytical_files_contract": (
-            "checkpoint_analytical_files_excluding_execution_metadata"
-            if checkpoint.get("analytical_files") is not None
-            else "legacy_checkpoint_files_excluding_execution_metadata"
-        ),
-        "artifact_files": files,
-        "execution_metadata_file": execution_name,
-        "projection_available": False,
-        "request_first": request_first,
-        "request_last": request_last,
-        "opening_year": opening_year,
-        "closing_year": closing_year,
-        "end_year": None,
-        "observed_population_by_year": observed,
-        "observed_population_territorial_break": {
-            int(row["year"]): str(row.get("territorial_break", "")).strip().casefold()
-            in {"true", "1", "yes", "y"}
-            for row in annual
-            if str(row.get("year", "")).isdigit()
-        },
-        "observed_years": sorted(observed),
-    }
-    return candidate
 
 
 def _validate_housing_demand_candidate(run_dir, checkpoint, result_dir, files):
@@ -1027,17 +852,7 @@ def _scope_for(kind, candidate, parameters, validation, identity):
     if domain is not None:
         return domain.summary(candidate)
     scope = {}
-    if kind == "demography":
-        scope.update(
-            projection_available=bool(candidate.get("projection_available", True)),
-            request_first=candidate.get("request_first"),
-            request_last=candidate.get("request_last"),
-            opening_year=candidate.get("opening_year"),
-            closing_year=candidate.get("closing_year"),
-            end_year=candidate.get("end_year"),
-            observed_years=sorted(candidate.get("observed_years") or []),
-        )
-    elif kind == "housing-demand":
+    if kind == "housing-demand":
         scope.update(
             opening_year=candidate.get("opening_year"),
             horizon_year=candidate.get("horizon_year"),
@@ -1080,7 +895,7 @@ def _scope_for(kind, candidate, parameters, validation, identity):
     return scope
 
 
-def validate_candidate(run_dir, runs_root=None):
+def validate_candidate(run_dir):
     """Validate a run checkpoint and normalize its analytical contract."""
     run_dir = Path(run_dir).resolve()
     run_dir = Path(run_dir)
@@ -1103,29 +918,6 @@ def validate_candidate(run_dir, runs_root=None):
     domain = find_domain(kind)
     if domain is not None:
         candidate = domain.validate(run_dir, checkpoint, result_dir, files)
-    elif kind == "demography":
-        mode = demography_contract_mode(
-            result_dir, files
-        )
-        if mode == "history_only":
-            candidate = _validate_history_demography_candidate(run_dir, runs_root)
-        else:
-            from municipal_framework import housing_demand
-
-            candidate = housing_demand._validate_demography_candidate(run_dir, runs_root)
-            candidate["projection_available"] = True
-            if isinstance(candidate.get("identity"), dict):
-                request = candidate["identity"].get("request") or {}
-                candidate["request_first"] = request.get("first")
-                candidate["request_last"] = request.get("last")
-            candidate["observed_years"] = sorted(
-                {
-                    int(row["year"])
-                    for row in read_csv(result_dir / "annual.csv")
-                    if str(row.get("year", "")).isdigit()
-                    and (row.get("population") or "").strip()
-                }
-            )
     elif kind in {"spatial", "spatial-planning", "spatial-capacity"}:
         candidate = _validate_spatial_candidate(
             kind, run_dir, checkpoint, result_dir, files

@@ -24,6 +24,7 @@ from municipal_framework import (
     housing_scenarios,
     run_store,
 )
+from municipal_framework.domains import demography_runs
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -765,8 +766,7 @@ def resolve_dependencies(
             if (
                 preview_kind == "demography"
                 and preview_result.is_dir()
-                and fiscal_scenarios.dependencies.demography_contract_mode(preview_result)
-                == "history_only"
+                and demography_runs.contract_mode(preview_result) == "history_only"
             ):
                 rejected.append(
                     _reject_record(
@@ -794,7 +794,7 @@ def resolve_dependencies(
             elif kind == "demography":
                 candidate = _validate_demography_candidate(run_dir, runs_root)
             else:
-                candidate = fiscal_scenarios.dependencies.validate_candidate(run_dir, runs_root)
+                candidate = fiscal_scenarios.dependencies.validate_candidate(run_dir)
         except (ValueError, KeyError, json.JSONDecodeError, OSError) as error:
             rejected.append(
                 _reject_record(

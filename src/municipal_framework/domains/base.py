@@ -143,7 +143,7 @@ class Domain:
         """The observed years the run was asked for, when it has such a request."""
         return None, None
 
-    def rank(self, candidate):
+    def rank(self, candidate, request):
         """Order among runs that fit the request equally well; the highest is used."""
         return rank_by_state(candidate)
 
@@ -160,6 +160,10 @@ class Domain:
     def mismatches(self, candidate, request):
         """Reasons why the run does not fit the request and the selected runs."""
         return []
+
+    def obstacle(self, request):
+        """Why the domain cannot be calculated for the request, when no finished run fits."""
+        return None
 
     def prepared(self, candidate, request):
         """The accepted run with what later steps need to know about the selected runs."""

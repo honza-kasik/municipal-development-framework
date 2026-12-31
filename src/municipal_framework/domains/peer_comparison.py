@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from municipal_framework.domains.demography_runs import requested_years
 from municipal_framework.evidence_policy import gate_finding_fields
 from municipal_framework.run_values import as_float, as_int
 
@@ -17,20 +18,11 @@ SELECTION_FIELDS = (
 )
 
 
-def demography_window(candidate):
-    """The observed years a demography run was asked for."""
-    first, last = candidate.get("request_first"), candidate.get("request_last")
-    if first is None or last is None:
-        request = (candidate.get("identity") or {}).get("request") or {}
-        first, last = request.get("first"), request.get("last")
-    return as_int(first), as_int(last)
-
-
 def requested_window(options, selected):
     """The comparison window: the selected demographic history, else the request."""
     demography = selected.get("demography")
     if demography is not None:
-        first, last = demography_window(demography)
+        first, last = requested_years(demography)
         closing = as_int(demography.get("closing_year"))
         if closing is not None and last is not None:
             last = min(last, closing)

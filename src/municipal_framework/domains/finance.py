@@ -13,7 +13,7 @@ from municipal_framework.domains.finance_peers import (
 )
 from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, set_gated
-from municipal_framework.run_candidates import read_csv, read_csv_optional
+from municipal_framework.run_candidates import header_line, read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, run_directory
 
 FIRST_YEAR = 2010
@@ -90,11 +90,7 @@ class Finance(HistoricalDomain):
         """
         if not super().identifies(names, result_dir):
             return False
-        try:
-            with (Path(result_dir) / "annual.csv").open("rb") as lines:
-                return b"budget_stage" in lines.readline()
-        except OSError:
-            return False
+        return "budget_stage" in header_line(Path(result_dir) / "annual.csv")
 
     def summary(self, candidate):
         fields = ("request_first", "request_last", "price_base_year", "latest_actual_year")
@@ -106,7 +102,7 @@ class Finance(HistoricalDomain):
     def declared_window(self, candidate):
         return as_int(candidate.get("request_first")), as_int(candidate.get("request_last"))
 
-    def rank(self, candidate):
+    def rank(self, candidate, request):
         return calculation("fiscal_scenarios")._finance_rank(candidate)
 
     def default_window(self):

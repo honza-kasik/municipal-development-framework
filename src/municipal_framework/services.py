@@ -491,7 +491,7 @@ def parse_nrpzs(path):
 
 def _resolve_spatial(query, district, spatial_run, runs_root):
     if spatial_run is not None:
-        candidate = dependencies.validate_candidate(Path(spatial_run), runs_root)
+        candidate = dependencies.validate_candidate(Path(spatial_run))
         if candidate["kind"] != "spatial":
             raise ValueError(f"--spatial-run is not a spatial run: {spatial_run}")
         if not dependencies.municipality_matches(candidate["municipality"], query, district):
@@ -500,7 +500,7 @@ def _resolve_spatial(query, district, spatial_run, runs_root):
     matches = []
     for run_dir in dependencies.discover_run_directories(runs_root):
         try:
-            candidate = dependencies.validate_candidate(run_dir, runs_root)
+            candidate = dependencies.validate_candidate(run_dir)
         except (ValueError, KeyError, OSError):
             continue
         if candidate["kind"] == "spatial" and dependencies.municipality_matches(

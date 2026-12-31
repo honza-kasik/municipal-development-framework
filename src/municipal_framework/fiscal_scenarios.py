@@ -13,6 +13,7 @@ from municipal_framework import dependencies, run_store
 from municipal_framework.cz import rud_rules, rud_sources
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.domains import demography_runs
 from municipal_framework.profile import sha256
 from municipal_framework.rud import json_ready
 
@@ -222,7 +223,7 @@ def _municipality_consistency(kind, result_dir, identity_request):
 def _validate_candidate(run_dir, runs_root=None):
     checkpoint, result_dir, *_ = run_store.verify_checkpoint(run_dir)
     if (
-        dependencies.demography_contract_mode(result_dir) == "history_only"
+        demography_runs.contract_mode(result_dir) == "history_only"
         and (result_dir / "run_identity.json").is_file()
     ):
         identity = _read_json(result_dir / "run_identity.json")
@@ -671,8 +672,7 @@ def resolve_dependencies(
             if (
                 preview_kind == "demography"
                 and preview_result.is_dir()
-                and dependencies.demography_contract_mode(preview_result)
-                == "history_only"
+                and demography_runs.contract_mode(preview_result) == "history_only"
             ):
                 rejected.append(
                     _reject_record(

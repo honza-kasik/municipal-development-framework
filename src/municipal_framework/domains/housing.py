@@ -159,7 +159,7 @@ class Housing(HistoricalDomain):
     def declared_window(self, candidate):
         return as_int(candidate.get("first_year")), as_int(candidate.get("last_year"))
 
-    def rank(self, candidate):
+    def rank(self, candidate, request):
         overlap = candidate.get("coverage_compatibility") or {}
         break_lists = ("bridge_territorial_break_years", "bridge_method_break_years")
         return (

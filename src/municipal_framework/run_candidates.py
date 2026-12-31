@@ -22,6 +22,18 @@ def read_csv_optional(path):
     return read_csv(path) if path.is_file() else []
 
 
+def header_line(path):
+    """The first line of a table; empty when the file is missing or is not text.
+
+    It serves to recognise a run before its files are verified.
+    """
+    try:
+        with Path(path).open("rb") as lines:
+            return lines.readline().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def normalized(text):
     return "".join(
         char
