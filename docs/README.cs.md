@@ -142,7 +142,7 @@ zveřejní. Všechny volby popisuje [průvodce postupy](workflow.md).
 
 ## Kvalita
 
-- Při každé změně běží v CI přes 600 automatických testů. Pokrývají mimo jiné
+- Při každé změně běží v CI přes 900 automatických testů. Pokrývají mimo jiné
   zablokování výsledků po fatální chybě, detekci neoprávněných změn a opakované spuštění
   offline.
 - Každý web musí před zápisem projít 13 publikačními kontrolami. U webu Litovle to

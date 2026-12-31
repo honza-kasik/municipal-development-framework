@@ -140,7 +140,7 @@ and the other domains are still published. See the [workflow guide](docs/workflo
 
 ## Quality
 
-- More than 600 automated tests run in CI on every change, including terminal-failure gating,
+- More than 900 automated tests run in CI on every change, including terminal-failure gating,
   tamper detection and offline replay.
 - Every generated website passes 13 publication checks before it is written. For the
   Litovel site that means about 5,000 displayed numbers checked against their evidence.
