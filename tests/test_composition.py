@@ -11,7 +11,9 @@ from municipal_framework import (
     dependencies,
     finance,
     fiscal_scenarios,
+    fiscal_summary,
     housing_demand,
+    housing_summary,
     run_values,
 )
 
@@ -711,7 +713,11 @@ def make_fiscal(
             ]
         )
         + "\n",
-        "constant_population_baseline.csv": "year,population_input\n",
+        "constant_population_baseline.csv": "year,population_input,status,cumulative_revenue_czk\n"
+        + "".join(
+            f"{year},1000.0,exact,{1000000.0 * (year - first_year + 1)}\n"
+            for year in range(first_year, last_year + 1)
+        ),
         "sensitivity.csv": "sensitivity_type,scenario\n",
         "horizon_summary.csv": "\n".join(
             [
@@ -727,6 +733,7 @@ def make_fiscal(
         "tax_base_comparison.csv": "year\n",
         "parameters.json": {
             "municipality": MUNICIPALITY,
+            "analytical_contract_version": fiscal_summary.CONTRACT_VERSION,
             "first_fiscal_year": first_year,
             "last_fiscal_year": last_year,
             "tax_base_year": tax_base_year,
@@ -860,7 +867,7 @@ def make_housing_demand(
         "additional_occupied_requirement",
         "cumulative_gross_new_construction",
         "required_average_annual_construction",
-        "required_average_annual_intensity_per_1000_population",
+        "required_average_annual_construction_per_1000_population",
         "historical_mean_annual_completions",
         "historical_mean_intensity_per_1000",
     ]
@@ -890,6 +897,7 @@ def make_housing_demand(
                 "demographic_scenario": scenario,
                 "assumption_profile": "reference",
                 "stock_scenario": "reference",
+                "analytical_contract_version": housing_summary.CONTRACT_VERSION,
                 "opening_year": opening_year,
                 "horizon_year": horizon_year,
                 "status": "conditional_scenario",
@@ -900,7 +908,7 @@ def make_housing_demand(
                 "additional_occupied_requirement": 20.0,
                 "cumulative_gross_new_construction": 25.0,
                 "required_average_annual_construction": 5.0,
-                "required_average_annual_intensity_per_1000_population": 4.0,
+                "required_average_annual_construction_per_1000_population": 4.0,
                 "historical_mean_annual_completions": 4.0,
                 "historical_mean_intensity_per_1000": 4.0,
             }
@@ -956,6 +964,7 @@ def make_housing_demand(
         {
             "parameters.json": {
                 "municipality": MUNICIPALITY,
+                "analytical_contract_version": housing_summary.CONTRACT_VERSION,
                 "opening_year": opening_year,
                 "horizon_year": horizon_year,
                 "requested_to": None,
@@ -1425,7 +1434,7 @@ def test_missing_dependencies_partial_failure_and_automatic_execution(tmp_path, 
     missing_finance_out = run_values.run_directory(
         denv / "runs", "finance", "from-2010-through-2025"
     )
-    for module in ("domains.finance", "domains.fiscal"):
+    for module in ("domains.finance", "domains.scenarios"):
         monkeypatch.setattr(
             f"municipal_framework.{module}.run_directory",
             lambda runs_root, kind, suffix: denv / "runs" / f"{kind}-auto",

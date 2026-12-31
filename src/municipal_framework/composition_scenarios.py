@@ -41,7 +41,7 @@ LINKAGE_FIELDS = (
     "housing_demand_additional_occupied_requirement",
     "housing_demand_cumulative_gross_new_construction",
     "housing_demand_required_average_annual_construction",
-    "housing_demand_required_average_annual_intensity_per_1000_population",
+    "housing_demand_required_average_annual_construction_per_1000_population",
     "housing_demand_historical_mean_annual_completions",
     "housing_demand_historical_mean_intensity_per_1000",
     "housing_demand_summary_status",

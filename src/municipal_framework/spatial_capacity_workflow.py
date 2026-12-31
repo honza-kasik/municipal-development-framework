@@ -28,6 +28,7 @@ from shapely.geometry import GeometryCollection
 
 from municipal_framework import (
     dependencies,
+    housing_summary,
     run_store,
     spatial_capacity,
     spatial_planning,
@@ -56,7 +57,7 @@ STATUS_UNAVAILABLE = "unavailable"
 ACCEPTED_DEPENDENCY_STATES = {"complete", "complete_with_limitations"}
 SUPPORTED_SPATIAL_CONTRACTS = {"1.2.0"}
 SUPPORTED_PLANNING_CONTRACTS = {"1.1.0"}
-SUPPORTED_HOUSING_DEMAND_CONTRACTS = {"1.0.0"}
+SUPPORTED_HOUSING_DEMAND_CONTRACTS = {housing_summary.CONTRACT_VERSION}
 EXECUTION_METADATA_FILE = "execution.json"
 OUTPUT_CONTRACT_VERSION = "1.1.0"
 ANALYTICAL_CONTRACT_VERSION = "1.1.0"
@@ -1083,9 +1084,7 @@ def validate_housing_demand_run(run_dir, *, query=None, district=None):
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         raise ValueError(f"Housing-demand dependency rejected: {error}") from error
     if candidate.get("kind") != "housing-demand":
-        raise ValueError(
-            f"Dependency is not a housing-demand run: {candidate.get('kind')!r}"
-        )
+        raise ValueError(f"Dependency is not a housing-demand run: {candidate.get('kind')!r}")
     municipality = candidate.get("municipality") or {}
     if query is not None and not dependencies.municipality_matches(
         municipality, query, district

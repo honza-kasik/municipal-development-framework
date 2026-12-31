@@ -157,6 +157,9 @@ model years. Incomplete current-year national collections are not used as final.
   and scenario, with requested/available/unavailable/bounded years, coverage and
   cumulative statuses, final-year and cumulative effects, partial subtotals,
   statuses and notes. Full-horizon bounds stay blank when a year is unavailable.
+  `horizon_summary.csv` is derived from the annual rows by `fiscal_summary.py`. A
+  composition to an earlier target year derives it in the same way, so a longer run gives
+  the same values as a run to that year.
 - `execution.json` — invocation paths/options, explicit selections, alternatives,
   decisions and rejected candidate reasons. It is execution provenance separate from
   normalized analytical artifacts and is included in the artifact fingerprint.
@@ -165,7 +168,11 @@ model years. Incomplete current-year national collections are not used as final.
 - `validation.json`, `evidence.json`, `parameters.json`, `sources.json`,
   `run_identity.json`, `execution.json`, `checkpoint.json` and Czech `report.md`.
   Evidence IDs are unique deterministic strings preserving sign/numeric identity, and
-  each sensitivity finding traces to its exact effects-summary row. On terminal
+  each sensitivity finding traces to its exact effects-summary row. The finding of a
+  scenario holds for the whole series: it states `first_year`, `last_year`, and the file,
+  column and scenario of its annual rows. `parameters.json` states
+  `analytical_contract_version`; runs of another version are not accepted and must be
+  calculated again. On terminal
   validation failure all findings are marked `rejected` with an unusable consumption
   contract. The checkpoint records the analytical fingerprint, artifact fingerprint,
   analytical file hashes and execution metadata file; reuse refreshes `execution.json`
