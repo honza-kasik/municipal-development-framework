@@ -12,6 +12,7 @@ from municipal_framework import (
     finance,
     fiscal_scenarios,
     housing_demand,
+    run_values,
 )
 
 CODE = "111111"
@@ -1421,13 +1422,14 @@ def test_missing_dependencies_partial_failure_and_automatic_execution(tmp_path, 
     monkeypatch.setattr("municipal_framework.fiscal_scenarios.run", fake_fiscal_run)
     # Register the fake runs under the composition auto-run output paths expected
     # by the standard runners: build those paths through the same helper.
-    missing_finance_out = composition._auto_run_directory(
+    missing_finance_out = run_values.run_directory(
         denv / "runs", "finance", "from-2010-through-2025"
     )
-    monkeypatch.setattr(
-        "municipal_framework.composition._auto_run_directory",
-        lambda runs_root, kind, suffix: denv / "runs" / f"{kind}-auto",
-    )
+    for module in ("domains.finance", "domains.fiscal"):
+        monkeypatch.setattr(
+            f"municipal_framework.{module}.run_directory",
+            lambda runs_root, kind, suffix: denv / "runs" / f"{kind}-auto",
+        )
     del missing_finance_out
     checkpoint2, _ = composition.run(
         NAME,

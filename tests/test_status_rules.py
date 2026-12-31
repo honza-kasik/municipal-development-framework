@@ -5,6 +5,7 @@ import json
 import pytest
 
 from municipal_framework import composition, publication_composition, status_rules
+from municipal_framework.domains import DOMAINS
 from tests import test_composition as ct
 from tests import test_composition_spatial as cst
 
@@ -71,7 +72,7 @@ def test_verified_construction_years_count_as_covered(tmp_path):
         encoding="utf-8",
     )
     candidate = {"kind": "housing", "result_dir": tmp_path, "municipality": {"code": "1"}}
-    assert set(composition._actual_observation_years("housing", candidate)) == {2020, 2021}
+    assert set(DOMAINS["housing"].observed_years(candidate)) == {2020, 2021}
 
 
 def test_composed_outputs_contain_only_listed_statuses(tmp_path):
@@ -133,17 +134,16 @@ def test_status_in_a_domain_table_decides_and_an_unknown_one_is_reported(
 
 
 def test_misspelt_metric_status_hides_the_indicator_and_is_reported(tmp_path, monkeypatch):
-    original = composition._domain_highlights
+    original = DOMAINS["finance"].highlights
 
-    def with_misspelt_status(kind, *args, **kwargs):
-        highlights = original(kind, *args, **kwargs)
-        if kind == "finance":
-            entry = highlights["metric_status"]["latest_actual_total_revenue_czk_nominal"]
-            entry.update(status="observd", consumption_status=None, usable=True)
+    def with_misspelt_status(*args):
+        highlights = original(*args)
+        entry = highlights["metric_status"]["latest_actual_total_revenue_czk_nominal"]
+        entry.update(status="observd", consumption_status=None, usable=True)
         return highlights
 
     ct.make_finance(tmp_path)
-    monkeypatch.setattr(composition, "_domain_highlights", with_misspelt_status)
+    monkeypatch.setattr(DOMAINS["finance"], "highlights", with_misspelt_status)
     checkpoint, _ = composition.run(
         ct.NAME,
         district=ct.DISTRICT,

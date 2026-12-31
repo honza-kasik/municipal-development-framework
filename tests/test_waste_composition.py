@@ -12,6 +12,8 @@ from municipal_framework import (
     run_store,
     waste,
 )
+from municipal_framework.composition_selection import mismatches
+from municipal_framework.domains.base import Request
 from tests.test_waste import FOCUS, _run
 
 
@@ -95,9 +97,9 @@ def test_run_for_other_years_is_not_reused(monkeypatch):
     monkeypatch.setattr(waste, "LAST_YEAR", 2022)
     candidate = {"kind": "waste", "first_year": 2021, "last_year": 2022}
     options = {"closure": ["waste"], "first": 2010, "through": 2030}
-    assert not composition._compatibility("waste", candidate, {}, options, None)
+    assert not mismatches("waste", candidate, Request(options, {}))
     candidate["first_year"] = 2020
-    (reason,) = composition._compatibility("waste", candidate, {}, options, None)
+    (reason,) = mismatches("waste", candidate, Request(options, {}))
     assert "2021-2022" in reason
 
 

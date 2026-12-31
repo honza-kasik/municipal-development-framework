@@ -14,6 +14,10 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Calculate from parsed data | the domain's calculation modules, free of file and network access |
 | Order the steps of a run | the domain's `run`, which calls the steps and holds no calculation |
 | Write, verify and reuse result files | `run_store.py` |
+| Read and check the files of a finished run | `run_candidates.py`, `run_values.py` |
+| Say what a domain means for the composition | `domains/<domain>.py`, see [domains](#domains) |
+| Compare two domains with each other | `composition_checks/<topic>.py`, see [checks](#checks-between-domains) |
+| Let a value through only with a usable status and evidence | `evidence_policy.py` |
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
 | Read a gated value, add up, register or export it | `publication_values.py`; number, share and unit formats are in `publication_render.py` |
@@ -46,6 +50,83 @@ data must stay consistent between calls. `PublicationContext` is an example. Nam
 after the thing it represents and give it one responsibility. Use a frozen dataclass for
 a record that is only read. Keep a calculation that depends only on its arguments as a
 plain function.
+
+## Domains
+
+A domain answers the questions in `domains/base.py`: what it depends on, whether a run is
+valid, what it covers, whether it fits the request, how to calculate it and what its main
+values are. `composition.py` and `dependencies.py` ask the registry in `domains/__init__.py`.
+
+- Add a domain as a class in `domains/` and a line in the registry. Do not add a branch that
+  asks which domain it is.
+- A check between two domains belongs to [`composition_checks/`](#checks-between-domains).
+- A domain whose results are observed years extends `HistoricalDomain` in
+  `domains/observed_years.py`, which compares the requested years with the covered ones.
+- Domains with map outputs check their runs with `domains/spatial_runs.py`. Files that the caller
+  gives to the calculation are compared by content with `domains/local_inputs.py`.
+- The defaults in `base.py` describe an independent domain without options. Override only what
+  differs.
+- Modules in `domains/` do not import `composition.py`, `dependencies.py` or, when loaded, the
+  calculation of a domain. A test checks it.
+
+## Checks between domains
+
+A check compares domains that were calculated separately, for example whether finance and
+demography use the same population. It is one function in `composition_checks/`, in the module
+of its topic. It receives `Inputs` and returns the result of `check()`, or `None` when the
+domains that it compares are not selected.
+
+- Add the function to `CHECKS` in `composition_checks/__init__.py`. The order there is the order
+  in the results.
+- Compare values year by year with `YearlyComparison`. It also keeps the years that could not be
+  compared. A check that lists what does not agree gets its status from `verdict()`.
+- A disagreement is a mismatch. Missing data or an optional input only limit the check.
+- Checks do not import `composition.py`. Put what a value of one domain means in `domains/`.
+
+## Steps of the composition
+
+`composition.py` holds only the order of the steps and what identifies the result:
+
+| Step | Module |
+| --- | --- |
+| Check the options of the caller | `composition_request.py` |
+| Choose a finished run for each domain, or calculate a missing one | `composition_selection.py` |
+| Compare the requested and the actual scope | `composition_scope.py` |
+| Compare the runs and settle which values can be used | `composition_evaluation.py` |
+| State the indicators, limitations and gaps of all domains | `composition_summary.py` |
+| Write the files | `composition_outputs.py`, with fixed texts and columns in `composition_contract.py` |
+
+- A new option is a field of `Arguments`. Add it to `identity()` when it can change the result, and
+  to `invocation()` in any case.
+- No step asks which domain it has. Facts about one domain are questions of `Domain`, for example
+  `result_limitations`, `unavailable_areas()` and `summary_columns()`.
+- After a failed composition no value may remain. A check whose detail holds values lists them in
+  `composition_checks/withheld.py`.
+
+## Sources and findings of the composition
+
+`composition_sources.py` keeps every source file once and traces each result to its runs.
+`composition_evidence.py` decides which findings can be used. Both ask the domain about what is
+special to it:
+
+- `source_records()` and `input_markers()` say how the run records its sources. Domains with map
+  outputs share them in `domains/spatial_sources.py`.
+- `exclusion()` says why a finding is outside the composition, for example beyond the target year.
+- `source_row_status()` gives the status of the table row behind a finding. The composition
+  follows the row when the finding states a better status.
+- `complete_finding()` adds facts that only the domain knows.
+
+## Scenarios and findings across domains
+
+`composition_scenarios.py` puts the values of the domains for one demographic scenario in one
+row. Each domain supplies its own columns with `scenario_columns()`. A new column also needs a
+place in `LINKAGE_FIELDS`, which is the order in the exported table.
+
+`composition_findings.py` holds what no single domain can state. Add a limit of interpretation
+as a line in `BOUNDARIES`, and a check whose result is also a finding to `REPORTED_CHECKS`.
+
+A value that holds only under the assumptions of a scenario goes through
+`gate_scenario_value()`.
 
 ## Reuse
 
@@ -80,6 +161,20 @@ cards (`scenario_cards.html`) and charts (`charts.html`, `explorer.html`).
 - The template may name a source only when the calculation always uses that one. Its edition,
   year and date, and every source that depends on the municipality, come from the page data.
 - A name that the data do not define fails the build.
+
+## Report templates
+
+The text report of the composition is Markdown in `templates/report/`. `report.md` holds the order
+and the common text, and `composition_report.py` prepares its values. A domain that the report
+describes sets `in_report` and has a template with the name of the domain. The template reads the
+main values as `h`; `report_facts()` adds what needs more than formatting.
+
+- These templates do not escape values, because the result is Markdown. Put text that comes from
+  a document outside the framework, such as a question about a regulation, through `text`.
+- Write a paragraph on one line. A line break in the template is a line break in the report.
+- A main value that a run does not have behaves like `None`, so one missing value cannot stop
+  the whole composition. `number` writes it as a dash. A test checks that the domain knows
+  every name that its template reads from `h`.
 
 ## Moving code
 

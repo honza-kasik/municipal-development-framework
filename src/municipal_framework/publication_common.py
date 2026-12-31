@@ -29,8 +29,8 @@ from municipal_framework.capacity_coverage_publication import (
 from municipal_framework.census_composition_publication import (
     census_composition_data,
 )
-from municipal_framework.composition import population_summary_matches_period
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
+from municipal_framework.domains.demography_highlights import population_summary_matches_period
 from municipal_framework.migration_publication import (
     MIGRATION_FILES,
     validate_migration_inputs,

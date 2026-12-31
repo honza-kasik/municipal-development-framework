@@ -32,7 +32,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from zipfile import ZipFile
 
-from municipal_framework import dependencies, run_store
+from municipal_framework import dependencies, run_candidates, run_store
 from municipal_framework.cz import spatial_sources
 
 KIND = "services"
@@ -491,7 +491,7 @@ def parse_nrpzs(path):
 
 def _resolve_spatial(query, district, spatial_run, runs_root):
     if spatial_run is not None:
-        candidate = dependencies.validate_candidate(Path(spatial_run), runs_root)
+        candidate = dependencies.validate_candidate(Path(spatial_run))
         if candidate["kind"] != "spatial":
             raise ValueError(f"--spatial-run is not a spatial run: {spatial_run}")
         if not dependencies.municipality_matches(candidate["municipality"], query, district):
@@ -500,7 +500,7 @@ def _resolve_spatial(query, district, spatial_run, runs_root):
     matches = []
     for run_dir in dependencies.discover_run_directories(runs_root):
         try:
-            candidate = dependencies.validate_candidate(run_dir, runs_root)
+            candidate = dependencies.validate_candidate(run_dir)
         except (ValueError, KeyError, OSError):
             continue
         if candidate["kind"] == "spatial" and dependencies.municipality_matches(
@@ -1174,7 +1174,7 @@ def run(
     in_scope_parts = {row["municipality_part_code"] for row in centroids}
     spatial_parts = {
         str(row.get("geography_code"))
-        for row in dependencies.read_csv(spatial_dir / "registered_building_statistics.csv")
+        for row in run_candidates.read_csv(spatial_dir / "registered_building_statistics.csv")
         if row.get("geography_level") == "municipality_part"
     }
     if spatial_parts - in_scope_parts:

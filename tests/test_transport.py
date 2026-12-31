@@ -1,9 +1,9 @@
 import csv
 import io
 import json
+import zipfile
 from datetime import date
 from pathlib import Path
-from zipfile import ZipFile
 
 import pytest
 
@@ -25,6 +25,13 @@ REGISTER = {
     ("500004", 2026): ("Lhota", "Olomouc", "OLOMOUC"),
     ("500005", 2026): ("Lhota", "Olomouc", "OLOMOUC"),
 }
+
+
+class ZipFile(zipfile.ZipFile):
+    """Members get a fixed time, so archives made a moment apart are identical."""
+
+    def writestr(self, name, data):
+        super().writestr(zipfile.ZipInfo(name), data)
 
 
 def test_name_matching_rules():

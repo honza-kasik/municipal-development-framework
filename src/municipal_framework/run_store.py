@@ -76,10 +76,26 @@ def runtime_versions(*names):
     }
 
 
+# Modules that `dependencies.py` loads to check the input runs, besides `domains/`.
+CHECKS_OF_INPUT_RUNS = (
+    "age_composition.py",
+    "cz/demography_labels.py",
+    "evidence_policy.py",
+    "fiscal_sensitivity.py",
+    "regulation_review.py",
+    "run_values.py",
+    "status_rules.py",
+)
+
+
 def code_hashes(*names):
-    """Hashes of the package modules that decide the result, including this one."""
+    """Hashes of the modules that decide the result, with those that write and check any run."""
     root = Path(__file__).resolve().parent
-    return {name: file_sha256(root / name) for name in (*names, "run_store.py")}
+    shared = ["run_store.py", "run_candidates.py"]
+    if "dependencies.py" in names:
+        shared += CHECKS_OF_INPUT_RUNS
+        shared += sorted(f"domains/{path.name}" for path in root.glob("domains/*.py"))
+    return {name: file_sha256(root / name) for name in (*names, *shared)}
 
 
 def package_code(*data_files):
