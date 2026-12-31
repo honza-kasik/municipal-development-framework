@@ -30,33 +30,13 @@ from municipal_framework.finance_metrics import (
     selected_flows,
 )
 from municipal_framework.profile import sha256
+from tests.files import csv_text, write_zip, xml_rows
 
 CODE = "111111"
 ICO = "12345678"
 ENTITY = "1000000001"
 YEARS = tuple(range(2020, 2025))
 POPULATIONS = {2020: 1000, 2021: 1010, 2022: 1020, 2023: 1030, 2024: 1040}
-
-
-def xml_rows(root, rows):
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', f"<{root}>"]
-    for row in rows:
-        lines.append("<row>")
-        lines.extend(f"<{key}>{value}</{key}>" for key, value in row.items())
-        lines.append("</row>")
-    lines.append(f"</{root}>")
-    return "\n".join(lines) + "\n"
-
-
-def csv_text(header, rows):
-    return "\n".join([";".join(header), *(";".join(map(str, row)) for row in rows)]) + "\n"
-
-
-def write_zip(path, members):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, content in members.items():
-            archive.writestr(name, content)
-    return path
 
 
 def rewrite_member(source, target, member_prefix, transform):

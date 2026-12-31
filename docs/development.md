@@ -185,6 +185,16 @@ Keep a move separate from a change of behaviour, in its own commit. A move is do
   hashes, fingerprints and timestamps,
 - a full generated website differs only in its build digest and fingerprints.
 
+## Tests
+
+- Add a test for new behaviour, for a fixed bug, or for a part that no test could reach on its own
+  before. A plain move needs no new test when a test already covers the behaviour.
+- Test a module through what it offers to others. Call a private function only when the case cannot
+  be reached otherwise, because such a test breaks with every move.
+- When a new test covers everything that an old one does, delete the old one.
+- `tests/files.py` reads and writes small files. `tests/page_checks.py` checks what every page must
+  meet. Use them instead of a copy in the test.
+
 ## Before handing over a change
 
 - `python -m ruff check src tests` and `python -m pytest` pass. The tests also report

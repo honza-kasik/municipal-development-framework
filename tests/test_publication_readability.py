@@ -172,7 +172,7 @@ def test_reader_cleanup_dedupes_keyed_blocks_hints_and_identical_paragraphs():
         + f"<article><p>{long_text}</p></article>"
     )
     context = SimpleNamespace(all_findings={}, _public_source_entries_cache={})
-    cleaned = pc._reader_cleanup(context, body)
+    cleaned = pc.without_repetition(pc._fill_source_lines(context, body))
     assert cleaned.count('data-text-key="general"') == 1
     assert cleaned.count('<p class="table-hint">') == 1
     # The kept hint is the one before the first wide (actually scrollable) table.

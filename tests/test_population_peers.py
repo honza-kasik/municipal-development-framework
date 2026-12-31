@@ -8,6 +8,7 @@ import pytest
 
 from municipal_framework import population_peers as pp
 from municipal_framework import run_store
+from tests.files import write_csv
 
 FOCUS = "100001"
 OPTIONS = dict(pp.DEFAULT_OPTIONS, min_peers=3, distribution_threshold=3)
@@ -176,21 +177,13 @@ def test_definition_points_are_validated(tmp_path):
         pp.load_definition_points(wrong)
 
 
-def _csv(path, header, rows):
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(header)
-        writer.writerows(rows)
-    return path
-
-
 def test_run_writes_verified_comparison_and_reuses_checkpoint(tmp_path, monkeypatch):
     first, last = 2020, 2022
     codes = [FOCUS, "200001", "200002", "200003"]
     source = tmp_path / "source"
     source.mkdir()
     available = {
-        "mos_territories": _csv(
+        "mos_territories": write_csv(
             source / "territories.csv",
             ["koduzemi", "obec", "platiod", "platido", "okres", "soorp"],
             [
@@ -198,7 +191,7 @@ def test_run_writes_verified_comparison_and_reuses_checkpoint(tmp_path, monkeypa
                 for code in codes
             ],
         ),
-        "mos_indicators": _csv(
+        "mos_indicators": write_csv(
             source / "indicators.csv",
             [
                 "kodukaz",
@@ -229,7 +222,7 @@ def test_run_writes_verified_comparison_and_reuses_checkpoint(tmp_path, monkeypa
     }
     values = _values(codes, first, last)
     for year in range(first, last + 1):
-        available[f"mos_{year}"] = _csv(
+        available[f"mos_{year}"] = write_csv(
             source / f"mos_{year}.csv",
             ["rok", "kodukaz", "koduzemi", "hodnota"],
             [

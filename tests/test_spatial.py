@@ -18,6 +18,7 @@ from shapely.geometry import Point, Polygon, box
 
 from municipal_framework import housing_quality, spatial, spatial_capacity, spatial_layers
 from municipal_framework.cz import spatial_sources
+from tests.files import read_csv
 
 CODE = "999999"
 NAME = "Testov"
@@ -740,11 +741,6 @@ def _run_synthetic(
     return checkpoint, reused, destination, fixture
 
 
-def _read_csv(path):
-    with Path(path).open(encoding="utf-8", newline="") as stream:
-        return list(csv.DictReader(stream))
-
-
 def _read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -759,7 +755,7 @@ def test_clean_synthetic_spatial_run_complete_and_outputs(tmp_path, monkeypatch)
     for name in spatial.ANALYTICAL_OUTPUT_FILES:
         assert (destination / name).is_file(), name
     assert (destination / "execution.json").is_file()
-    territorial = _read_csv(destination / "territorial_structure.csv")[0]
+    territorial = read_csv(destination / "territorial_structure.csv")[0]
     assert territorial["municipality_name"] == NAME
     assert float(territorial["municipality_area_m2"]) == pytest.approx(1_000_000.0)
     assert int(territorial["cadastral_district_count"]) == 2
@@ -780,7 +776,7 @@ def test_clean_synthetic_spatial_run_complete_and_outputs(tmp_path, monkeypatch)
         "no_residential_buildings",
     }
     # Land category denominators and same-date UHDP comparison.
-    land = _read_csv(destination / "land_categories.csv")
+    land = read_csv(destination / "land_categories.csv")
     municipality_land = [row for row in land if row["geography_level"] == "municipality"]
     nonzero_categories = {
         row["category_code"]
@@ -793,17 +789,17 @@ def test_clean_synthetic_spatial_run_complete_and_outputs(tmp_path, monkeypatch)
     assert all("matched" in row["comparison_status"] for row in municipality_land)
     assert all(row["category_name"] for row in municipality_land)
     # Settlement level distinction.
-    settlement = _read_csv(destination / "settlement_structure.csv")
+    settlement = read_csv(destination / "settlement_structure.csv")
     zsj = [row for row in settlement if row["geography_level"] == "zsj"]
     parts = [row for row in settlement if row["geography_level"] == "municipality_part"]
     assert len(zsj) == 3 and len(parts) == 3
     assert any(row["related_municipality_part_codes_inferred"] == "800001" for row in zsj)
     assert any(row["related_zsj_codes_inferred"] == "900001" for row in parts)
     # Parcel and building statistics.
-    parcels = _read_csv(destination / "parcel_statistics.csv")
+    parcels = read_csv(destination / "parcel_statistics.csv")
     assert len(parcels) == 3
     assert float(next(row for row in parcels if row["geography_level"] == "municipality")["declared_area_m2"]) == pytest.approx(1_000_000.0)
-    buildings = _read_csv(destination / "registered_building_statistics.csv")
+    buildings = read_csv(destination / "registered_building_statistics.csv")
     all_row = next(
         row
         for row in buildings
@@ -813,9 +809,9 @@ def test_clean_synthetic_spatial_run_complete_and_outputs(tmp_path, monkeypatch)
     assert float(all_row["dwelling_count_sum"]) == pytest.approx(17.0)
     assert int(all_row["dwelling_count_10_plus_buildings"]) == 1
     assert int(all_row["geometry_status_verified_polygon_count"]) == 6
-    coverage = _read_csv(destination / "building_attribute_coverage.csv")
+    coverage = read_csv(destination / "building_attribute_coverage.csv")
     assert coverage and all(row["denominator"] for row in coverage if row["record_type"] == "coverage")
-    density = _read_csv(destination / "residential_density.csv")
+    density = read_csv(destination / "residential_density.csv")
     metrics = {row["metric"] for row in density}
     assert {
         "gross_grid_recorded_dwellings_per_gross_ha",
@@ -851,7 +847,7 @@ def test_clean_synthetic_spatial_run_complete_and_outputs(tmp_path, monkeypatch)
 
 def test_clean_synthetic_validation_passes_all_checks(tmp_path, monkeypatch):
     checkpoint, _, destination, _ = _run_synthetic(tmp_path, monkeypatch)
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(row["check"] == "crs_epsg_5514" and row["status"] == "passed" for row in checks)
     assert any(row["check"] == "land_category_denominator_sum" for row in checks)
     assert any(row["check"] == "uhdp_same_date_reconciliation" for row in checks)
@@ -865,7 +861,7 @@ def test_missing_building_attributes_are_preserved_not_zero(tmp_path, monkeypatc
         tmp_path, monkeypatch, variant="missing_vfr_attrs"
     )
     assert checkpoint["state"] == "complete_with_limitations"
-    buildings = _read_csv(destination / "registered_building_statistics.csv")
+    buildings = read_csv(destination / "registered_building_statistics.csv")
     group = next(
         row
         for row in buildings
@@ -873,7 +869,7 @@ def test_missing_building_attributes_are_preserved_not_zero(tmp_path, monkeypatc
     )
     assert int(group["completion_year_missing_count"]) >= 1
     assert int(group["dwelling_count_missing_count"]) >= 1
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "building_attribute_missingness" and row["status"] == "limited"
         for row in checks
@@ -887,7 +883,7 @@ def test_missing_building_attributes_are_preserved_not_zero(tmp_path, monkeypatc
     # say how many buildings lack the attribute in each municipality part.
     building_rows = {
         (row["geography_level"], row["geography_code"] or "municipality", row["residential_type"]): row
-        for row in _read_csv(destination / "registered_building_statistics.csv")
+        for row in read_csv(destination / "registered_building_statistics.csv")
     }
     findings = {item["id"]: item for item in evidence["findings"]}
     for (level, code, group), row in building_rows.items():
@@ -903,14 +899,14 @@ def test_duplicate_parcel_ids_are_quarantined(tmp_path, monkeypatch):
     checkpoint, _, destination, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="duplicate_parcel"
     )
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "duplicate_key_quarantined"
         and row["layer_or_source"] == "cadastre_100001"
         and row["status"] == "rejected"
         for row in checks
     )
-    parcels = _read_csv(destination / "parcel_statistics.csv")
+    parcels = read_csv(destination / "parcel_statistics.csv")
     district = next(
         row for row in parcels if row["cadastral_code"] == "100001"
     )
@@ -927,7 +923,7 @@ def test_parcel_overlap_gap_and_invalid_category_are_documented(tmp_path, monkey
     checkpoint, _, destination, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="overlap"
     )
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "parcel_overlap_above_sliver" and row["status"] == "limited"
         for row in checks
@@ -936,7 +932,7 @@ def test_parcel_overlap_gap_and_invalid_category_are_documented(tmp_path, monkey
         row["check"] == "parcel_boundary_coverage" and row["status"] == "limited"
         for row in checks
     )
-    parcels = _read_csv(destination / "parcel_statistics.csv")
+    parcels = read_csv(destination / "parcel_statistics.csv")
     district = next(row for row in parcels if row["cadastral_code"] == "100001")
     assert float(district["overlap_area_above_sliver_m2"]) > 0
     assert float(district["gap_to_ruian_district_m2"]) > 0
@@ -949,11 +945,11 @@ def test_geometry_only_and_attribute_only_parcels_reconciled(tmp_path, monkeypat
         tmp_path, monkeypatch, variant="geometry_only"
     )
     # geometry_only variant removes one attribute record; add a second run for attribute-only.
-    parcels = _read_csv(destination / "parcel_statistics.csv")
+    parcels = read_csv(destination / "parcel_statistics.csv")
     district = next(row for row in parcels if row["cadastral_code"] == "100001")
     assert int(district["geometry_only_count"]) == 1
     assert float(district["geometry_area_m2"]) == pytest.approx(500000.0)
-    land = _read_csv(destination / "land_categories.csv")
+    land = read_csv(destination / "land_categories.csv")
     missing = [
         row
         for row in land
@@ -965,7 +961,7 @@ def test_geometry_only_and_attribute_only_parcels_reconciled(tmp_path, monkeypat
     checkpoint2, _, destination2, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="attribute_only", out_name="run2"
     )
-    parcels2 = _read_csv(destination2 / "parcel_statistics.csv")
+    parcels2 = read_csv(destination2 / "parcel_statistics.csv")
     district2 = next(row for row in parcels2 if row["cadastral_code"] == "100001")
     assert int(district2["attribute_only_count"]) == 1
     assert float(district2["declared_area_m2"]) == pytest.approx(500700.0)
@@ -974,7 +970,7 @@ def test_geometry_only_and_attribute_only_parcels_reconciled(tmp_path, monkeypat
 
 def test_multipart_and_duplicate_building_geometries(tmp_path, monkeypatch):
     checkpoint, _, destination, _ = _run_synthetic(tmp_path, monkeypatch)
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "multipart_building_not_double_counted"
         and row["status"] == "passed"
@@ -983,12 +979,12 @@ def test_multipart_and_duplicate_building_geometries(tmp_path, monkeypatch):
     duplicate_run, _, dup_dest, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="duplicate_building", out_name="dup"
     )
-    dup_checks = _read_csv(dup_dest / "spatial_layer_validation.csv")
+    dup_checks = read_csv(dup_dest / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "duplicate_building_id_quarantined" and row["status"] == "rejected"
         for row in dup_checks
     )
-    buildings = _read_csv(dup_dest / "registered_building_statistics.csv")
+    buildings = read_csv(dup_dest / "registered_building_statistics.csv")
     all_row = next(
         row
         for row in buildings
@@ -1003,7 +999,7 @@ def test_multipart_and_duplicate_building_geometries(tmp_path, monkeypatch):
         variant="invalid_building_geometry",
         out_name="repair",
     )
-    repair_checks = _read_csv(repair_dest / "spatial_layer_validation.csv")
+    repair_checks = read_csv(repair_dest / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "geometry_repaired" or row["check"] == "vfr_footprint_repaired"
         for row in repair_checks
@@ -1044,7 +1040,7 @@ def test_source_failure_isolation_keeps_other_families(tmp_path, monkeypatch):
         tmp_path, monkeypatch, omit_cadastre="100002", out_name="cadfail"
     )
     assert checkpoint["state"] == "complete_with_limitations"
-    parcels = _read_csv(destination / "parcel_statistics.csv")
+    parcels = read_csv(destination / "parcel_statistics.csv")
     missing = next(row for row in parcels if row["cadastral_code"] == "100002")
     assert missing["status"] == "unavailable"
     assert missing["geometry_parcel_count"] == ""
@@ -1052,14 +1048,14 @@ def test_source_failure_isolation_keeps_other_families(tmp_path, monkeypatch):
     present = next(row for row in parcels if row["cadastral_code"] == "100001")
     assert present["status"] != "unavailable"
     assert int(present["geometry_parcel_count"]) == 2
-    land = _read_csv(destination / "land_categories.csv")
+    land = read_csv(destination / "land_categories.csv")
     assert any(
         row["geography_level"] == "cadastral_district"
         and row["cadastral_code"] == "100002"
         and row["status"] == "unavailable"
         for row in land
     )
-    buildings = _read_csv(destination / "registered_building_statistics.csv")
+    buildings = read_csv(destination / "registered_building_statistics.csv")
     assert int(
         next(
             row
@@ -1076,20 +1072,20 @@ def test_source_failure_isolation_keeps_other_families(tmp_path, monkeypatch):
         out_name="vfrfail",
     )
     assert checkpoint2["state"] == "complete_with_limitations"
-    building_rows = _read_csv(destination2 / "registered_building_statistics.csv")
+    building_rows = read_csv(destination2 / "registered_building_statistics.csv")
     assert all(row["status"] == "unavailable" for row in building_rows)
     assert all(row["building_count"] == "" for row in building_rows)
-    density = _read_csv(destination2 / "residential_density.csv")
+    density = read_csv(destination2 / "residential_density.csv")
     assert all(row["status"] == "unavailable" for row in density)
-    settlement = _read_csv(destination2 / "settlement_structure.csv")
+    settlement = read_csv(destination2 / "settlement_structure.csv")
     assert all(
         row["vfr_building_count"] == ""
         for row in settlement
         if row["geography_level"] == "zsj"
     )
     # Land and settlement families still populated.
-    assert _read_csv(destination2 / "parcel_statistics.csv")
-    assert _read_csv(destination2 / "cadastral_districts.csv")
+    assert read_csv(destination2 / "parcel_statistics.csv")
+    assert read_csv(destination2 / "cadastral_districts.csv")
 
 
 def test_outside_boundary_coordinates_and_vfr_rejection(tmp_path, monkeypatch):
@@ -1097,10 +1093,10 @@ def test_outside_boundary_coordinates_and_vfr_rejection(tmp_path, monkeypatch):
         tmp_path, monkeypatch, outside_address=True, out_name="addr"
     )
     assert checkpoint["state"] == "complete_with_limitations"
-    territorial = _read_csv(destination / "territorial_structure.csv")[0]
+    territorial = read_csv(destination / "territorial_structure.csv")[0]
     assert int(territorial["address_point_count"]) == 2
     assert int(territorial["address_points_outside_boundary"]) == 1
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "points_outside_boundary" and row["status"] == "limited"
         for row in checks
@@ -1109,13 +1105,13 @@ def test_outside_boundary_coordinates_and_vfr_rejection(tmp_path, monkeypatch):
         tmp_path, monkeypatch, vfr_outside_all=True, out_name="vfrout"
     )
     assert checkpoint2["state"] == "complete_with_limitations"
-    checks2 = _read_csv(destination2 / "spatial_layer_validation.csv")
+    checks2 = read_csv(destination2 / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "vfr_coordinates_outside_boundary"
         and row["status"] == "rejected"
         for row in checks2
     )
-    buildings = _read_csv(destination2 / "registered_building_statistics.csv")
+    buildings = read_csv(destination2 / "registered_building_statistics.csv")
     assert all(row["status"] == "unavailable" for row in buildings)
     sources = _read_json(destination2 / "sources.json")
     assert any(
@@ -1129,7 +1125,7 @@ def test_uhdp_vintage_mismatch_is_not_compared_and_missing_codelist(tmp_path, mo
         tmp_path, monkeypatch, cadastral_date="2026-11-15", out_name="vintage"
     )
     assert checkpoint["state"] == "complete_with_limitations"
-    land = _read_csv(destination / "land_categories.csv")
+    land = read_csv(destination / "land_categories.csv")
     for row in land:
         if row["geography_level"] == "cadastral_district":
             assert row["comparison_status"] == "vintage_mismatch_not_comparable"
@@ -1145,14 +1141,14 @@ def test_uhdp_vintage_mismatch_is_not_compared_and_missing_codelist(tmp_path, mo
         out_name="nocode",
     )
     assert checkpoint2["state"] == "complete_with_limitations"
-    land2 = _read_csv(destination2 / "land_categories.csv")
+    land2 = read_csv(destination2 / "land_categories.csv")
     assert all(
         row["category_status"] == "codelist_unavailable" for row in land2
     )
     assert all(row["category_name"] == "" for row in land2)
     assert any(
         row["check"] == "land_type_codelist_unavailable"
-        for row in _read_csv(destination2 / "spatial_layer_validation.csv")
+        for row in read_csv(destination2 / "spatial_layer_validation.csv")
     )
 
 
@@ -1243,7 +1239,7 @@ def test_evidence_contract_and_sources_metadata(tmp_path, monkeypatch):
     assert execution["source_acquisition"]["records"]["ruian_999999"]["downloaded_at"]
     assert "downloaded_at" not in sources["verified_objects"]["ruian_999999"]
     # Validation checks all passed in clean fixture.
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert checks and all(row["status"] == "passed" for row in checks)
 
 
@@ -1625,7 +1621,7 @@ def test_g2_missing_district_and_absent_category_semantics(tmp_path, monkeypatch
     assert checkpoint["state"] == "complete_with_limitations"
     land = [
         row
-        for row in _read_csv(destination / "land_categories.csv")
+        for row in read_csv(destination / "land_categories.csv")
         if row["geography_level"] == "municipality"
     ]
     assert land
@@ -1639,7 +1635,7 @@ def test_g2_missing_district_and_absent_category_semantics(tmp_path, monkeypatch
         assert int(row["registered_area_observed_district_count"]) == 1
     unavailable = [
         row
-        for row in _read_csv(destination / "land_categories.csv")
+        for row in read_csv(destination / "land_categories.csv")
         if row["geography_level"] == "cadastral_district"
         and row["cadastral_code"] == "100002"
     ]
@@ -1648,7 +1644,7 @@ def test_g2_missing_district_and_absent_category_semantics(tmp_path, monkeypatch
     clean_cp, _, clean_dest, _ = _run_synthetic(tmp_path, monkeypatch, out_name="cleanzero")
     clean_land = [
         row
-        for row in _read_csv(clean_dest / "land_categories.csv")
+        for row in read_csv(clean_dest / "land_categories.csv")
         if row["geography_level"] == "municipality"
         and row["category_code"] == "10"
     ]
@@ -1664,7 +1660,7 @@ def test_g2_missing_district_and_absent_category_semantics(tmp_path, monkeypatch
     disc_cp, _, disc_dest, _ = _run_synthetic(
         tmp_path, monkeypatch, uhdp_override=override, out_name="zerodisc"
     )
-    disc_land = _read_csv(disc_dest / "land_categories.csv")
+    disc_land = read_csv(disc_dest / "land_categories.csv")
     cat10 = next(
         row
         for row in disc_land
@@ -1776,14 +1772,14 @@ def test_g3_footprint_metrics_dissolved_clipping_and_missing(tmp_path, monkeypat
     overlap_cp, _, overlap_dest, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="overlapping_footprints", out_name="overlapfp"
     )
-    territorial = _read_csv(overlap_dest / "territorial_structure.csv")[0]
+    territorial = read_csv(overlap_dest / "territorial_structure.csv")[0]
     dissolved = float(territorial["vfr_mapped_residential_footprint_dissolved_area_m2"])
     object_sum = float(territorial["vfr_mapped_residential_footprint_object_sum_m2"])
     overlap_area = float(territorial["vfr_mapped_residential_footprint_overlap_area_m2"])
     assert object_sum > dissolved
     assert overlap_area == pytest.approx(object_sum - dissolved)
     assert float(territorial["mapped_residential_footprint_coverage_pct"]) <= 100.0
-    checks = _read_csv(overlap_dest / "spatial_layer_validation.csv")
+    checks = read_csv(overlap_dest / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "dissolved_clipped_footprint_coverage"
         and row["status"] == "passed"
@@ -1793,7 +1789,7 @@ def test_g3_footprint_metrics_dissolved_clipping_and_missing(tmp_path, monkeypat
         tmp_path, monkeypatch, variant="missing_footprints", out_name="missingfp"
     )
     assert missing_cp["state"] == "complete_with_limitations"
-    buildings = _read_csv(missing_dest / "registered_building_statistics.csv")
+    buildings = read_csv(missing_dest / "registered_building_statistics.csv")
     all_row = next(
         row
         for row in buildings
@@ -1804,7 +1800,7 @@ def test_g3_footprint_metrics_dissolved_clipping_and_missing(tmp_path, monkeypat
     assert all_row["mapped_footprint_sum_m2"] == ""
     assert all_row["footprint_coverage_pct"] == ""
     assert all_row["status"] == "validated_with_limitations"
-    density = _read_csv(missing_dest / "residential_density.csv")
+    density = read_csv(missing_dest / "residential_density.csv")
     mapped_area = next(
         row
         for row in density
@@ -1823,7 +1819,7 @@ def test_g4_cross_district_parcel_identity_and_audit_reconciliation(tmp_path, mo
         variant="cross_district_duplicate_attribute",
         out_name="dupattr",
     )
-    parcels = _read_csv(attr_dest / "parcel_statistics.csv")
+    parcels = read_csv(attr_dest / "parcel_statistics.csv")
     district1 = next(row for row in parcels if row["cadastral_code"] == "100001")
     district2 = next(row for row in parcels if row["cadastral_code"] == "100002")
     municipality = next(row for row in parcels if row["geography_level"] == "municipality")
@@ -1849,7 +1845,7 @@ def test_g4_cross_district_parcel_identity_and_audit_reconciliation(tmp_path, mo
     )
     land = [
         row
-        for row in _read_csv(attr_dest / "land_categories.csv")
+        for row in read_csv(attr_dest / "land_categories.csv")
         if row["geography_level"] == "municipality"
     ]
     assert abs(
@@ -1878,7 +1874,7 @@ def test_g4_cross_district_parcel_identity_and_audit_reconciliation(tmp_path, mo
         variant="cross_district_duplicate_geometry",
         out_name="dupgeom",
     )
-    parcels2 = _read_csv(geom_dest / "parcel_statistics.csv")
+    parcels2 = read_csv(geom_dest / "parcel_statistics.csv")
     d1 = next(row for row in parcels2 if row["cadastral_code"] == "100001")
     d2 = next(row for row in parcels2 if row["cadastral_code"] == "100002")
     muni2 = next(row for row in parcels2 if row["geography_level"] == "municipality")
@@ -1907,7 +1903,7 @@ def test_g4_cross_district_parcel_identity_and_audit_reconciliation(tmp_path, mo
     member_cp, _, member_dest, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="wrong_membership", out_name="membership"
     )
-    member_parcels = _read_csv(member_dest / "parcel_statistics.csv")
+    member_parcels = read_csv(member_dest / "parcel_statistics.csv")
     member_d2 = next(
         row for row in member_parcels if row["cadastral_code"] == "100002"
     )
@@ -1926,7 +1922,7 @@ def test_g4_cross_district_parcel_identity_and_audit_reconciliation(tmp_path, mo
     overlap_cp, _, overlap_dest, _ = _run_synthetic(
         tmp_path, monkeypatch, variant="cross_district_overlap", out_name="district_ov"
     )
-    overlap_parcels = _read_csv(overlap_dest / "parcel_statistics.csv")
+    overlap_parcels = read_csv(overlap_dest / "parcel_statistics.csv")
     overlap_muni = next(
         row for row in overlap_parcels if row["geography_level"] == "municipality"
     )
@@ -1983,13 +1979,13 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
         tmp_path, monkeypatch, variant="invalid_coordinates", out_name="badcad"
     )
     assert cad_cp["state"] == "complete_with_limitations"
-    cad_parcels = _read_csv(cad_dest / "parcel_statistics.csv")
+    cad_parcels = read_csv(cad_dest / "parcel_statistics.csv")
     district2 = next(row for row in cad_parcels if row["cadastral_code"] == "100002")
     assert district2["status"] == "unavailable"
     assert district2["geometry_parcel_count"] == ""
     district1 = next(row for row in cad_parcels if row["cadastral_code"] == "100001")
     assert int(district1["geometry_parcel_count"]) == 2
-    buildings = _read_csv(cad_dest / "registered_building_statistics.csv")
+    buildings = read_csv(cad_dest / "registered_building_statistics.csv")
     assert int(
         next(
             row
@@ -2008,10 +2004,10 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
     assert vfr_cp["state"] == "complete_with_limitations"
     assert all(
         row["status"] == "unavailable"
-        for row in _read_csv(vfr_dest / "registered_building_statistics.csv")
+        for row in read_csv(vfr_dest / "registered_building_statistics.csv")
     )
-    assert _read_csv(vfr_dest / "parcel_statistics.csv")
-    assert _read_csv(vfr_dest / "settlement_structure.csv")
+    assert read_csv(vfr_dest / "parcel_statistics.csv")
+    assert read_csv(vfr_dest / "settlement_structure.csv")
     assert "vfr_source_rejected" in {
         issue["check"] for issue in _read_json(vfr_dest / "validation.json")["issues"]
     }
@@ -2036,10 +2032,10 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
         assert cp["state"] == "complete_with_limitations", mode
         assert all(
             row["status"] == "unavailable"
-            for row in _read_csv(dest / "registered_building_statistics.csv")
+            for row in read_csv(dest / "registered_building_statistics.csv")
         ), mode
-        assert _read_csv(dest / "parcel_statistics.csv"), mode
-        assert _read_csv(dest / "land_categories.csv"), mode
+        assert read_csv(dest / "parcel_statistics.csv"), mode
+        assert read_csv(dest / "land_categories.csv"), mode
         sources = _read_json(dest / "sources.json")
         rejected_vfr = [
             name
@@ -2060,14 +2056,14 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
         out_name="mixedvintage",
     )
     assert mixed_cp["state"] == "complete_with_limitations"
-    territorial = _read_csv(mixed_dest / "territorial_structure.csv")[0]
+    territorial = read_csv(mixed_dest / "territorial_structure.csv")[0]
     assert int(territorial["vfr_building_count"]) == 6
     assert territorial["vfr_reference_date"] == DATE
     assert "ruian_reference_date" in territorial or territorial["ruian_reference_date"] == "2026-12-10"
     assert territorial["temporal_compatibility"] == (
         "mixed_reference_dates_conditional_cross_vintage"
     )
-    buildings = _read_csv(mixed_dest / "registered_building_statistics.csv")
+    buildings = read_csv(mixed_dest / "registered_building_statistics.csv")
     all_row = next(
         row
         for row in buildings
@@ -2095,7 +2091,7 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
         and row["geography_code"] == "899999"
     ]
     assert unknown_part and int(unknown_part[0]["building_count"]) == 1
-    density = _read_csv(mixed_dest / "residential_density.csv")
+    density = read_csv(mixed_dest / "residential_density.csv")
     footprint_row = next(
         row
         for row in density
@@ -2141,7 +2137,7 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
         out_name="unknowndates",
     )
     assert unknown_cp["state"] == "complete_with_limitations"
-    unknown_density = _read_csv(unknown_dest / "residential_density.csv")
+    unknown_density = read_csv(unknown_dest / "residential_density.csv")
     grid_row = next(
         row
         for row in unknown_density
@@ -2159,14 +2155,14 @@ def test_g5_coordinate_plausibility_source_contracts_and_mixed_vintage(tmp_path,
     )
     assert footprint_unknown["status"] == "unavailable"
     assert footprint_unknown["value"] == ""
-    unknown_parcels = _read_csv(unknown_dest / "parcel_statistics.csv")
+    unknown_parcels = read_csv(unknown_dest / "parcel_statistics.csv")
     unknown_muni = next(
         row for row in unknown_parcels if row["geography_level"] == "municipality"
     )
     assert unknown_muni["coverage_of_ruian_district_pct"] == ""
     unknown_land = [
         row
-        for row in _read_csv(unknown_dest / "land_categories.csv")
+        for row in read_csv(unknown_dest / "land_categories.csv")
         if row["geography_level"] == "cadastral_district"
     ]
     assert all(row["comparison_status"] != "matched" for row in unknown_land)
@@ -2210,7 +2206,7 @@ def test_g6_density_configuration_edge_cells_and_proxy_diagnostics(tmp_path, mon
     assert parameters["settings"]["grid_size_m"] == 220
     assert parameters["settings"]["grid_min_buildings"] == 2
     assert parameters["settings"]["core_density_threshold"] == 5.0
-    density = _read_csv(custom_dest / "residential_density.csv")
+    density = read_csv(custom_dest / "residential_density.csv")
     grid_rows = [
         row
         for row in density
@@ -2230,7 +2226,7 @@ def test_g6_density_configuration_edge_cells_and_proxy_diagnostics(tmp_path, mon
     ]
     assert mean_rows and 0 < float(mean_rows[0]["value"]) <= 100
     # Defaults preserve the original gross 200 m cell definition.
-    default_density = _read_csv(default_dest / "residential_density.csv")
+    default_density = read_csv(default_dest / "residential_density.csv")
     default_grid = [
         row
         for row in default_density
@@ -2300,22 +2296,22 @@ def test_missing_optional_uhdp_family_does_not_zero_or_break_other_families(tmp_
     assert checkpoint["state"] == "complete_with_limitations"
     land = [
         row
-        for row in _read_csv(destination / "land_categories.csv")
+        for row in read_csv(destination / "land_categories.csv")
         if row["geography_level"] == "municipality"
     ]
     assert land
     assert all(row["comparison_status"] == "uhdp_unavailable" for row in land)
     assert all(row["uhdp_parcel_count"] == "" for row in land)
     assert all(row["uhdp_area_m2"] == "" for row in land)
-    checks = _read_csv(destination / "spatial_layer_validation.csv")
+    checks = read_csv(destination / "spatial_layer_validation.csv")
     assert any(
         row["check"] == "uhdp_same_date_reconciliation"
         and row["status"] == "unavailable"
         for row in checks
     )
-    assert _read_csv(destination / "parcel_statistics.csv")
-    assert _read_csv(destination / "registered_building_statistics.csv")
-    assert _read_csv(destination / "settlement_structure.csv")
+    assert read_csv(destination / "parcel_statistics.csv")
+    assert read_csv(destination / "registered_building_statistics.csv")
+    assert read_csv(destination / "settlement_structure.csv")
     sources = _read_json(destination / "sources.json")
     assert any("uhdp" in name for name in sources["rejected_or_unavailable"])
 
@@ -2333,7 +2329,7 @@ def test_g4_original_inventory_cross_district_conflicts_before_local_quarantine(
         out_name="local_cross_geom",
     )
     assert geom_cp["state"] == "complete_with_limitations"
-    geom_parcels = _read_csv(geom_dest / "parcel_statistics.csv")
+    geom_parcels = read_csv(geom_dest / "parcel_statistics.csv")
     g1 = next(row for row in geom_parcels if row["cadastral_code"] == "100001")
     g2 = next(row for row in geom_parcels if row["cadastral_code"] == "100002")
     gm = next(
@@ -2373,7 +2369,7 @@ def test_g4_original_inventory_cross_district_conflicts_before_local_quarantine(
     # Quarantined geometry records make the parcel inventory partial: accepted
     # subtotals remain, but no complete denominators, shares, observed-absent
     # categories or verified UHDP matches.
-    geom_land = _read_csv(geom_dest / "land_categories.csv")
+    geom_land = read_csv(geom_dest / "land_categories.csv")
     assert all(
         row["comparison_status"] != "matched"
         and row["uhdp_parcel_count"] == ""
@@ -2388,7 +2384,7 @@ def test_g4_original_inventory_cross_district_conflicts_before_local_quarantine(
         and row["geometry_denominator_status"] in {"partial", "unavailable"}
         for row in geom_land
     )
-    geom_cadastral = _read_csv(geom_dest / "cadastral_districts.csv")
+    geom_cadastral = read_csv(geom_dest / "cadastral_districts.csv")
     assert all(
         row["uhdp_comparison_status"] != "matched"
         for row in geom_cadastral
@@ -2417,7 +2413,7 @@ def test_g4_original_inventory_cross_district_conflicts_before_local_quarantine(
         out_name="local_cross_attr",
     )
     assert attr_cp["state"] == "complete_with_limitations"
-    attr_parcels = _read_csv(attr_dest / "parcel_statistics.csv")
+    attr_parcels = read_csv(attr_dest / "parcel_statistics.csv")
     a1 = next(row for row in attr_parcels if row["cadastral_code"] == "100001")
     a2 = next(row for row in attr_parcels if row["cadastral_code"] == "100002")
     am = next(
@@ -2438,7 +2434,7 @@ def test_g4_original_inventory_cross_district_conflicts_before_local_quarantine(
     assert a2["inventory_status"] == "partial"
     assert am["inventory_status"] == "partial"
     assert am["status"] != "validated"
-    attr_land = _read_csv(attr_dest / "land_categories.csv")
+    attr_land = read_csv(attr_dest / "land_categories.csv")
     assert all(
         row["comparison_status"] != "matched"
         and row["uhdp_parcel_count"] == ""
@@ -2487,7 +2483,7 @@ def test_complete_inventory_preserves_clean_denominators_and_matches(
         tmp_path, monkeypatch, out_name="clean_inventory"
     )
     assert checkpoint["state"] == "complete"
-    parcels = _read_csv(destination / "parcel_statistics.csv")
+    parcels = read_csv(destination / "parcel_statistics.csv")
     municipality = next(
         row for row in parcels if row["geography_level"] == "municipality"
     )
@@ -2499,7 +2495,7 @@ def test_complete_inventory_preserves_clean_denominators_and_matches(
     assert int(municipality["raw_attribute_record_count"]) == int(
         municipality["accepted_attribute_record_count"]
     )
-    land = _read_csv(destination / "land_categories.csv")
+    land = read_csv(destination / "land_categories.csv")
     assert any(row["category_status"] == "observed_absent" for row in land)
     municipality_land = [
         row for row in land if row["geography_level"] == "municipality"

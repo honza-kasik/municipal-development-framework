@@ -1,6 +1,5 @@
 import csv
 import json
-import math
 from pathlib import Path
 
 import pytest
@@ -14,14 +13,11 @@ from municipal_framework import (
     publication_exports,
     run_store,
 )
-from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import commuting as page_commuting
 from municipal_framework.publication_pages import overview_cards
-from municipal_framework.publication_readability import (
-    internal_identifier_problems,
-    page_readability_problems,
-)
 from tests import test_composition as ct
+from tests.files import result_rows
+from tests.page_checks import assert_claims_match_findings, assert_readable
 
 CODE = ct.CODE
 MUNICIPALITY = dict(ct.MUNICIPALITY)
@@ -163,24 +159,19 @@ def make_run(tmp_path, monkeypatch, *, census_total=171, out=None, **source_opti
     return out, result, reused
 
 
-def _result_rows(out, result, name):
-    with open(Path(out) / result["result_directory"] / name, encoding="utf-8") as stream:
-        return list(csv.DictReader(stream))
-
-
 def test_categories_balance_and_named_flows(tmp_path, monkeypatch):
     out, result, reused = make_run(tmp_path, monkeypatch)
     assert not reused and result["state"] == "complete_with_limitations"
     summary = {
         (row["direction"], row["category"]): row
-        for row in _result_rows(out, result, "commuting_summary.csv")
+        for row in result_rows(out, result, "commuting_summary.csv")
     }
     assert summary[("outbound", "all")]["total"] == "171"
     assert summary[("outbound", "other_municipality")]["total"] == "69"
     assert summary[("inbound", "other_municipality")]["total"] == "120"
     assert summary[("net", "other_municipality")]["total"] == "51"
     assert summary[("outbound", "all")]["status"] == commuting.STATUS_VALIDATED
-    flows = _result_rows(out, result, "commuting_flows.csv")
+    flows = result_rows(out, result, "commuting_flows.csv")
     outbound = [row for row in flows if row["direction"] == "outbound"]
     assert [row["municipality_code"] for row in outbound] == ["222222", "333333", "444444"]
     assert outbound[0]["municipality_name"] == "Velké Město"
@@ -206,7 +197,7 @@ def test_reconciliation_mismatch_limits_summary(tmp_path, monkeypatch):
         (Path(out) / result["result_directory"] / "validation.json").read_text()
     )
     assert validation["census_totals_reconciled"] is False
-    rows = _result_rows(out, result, "commuting_summary.csv")
+    rows = result_rows(out, result, "commuting_summary.csv")
     assert {row["status"] for row in rows} == {commuting.STATUS_LIMITED}
 
 
@@ -297,16 +288,8 @@ def test_page_claims_and_readability(tmp_path, monkeypatch):
     assert "<script" not in body
     assert "saldo +51" in body
     assert "Velké Město (Okres Jinde)" in body
-    for label, kwargs in context.claims:
-        values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
-        if kwargs.get("kind") == "commuting_aggregate":
-            assert math.isclose(sum(values), kwargs["value"]), label
-        else:
-            assert values == [kwargs["value"]], label
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(body)))
-    page = f"<html><body><main><h1>Dojížďka</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("dojizdka.html", page) == []
-    assert page_readability_problems("dojizdka.html", page) == []
+    assert_claims_match_findings(context)
+    assert_readable("dojizdka.html", "Dojížďka", body)
     card = overview_cards.build_commuting_overview_card(context)
     assert card.count(f'href="dojizdka.html#{commuting_publication.SECTION_ANCHOR}"') == 1
     assert "o 51 lidí více" in card
@@ -377,7 +360,7 @@ def test_rest_aggregate_is_withheld_when_a_value_is_missing():
 
 
 def _summary(out, result):
-    rows = _result_rows(out, result, "commuting_summary.csv")
+    rows = result_rows(out, result, "commuting_summary.csv")
     return {(row["direction"], row["category"]): row for row in rows}
 
 

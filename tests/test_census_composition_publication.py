@@ -5,17 +5,13 @@
 import copy
 import re
 
-from municipal_framework import publication_composition as pc
 from municipal_framework.census_composition_publication import (
     census_composition_data,
     csv_rows,
 )
 from municipal_framework.publication_pages import housing as page_housing
 from municipal_framework.publication_pages import overview_cards
-from municipal_framework.publication_readability import (
-    internal_identifier_problems,
-    page_readability_problems,
-)
+from tests.page_checks import assert_claims_match_findings, assert_readable
 
 _counter = iter(range(1, 10_000))
 
@@ -193,19 +189,8 @@ def test_section_has_exact_tables_csv_link_and_matching_claims():
     assert "data/domacnosti-a-byty-scitani-2021.csv" in section
     assert "<script" not in section
     assert "Srovnání se sčítáním 2011 (jen orientační)" in section
-    for label, kwargs in context.claims:
-        ids = kwargs["evidence_ids"]
-        values = [context.all_findings[item]["value"] for item in ids]
-        if kwargs.get("kind") == "census_aggregate":
-            assert sum(values) == kwargs["value"], label
-        elif kwargs.get("kind") == "census_share":
-            assert 0 <= kwargs["value"] <= 100
-        else:
-            assert values == [kwargs["value"]], label
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(section)))
-    page = f"<html><body><main><h1>Bydlení</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("bydleni.html", page) == []
-    assert page_readability_problems("bydleni.html", page) == []
+    assert_claims_match_findings(context, share=lambda _values, value: 0 <= value <= 100)
+    assert_readable("bydleni.html", "Bydlení", section)
     text = re.sub(r"<[^>]+>", " ", section)
     assert "Nezjištěno" in text and "do 39,9 m²" in text
 

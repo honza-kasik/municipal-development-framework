@@ -596,12 +596,9 @@ def _dedupe_table_hints(body):
     return pattern.sub(lambda match: match.group(0) if match.start() == keep.start() else "", body)
 
 
-def _reader_cleanup(context, body):
-    body = _fill_source_lines(context, body)
-    body = _dedupe_keyed_blocks(body)
-    body = _dedupe_identical_paragraphs(body)
-    body = _dedupe_table_hints(body)
-    return body
+def without_repetition(body):
+    """Leave out notes, paragraphs and hints that the page already has."""
+    return _dedupe_table_hints(_dedupe_identical_paragraphs(_dedupe_keyed_blocks(body)))
 FUNCTIONAL_EXPORT_FIELDS = [
     "year",
     "function",
@@ -2113,7 +2110,7 @@ def _build_page_html(context, slug, title, body, scripts=()):
         prepared = _with_plain_intro(body, slug)
         prepared = _page_contents(prepared, compact=slug == "index")
     prepared = _page_heading(context, slug, prepared)
-    prepared = _reader_cleanup(context, prepared)
+    prepared = without_repetition(_fill_source_lines(context, prepared))
     return page(
         nav,
         slug,
