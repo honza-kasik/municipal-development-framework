@@ -25,6 +25,10 @@ def as_float(value):
     return number
 
 
+def is_true(value):
+    return str(value).strip().casefold() in {"true", "1", "yes", "y"}
+
+
 def years_between(first, through):
     if first is None or through is None or first > through:
         return []

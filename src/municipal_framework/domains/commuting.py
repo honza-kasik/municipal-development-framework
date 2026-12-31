@@ -48,7 +48,7 @@ class Commuting(Domain):
         self.workflow.run(query, district=district, out=out, cache=cache, refresh=refresh)
         return out, {"cache": display_path(cache)}
 
-    def highlights(self, policy, candidate, data, horizon):
+    def highlights(self, policy, candidate, data, horizon, scope):
         def gated(table, *key):
             return gate_finding_fields(
                 policy,

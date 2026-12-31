@@ -54,24 +54,9 @@ DOMAIN_CONTRACTS = {
         },
         "description": "Observed population series, reconstruction and cohort projection scenarios.",
     },
-    "finance": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Historical municipal budget indicators, peer comparisons and validation.",
-    },
-    "rud": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Statutory tax-sharing shares, modelled revenue and verified legal periods.",
-    },
-    "housing": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": ("demography",),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Historical housing construction, Census stock and residential development.",
-    },
+    "finance": find_domain("finance").contract,
+    "rud": find_domain("rud").contract,
+    "housing": find_domain("housing").contract,
     "fiscal": find_domain("fiscal").contract,
     "housing-demand": {
         "analytical_contract_version": "1.0.0",
@@ -298,12 +283,12 @@ def demography_contract_mode(result_dir, files=None):
     return None
 
 
-def _domain_from_distinct_files(names):
-    """Recognise the domains whose file names alone identify them."""
+def _domain_from_distinct_files(names, result_dir):
+    """Recognise the domains that their files identify."""
     if {"manifest.json", "cross_domain_consistency.csv"} <= names:
         return "composition"
     for kind, domain in DOMAINS.items():
-        if domain.distinct_files <= names:
+        if domain.identifies(names, result_dir):
             return kind
     if {
         "residential_area_inventory.csv",
@@ -345,21 +330,11 @@ def detect_domain(result_dir, files=None):
         if result_dir.is_dir()
         else set()
     )
-    domain = _domain_from_distinct_files(names)
+    domain = _domain_from_distinct_files(names, result_dir)
     if domain is not None:
         return domain
-    if {"annual_construction.csv", "census_dwellings.csv"} <= names:
-        return "housing"
-    if {"periods.csv", "model_basis.csv"} <= names:
-        return "rud"
     if {"projection.csv", "opening_stock.csv", "projection_groups.csv"} <= names:
         return "demography"
-    if {"annual.csv", "parameters.json", "validation.json"} <= names:
-        annual_path = result_dir / "annual.csv"
-        if annual_path.is_file():
-            header = annual_path.read_text(encoding="utf-8").splitlines()[0]
-            if "budget_stage" in header and "tax_revenue_czk_nominal" in header:
-                return "finance"
     if (
         {"annual.csv", "validation.json", "run_identity.json", "evidence.json", "sources.json"}
         <= names
@@ -385,21 +360,11 @@ def preview_kind(run_dir):
     if not isinstance(files, dict):
         return detect_domain(result_dir) if result_dir.is_dir() else None
     names = set(files)
-    domain = _domain_from_distinct_files(names)
+    domain = _domain_from_distinct_files(names, result_dir)
     if domain is not None:
         return domain
-    if "annual_construction.csv" in names:
-        return "housing"
-    if "periods.csv" in names:
-        return "rud"
     if {"projection.csv", "opening_stock.csv"} <= names:
         return "demography"
-    if {"annual.csv", "parameters.json", "validation.json"} <= names:
-        annual_path = result_dir / "annual.csv"
-        if annual_path.is_file():
-            header = annual_path.read_text(encoding="utf-8").splitlines()[0]
-            if "budget_stage" in header:
-                return "finance"
     if (
         {"annual.csv", "validation.json", "run_identity.json", "evidence.json", "sources.json"}
         <= names
@@ -1072,28 +1037,6 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             end_year=candidate.get("end_year"),
             observed_years=sorted(candidate.get("observed_years") or []),
         )
-    elif kind == "finance":
-        scope.update(
-            request_first=candidate.get("request_first"),
-            request_last=candidate.get("request_last"),
-            price_base_year=candidate.get("price_base_year"),
-            latest_actual_year=candidate.get("latest_actual_year"),
-        )
-    elif kind == "rud":
-        scope.update(
-            request_first=candidate.get("request_first"),
-            request_last=candidate.get("request_last"),
-            as_of_date=(identity.get("request") or {}).get("as_of_date"),
-            latest_period=candidate.get("latest_period", {}).get("period_id"),
-            verified_period_count=len(candidate.get("periods", [])),
-            period_count=len(candidate.get("periods", [])),
-            verification_status=candidate.get("verification_status"),
-        )
-    elif kind == "housing":
-        scope.update(
-            first_year=candidate.get("first_year"),
-            last_year=candidate.get("last_year"),
-        )
     elif kind == "housing-demand":
         scope.update(
             opening_year=candidate.get("opening_year"),
@@ -1160,10 +1103,6 @@ def validate_candidate(run_dir, runs_root=None):
     domain = find_domain(kind)
     if domain is not None:
         candidate = domain.validate(run_dir, checkpoint, result_dir, files)
-    elif kind == "housing":
-        from municipal_framework import housing_demand
-
-        candidate = housing_demand._validate_housing_candidate(run_dir, runs_root)
     elif kind == "demography":
         mode = demography_contract_mode(
             result_dir, files
@@ -1187,12 +1126,6 @@ def validate_candidate(run_dir, runs_root=None):
                     and (row.get("population") or "").strip()
                 }
             )
-    elif kind in {"finance", "rud"}:
-        from municipal_framework import fiscal_scenarios
-
-        candidate = fiscal_scenarios._validate_candidate(run_dir, runs_root)
-        if candidate["kind"] != kind:
-            raise ValueError(f"Run contract kind differs from detected kind: {run_dir}")
     elif kind in {"spatial", "spatial-planning", "spatial-capacity"}:
         candidate = _validate_spatial_candidate(
             kind, run_dir, checkpoint, result_dir, files

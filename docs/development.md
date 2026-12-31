@@ -59,6 +59,8 @@ values are. `composition.py` and `dependencies.py` ask the registry in `domains/
 - Add a domain as a class in `domains/` and a line in the registry. Do not add a branch that
   asks which domain it is.
 - A check between two domains belongs to the composition.
+- A domain whose results are observed years extends `HistoricalDomain` in
+  `domains/observed_years.py`, which compares the requested years with the covered ones.
 - The domains in the registry answer for themselves. The others still have branches in
   `composition.py` and `dependencies.py`; move them when you change them.
 - The defaults in `base.py` describe an independent domain without options. Override only what

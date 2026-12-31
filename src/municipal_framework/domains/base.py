@@ -15,6 +15,30 @@ NOT_A_DEPENDENCY = {
 }
 
 
+def calculation(name):
+    """A module that calculates a domain.
+
+    It is imported when needed, because the calculations look for runs of other domains.
+    """
+    return import_module(f"municipal_framework.{name}")
+
+
+def rank_by_state(candidate):
+    """Prefer a complete run; the fingerprint makes the choice repeatable."""
+    complete = 1 if candidate["state"] == "complete" else 0
+    return complete, str(candidate.get("analytical_fingerprint"))
+
+
+def year_issues(coverage):
+    """Issues that follow from the years missing in the coverage."""
+    issues = {
+        "omitted_requested_years": "omitted_requested_observation_years",
+        "unsupported_requested_years": "unsupported_requested_years_before_domain_coverage",
+        "partially_covered_years": "partially_covered_or_incomplete_requested_years",
+    }
+    return [issue for key, issue in issues.items() if coverage.get(key)]
+
+
 def effective_horizon(selected, requested_to):
     """The requested target year, limited by the selected demographic projection."""
     demography = selected.get("demography")
@@ -34,6 +58,10 @@ class Request:
     selected: dict
     requested_to: int | None = None
 
+    def is_requested(self, kind):
+        """Whether the caller asked for the domain, not only another domain needs it."""
+        return kind in self.options.get("requested", ())
+
     @property
     def effective_horizon(self):
         return effective_horizon(self.selected, self.requested_to)
@@ -50,6 +78,11 @@ class Scope:
     actual_years: list = field(default_factory=list)
     dependency_minimum: dict = field(default_factory=lambda: dict(NOT_A_DEPENDENCY))
     composition: dict | None = None
+    # Further statements about the scope as a whole.
+    notes: dict = field(default_factory=dict)
+
+    def every_issue(self):
+        return sorted({*self.issues, *year_issues(self.coverage)})
 
     @classmethod
     def of_independent_domain(cls, purpose):
@@ -74,13 +107,14 @@ class Domain:
 
     @property
     def workflow(self):
-        """The module that calculates the domain.
-
-        It is imported when needed, because the calculations look for runs of other domains.
-        """
-        return import_module(f"municipal_framework.{self.workflow_module}")
+        """The module that calculates the domain."""
+        return calculation(self.workflow_module)
 
     # The finished run
+
+    def identifies(self, names, result_dir):
+        """Whether a run with these files is a run of this domain."""
+        return self.distinct_files <= names
 
     def validate(self, run_dir, checkpoint, result_dir, files):
         """Return the checked run, or raise ValueError when it cannot be used."""
@@ -109,6 +143,10 @@ class Domain:
         """The observed years the run was asked for, when it has such a request."""
         return None, None
 
+    def rank(self, candidate):
+        """Order among runs that fit the request equally well; the highest is used."""
+        return rank_by_state(candidate)
+
     # The run against the request
 
     def requested_scope(self, request):
@@ -123,6 +161,10 @@ class Domain:
         """Reasons why the run does not fit the request and the selected runs."""
         return []
 
+    def prepared(self, candidate, request):
+        """The accepted run with what later steps need to know about the selected runs."""
+        return candidate
+
     def calculate(self, query, district, request, runs_root):
         """Calculate the domain for the request; return its directory and the used options."""
         raise NotImplementedError
@@ -134,8 +176,11 @@ class Domain:
         folder = candidate["result_dir"]
         return {name: read_csv_optional(folder / f"{name}.csv") for name in self.tables}
 
-    def highlights(self, policy, candidate, data, horizon):
-        """The main values, each with its status and evidence."""
+    def highlights(self, policy, candidate, data, horizon, scope):
+        """The main values, each with its status and evidence.
+
+        The scope is the comparison of the request with the run, as the composition keeps it.
+        """
         raise NotImplementedError
 
     def source_objects(self, candidate):

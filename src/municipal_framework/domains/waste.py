@@ -4,6 +4,7 @@ from pathlib import Path
 
 from municipal_framework.domains import peer_comparison
 from municipal_framework.domains.base import Domain, Scope
+from municipal_framework.domains.observed_years import year_coverage
 from municipal_framework.evidence_policy import gate_finding_fields, row_key
 from municipal_framework.run_values import display_path, run_directory, years_between
 
@@ -132,12 +133,8 @@ class Waste(Domain):
             actual={"observation_years": actual, "peer_options": peer_options},
             actual_years=actual,
             coverage={
-                "requested_years": requested,
-                "supported_requested_years": supported,
-                "covered_years": [year for year in supported if year in actual],
-                "omitted_requested_years": [year for year in supported if year not in actual],
+                **year_coverage(requested, supported, actual),
                 "years_outside_waste_data": outside,
-                "extra_actual_years": [year for year in actual if year not in requested],
                 "unavailable_inputs": unavailable,
             },
             issues=issues,
@@ -180,7 +177,7 @@ class Waste(Domain):
         )
         return out, {"first": first, "last": last, "cache": display_path(cache)}
 
-    def highlights(self, policy, candidate, data, horizon):
+    def highlights(self, policy, candidate, data, horizon, scope):
         """Gated waste quantities, costs and comparison of the municipality.
 
         Peers appear only through the distribution and the list of members.  The listed

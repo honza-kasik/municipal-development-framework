@@ -1425,7 +1425,7 @@ def test_missing_dependencies_partial_failure_and_automatic_execution(tmp_path, 
     missing_finance_out = run_values.run_directory(
         denv / "runs", "finance", "from-2010-through-2025"
     )
-    for module in ("composition", "domains.fiscal"):
+    for module in ("composition", "domains.finance", "domains.fiscal"):
         monkeypatch.setattr(
             f"municipal_framework.{module}.run_directory",
             lambda runs_root, kind, suffix: denv / "runs" / f"{kind}-auto",

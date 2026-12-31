@@ -340,7 +340,7 @@ class Fiscal(Domain):
             "scenarios": sorted({scenario for scenario, _year in by_scenario_year}),
         }
 
-    def highlights(self, policy, candidate, data, horizon):
+    def highlights(self, policy, candidate, data, horizon, scope):
         validation = candidate.get("validation") or {}
         parameters = candidate.get("parameters") or {}
         last = candidate["last_fiscal_year"]

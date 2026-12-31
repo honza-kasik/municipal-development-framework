@@ -67,7 +67,7 @@ class PopulationPeers(Domain):
         )
         return out, {"first": first, "last": last, "cache": display_path(cache)}
 
-    def highlights(self, policy, candidate, data, horizon):
+    def highlights(self, policy, candidate, data, horizon, scope):
         peers = [row for row in data.get("peer_series") or [] if row.get("role") == "peer"]
         return {
             **peer_comparison.selection_highlight(policy, candidate, data, self.kind),

@@ -4,13 +4,27 @@
 """
 
 from municipal_framework.domains.commuting import Commuting
+from municipal_framework.domains.finance import Finance
 from municipal_framework.domains.fiscal import Fiscal
+from municipal_framework.domains.housing import Housing
 from municipal_framework.domains.population_peers import PopulationPeers
+from municipal_framework.domains.rud import Rud
 from municipal_framework.domains.services import Services
 from municipal_framework.domains.transport import Transport
 from municipal_framework.domains.waste import Waste
 
-ANSWERING = (Fiscal(), Services(), Commuting(), Transport(), PopulationPeers(), Waste())
+# The indicators of the composition are written in this order.
+ANSWERING = (
+    Finance(),
+    Rud(),
+    Fiscal(),
+    Housing(),
+    Services(),
+    Commuting(),
+    Transport(),
+    PopulationPeers(),
+    Waste(),
+)
 DOMAINS = {domain.kind: domain for domain in ANSWERING}
 
 

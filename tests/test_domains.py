@@ -9,6 +9,7 @@ from municipal_framework import dependencies
 from municipal_framework.domains import DOMAINS, find_domain
 from municipal_framework.domains.base import Domain, Request
 from municipal_framework.domains.fiscal import BASELINE, rows_at_horizon
+from municipal_framework.domains.observed_years import history_coverage, observation_window
 
 PACKAGE = Path(dependencies.__file__).parent
 SHARED = ("run_values.py", "run_candidates.py", "evidence_policy.py")
@@ -27,13 +28,15 @@ def _imports(path):
 
 
 @pytest.mark.parametrize("kind", DOMAINS)
-def test_domain_answers_every_question(kind):
+def test_domain_answers_every_question(kind, tmp_path):
     domain = find_domain(kind)
     assert domain.kind == kind and dependencies.DOMAIN_CONTRACTS[kind] is domain.contract
     missing = [name for name in REQUIRED if getattr(type(domain), name) is getattr(Domain, name)]
     assert missing == []
-    assert domain.distinct_files <= set(domain.workflow.ANALYTICAL_OUTPUT_FILES)
-    assert dependencies.detect_domain(PACKAGE, domain.distinct_files) == kind
+    outputs = getattr(domain.workflow, "ANALYTICAL_OUTPUT_FILES", None)
+    assert domain.distinct_files <= set(outputs or domain.workflow.REQUIRED_OUTPUT_FILES)
+    (tmp_path / "annual.csv").write_text("year,budget_stage\n", encoding="utf-8")
+    assert dependencies.detect_domain(tmp_path, domain.distinct_files) == kind
 
 
 def test_imports_go_one_way():
@@ -77,3 +80,36 @@ def test_fiscal_run_must_come_from_the_selected_runs():
     selected["rud"] = {"fingerprint": "other"}
     (reason,) = fiscal.mismatches(candidate, Request({}, selected, 2035))
     assert "rud" in reason
+
+
+def test_requested_years_come_from_the_caller_then_the_run_then_the_default():
+    window = observation_window({"first": 2015, "through": None}, (2012, 2024), (2010, 2025))
+    assert window == {"first": 2015, "through": 2024, "basis": "explicit_composition_options"}
+    window = observation_window({}, (2012, 2024), (2010, 2025))
+    assert (window["first"], window["basis"]) == (2012, "selected_run_declared_request")
+    window = observation_window({}, (None, None), (2010, 2025))
+    assert (window["through"], window["basis"]) == (2025, "domain_default_window")
+
+
+def test_missing_years_differ_from_years_that_cannot_have_data():
+    coverage = history_coverage({"first": 2022, "through": 2025}, [2024, 2025, 2026], 2023, {2025})
+    assert coverage["unsupported_requested_years"] == [2022]
+    assert coverage["omitted_requested_years"] == [2023]
+    assert coverage["partially_covered_years"] == [2025]
+    assert coverage["extra_actual_years"] == [2026]
+
+
+def test_budget_table_alone_does_not_make_a_finance_run(tmp_path):
+    names = find_domain("finance").distinct_files
+    (tmp_path / "annual.csv").write_text("year,population\n", encoding="utf-8")
+    assert dependencies.detect_domain(tmp_path, names) is None
+
+
+@pytest.mark.parametrize(("kind", "header"), [("fiscal", b"year"), ("finance", b"budget_stage")])
+def test_damaged_table_does_not_stop_the_search_for_runs(kind, header, tmp_path):
+    domain = find_domain(kind)
+    names = {"annual.csv", "parameters.json", "validation.json", *domain.distinct_files}
+    (tmp_path / "annual.csv").write_bytes(b"\xff\xfe" + header + b"\n")
+    assert dependencies.detect_domain(tmp_path, names) == kind
+    (tmp_path / "annual.csv").unlink()
+    assert dependencies.detect_domain(tmp_path, names) == (None if kind == "finance" else kind)

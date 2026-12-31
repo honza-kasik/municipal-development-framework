@@ -25,9 +25,11 @@ from municipal_framework import dependencies, run_store, status_rules
 from municipal_framework.age_composition import build_age_composition_findings
 from municipal_framework.dependencies import read_csv
 from municipal_framework.domains import DOMAINS, find_domain, peer_comparison
-from municipal_framework.domains.base import Request
+from municipal_framework.domains.base import Request, rank_by_state, year_issues
 from municipal_framework.domains.base import effective_horizon as _effective_horizon
+from municipal_framework.domains.finance_peers import requested_peers
 from municipal_framework.domains.fiscal import rows_at_horizon as fiscal_rows_at_horizon
+from municipal_framework.domains.observed_years import history_coverage, observation_window
 from municipal_framework.evidence_policy import (
     build_policy,
     gate_value,
@@ -51,8 +53,8 @@ from municipal_framework.run_values import (
     as_float,
     as_int,
     display_path,
+    is_true,
     run_directory,
-    years_between,
 )
 
 LOG = logging.getLogger(__name__)
@@ -277,10 +279,6 @@ def _sanitize_reason(message, runs_root):
         if value and value != ".":
             text = text.replace(value, "runs")
     return text
-
-
-def _is_true(value):
-    return str(value).strip().casefold() in {"true", "1", "yes", "y"}
 
 
 def _close(left, right):
@@ -584,42 +582,6 @@ def _rank_demography(candidate, requested_to):
     return fiscal_scenarios._demography_rank(candidate, requested_to)
 
 
-def _rank_finance(candidate):
-    from municipal_framework import fiscal_scenarios
-
-    return fiscal_scenarios._finance_rank(candidate)
-
-
-def _rank_rud(candidate):
-    from municipal_framework import fiscal_scenarios
-
-    baseline_period = candidate.get("baseline_period") or candidate.get("latest_period")
-    if baseline_period is None:
-        return (0, "", str(candidate.get("analytical_fingerprint")))
-    return fiscal_scenarios._rud_rank(candidate, baseline_period)
-
-
-def _rank_housing(candidate):
-    compatibility = candidate.get("coverage_compatibility") or {}
-    breaks = len(compatibility.get("bridge_territorial_break_years") or []) + len(
-        compatibility.get("bridge_method_break_years") or []
-    )
-    return (
-        1 if compatibility.get("status") == "consistent" else 0,
-        1 if candidate["state"] == "complete" else 0,
-        -breaks,
-        candidate["last_year"],
-        str(candidate["fingerprint"]),
-    )
-
-
-def _rank_composite(candidate):
-    return (
-        1 if candidate["state"] == "complete" else 0,
-        str(candidate.get("analytical_fingerprint")),
-    )
-
-
 def _rank_spatial(candidate):
     dates = [
         str(value)
@@ -834,22 +796,6 @@ def _normalized_date_text(value):
         raise ValueError(f"As-of date must be an ISO date YYYY-MM-DD: {value!r}") from error
 
 
-def _normalized_peer_request(options):
-    from municipal_framework import finance as finance_module
-
-    normalized = finance_module.normalize_peer_request(
-        options.get("peers", "auto"),
-        options.get("peer_min"),
-        options.get("peer_max"),
-    )
-    if normalized.get("mode") == "explicit":
-        normalized = {
-            **normalized,
-            "tokens": sorted(normalized.get("tokens", []), key=lambda item: item.casefold()),
-        }
-    return normalized
-
-
 def _declared_observation_window(kind, candidate):
     if candidate is None:
         return None, None
@@ -858,274 +804,7 @@ def _declared_observation_window(kind, candidate):
         return domain.declared_window(candidate)
     if kind == "demography":
         return peer_comparison.demography_window(candidate)
-    if kind == "finance":
-        return as_int(candidate.get("request_first")), as_int(candidate.get("request_last"))
-    if kind == "housing":
-        return as_int(candidate.get("first_year")), as_int(candidate.get("last_year"))
-    if kind == "rud":
-        request = ((candidate.get("identity") or {}).get("request") or {})
-        return as_int(request.get("first")), as_int(request.get("last"))
     return None, None
-
-
-def _domain_default_window(kind):
-    today = date.today()
-    if kind == "demography":
-        return 2000, today.year - 1
-    if kind == "finance":
-        return 2010, today.year - 1
-    if kind == "housing":
-        return 2010, min(today.year - 1, 2025)
-    if kind == "rud":
-        return 2024, today.year
-    return None, None
-
-
-def _rud_earliest_supported_year(candidate):
-    if candidate is not None:
-        parameters = candidate.get("parameters") or {}
-        years = [
-            as_int(regime.get("allocation_year"))
-            for regime in parameters.get("regimes", []) or []
-            if isinstance(regime, dict)
-        ]
-        years = [year for year in years if year is not None]
-        if years:
-            return min(years)
-        validation = candidate.get("validation") or {}
-        configured = validation.get("configured_legal_coverage") or {}
-        intervals = configured.get("coverage_intervals") if isinstance(configured, dict) else None
-        if isinstance(intervals, list) and intervals:
-            year = as_int(str(intervals[0].get("start") or "")[:4])
-            if year is not None:
-                return year
-    return 2023
-
-
-def _actual_observation_years(kind, candidate):
-    """Return actual usable observation coverage from the selected domain run."""
-    result_dir = candidate["result_dir"]
-    if kind == "demography":
-        observed = candidate.get("observed_years")
-        if observed is not None:
-            return sorted(int(year) for year in observed)
-        return sorted(
-            {
-                int(row["year"])
-                for row in read_csv_optional(result_dir / "annual.csv")
-                if str(row.get("year", "")).isdigit()
-                and (row.get("population") or "").strip()
-            }
-        )
-    if kind == "finance":
-        years = set()
-        for row in read_csv_optional(result_dir / "annual.csv"):
-            if row.get("budget_stage") != "actual":
-                continue
-            year = as_int(row.get("year"))
-            if year is None:
-                continue
-            if (
-                row.get("tax_revenue_czk_nominal") in (None, "")
-                and row.get("total_revenue_czk_nominal") in (None, "")
-            ):
-                continue
-            try:
-                if row.get("tax_revenue_czk_nominal") not in (None, ""):
-                    float(row["tax_revenue_czk_nominal"])
-                if row.get("total_revenue_czk_nominal") not in (None, ""):
-                    float(row["total_revenue_czk_nominal"])
-            except ValueError:
-                continue
-            years.add(year)
-        return sorted(years)
-    if kind == "housing":
-        code = str(candidate["municipality"]["code"])
-        years = set()
-        for row in read_csv_optional(result_dir / "annual_construction.csv"):
-            if str(row.get("municipality_code")) != code:
-                continue
-            year = as_int(row.get("year"))
-            if year is None:
-                continue
-            if not status_rules.row_usable(row.get("status")):
-                continue
-            if (
-                row.get("population_status") in {"verified", "limited", "observed"}
-                or row.get("completion_status") in {"verified", "limited", "observed"}
-            ):
-                years.add(year)
-        return sorted(years)
-    if kind == "rud":
-        validation = candidate.get("validation") or {}
-        covered = set()
-        for key in (
-            "years_fully_covered",
-            "years_with_unverified_periods",
-            "years_incomplete_by_as_of",
-        ):
-            covered.update(int(year) for year in (validation.get(key) or []))
-        intervals = validation.get("coverage_intervals") or []
-        for interval in intervals:
-            if not isinstance(interval, dict):
-                continue
-            start_year = as_int(str(interval.get("start") or "")[:4])
-            end_year = as_int(str(interval.get("end") or "")[:4])
-            if start_year is not None and end_year is not None:
-                covered.update(range(start_year, end_year + 1))
-        if covered:
-            return sorted(covered)
-        period_years = set()
-        for row in read_csv_optional(result_dir / "periods.csv"):
-            start_year = as_int(str(row.get("period_start") or "")[:4])
-            end_year = as_int(str(row.get("period_end") or "")[:4])
-            allocation_year = as_int(row.get("allocation_year"))
-            if start_year is not None and end_year is not None:
-                period_years.update(range(start_year, end_year + 1))
-            elif allocation_year is not None:
-                period_years.add(allocation_year)
-        return sorted(period_years)
-    return []
-
-
-def _actual_finance_peer_info(candidate):
-    parameters = candidate.get("parameters") or {}
-    request = parameters.get("request") if isinstance(parameters.get("request"), dict) else {}
-    validation = candidate.get("validation") or {}
-    evidence = candidate.get("evidence") or {}
-    meta = (
-        parameters.get("peer_comparison")
-        if isinstance(parameters.get("peer_comparison"), dict)
-        else validation.get("peer_comparison")
-        if isinstance(validation.get("peer_comparison"), dict)
-        else evidence.get("peer_comparison")
-        if isinstance(evidence.get("peer_comparison"), dict)
-        else {}
-    )
-    actual_request = None
-    if request.get("peers") is not None:
-        try:
-            actual_request = _normalized_peer_request(
-                {
-                    "peers": request.get("peers"),
-                    "peer_min": request.get("peer_min"),
-                    "peer_max": request.get("peer_max"),
-                }
-            )
-        except ValueError:
-            actual_request = None
-    if actual_request is None:
-        identity_request = (candidate.get("identity") or {}).get("request") or {}
-        identity_peer = identity_request.get("peer_comparison")
-        if isinstance(identity_peer, dict) and identity_peer.get("mode"):
-            actual_request = {"mode": identity_peer.get("mode")}
-    selection = parameters.get("peer_selection") if isinstance(parameters.get("peer_selection"), dict) else {}
-    selected_codes = []
-    for source in (
-        meta.get("selected_peer_codes"),
-        selection.get("selected_peer_codes"),
-    ):
-        if isinstance(source, list) and source:
-            selected_codes = sorted(str(code) for code in source)
-            break
-    peer_files = sorted(
-        name
-        for name in candidate.get("files", {})
-        if name.startswith("peer_") and name.endswith(".csv")
-    )
-    selection_status = (
-        meta.get("selection_status")
-        or selection.get("selection_status")
-        or ("disabled" if (actual_request or {}).get("mode") == "none" else None)
-    )
-    mode = (actual_request or {}).get("mode") or ("none" if not peer_files else "unknown")
-    return {
-        "mode": mode,
-        "request": actual_request,
-        "selection_status": selection_status,
-        "selected_peer_codes": selected_codes,
-        "peer_files": peer_files,
-        "peer_outputs_available": bool(peer_files) and mode != "none" and selection_status not in {"disabled", "failed"},
-        "metadata_available": bool(meta) or actual_request is not None,
-    }
-
-
-def _peer_scope_coverage(requested_peer, candidate, role):
-    actual = _actual_finance_peer_info(candidate)
-    requested_mode = requested_peer.get("mode", "auto")
-    detail = {
-        "requested": requested_peer,
-        "actual_mode": actual["mode"],
-        "actual_request": actual["request"],
-        "actual_selection_status": actual["selection_status"],
-        "actual_selected_peer_codes": actual["selected_peer_codes"],
-        "actual_peer_outputs_available": actual["peer_outputs_available"],
-    }
-    if role != "requested":
-        detail.update(
-            status="not_required_for_dependency_role",
-            satisfied=True,
-            peer_outputs_in_composition_scope=False,
-        )
-        return detail
-    if requested_mode == "none":
-        detail.update(
-            status="satisfied_disabled_by_requested_scope",
-            satisfied=True,
-            peer_outputs_in_composition_scope=False,
-        )
-        return detail
-    if requested_mode == "auto":
-        satisfied = (
-            actual["mode"] == "auto"
-            and actual["peer_outputs_available"]
-            and actual["selection_status"] not in {"disabled", "failed"}
-        )
-        actual_req = actual["request"] or {}
-        if satisfied and (
-            requested_peer.get("peer_min") != actual_req.get("peer_min")
-            or requested_peer.get("peer_max") != actual_req.get("peer_max")
-        ):
-            satisfied = False
-            detail["reason"] = "requested_peer_band_differs_from_actual_run"
-        if not satisfied:
-            detail.setdefault(
-                "reason", "requested_automatic_peer_comparison_unavailable_in_selected_run"
-            )
-        detail.update(
-            status="satisfied" if satisfied else "omitted_requested_peer_coverage",
-            satisfied=satisfied,
-            peer_outputs_in_composition_scope=satisfied,
-        )
-        return detail
-    # Explicit peer list.
-    requested_tokens = sorted(
-        (str(token).strip() for token in requested_peer.get("tokens", []) if str(token).strip()),
-        key=str.casefold,
-    )
-    actual_req = actual["request"] or {}
-    actual_tokens = sorted(
-        (str(token).strip() for token in actual_req.get("tokens", []) if str(token).strip()),
-        key=str.casefold,
-    )
-    satisfied = False
-    if actual["mode"] == "explicit" and actual["peer_outputs_available"]:
-        if actual_tokens:
-            satisfied = [token.casefold() for token in actual_tokens] == [
-                token.casefold() for token in requested_tokens
-            ]
-        elif requested_tokens and all(
-            re.fullmatch(r"[0-9]{6}", token) for token in requested_tokens
-        ):
-            satisfied = sorted(requested_tokens) == actual["selected_peer_codes"]
-    if not satisfied:
-        detail["reason"] = "requested_explicit_peers_unavailable_or_different_in_selected_run"
-    detail.update(
-        status="satisfied" if satisfied else "omitted_requested_peer_coverage",
-        satisfied=satisfied,
-        peer_outputs_in_composition_scope=satisfied,
-    )
-    return detail
 
 
 def _candidate_effective_horizon(kind, candidate, selected, requested_to):
@@ -1367,20 +1046,26 @@ def _clip_domain_data(data, effective_horizon):
     return data
 
 
-def _year_coverage_issues(scope):
-    """Issues of the requested years; the missing years are listed as unavailable."""
-    coverage = scope["coverage"]
-    issues = []
-    if coverage.get("omitted_requested_years"):
-        issues.append("omitted_requested_observation_years")
-        scope["actual_scope"]["unavailable_fields"] = {
-            "requested_observation_years": coverage["omitted_requested_years"]
+def _list_missing_years(scope):
+    if missing := scope["coverage"].get("omitted_requested_years"):
+        scope["actual_scope"]["unavailable_fields"] = {"requested_observation_years": missing}
+
+
+def _demography_default_window():
+    return 2000, date.today().year - 1
+
+
+def _observed_population_years(candidate):
+    observed = candidate.get("observed_years")
+    if observed is not None:
+        return sorted(int(year) for year in observed)
+    return sorted(
+        {
+            int(row["year"])
+            for row in read_csv_optional(candidate["result_dir"] / "annual.csv")
+            if str(row.get("year", "")).isdigit() and (row.get("population") or "").strip()
         }
-    if coverage.get("unsupported_requested_years"):
-        issues.append("unsupported_requested_years_before_domain_coverage")
-    if coverage.get("partially_covered_years"):
-        issues.append("partially_covered_or_incomplete_requested_years")
-    return issues
+    )
 
 
 def _domain_scope(domain, role, candidate, request):
@@ -1397,11 +1082,12 @@ def _domain_scope(domain, role, candidate, request):
         "dependency_minimum_scope": answer.dependency_minimum,
         "coverage": answer.coverage,
     }
-    issues = sorted({*answer.issues, *_year_coverage_issues(scope)})
+    issues = answer.every_issue()
+    _list_missing_years(scope)
     scope["coverage"].update(issues=issues, status="limited" if issues else "consistent")
     if answer.composition is not None:
         scope["composition_scope"] = answer.composition
-    return scope
+    return {**scope, **answer.notes}
 
 
 def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_to):
@@ -1409,11 +1095,7 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
     if domain is not None:
         request = Request(options, selected, requested_to)
         return _domain_scope(domain, role, candidate, request)
-    explicit_first = options.get("first")
-    explicit_through = options.get("through")
-    explicit_as_of = options.get("requested_as_of")
     declared_first, declared_last = _declared_observation_window(kind, candidate)
-    default_first, default_last = _domain_default_window(kind)
     scope = {
         "domain": kind,
         "role": role,
@@ -1425,19 +1107,6 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         "coverage": {},
     }
     # Semantic options requested from the composition caller.
-    if kind == "finance":
-        peer_request = _normalized_peer_request(options)
-        scope["requested_scope"]["peers"] = peer_request
-        scope["actual_scope"]["peers"] = _actual_finance_peer_info(candidate)
-    if kind == "rud":
-        scope["requested_scope"]["as_of"] = explicit_as_of
-        actual_as_of = ((candidate.get("identity") or {}).get("request") or {}).get(
-            "as_of_date"
-        )
-        scope["actual_scope"]["as_of"] = actual_as_of
-        scope["actual_scope"]["earliest_supported_year"] = _rud_earliest_supported_year(
-            candidate
-        )
     if kind == "housing-demand":
         _expected_assumptions, targets = _requested_assumptions(options)
         scope["requested_scope"]["population_targets"] = targets
@@ -1766,7 +1435,7 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                     }
                     for row in summary_rows
                 },
-                "existing_dwelling_data_complete": _is_true(summary.get("existing_dwelling_data_complete")) if summary_row_usable else None,
+                "existing_dwelling_data_complete": is_true(summary.get("existing_dwelling_data_complete")) if summary_row_usable else None,
                 "existing_dwelling_count_lower_bound": as_float(summary.get("existing_dwelling_count_lower_bound")) if summary_row_usable else None,
                 "existing_dwelling_count_upper_bound": as_float(summary.get("existing_dwelling_count_upper_bound")) if summary_row_usable else None,
                 "stock_flow_accounting_status": summary.get("stock_flow_accounting_status") if summary_row_usable else None,
@@ -1843,95 +1512,24 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             or (as_int(summary.get("area_specific_rule_conflict_area_count")) or 0) > 0
         ):
             issues.append("partial_area_specific_regulation_coverage")
-        if not _is_true(summary.get("existing_dwelling_data_complete")) and (
+        if not is_true(summary.get("existing_dwelling_data_complete")) and (
             as_int(summary.get("capacity_evaluated_area_count")) or 0
         ) > 0:
             issues.append("capacity_existing_stock_bounds_partial")
         if candidate.get("validation_status") != "complete":
             issues.append("capacity_domain_partial_or_limited")
     # Observation window requested for this composition role.
-    if kind in {"demography", "finance", "housing", "rud"}:
-        if explicit_first is not None or explicit_through is not None:
-            first = explicit_first if explicit_first is not None else (declared_first or default_first)
-            through = (
-                explicit_through
-                if explicit_through is not None
-                else (declared_last or default_last)
-            )
-            window_basis = "explicit_composition_options"
-        else:
-            first = declared_first if declared_first is not None else default_first
-            through = declared_last if declared_last is not None else default_last
-            window_basis = (
-                "selected_run_declared_request" if declared_first is not None else "domain_default_window"
-            )
-        scope["requested_scope"]["observation_window"] = {
-            "first": first,
-            "through": through,
-            "basis": window_basis,
-        }
-        actual_years = _actual_observation_years(kind, candidate)
+    if kind == "demography":
+        window = observation_window(
+            options, (declared_first, declared_last), _demography_default_window()
+        )
+        actual_years = _observed_population_years(candidate)
+        scope["requested_scope"]["observation_window"] = window
         scope["actual_years"] = actual_years
-        requested_years = years_between(first, through)
-        actual_year_set = set(actual_years)
-        if kind == "rud":
-            earliest = _rud_earliest_supported_year(candidate)
-            unsupported_years = [
-                year for year in requested_years if year < earliest
-            ]
-            supported_requested = [
-                year for year in requested_years if year >= earliest
-            ]
-        elif kind == "demography":
-            unsupported_years = [year for year in requested_years if year < 2000]
-            supported_requested = [year for year in requested_years if year >= 2000]
-        elif kind == "finance":
-            unsupported_years = [year for year in requested_years if year < 2010]
-            supported_requested = [year for year in requested_years if year >= 2010]
-        elif kind == "housing":
-            unsupported_years = [year for year in requested_years if year < 2000]
-            supported_requested = [year for year in requested_years if year >= 2000]
-        else:
-            unsupported_years = []
-            supported_requested = requested_years
-        omitted_years = [year for year in supported_requested if year not in actual_year_set]
-        covered_years = [year for year in supported_requested if year in actual_year_set]
-        partial_years = []
-        if kind == "rud":
-            validation = candidate.get("validation") or {}
-            partial_years = sorted(
-                {
-                    int(year)
-                    for year in [
-                        *(validation.get("years_with_unverified_periods") or []),
-                        *(validation.get("years_incomplete_by_as_of") or []),
-                    ]
-                    if int(year) in covered_years
-                }
-            )
-        extra_years = [year for year in actual_years if year not in set(requested_years)]
         scope["actual_scope"]["observation_years"] = actual_years
-        scope["coverage"]["requested_years"] = requested_years
-        scope["coverage"]["supported_requested_years"] = supported_requested
-        scope["coverage"]["covered_years"] = covered_years
-        scope["coverage"]["omitted_requested_years"] = omitted_years
-        scope["coverage"]["unsupported_requested_years"] = unsupported_years
-        scope["coverage"]["partially_covered_years"] = partial_years
-        scope["coverage"]["extra_actual_years"] = extra_years
+        scope["coverage"].update(history_coverage(window, actual_years, earliest=2000))
     # Dependency minimum usable scope (recorded separately from requested scope).
-    if kind == "finance" and "fiscal" in options["closure"] and "demography" in selected:
-        required_year = selected["demography"]["closing_year"]
-        dependency_min = {
-            "required_closing_year": required_year,
-            "required_latest_actual_year": required_year,
-            "actual_latest_actual_year": candidate.get("latest_actual_year"),
-            "purpose": "fiscal_scenario_baseline",
-            "status": "satisfied"
-            if (candidate.get("latest_actual_year") or -1) >= required_year
-            and (candidate.get("request_last") or -1) >= required_year
-            else "not_satisfied",
-        }
-    elif kind == "demography" and (
+    if kind == "demography" and (
         "fiscal" in options["closure"] or "housing-demand" in options["closure"]
     ):
         if requested_to is not None:
@@ -1960,35 +1558,6 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             "purpose": "historical_housing_population_overlap",
             "status": "satisfied"
             if candidate.get("opening_year") is not None
-            else "not_satisfied",
-        }
-    elif kind == "housing" and "housing-demand" in options["closure"]:
-        opening_year = selected.get("demography", {}).get("opening_year")
-        dependency_min = {
-            "required_first_year_max": 2021,
-            "required_last_year_min": opening_year,
-            "purpose": "housing_demand_census_opening_bridge",
-            "status": "satisfied"
-            if candidate.get("first_year", 9999) <= 2021
-            and (
-                opening_year is None
-                or candidate.get("last_year", -1) >= opening_year
-            )
-            else "not_satisfied",
-        }
-    elif kind == "rud" and "fiscal" in options["closure"]:
-        dependency_min = {
-            "required_population_reference_year": (
-                selected.get("demography", {}).get("opening_year", 0) + 1
-            ),
-            "as_of": explicit_as_of or scope["actual_scope"].get("as_of"),
-            "purpose": "fiscal_statutory_baseline",
-            "status": "satisfied"
-            if candidate.get("period_reference_years")
-            and (
-                selected.get("demography", {}).get("opening_year", 0) + 1
-                in set(candidate.get("period_reference_years", {}).values())
-            )
             else "not_satisfied",
         }
     elif kind == "spatial":
@@ -2039,21 +1608,8 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
     scope["dependency_minimum_scope"] = dependency_min
     # Coverage aggregation.
     issues = list(scope["coverage"].get("issues") or [])
-    issues += _year_coverage_issues(scope)
-    if kind == "finance":
-        peer_coverage = _peer_scope_coverage(
-            scope["requested_scope"]["peers"], candidate, role
-        )
-        scope["coverage"]["peers"] = peer_coverage
-        if not peer_coverage.get("satisfied"):
-            issues.append("omitted_requested_peer_coverage")
-        scope["dependency_minimum_scope"].setdefault(
-            "status", "satisfied"
-        )
-    if kind == "rud" and explicit_as_of is not None:
-        actual_as_of = scope["actual_scope"].get("as_of")
-        if actual_as_of != explicit_as_of:
-            issues.append("as_of_date_differs_from_requested")
+    issues += year_issues(scope["coverage"])
+    _list_missing_years(scope)
     if kind == "demography":
         projection_coverage = scope["actual_scope"].get(
             "projection_endpoint_coverage"
@@ -2090,25 +1646,6 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         issues.append("requested_assumptions_or_population_targets_differ")
     scope["coverage"]["issues"] = sorted(set(issues))
     scope["coverage"]["status"] = "limited" if issues else "consistent"
-    if kind == "finance":
-        full_window = scope["coverage"]["status"] == "consistent"
-        peering = scope["coverage"].get("peers", {})
-        if role == "requested":
-            scope["financial_scope_kind"] = (
-                "complete_historical_finance_for_requested_scope"
-                if full_window and peering.get("satisfied")
-                else "limited_historical_finance_fallback"
-            )
-        else:
-            scope["financial_scope_kind"] = (
-                "complete_historical_finance_dependency_context"
-                if full_window
-                else "limited_financial_baseline_for_fiscal_dependency"
-            )
-            scope["financial_scope_kind_note"] = (
-                "Dependency-only finance is required as a fiscal baseline covering the "
-                "demographic closing year; it is not a requested full historical finance analysis."
-            )
     return scope
 
 
@@ -2166,32 +1703,10 @@ def _build_scope_summary(selected, requested, failures, options, requested_to):
             domain = find_domain(kind)
             request = Request(options, selected, requested_to)
             requested_scope = domain.requested_scope(request) if domain is not None else {}
-            if kind in {"demography", "finance", "housing", "rud"}:
-                first = (
-                    options.get("first")
-                    if options.get("first") is not None
-                    else _domain_default_window(kind)[0]
-                )
-                through = (
-                    options.get("through")
-                    if options.get("through") is not None
-                    else _domain_default_window(kind)[1]
-                )
-                requested_scope["observation_window"] = {
-                    "first": first,
-                    "through": through,
-                    "basis": (
-                        "explicit_composition_options"
-                        if options.get("first") is not None
-                        or options.get("through") is not None
-                        else "domain_default_window"
-                    ),
-                }
-            if kind == "finance":
-                requested_scope["peers"] = _normalized_peer_request(options)
-            if kind == "rud":
-                requested_scope["as_of"] = options.get("requested_as_of")
             if kind == "demography":
+                requested_scope["observation_window"] = observation_window(
+                    options, (None, None), _demography_default_window()
+                )
                 requested_scope["projection_horizon"] = requested_to
             if kind == "housing-demand":
                 requested_scope["horizon"] = requested_to
@@ -2277,94 +1792,6 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 f"demography projection ends in {candidate['end_year']}, "
                 f"before requested horizon {requested_to}"
             )
-    elif kind == "finance":
-        required_year = None
-        if "demography" in selected and "fiscal" in options["closure"]:
-            required_year = selected["demography"]["closing_year"]
-        elif "demography" in selected and "finance" in options.get("requested", set()):
-            required_year = selected["demography"]["closing_year"]
-        if required_year is not None:
-            if candidate["request_last"] < required_year:
-                reasons.append(
-                    f"finance requested last year {candidate['request_last']} precedes "
-                    f"required baseline year {required_year}"
-                )
-            if candidate["latest_actual_year"] < required_year:
-                reasons.append(
-                    f"finance latest usable actual year {candidate['latest_actual_year']} "
-                    f"precedes required baseline year {required_year}"
-                )
-    elif kind == "rud":
-        from municipal_framework import fiscal_scenarios
-
-        if "fiscal" in options["closure"]:
-            if "demography" not in selected:
-                reasons.append(
-                    "RUD fiscal baseline requires a selected demography run with a verified opening year"
-                )
-            else:
-                desired = selected["demography"]["opening_year"] + 1
-                aligned = fiscal_scenarios._rud_aligned_period(candidate, desired)
-                if aligned is None:
-                    years = sorted(
-                        set(candidate.get("period_reference_years", {}).values())
-                    )
-                    reasons.append(
-                        "RUD run has no verified period whose population reference year "
-                        f"matches first fiscal year {desired} (available: {years})"
-                    )
-                else:
-                    candidate = copy.copy(candidate)
-                    candidate["baseline_period"] = aligned
-        explicit_as_of = options.get("requested_as_of")
-        if explicit_as_of is not None:
-            actual_as_of = ((candidate.get("identity") or {}).get("request") or {}).get(
-                "as_of_date"
-            )
-            if actual_as_of != explicit_as_of:
-                reasons.append(
-                    f"RUD actual as_of_date {actual_as_of!r} differs from requested "
-                    f"as_of {explicit_as_of!r}"
-                )
-    elif kind == "housing":
-        from municipal_framework import housing_demand
-
-        demography = selected.get("demography")
-        if demography is None:
-            reasons.append("housing requires a selected demography run")
-        else:
-            if candidate["first_year"] > 2021:
-                reasons.append(
-                    f"housing window starts in {candidate['first_year']} after census 2021"
-                )
-            opening_year = demography["opening_year"]
-            if candidate["last_year"] < opening_year:
-                reasons.append(
-                    f"housing available years end in {candidate['last_year']} before "
-                    f"demography opening year {opening_year}"
-                )
-            compatibility = housing_demand._housing_demography_compatibility(
-                candidate,
-                demography,
-                demography["municipality"]["code"],
-                opening_year,
-            )
-            candidate = copy.copy(candidate)
-            candidate["coverage_compatibility"] = compatibility
-            if compatibility["bridge_missing_years"]:
-                reasons.append(
-                    "missing or rejected required opening-bridge completion years: "
-                    + ",".join(map(str, compatibility["bridge_missing_years"]))
-                )
-            if compatibility["status"] == "mismatch":
-                reasons.append(
-                    "same-date annual population differs from selected demography run: "
-                    + "; ".join(
-                        f"{item['year']}:{item['housing_population']}!="
-                        f"{item['demography_population']}"
-                        for item in compatibility["mismatches"][:5]
-                    )
-                )
     elif kind == "housing-demand":
         expected_dependencies = ("demography", "housing")
         if not all(name in selected for name in expected_dependencies):
@@ -2531,8 +1958,6 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
     through = options.get("through")
     refresh = bool(options.get("refresh"))
     demography_cache = Path(options["demography_cache"])
-    finance_cache = Path(options["finance_cache"])
-    housing_cache = Path(options["housing_cache"])
     today = date.today()
     domain = find_domain(kind)
     if domain is not None:
@@ -2559,112 +1984,6 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             horizon=requested_to,
             out=out,
             cache=demography_cache,
-            offline=False,
-            refresh=refresh,
-        )
-    elif kind == "finance":
-        from municipal_framework import finance
-
-        effective_first = int(first) if first is not None else 2010
-        if "demography" in selected:
-            effective_last = selected["demography"]["closing_year"]
-            if through is not None and "finance" in options.get("requested", set()):
-                effective_last = max(effective_last, int(through))
-        elif through is not None:
-            effective_last = int(through)
-        else:
-            effective_last = today.year - 1
-        suffix = f"from-{effective_first}-through-{effective_last}"
-        out = run_directory(runs_root, kind, suffix)
-        invocation = {
-            "first": effective_first,
-            "last": effective_last,
-            "cache": finance_cache,
-        }
-        finance.run(
-            query,
-            district=district,
-            first=effective_first,
-            last=effective_last,
-            out=out,
-            cache=finance_cache,
-            offline=False,
-            refresh=refresh,
-            peers=options.get("peers", "auto"),
-            peer_min=options.get("peer_min"),
-            peer_max=options.get("peer_max"),
-        )
-    elif kind == "rud":
-        from municipal_framework import rud
-
-        effective_first = int(first) if first is not None else 2024
-        if effective_first < 2024 and "fiscal" in options["closure"]:
-            effective_first = 2024
-        if "fiscal" in options["closure"] and "demography" in selected:
-            desired_population_reference_year = selected["demography"]["opening_year"] + 1
-            effective_last = max(
-                today.year,
-                int(through) if through is not None else today.year,
-                desired_population_reference_year,
-            )
-            if effective_last > today.year:
-                raise ValueError(
-                    "RUD statutory population reference year "
-                    f"{desired_population_reference_year} is later than current year "
-                    f"{today.year}; fiscal scenarios require verified statutory periods"
-                )
-        elif through is not None:
-            effective_last = min(int(through), today.year)
-        else:
-            effective_last = today.year
-        if effective_last > today.year:
-            raise ValueError(
-                f"RUD requested year {effective_last} exceeds current year {today.year}"
-            )
-        if effective_first > effective_last:
-            effective_first = effective_last
-        as_of = options.get("as_of") or today.isoformat()
-        suffix = f"from-{effective_first}-through-{effective_last}-asof-{as_of}"
-        out = run_directory(runs_root, kind, suffix)
-        invocation = {
-            "first": effective_first,
-            "last": effective_last,
-            "as_of": str(as_of),
-            "cache": finance_cache,
-        }
-        rud.run(
-            query,
-            district=district,
-            first=effective_first,
-            last=effective_last,
-            out=out,
-            cache=finance_cache,
-            offline=False,
-            refresh=refresh,
-            as_of=as_of,
-        )
-    elif kind == "housing":
-        from municipal_framework import housing
-
-        effective_first = int(first) if first is not None else 2010
-        demography = selected["demography"]
-        effective_last = max(demography["opening_year"], int(through) if through else 0)
-        suffix = f"from-{effective_first}-through-{effective_last}"
-        out = run_directory(runs_root, kind, suffix)
-        invocation = {
-            "first": effective_first,
-            "through": effective_last,
-            "cache": housing_cache,
-            "demography_cache": demography_cache,
-        }
-        housing.run(
-            query,
-            district=district,
-            first=effective_first,
-            through=effective_last,
-            out=out,
-            cache=housing_cache,
-            demography_cache=demography_cache,
             offline=False,
             refresh=refresh,
         )
@@ -2896,6 +2215,11 @@ def _resolve_domains(
             decision["diagnostic"] = diagnostic
         decisions[kind] = decision
 
+    def prepared(kind, candidate):
+        domain = find_domain(kind)
+        request = Request(options, selected, requested_to)
+        return candidate if domain is None else domain.prepared(candidate, request)
+
     def scope_priority(kind, role, candidate, current_selected):
         scope = _evaluate_domain_scope(
             kind, role, candidate, current_selected, options, requested_to
@@ -2932,33 +2256,13 @@ def _resolve_domains(
             continue
         if kind in explicit_candidates:
             candidate = explicit_candidates[kind]
-            # Recompute compatibility metadata such as housing coverage.
             reasons = _compatibility(kind, candidate, selected, options, requested_to)
             if reasons:
                 raise ValueError(
                     f"Explicit {kind} run is incompatible with dependency/horizon scope: "
                     + "; ".join(reasons)
                 )
-            # Attach computed compatibility detail for downstream checks.
-            if kind == "housing":
-                from municipal_framework import housing_demand
-
-                compatibility = housing_demand._housing_demography_compatibility(
-                    candidate,
-                    selected["demography"],
-                    selected["demography"]["municipality"]["code"],
-                    selected["demography"]["opening_year"],
-                )
-                candidate = copy.copy(candidate)
-                candidate["coverage_compatibility"] = compatibility
-            if kind == "rud" and "fiscal" in closure:
-                from municipal_framework import fiscal_scenarios
-
-                aligned = fiscal_scenarios._rud_aligned_period(
-                    candidate, selected["demography"]["opening_year"] + 1
-                )
-                candidate = copy.copy(candidate)
-                candidate["baseline_period"] = aligned
+            candidate = prepared(kind, candidate)
             selected[kind] = candidate
             decisions[kind] = {
                 "selection": "explicit",
@@ -2981,25 +2285,7 @@ def _resolve_domains(
                     }
                 )
                 continue
-            if kind == "housing":
-                from municipal_framework import housing_demand
-
-                compatibility = housing_demand._housing_demography_compatibility(
-                    candidate,
-                    selected["demography"],
-                    selected["demography"]["municipality"]["code"],
-                    selected["demography"]["opening_year"],
-                )
-                candidate = copy.copy(candidate)
-                candidate["coverage_compatibility"] = compatibility
-            if kind == "rud" and "fiscal" in closure:
-                from municipal_framework import fiscal_scenarios
-
-                aligned = fiscal_scenarios._rud_aligned_period(
-                    candidate, selected["demography"]["opening_year"] + 1
-                )
-                candidate = copy.copy(candidate)
-                candidate["baseline_period"] = aligned
+            candidate = prepared(kind, candidate)
             viable.append(candidate)
         role = "requested" if kind in requested else "dependency"
         scenario_dependent = bool({"fiscal", "housing-demand"} & set(closure))
@@ -3017,21 +2303,17 @@ def _resolve_domains(
                 scored.append((priority, item, scope))
             def domain_rank(entry):
                 item_kind, item_candidate = kind, entry[1]
+                if (domain := find_domain(item_kind)) is not None:
+                    return domain.rank(item_candidate)
                 if item_kind == "demography":
                     return _rank_demography(item_candidate, requested_to)
-                if item_kind == "finance":
-                    return _rank_finance(item_candidate)
-                if item_kind == "rud":
-                    return _rank_rud(item_candidate)
-                if item_kind == "housing":
-                    return _rank_housing(item_candidate)
                 if item_kind == "spatial":
                     return _rank_spatial(item_candidate)
                 if item_kind == "spatial-planning":
                     return _rank_spatial_planning(item_candidate)
                 if item_kind == "spatial-capacity":
                     return _rank_spatial_capacity(item_candidate)
-                return _rank_composite(item_candidate)
+                return rank_by_state(item_candidate)
 
             best = max(scored, key=lambda entry: (entry[0], domain_rank(entry)))
             chosen, chosen_scope = best[1], best[2]
@@ -3083,25 +2365,7 @@ def _resolve_domains(
                             "executed run is incompatible with composition scope: "
                             + "; ".join(reasons)
                         )
-                    if kind == "housing":
-                        from municipal_framework import housing_demand
-
-                        compatibility = housing_demand._housing_demography_compatibility(
-                            executed,
-                            selected["demography"],
-                            selected["demography"]["municipality"]["code"],
-                            selected["demography"]["opening_year"],
-                        )
-                        executed = copy.copy(executed)
-                        executed["coverage_compatibility"] = compatibility
-                    if kind == "rud" and "fiscal" in closure:
-                        from municipal_framework import fiscal_scenarios
-
-                        aligned = fiscal_scenarios._rud_aligned_period(
-                            executed, selected["demography"]["opening_year"] + 1
-                        )
-                        executed = copy.copy(executed)
-                        executed["baseline_period"] = aligned
+                    executed = prepared(kind, executed)
                     executed_priority, executed_scope = scope_priority(
                         kind, role, executed, selected
                     )
@@ -3161,25 +2425,7 @@ def _resolve_domains(
                 raise ValueError(
                     "executed run is incompatible with composition scope: " + "; ".join(reasons)
                 )
-            if kind == "housing":
-                from municipal_framework import housing_demand
-
-                compatibility = housing_demand._housing_demography_compatibility(
-                    executed,
-                    selected["demography"],
-                    selected["demography"]["municipality"]["code"],
-                    selected["demography"]["opening_year"],
-                )
-                executed = copy.copy(executed)
-                executed["coverage_compatibility"] = compatibility
-            if kind == "rud" and "fiscal" in closure:
-                from municipal_framework import fiscal_scenarios
-
-                aligned = fiscal_scenarios._rud_aligned_period(
-                    executed, selected["demography"]["opening_year"] + 1
-                )
-                executed = copy.copy(executed)
-                executed["baseline_period"] = aligned
+            executed = prepared(kind, executed)
             selected[kind] = executed
             execution_domains[kind] = execution_info
             decisions[kind] = {
@@ -3261,14 +2507,14 @@ def _load_demography_demographics(candidate):
         if population is not None:
             annual[year] = {
                 "population": population,
-                "territorial_break": _is_true(row.get("territorial_break")),
-                "census_break": _is_true(row.get("census_break")),
+                "territorial_break": is_true(row.get("territorial_break")),
+                "census_break": is_true(row.get("census_break")),
                 "rate_population": as_float(row.get("rate_population")),
                 "denominator_basis": row.get("denominator_basis"),
             }
-        if _is_true(row.get("territorial_break")):
+        if is_true(row.get("territorial_break")):
             breaks["territorial"].append(year)
-        if _is_true(row.get("census_break")):
+        if is_true(row.get("census_break")):
             breaks["census"].append(year)
     projection = {}
     scenarios = set()
@@ -3305,115 +2551,6 @@ def _load_demography_demographics(candidate):
         if opening_year is not None
         else sorted(annual),
     }
-
-
-def _load_housing_data(candidate, code):
-    annual_rows = read_csv(candidate["result_dir"] / "annual_construction.csv")
-    by_year = {}
-    method_break_years = set()
-    territorial_break_years = set()
-    for row in annual_rows:
-        if str(row.get("municipality_code")) != str(code):
-            continue
-        year = as_int(row.get("year"))
-        if year is None:
-            continue
-        by_year[year] = row
-        if _is_true(row.get("housing_method_break")):
-            method_break_years.add(year)
-        if _is_true(row.get("territorial_break")):
-            territorial_break_years.add(year)
-    population = {}
-    skipped = {}
-    for year, row in by_year.items():
-        raw = row.get("population")
-        status = row.get("population_status") or row.get("status")
-        accepted = (
-            raw not in (None, "")
-            and status in {"verified", "limited", "observed"}
-            and row.get("status") != "rejected"
-        )
-        value = as_float(raw) if accepted else None
-        if value is not None:
-            if _is_true(row.get("territorial_break")):
-                skipped[year] = "territorial_break_reference_not_comparable"
-            else:
-                population[year] = value
-    return {
-        "by_year": by_year,
-        "population": population,
-        "skipped": skipped,
-        "method_break_years": sorted(method_break_years),
-        "territorial_break_years": sorted(territorial_break_years),
-    }
-
-
-def _load_finance_data(candidate):
-    rows = read_csv(candidate["result_dir"] / "annual.csv")
-    actual = {}
-    for row in rows:
-        if row.get("budget_stage") != "actual":
-            continue
-        year = as_int(row.get("year"))
-        if year is None:
-            continue
-        if (
-            row.get("tax_revenue_czk_nominal") in (None, "")
-            and row.get("total_revenue_czk_nominal") in (None, "")
-        ):
-            continue
-        actual[year] = row
-    parameters = candidate.get("parameters") or {}
-    validation = candidate.get("validation") or {}
-    exposure = {}
-    exposure_basis = None
-    by_year = parameters.get("population_exposure_by_year")
-    if isinstance(by_year, dict) and by_year:
-        for year_key, value in by_year.items():
-            year_value = as_int(year_key)
-            number = as_float(value)
-            if year_value is not None and number is not None:
-                exposure[year_value] = number
-        exposure_basis = "same_year_year_end_closing_population"
-    elif isinstance((validation.get("population_exposure") or {}).get("by_year"), dict):
-        for year_key, value in validation["population_exposure"]["by_year"].items():
-            year_value = as_int(year_key)
-            number = as_float(value)
-            if year_value is not None and number is not None:
-                exposure[year_value] = number
-        exposure_basis = "same_year_year_end_closing_population"
-    else:
-        for entity in parameters.get("accounting_entities", []) or []:
-            year = as_int(entity.get("year"))
-            value = as_float(entity.get("population_exposure"))
-            if year is not None and value is not None:
-                exposure[year] = value
-        if exposure:
-            exposure_basis = "legacy_undated_exposure_compared_to_prior_year_end"
-    reference_date = (
-        (validation.get("population_exposure") or {}).get("reference_date")
-        if isinstance(validation.get("population_exposure"), dict)
-        else None
-    )
-    annual_exposure = {}
-    for year_value, row in actual.items():
-        value = as_float(row.get("population_exposure"))
-        if value is not None:
-            annual_exposure[year_value] = value
-    return {
-        "actual": actual,
-        "exposure": exposure,
-        "exposure_basis": exposure_basis,
-        "exposure_reference_date": reference_date,
-        "annual_exposure": annual_exposure,
-    }
-
-
-def _load_rud_data(candidate):
-    periods = read_csv(candidate["result_dir"] / "periods.csv")
-    model_basis = read_csv(candidate["result_dir"] / "model_basis.csv")
-    observed = read_csv_optional(candidate["result_dir"] / "observed_annual.csv")
-    return {"periods": periods, "model_basis": model_basis, "observed": observed}
 
 
 def _load_housing_demand_data(candidate):
@@ -3503,12 +2640,6 @@ def _load_domain_data(selected, code):
     }
     if "demography" in selected:
         loaded["demography"] = _load_demography_demographics(selected["demography"])
-    if "finance" in selected:
-        loaded["finance"] = _load_finance_data(selected["finance"])
-    if "rud" in selected:
-        loaded["rud"] = _load_rud_data(selected["rud"])
-    if "housing" in selected:
-        loaded["housing"] = _load_housing_data(selected["housing"], code)
     if "housing-demand" in selected:
         loaded["housing-demand"] = _load_housing_demand_data(selected["housing-demand"])
     if "spatial" in selected:
@@ -5372,36 +4503,6 @@ def _build_consistency(
     return checks
 
 
-def _find_housing_census_finding(policy, field, category):
-    wanted = str(category)
-    candidates = []
-    for finding in policy["by_key"].values():
-        if finding.get("domain") != "housing":
-            continue
-        if finding.get("field") != field:
-            continue
-        dimension_codes = finding.get("dimension_codes") or {}
-        if not isinstance(dimension_codes, dict):
-            continue
-        if str(dimension_codes.get("category", "")) != wanted:
-            continue
-        candidates.append(finding)
-    if not candidates:
-        return None
-    preferred = [
-        item
-        for item in candidates
-        if any(
-            str(source_id).startswith("sldb21_byty_obydlenost")
-            and "druhdomu" not in str(source_id)
-            for source_id in (item.get("source_ids") or [])
-        )
-    ]
-    pool = preferred or candidates
-    usable = [item for item in pool if item.get("usable")]
-    return usable[0] if usable else pool[0]
-
-
 def _scenario_linkage(
     selected, data, requested_to, policy, scope_plans, effective_horizon
 ):
@@ -6007,8 +5108,7 @@ def _domain_highlights(
 ):
     domain = find_domain(kind)
     if domain is not None:
-        return domain.highlights(policy, candidate, data[kind], effective_horizon)
-    result_dir = candidate["result_dir"]
+        return domain.highlights(policy, candidate, data[kind], effective_horizon, scope_plan)
     statuses = {}
     if kind == "demography":
         dem = data["demography"]
@@ -6134,334 +5234,6 @@ def _domain_highlights(
             highlight["projection_available"] = False
         highlight["metric_status"] = statuses
         return highlight
-    if kind == "finance":
-        validation = candidate.get("validation") or {}
-        evidence = candidate.get("evidence") or {}
-        actual = data["finance"]["actual"]
-        latest_year = max(actual) if actual else None
-        latest = actual.get(latest_year, {})
-        highlight = {"latest_actual_year": latest_year}
-        metric_map = {
-            "latest_actual_population_exposure": (
-                "population_exposure",
-                None,
-            ),
-            "latest_actual_total_revenue_czk_nominal": (
-                "total_revenue_czk_nominal",
-                f"FIN-REVENUE-{latest_year}",
-            ),
-            "latest_actual_total_expenditure_czk_nominal": (
-                "total_expenditure_czk_nominal",
-                f"FIN-EXPENDITURE-{latest_year}",
-            ),
-            "latest_actual_operating_balance_czk_nominal": (
-                "operating_balance_czk_nominal",
-                f"FIN-OPERATING-BALANCE-{latest_year}",
-            ),
-            "latest_actual_debt_balance_czk_nominal": (
-                "debt_balance_czk_nominal",
-                f"FIN-DEBT-{latest_year}",
-            ),
-        }
-        for key, (field, original_id) in metric_map.items():
-            gate = gate_value(
-                policy,
-                "finance",
-                as_float(latest.get(field)),
-                original_id=original_id,
-            )
-            set_gated(highlight, statuses, key, gate)
-        peer_scope = (scope_plan.get("coverage") or {}).get("peers") or {}
-        peer_meta = (
-            evidence.get("peer_comparison")
-            or validation.get("peer_comparison")
-            or {}
-        )
-        peer_rows_path = result_dir / "peer_comparison.csv"
-        requested_peers = scope_plan.get("requested_scope", {}).get("peers") or {}
-        peer_summary = {
-            "available": False,
-            "requested_mode": requested_peers.get("mode"),
-            "actual_mode": peer_scope.get("actual_mode"),
-            "scope_status": peer_scope.get("status"),
-            "selection_status": peer_meta.get("selection_status"),
-            "method": peer_meta.get("method"),
-            "primary_cohort": peer_meta.get("primary_cohort"),
-            "focus_population": peer_meta.get("focus_population"),
-            "band_source": peer_meta.get("band_source"),
-            "interpretation": "descriptive_peer_context_not_causal_controls",
-        }
-        peer_benchmarks = []
-        if peer_scope.get("peer_outputs_in_composition_scope") and peer_rows_path.is_file():
-            peer_summary["available"] = True
-            peer_rows = read_csv_optional(peer_rows_path)
-            peer_summary["rows"] = len(peer_rows)
-            numeric_years = [as_int(row.get("year")) for row in peer_rows]
-            numeric_years = [year for year in numeric_years if year is not None]
-            if numeric_years:
-                latest_peer_year = max(numeric_years)
-                peer_summary["latest_year"] = latest_peer_year
-                primary_cohort = peer_meta.get("primary_cohort") or "fixed"
-                selected_benchmarks = [
-                    row
-                    for row in peer_rows
-                    if as_int(row.get("year")) == latest_peer_year
-                    and (row.get("cohort") or primary_cohort) == primary_cohort
-                    and row.get("metric")
-                    in {
-                        "total_revenue_per_capita_real",
-                        "operating_balance_per_capita_real",
-                        "debt_pct_current_revenue",
-                        "capital_expenditure_per_capita_real",
-                    }
-                ]
-                for row in selected_benchmarks:
-                    cohort = row.get("cohort") or primary_cohort
-                    metric = row.get("metric") or ""
-                    year = as_int(row.get("year"))
-                    peer_finding_id = (
-                        f"FIN-PEER-MEDIAN-{cohort.upper()}-"
-                        + metric.upper().replace("_", "-")
-                        + f"-{year}"
-                    )
-                    median_gate = gate_value(
-                        policy,
-                        "finance",
-                        as_float(row.get("peer_median")),
-                        original_id=peer_finding_id,
-                    )
-                    focus_gate = gate_value(
-                        policy,
-                        "finance",
-                        as_float(row.get("focus_value")),
-                        original_id=peer_finding_id,
-                    )
-                    peer_benchmarks.append(
-                        {
-                            "year": year,
-                            "cohort": cohort,
-                            "metric": metric,
-                            "label_cs": row.get("label_cs"),
-                            "unit": row.get("unit"),
-                            "focus_value": focus_gate["value"],
-                            "focus_status": focus_gate["status"],
-                            "peer_median": median_gate["value"],
-                            "peer_median_status": median_gate["status"],
-                            "usable": bool(focus_gate["usable"] and median_gate["usable"]),
-                            "evidence_id": median_gate["evidence_id"],
-                            "peer_count_observed": as_int(row.get("peer_count_observed")),
-                            "peer_count_eligible": as_int(row.get("peer_count_eligible")),
-                        }
-                    )
-        elif peer_scope.get("status") not in {
-            "not_required_for_dependency_role",
-            "satisfied_disabled_by_requested_scope",
-        }:
-            peer_summary["status"] = "omitted_requested_peer_coverage"
-            peer_summary["reason"] = peer_scope.get("reason")
-        peer_summary["benchmarks"] = peer_benchmarks
-        highlight.update(
-            {
-                "price_index": validation.get("price_index"),
-                "classification": validation.get("classification"),
-                "peer_comparison": peer_summary,
-                "functional_reconciliation": validation.get(
-                    "functional_reconciliation_coverage"
-                )
-                or validation.get("functional_reconciliation"),
-                "financial_scope_kind": scope_plan.get("financial_scope_kind"),
-                "metric_status": statuses,
-            }
-        )
-        return highlight
-    if kind == "rud":
-        periods = data["rud"]["periods"]
-        latest = max(
-            periods,
-            key=lambda row: (
-                int(row.get("allocation_year") or 0),
-                row.get("period_end") or "",
-                row.get("period_id") or "",
-            ),
-        ) if periods else {}
-        parameters = candidate.get("parameters") or {}
-        legal = parameters.get("legal_framework") or {}
-        period_id = latest.get("period_id")
-        latest_scope = {
-            "period_id": period_id,
-            "allocation_year": as_int(latest.get("allocation_year")),
-            "period_start": latest.get("period_start"),
-            "period_end": latest.get("period_end"),
-            "regime_id": latest.get("regime_id"),
-            "decree_number": latest.get("decree_number"),
-            "population": as_float(latest.get("population")),
-        }
-        share_gates = {
-            "published_share_main_pct": gate_value(
-                policy,
-                "rud",
-                as_float(latest.get("published_share_main_pct")),
-                original_id=f"RUD-PUBLISHED-SHARE-{period_id}" if period_id else None,
-            ),
-            "recomputed_share_main_pct": gate_value(
-                policy,
-                "rud",
-                as_float(latest.get("recomputed_share_main_pct")),
-                original_id=f"RUD-STATUTORY-SHARE-{period_id}" if period_id else None,
-            ),
-            "modelled_total_shared_tax_revenue_czk": gate_value(
-                policy,
-                "rud",
-                as_float(latest.get("modelled_total_shared_tax_revenue_czk")),
-                original_id=f"RUD-MODELLED-MAIN-{period_id}" if period_id else None,
-                raw_status=latest.get("modelled_total_shared_tax_revenue_status"),
-            ),
-        }
-        for key, gate in share_gates.items():
-            set_gated(latest_scope, statuses, key, gate)
-        raw_revenue_status = latest.get("modelled_total_shared_tax_revenue_status")
-        if not share_gates["modelled_total_shared_tax_revenue_czk"]["usable"]:
-            latest_scope["modelled_total_shared_tax_revenue_status"] = (
-                share_gates["modelled_total_shared_tax_revenue_czk"]["consumption_status"]
-            )
-        else:
-            latest_scope["modelled_total_shared_tax_revenue_status"] = raw_revenue_status
-        return {
-            "period_count": len(periods),
-            "latest_period": latest_scope,
-            "legal_framework": legal.get("title") or legal.get("act") or legal.get("id"),
-            "observed_annual_statuses": {
-                str(row.get("year")): {
-                    "observed_shared_tax_revenue_status": row.get(
-                        "observed_shared_tax_revenue_status"
-                    ),
-                    "observed_total_tax_revenue_status": row.get(
-                        "observed_total_tax_revenue_status"
-                    ),
-                }
-                for row in data["rud"]["observed"]
-            },
-            "verification_status": candidate.get("verification_status"),
-            "metric_status": statuses,
-        }
-    if kind == "housing":
-        code = str(candidate["municipality"]["code"])
-        census_rows = read_csv_optional(result_dir / "census_dwellings.csv")
-        dwellings = {}
-        dwelling_status = {}
-        for row in census_rows:
-            if str(row.get("municipality_code")) != code:
-                continue
-            if row.get("metric") != "dwelling_occupancy":
-                continue
-            try:
-                dimension_codes = json.loads(row.get("dimension_codes") or "{}")
-            except ValueError:
-                dimension_codes = {}
-            category = str(dimension_codes.get("category", ""))
-            raw_status = row.get("status")
-            consumption, display, error = status_rules.classify_and_report(
-                policy["unclassified"], "housing", f"dwelling_occupancy:{category}", raw_status
-            )
-            if error or not status_rules.is_usable(consumption):
-                dwelling_status[category] = {
-                    "status": consumption if not status_rules.is_usable(consumption) else "unavailable",
-                    "usable": False,
-                    "reason": error or "metric_status_not_usable",
-                }
-                continue
-            if category in dwellings:
-                continue
-            value = as_float(row.get("value"))
-            finding = _find_housing_census_finding(
-                policy, "dwelling_occupancy", category
-            )
-            gate = gate_value(
-                policy,
-                "housing",
-                value,
-                original_id=finding.get("original_id") if finding else None,
-                raw_status=raw_status,
-            )
-            dwellings[category] = gate["value"]
-            dwelling_status[category] = status_entry(gate)
-        house_rows = read_csv_optional(result_dir / "census_buildings.csv")
-        houses_total = None
-        houses_status = None
-        for row in house_rows:
-            if str(row.get("municipality_code")) != code:
-                continue
-            if row.get("metric") != "house_occupancy_by_building_type":
-                continue
-            try:
-                dimensions = json.loads(row.get("dimensions") or "{}")
-            except ValueError:
-                dimensions = {}
-            if dimensions.get("building_type") == "total" and dimensions.get("occupancy") == "total":
-                gate = gate_value(
-                    policy,
-                    "housing",
-                    as_float(row.get("value")),
-                    raw_status=row.get("status"),
-                )
-                houses_total = gate["value"]
-                houses_status = status_entry(gate)
-                break
-        historical = read_csv_optional(result_dir / "historical_census.csv")
-        historical_values = {}
-        for row in historical:
-            if str(row.get("municipality_code")) != code:
-                continue
-            consumption, display, error = status_rules.classify_and_report(
-                policy["unclassified"], "housing", row.get("indicator"), row.get("status")
-            )
-            if error or not status_rules.is_usable(consumption):
-                continue
-            key = f"{row.get('indicator')}_{row.get('census_year')}"
-            historical_values[key] = {
-                "value": as_float(row.get("value")),
-                "reference_date": row.get("reference_date"),
-                "definition": row.get("definition"),
-                "status": display or consumption,
-            }
-        annual = data["housing"]["by_year"]
-        latest_year = max(annual) if annual else None
-        latest = annual.get(latest_year, {}) if latest_year is not None else {}
-        validation = candidate.get("validation") or {}
-        latest_gate = gate_value(
-            policy,
-            "housing",
-            as_float(latest.get("completed_dwellings")),
-            original_id=f"HOUSING-ANNUAL-COMPLETED_DWELLINGS-{latest_year}"
-            if latest_year is not None
-            else None,
-            raw_status=latest.get("completion_status"),
-        )
-        return {
-            "census_2021_dwellings_total": dwellings.get(""),
-            "census_2021_dwellings_occupied": dwellings.get("1"),
-            "census_2021_dwellings_unoccupied": dwellings.get("52"),
-            "census_2021_houses_total": houses_total,
-            "census_reference_date": "2021-03-26",
-            "historical_census": historical_values,
-            "latest_annual_construction_year": latest_year,
-            "latest_annual_completed_dwellings": latest_gate["value"],
-            "latest_annual_completion_status": latest_gate["status"],
-            "housing_method_break_years": data["housing"]["method_break_years"],
-            "territorial_break_years": data["housing"]["territorial_break_years"],
-            "validation_issue_count": len(validation.get("issues") or []),
-            "metric_status": {
-                "census_dwellings_total": dwelling_status.get("", {}),
-                "census_dwellings_occupied": dwelling_status.get("1", {}),
-                "census_dwellings_unoccupied": dwelling_status.get("52", {}),
-                "census_houses_total": houses_status or {},
-                "latest_annual_completed_dwellings": status_entry(latest_gate),
-            },
-            "interpretation_boundary": (
-                "historical housing stock and construction are observed census/MOS/BVZ statistics; "
-                "building age is contextual and unoccupied dwellings are not automatically available"
-            ),
-        }
     if kind == "housing-demand":
         parameters = candidate.get("parameters") or {}
         validation = candidate.get("validation") or {}
@@ -7644,7 +6416,7 @@ def _capacity_summary_gate(policy, row, field, *, scenario=None, bounded=None):
     if field in CAPACITY_STRING_FIELDS:
         value = raw if raw not in (None, "") else None
     elif field in CAPACITY_BOOL_FIELDS:
-        value = _is_true(raw) if raw not in (None, "") else None
+        value = is_true(raw) if raw not in (None, "") else None
     else:
         value = as_float(raw) if raw not in (None, "") else None
     suffix = CAPACITY_SUMMARY_EVIDENCE_SUFFIXES.get(field)
@@ -7851,7 +6623,7 @@ def _capacity_comparison_row_eligibility(context, row, scenario=None):
     )
     if not has_units_marker:
         return False, "missing_comparison_units_contract"
-    if units_compatible_raw not in (None, "") and not _is_true(units_compatible_raw):
+    if units_compatible_raw not in (None, "") and not is_true(units_compatible_raw):
         return False, "comparison_units_incompatible"
     if demand_units_raw not in (None, "") and str(demand_units_raw).strip() != "dwellings":
         return False, "comparison_demand_units_incompatible"
@@ -9248,121 +8020,9 @@ def _integrated_indicators(selected, highlights, findings_by_original):
                 usable=info.get("usable"),
                 metric_status_key=f"scenario:{scenario}",
             )
-    if "finance" in highlights:
-        h = highlights["finance"]
-        year = h.get("latest_actual_year")
-        add(
-            "finance",
-            "total_revenue_czk_nominal",
-            h.get("latest_actual_total_revenue_czk_nominal"),
-            "CZK",
-            year=year,
-            reference_file="annual.csv",
-            original_id=f"FIN-REVENUE-{year}",
-            metric_status_key="latest_actual_total_revenue_czk_nominal",
-        )
-        add(
-            "finance",
-            "total_expenditure_czk_nominal",
-            h.get("latest_actual_total_expenditure_czk_nominal"),
-            "CZK",
-            year=year,
-            reference_file="annual.csv",
-            original_id=f"FIN-EXPENDITURE-{year}",
-            metric_status_key="latest_actual_total_expenditure_czk_nominal",
-        )
-        add(
-            "finance",
-            "operating_balance_czk_nominal",
-            h.get("latest_actual_operating_balance_czk_nominal"),
-            "CZK",
-            year=year,
-            reference_file="annual.csv",
-            original_id=f"FIN-OPERATING-BALANCE-{year}",
-            metric_status_key="latest_actual_operating_balance_czk_nominal",
-        )
-        add(
-            "finance",
-            "debt_balance_czk_nominal",
-            h.get("latest_actual_debt_balance_czk_nominal"),
-            "CZK",
-            year=year,
-            reference_file="annual.csv",
-            original_id=f"FIN-DEBT-{year}",
-            metric_status_key="latest_actual_debt_balance_czk_nominal",
-        )
-    if "rud" in highlights:
-        latest = highlights["rud"].get("latest_period") or {}
-        period_id = latest.get("period_id")
-        add(
-            "rud",
-            "recomputed_share_main_pct",
-            latest.get("recomputed_share_main_pct"),
-            "percent",
-            year=latest.get("allocation_year"),
-            scenario=period_id,
-            reference_file="periods.csv",
-            original_id=f"RUD-STATUTORY-SHARE-{period_id}" if period_id else None,
-            metric_status_key="recomputed_share_main_pct",
-        )
-        add(
-            "rud",
-            "modelled_total_shared_tax_revenue_czk",
-            latest.get("modelled_total_shared_tax_revenue_czk"),
-            "CZK",
-            year=latest.get("allocation_year"),
-            scenario=period_id,
-            reference_file="periods.csv",
-            original_id=f"RUD-MODELLED-MAIN-{period_id}" if period_id else None,
-            status=latest.get("modelled_total_shared_tax_revenue_status"),
-            metric_status_key="modelled_total_shared_tax_revenue_czk",
-        )
     for kind, domain in DOMAINS.items():
         for indicator in domain.indicators(highlights[kind]) if kind in highlights else ():
             add(kind, **indicator)
-    if "housing" in highlights:
-        h = highlights["housing"]
-        add(
-            "housing",
-            "census_dwellings_total",
-            h.get("census_2021_dwellings_total"),
-            "dwellings",
-            year=2021,
-            reference_file="census_dwellings.csv",
-            metric_status_key="census_dwellings_total",
-        )
-        add(
-            "housing",
-            "census_dwellings_occupied",
-            h.get("census_2021_dwellings_occupied"),
-            "dwellings",
-            year=2021,
-            reference_file="census_dwellings.csv",
-            metric_status_key="census_dwellings_occupied",
-        )
-        add(
-            "housing",
-            "census_dwellings_unoccupied",
-            h.get("census_2021_dwellings_unoccupied"),
-            "dwellings",
-            year=2021,
-            reference_file="census_dwellings.csv",
-            metric_status_key="census_dwellings_unoccupied",
-        )
-        add(
-            "housing",
-            "latest_annual_completed_dwellings",
-            h.get("latest_annual_completed_dwellings"),
-            "dwellings",
-            year=h.get("latest_annual_construction_year"),
-            reference_file="annual_construction.csv",
-            original_id=(
-                f"HOUSING-ANNUAL-COMPLETED_DWELLINGS-{h.get('latest_annual_construction_year')}"
-                if h.get("latest_annual_construction_year") is not None
-                else None
-            ),
-            metric_status_key="latest_annual_completed_dwellings",
-        )
     if "housing-demand" in highlights:
         h = highlights["housing-demand"]
         baseline = h.get("baseline_observed") or {}
@@ -10579,7 +9239,7 @@ def run(
         "peers": peers,
         "peer_min": peer_min,
         "peer_max": peer_max,
-        "peer_request": _normalized_peer_request(
+        "peer_request": requested_peers(
             {"peers": peers, "peer_min": peer_min, "peer_max": peer_max}
         ),
         "execute_missing": bool(execute_missing) and not bool(offline),
@@ -11057,12 +9717,8 @@ def run(
             start, end = domain.period(scope)
         elif kind == "demography":
             start, end = scope.get("opening_year"), scope.get("end_year")
-        elif kind == "housing":
-            start, end = scope.get("first_year"), scope.get("last_year")
         elif kind == "housing-demand":
             start, end = scope.get("opening_year"), scope.get("horizon_year")
-        elif kind == "finance":
-            start, end = scope.get("request_first"), scope.get("latest_actual_year")
         elif kind == "spatial":
             spatial_dates = sorted(
                 {

@@ -80,7 +80,7 @@ class Transport(Domain):
         )
         return out, {"cache": display_path(cache)}
 
-    def highlights(self, policy, candidate, data, horizon):
+    def highlights(self, policy, candidate, data, horizon, scope):
         validation = candidate.get("validation") or {}
         rail = validation.get("rail") or {}
         unassigned = rail.get("stations_not_assigned") or []
