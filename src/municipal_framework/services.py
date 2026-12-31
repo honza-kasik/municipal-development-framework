@@ -32,7 +32,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from zipfile import ZipFile
 
-from municipal_framework import dependencies, run_store
+from municipal_framework import dependencies, run_candidates, run_store
 from municipal_framework.cz import spatial_sources
 
 KIND = "services"
@@ -1174,7 +1174,7 @@ def run(
     in_scope_parts = {row["municipality_part_code"] for row in centroids}
     spatial_parts = {
         str(row.get("geography_code"))
-        for row in dependencies.read_csv(spatial_dir / "registered_building_statistics.csv")
+        for row in run_candidates.read_csv(spatial_dir / "registered_building_statistics.csv")
         if row.get("geography_level") == "municipality_part"
     }
     if spatial_parts - in_scope_parts:

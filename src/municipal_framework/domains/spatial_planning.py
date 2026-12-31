@@ -262,7 +262,7 @@ class SpatialPlanning(Domain):
             "inventory": read_csv_optional(folder / INVENTORY),
         }
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         return planning_highlights.highlights(policy, candidate, data)
 
     def indicators(self, highlights):

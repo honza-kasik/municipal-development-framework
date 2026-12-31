@@ -177,7 +177,7 @@ class HousingDemand(ScenarioDomain):
             "horizon_by_id": {row.get("scenario_id"): row for row in horizon},
         }
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         return demand_highlights.highlights(policy, candidate, data, horizon)
 
     def is_beyond_horizon(self, finding):

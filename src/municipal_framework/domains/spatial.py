@@ -200,7 +200,7 @@ class Spatial(Domain):
             "resolved_source_dates": candidate.get("resolved_source_dates") or {},
         }
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         return spatial_highlights.highlights(policy, candidate, data)
 
     def indicators(self, highlights):

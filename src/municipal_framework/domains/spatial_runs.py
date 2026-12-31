@@ -57,6 +57,35 @@ def dependencies_in_sources(result_dir):
     }
 
 
+def recorded_inputs(parameters, result_dir):
+    """Fingerprints of the input runs from every record of the run; the first one counts."""
+    recorded = {}
+    for record in (parameters, identity_parameters(run_identity(result_dir))):
+        for name, item in _object(record.get("dependencies")).items():
+            digest = item if isinstance(item, str) else _object(item).get("analytical_fingerprint")
+            if digest and str(name) in DEPENDENCY_NAMES:
+                recorded.setdefault(DEPENDENCY_NAMES[str(name)], digest)
+    return recorded or dependencies_in_sources(result_dir)
+
+
+def recorded_inventories(candidate):
+    """Checksums of the files of each input run, as the run recorded them."""
+    places = (
+        candidate.get("upstream_dependency_metadata"),
+        _object(candidate.get("parameters")).get("dependencies"),
+        identity_parameters(candidate.get("identity")).get("dependencies"),
+    )
+    for place in places:
+        found = {
+            DEPENDENCY_NAMES.get(str(name), str(name)): dict(item["analytical_files"])
+            for name, item in _object(place).items()
+            if _object(_object(item).get("analytical_files"))
+        }
+        if found:
+            return found
+    return {}
+
+
 def _layer_files(spec):
     return spec["files"] if isinstance(spec.get("files"), dict) else spec
 

@@ -177,7 +177,7 @@ class Waste(Domain):
         )
         return out, {"first": first, "last": last, "cache": display_path(cache)}
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         """Gated waste quantities, costs and comparison of the municipality.
 
         Peers appear only through the distribution and the list of members.  The listed

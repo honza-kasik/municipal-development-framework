@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from municipal_framework import dependencies, run_store
-from municipal_framework.domains import DOMAINS, find_domain
+from municipal_framework.domains import DOMAINS, capacity_comparison
 from municipal_framework.domains.base import Domain, Request
 from municipal_framework.domains.demand_assumptions import assumptions_match
 from municipal_framework.domains.demand_highlights import rows_at_horizon as demand_at_horizon
@@ -32,7 +32,7 @@ def _imports(path):
 
 @pytest.mark.parametrize("kind", DOMAINS)
 def test_domain_answers_every_question(kind, tmp_path):
-    domain = find_domain(kind)
+    domain = DOMAINS[kind]
     assert domain.kind == kind and dependencies.DOMAIN_CONTRACTS[kind] is domain.contract
     missing = [name for name in REQUIRED if getattr(type(domain), name) is getattr(Domain, name)]
     assert missing == []
@@ -77,7 +77,7 @@ def test_fiscal_run_must_come_from_the_selected_runs():
         "last_fiscal_year": 2040,
         "parameters": {"dependencies": {name: {"fingerprint": name} for name in selected}},
     }
-    fiscal = find_domain("fiscal")
+    fiscal = DOMAINS["fiscal"]
     assert fiscal.mismatches(candidate, Request({}, selected, 2035)) == []
     assert len(fiscal.mismatches({**candidate, "last_fiscal_year": 2030},
                                  Request({}, selected, 2035))) == 1
@@ -104,14 +104,14 @@ def test_missing_years_differ_from_years_that_cannot_have_data():
 
 
 def test_budget_table_alone_does_not_make_a_finance_run(tmp_path):
-    names = find_domain("finance").distinct_files
+    names = DOMAINS["finance"].distinct_files
     (tmp_path / "annual.csv").write_text("year,population\n", encoding="utf-8")
     assert dependencies.detect_domain(tmp_path, names) is None
 
 
 @pytest.mark.parametrize(("kind", "header"), [("fiscal", b"year"), ("finance", b"budget_stage")])
 def test_damaged_table_does_not_stop_the_search_for_runs(kind, header, tmp_path):
-    domain = find_domain(kind)
+    domain = DOMAINS[kind]
     names = {"annual.csv", "parameters.json", "validation.json", *domain.distinct_files}
     (tmp_path / "annual.csv").write_bytes(b"\xff\xfe" + header + b"\n")
     assert dependencies.detect_domain(tmp_path, names) == kind
@@ -130,7 +130,7 @@ def test_population_history_is_recognised_by_its_table(tmp_path):
 
 @pytest.mark.parametrize("requested_to", [None, 2040])
 def test_scenarios_need_a_population_projection(requested_to):
-    demography = find_domain("demography")
+    demography = DOMAINS["demography"]
     history = {"projection_available": False, "opening_year": 2024, "end_year": None}
     request = Request({"closure": ["demography", "fiscal"]}, {}, requested_to)
     assert "history-only" in demography.mismatches(history, request)[0]
@@ -172,7 +172,7 @@ def test_run_fits_only_the_requested_assumptions():
 
 
 def test_territory_says_how_the_run_differs_from_the_request(tmp_path):
-    spatial = find_domain("spatial")
+    spatial = DOMAINS["spatial"]
     asked = {"snapshot": "2026-01-01", "grid_size_m": 200}
     options = {**asked, "requested_spatial_settings": {"grid_size_m": 200}}
     request = Request(options, {})
@@ -218,7 +218,7 @@ def test_run_identity_covers_the_code_that_checks_its_input_runs():
 
 
 def test_plan_used_for_another_request_says_what_differs(tmp_path):
-    planning = find_domain("spatial-planning")
+    planning = DOMAINS["spatial-planning"]
     entry = {"role": "plan_data", "sha256": "a", "suffix": ".gpkg"}
     asked = {"planning_as_of": "2026-06-01", "requested_local_inputs": [entry]}
     request = Request(asked, {"spatial": {"fingerprint": "new"}})
@@ -240,3 +240,55 @@ def test_plan_used_for_another_request_says_what_differs(tmp_path):
     same = {**run, "as_of": "2026-06-01", "upstream_spatial_fingerprint": "new"}
     same["local_inputs"] = [entry, {**entry, "role": "constraint_data"}]
     assert planning.scope(same, request).every_issue() == planning.mismatches(same, request) == []
+
+
+def _comparison_row(**changes):
+    return {
+        "capacity_scenario_id": "central",
+        "demand_scenario_id": "recent|reference|reference",
+        "demand_opening_year": "2025",
+        "demand_horizon_year": "2035",
+        "comparison_status": "conditional_demand_comparison",
+        "demand_units": "dwellings",
+        "annual_slice_status": "validated_annual_slice",
+        "remaining_overlap_years": "8",
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({}, None),
+        ({"demand_horizon_year": "2040"}, capacity_comparison.BEYOND_TARGET_YEAR),
+        ({"demand_scenario_id": "recent|other|reference"}, "demand_scenario_id_mismatch"),
+        ({"demand_units": "people"}, "comparison_demand_units_incompatible"),
+        ({"remaining_overlap_years": "11"}, "remaining_overlap_exceeds_horizon_span"),
+    ],
+)
+def test_comparison_with_demand_needs_the_same_demand_and_years(changes, reason):
+    context = {
+        "available": True,
+        "reason": None,
+        "effective_horizon": 2035,
+        "opening_year": 2025,
+        "profile": "reference",
+        "stock_scenario": "reference",
+    }
+    assert capacity_comparison.refusal(context, _comparison_row(**changes)) == reason
+
+
+def test_capacity_from_another_plan_does_not_fit(tmp_path):
+    capacity = DOMAINS["spatial-capacity"]
+    recorded = {"spatial_8a": "s", "spatial_planning": {"analytical_fingerprint": "old"}}
+    candidate = {
+        "result_dir": tmp_path,
+        "parameters": {"dependencies": recorded},
+        "planning_as_of": "2026-01-01",
+    }
+    plan = {"fingerprint": "new", "as_of": "2026-01-01"}
+    selected = {"spatial": {"fingerprint": "s"}, "spatial-planning": plan}
+    (reason,) = capacity.mismatches(candidate, Request({}, selected))
+    assert "spatial-planning dependency fingerprint 'old' differs" in reason
+    plan["fingerprint"] = "old"
+    assert not capacity.mismatches(candidate, Request({}, selected))

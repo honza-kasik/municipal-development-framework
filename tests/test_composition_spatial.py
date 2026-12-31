@@ -1913,7 +1913,7 @@ def make_nine_domain_workspace(
     demography = dependencies.validate_candidate(runs / "demography")
     first, last = peer_comparison.requested_window({}, {"demography": demography})
     make_population_peers_run(runs / "population-peers", first=first, last=last)
-    first, last = domains.find_domain("waste").covered_window(
+    first, last = domains.DOMAINS["waste"].covered_window(
         domains.base.Request({}, {"demography": demography})
     )
     make_waste_run(runs / "waste", first=first, last=last)
@@ -3027,7 +3027,7 @@ def _capacity_selection_context(tmp_path, comparison_rows):
     housing_demand = dependencies.validate_candidate(
         tmp_path / "runs" / "housing-demand"
     )
-    capacity_data = composition._load_spatial_capacity_data(capacity)
+    capacity_data = domains.DOMAINS["spatial-capacity"].load(capacity)
     selected = {
         "demography": {},
         "spatial-capacity": capacity,

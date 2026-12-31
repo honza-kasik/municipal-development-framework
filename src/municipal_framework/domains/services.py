@@ -111,7 +111,7 @@ class Services(Domain):
         )
         return out, {"spatial_run": display_path(spatial["path"]), "cache": display_path(cache)}
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         return {
             "reference_dates": candidate.get("reference_dates") or {},
             "unavailable_sources": candidate.get("unavailable_sources") or [],

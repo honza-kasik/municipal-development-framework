@@ -14,12 +14,10 @@ import re
 from pathlib import Path
 
 from municipal_framework import run_store
-from municipal_framework.domains import DOMAINS, find_domain, local_inputs, spatial_runs
+from municipal_framework.domains import DOMAINS
 from municipal_framework.run_candidates import (
-    fallback_dependencies,
     municipality_identity,
     normalized,
-    read_csv,
     read_json,
 )
 
@@ -40,28 +38,7 @@ DOMAIN_ORDER = (
     "population-peers",
     "waste",
 )
-DOMAIN_CONTRACTS = {
-    "demography": find_domain("demography").contract,
-    "finance": find_domain("finance").contract,
-    "rud": find_domain("rud").contract,
-    "housing": find_domain("housing").contract,
-    "fiscal": find_domain("fiscal").contract,
-    "housing-demand": find_domain("housing-demand").contract,
-    "spatial": find_domain("spatial").contract,
-    "spatial-planning": find_domain("spatial-planning").contract,
-    "spatial-capacity": {
-        "analytical_contract_version": "1.1.0",
-        "dependencies": ("spatial", "spatial-planning"),
-        "optional_dependencies": ("housing-demand",),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Conditional residential development capacity stock-flow, coverage and optional housing-demand comparison.",
-    },
-    "services": find_domain("services").contract,
-    "commuting": find_domain("commuting").contract,
-    "transport": find_domain("transport").contract,
-    "population-peers": find_domain("population-peers").contract,
-    "waste": find_domain("waste").contract,
-}
+DOMAIN_CONTRACTS = {kind: DOMAINS[kind].contract for kind in DOMAIN_ORDER}
 DOMAIN_ALIASES = {
     "housing_demand": "housing-demand",
     "housingdemand": "housing-demand",
@@ -236,13 +213,6 @@ def _domain_from_distinct_files(names, result_dir):
     for kind, domain in DOMAINS.items():
         if domain.identifies(names, result_dir):
             return kind
-    if {
-        "residential_area_inventory.csv",
-        "area_capacity.csv",
-        "capacity_summary.csv",
-        "capacity_demand_comparison.csv",
-    } <= names:
-        return "spatial-capacity"
     return None
 
 
@@ -327,131 +297,6 @@ def discover_run_directories(runs_root, explicit=()):
     return independent, nested
 
 
-def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
-    contract, review_key = DOMAIN_CONTRACTS[kind], "regulation_review"
-    candidate = spatial_runs.checked_run(
-        kind, contract, run_dir, checkpoint, result_dir, files, review_key
-    )
-    parameters, identity = candidate["parameters"], candidate["identity"]
-    validation = candidate["validation"]
-    planning_as_of = (
-        parameters.get("planning_as_of")
-        or validation.get("planning_as_of")
-        or ((identity.get("parameters") or {}).get("planning_as_of") if isinstance(identity.get("parameters"), dict) else None)
-    )
-    scenario_version = parameters.get("scenario_version") or validation.get("scenario_version")
-    if not planning_as_of:
-        raise ValueError(f"spatial-capacity run lacks planning_as_of context: {run_dir}")
-    if not scenario_version:
-        raise ValueError(f"spatial-capacity run lacks scenario_version: {run_dir}")
-    dependencies_payload = parameters.get("dependencies") if isinstance(parameters.get("dependencies"), dict) else {}
-    if not dependencies_payload and isinstance(identity.get("parameters"), dict):
-        dependencies_payload = identity["parameters"].get("dependencies") or {}
-    upstream_metadata = {}
-    for raw_name, item in dependencies_payload.items():
-        if not isinstance(item, dict):
-            continue
-        canonical = spatial_runs.DEPENDENCY_NAMES.get(str(raw_name), str(raw_name))
-        upstream_metadata[canonical] = {
-            key: item.get(key)
-            for key in (
-                "analytical_fingerprint",
-                "contract_version",
-                "analytical_contract_version",
-                "as_of",
-                "upstream_spatial_fingerprint",
-                "domain_scope",
-                "state",
-                "analytical_files",
-            )
-            if item.get(key) is not None
-        }
-    summary_rows = read_csv(result_dir / "capacity_summary.csv")
-    comparison_rows = read_csv(result_dir / "capacity_demand_comparison.csv")
-    candidate["planning_as_of"] = str(planning_as_of)
-    candidate["scenario_version"] = str(scenario_version)
-    candidate["scenarios"] = parameters.get("scenarios") if isinstance(parameters.get("scenarios"), dict) else {}
-    candidate["local_inputs"] = local_inputs.recorded(parameters.get("local_inputs"))
-    candidate["upstream_dependency_metadata"] = upstream_metadata
-    candidate["capacity_summary"] = next(
-        (
-            row
-            for row in summary_rows
-            if str(row.get("capacity_scenario_id") or "") == "central"
-        ),
-        {},
-    )
-    candidate["capacity_summary_rows"] = summary_rows
-    candidate["capacity_demand_comparison_rows"] = comparison_rows
-    candidate["demand_comparison_present"] = bool(comparison_rows)
-    candidate["demand_comparison_statuses"] = sorted(
-        {str(row.get("comparison_status") or "") for row in comparison_rows}
-    )
-    return candidate
-
-
-def _recorded_dependencies(kind, parameters, result_dir):
-    """Normalize recorded upstream dependency fingerprints for composite runs."""
-    recorded = {}
-    if kind == "spatial-capacity":
-        payloads = [parameters] if isinstance(parameters, dict) else []
-        identity_path = result_dir / "run_identity.json"
-        if identity_path.is_file():
-            identity = read_json(identity_path)
-            if isinstance(identity, dict) and isinstance(identity.get("parameters"), dict):
-                payloads.append(identity["parameters"])
-        for payload in payloads:
-            dependencies_payload = payload.get("dependencies") if isinstance(payload, dict) else None
-            if not isinstance(dependencies_payload, dict):
-                continue
-            for raw_name, item in dependencies_payload.items():
-                canonical = spatial_runs.DEPENDENCY_NAMES.get(str(raw_name), str(raw_name))
-                if canonical not in DOMAIN_CONTRACTS:
-                    continue
-                fingerprint = item.get("analytical_fingerprint") if isinstance(item, dict) else item if isinstance(item, str) else None
-                if fingerprint:
-                    recorded.setdefault(canonical, fingerprint)
-        if not recorded:
-            sources_path = result_dir / "sources.json"
-            if sources_path.is_file():
-                sources = read_json(sources_path)
-                for raw_name, item in (
-                    (sources.get("dependency_fingerprints") or {}).items()
-                    if isinstance(sources, dict) else []
-                ):
-                    canonical = spatial_runs.DEPENDENCY_NAMES.get(str(raw_name))
-                    if canonical and isinstance(item, dict) and item.get("fingerprint"):
-                        recorded[canonical] = item["fingerprint"]
-        return recorded
-    domain = find_domain(kind)
-    if domain is not None:
-        recorded = domain.recorded_dependencies(parameters)
-        return recorded or domain.recorded_in_files(result_dir)
-    return fallback_dependencies(result_dir)
-
-
-def _scope_for(kind, candidate, parameters, validation, identity):
-    domain = find_domain(kind)
-    if domain is not None:
-        return domain.summary(candidate)
-    scope = {}
-    if kind == "spatial-capacity":
-        summary = candidate.get("capacity_summary") or {}
-        scope.update(
-            planning_as_of=candidate.get("planning_as_of"),
-            scenario_version=candidate.get("scenario_version"),
-            scenarios=candidate.get("scenarios") or {},
-            local_inputs=candidate.get("local_inputs") or [],
-            capacity_status=summary.get("capacity_status"),
-            capacity_scenario_id=summary.get("capacity_scenario_id"),
-            capacity_candidate_area_count=summary.get("capacity_candidate_area_count"),
-            capacity_evaluated_area_count=summary.get("capacity_evaluated_area_count"),
-            demand_comparison_present=bool(candidate.get("demand_comparison_present")),
-            demand_comparison_statuses=candidate.get("demand_comparison_statuses") or [],
-        )
-    return scope
-
-
 def validate_candidate(run_dir):
     """Validate a run checkpoint and normalize its analytical contract."""
     run_dir = Path(run_dir).resolve()
@@ -472,13 +317,7 @@ def validate_candidate(run_dir):
         raise ValueError(f"Composition output is not an independent analytical dependency: {run_dir}")
     if kind not in DOMAIN_CONTRACTS:
         raise ValueError(f"Run is not a supported analytical dependency: {run_dir}")
-    domain = find_domain(kind)
-    if domain is not None:
-        candidate = domain.validate(run_dir, checkpoint, result_dir, files)
-    else:
-        candidate = _validate_spatial_candidate(
-            kind, run_dir, checkpoint, result_dir, files
-        )
+    candidate = DOMAINS[kind].validate(run_dir, checkpoint, result_dir, files)
     # Verify common analytical identity / inventory fields irrespective of domain validator.
     if candidate.get("analytical_files") is not None and candidate["analytical_files"] != analytical_files:
         raise ValueError(
@@ -541,13 +380,7 @@ def validate_candidate(run_dir):
         candidate["validation"] = read_json(result_dir / "validation.json")
     if not isinstance(candidate.get("municipality"), dict) or not candidate["municipality"].get("code"):
         candidate["municipality"] = municipality_identity(kind, result_dir)
-    candidate["domain_scope"] = _scope_for(
-        kind,
-        candidate,
-        candidate["parameters"],
-        candidate["validation"],
-        candidate["identity"],
-    )
+    candidate["domain_scope"] = DOMAINS[kind].summary(candidate)
     return candidate
 
 
@@ -562,11 +395,7 @@ def candidate_summary(candidate):
         "validation_status": candidate.get("validation_status"),
         "municipality": candidate.get("municipality"),
     }
-    summary.update(candidate.get("domain_scope") or _scope_for(
-        candidate["kind"],
-        candidate,
-        candidate.get("parameters") or {},
-        candidate.get("validation") or {},
-        candidate.get("identity") or {},
-    ))
+    summary.update(
+        candidate.get("domain_scope") or DOMAINS[candidate["kind"]].summary(candidate)
+    )
     return summary

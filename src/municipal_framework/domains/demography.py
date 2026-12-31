@@ -288,7 +288,7 @@ class Demography(HistoricalDomain):
             "observed_years": observed,
         }
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         window = scope.get("requested_scope", {}).get("observation_window", {})
         return demography_highlights.highlights(policy, data, horizon, window)
 

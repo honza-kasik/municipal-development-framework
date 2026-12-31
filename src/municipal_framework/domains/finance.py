@@ -221,7 +221,7 @@ class Finance(HistoricalDomain):
             ),
         }
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         validation = candidate.get("validation") or {}
         year = max(data["actual"], default=None)
         latest = data["actual"].get(year, {})

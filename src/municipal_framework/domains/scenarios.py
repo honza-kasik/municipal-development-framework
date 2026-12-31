@@ -36,16 +36,12 @@ class ScenarioDomain(Domain):
         candidate = run_candidates.checked_run(
             self.kind, outputs, self.contract, run_dir, checkpoint, result_dir, files
         )
-        recorded = self._recorded(candidate["parameters"], result_dir)
+        recorded = self.input_runs(candidate["parameters"], result_dir)
         missing = set(self.contract["dependencies"]) - set(recorded)
         if missing:
             raise ValueError(f"{self.kind} run lacks dependency identity for {sorted(missing)}")
         candidate["dependencies_recorded"] = recorded
         return candidate
-
-    def _recorded(self, parameters, result_dir):
-        recorded = self.recorded_dependencies(parameters)
-        return recorded or run_candidates.fallback_dependencies(result_dir)
 
     def requested_scope(self, request):
         return {"horizon": request.requested_to}
@@ -76,7 +72,7 @@ class ScenarioDomain(Domain):
         selected, names = request.selected, self.contract["dependencies"]
         if not all(name in selected for name in names):
             return [f"{self.kind} requires selected {self.needed_runs} runs"]
-        recorded = self._recorded(candidate.get("parameters") or {}, candidate.get("result_dir"))
+        recorded = self.input_runs(candidate.get("parameters") or {}, candidate.get("result_dir"))
         reasons = [
             f"{self.kind} recorded dependency {name} fingerprint {recorded.get(name)!r} differs "
             f"from selected {selected[name]['fingerprint']}"

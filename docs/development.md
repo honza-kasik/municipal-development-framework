@@ -63,8 +63,6 @@ values are. `composition.py` and `dependencies.py` ask the registry in `domains/
   `domains/observed_years.py`, which compares the requested years with the covered ones.
 - Domains with map outputs check their runs with `domains/spatial_runs.py`. Files that the caller
   gives to the calculation are compared by content with `domains/local_inputs.py`.
-- The domains in the registry answer for themselves. The others still have branches in
-  `composition.py` and `dependencies.py`; move them when you change them.
 - The defaults in `base.py` describe an independent domain without options. Override only what
   differs.
 - Modules in `domains/` do not import `composition.py`, `dependencies.py` or, when loaded, the

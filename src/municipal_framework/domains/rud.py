@@ -255,7 +255,7 @@ class Rud(HistoricalDomain):
         )
         return highlight, statuses
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         latest, statuses = self._latest_highlight(policy, _latest_period(data["periods"]))
         legal = (candidate.get("parameters") or {}).get("legal_framework") or {}
         return {

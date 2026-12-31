@@ -5,7 +5,7 @@ import json
 import pytest
 
 from municipal_framework import composition, publication_composition, status_rules
-from municipal_framework.domains import find_domain
+from municipal_framework.domains import DOMAINS
 from tests import test_composition as ct
 from tests import test_composition_spatial as cst
 
@@ -72,7 +72,7 @@ def test_verified_construction_years_count_as_covered(tmp_path):
         encoding="utf-8",
     )
     candidate = {"kind": "housing", "result_dir": tmp_path, "municipality": {"code": "1"}}
-    assert set(find_domain("housing").observed_years(candidate)) == {2020, 2021}
+    assert set(DOMAINS["housing"].observed_years(candidate)) == {2020, 2021}
 
 
 def test_composed_outputs_contain_only_listed_statuses(tmp_path):

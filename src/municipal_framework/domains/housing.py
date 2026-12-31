@@ -286,7 +286,7 @@ class Housing(HistoricalDomain):
             "territorial_break_years": years_with("territorial_break"),
         }
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         def table(name):
             return _own_rows(candidate, read_csv_optional(candidate["result_dir"] / f"{name}.csv"))
 

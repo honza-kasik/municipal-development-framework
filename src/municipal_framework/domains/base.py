@@ -140,6 +140,10 @@ class Domain:
         """The same fingerprints from the other records, when the parameters lack them."""
         return fallback_dependencies(result_dir)
 
+    def input_runs(self, parameters, result_dir):
+        """The same fingerprints from whichever record of the run has them."""
+        return self.recorded_dependencies(parameters) or self.recorded_in_files(result_dir)
+
     def summary(self, candidate):
         """The main facts about the coverage of the run."""
         return {
@@ -197,10 +201,11 @@ class Domain:
         """The loaded tables without the years after the target year."""
         return data
 
-    def highlights(self, policy, candidate, data, horizon, scope):
+    def highlights(self, policy, candidate, data, horizon, scope, selected):
         """The main values, each with its status and evidence.
 
         The scope is the comparison of the request with the run, as the composition keeps it.
+        The selected runs of the other domains are there for values that compare with them.
         """
         raise NotImplementedError
 

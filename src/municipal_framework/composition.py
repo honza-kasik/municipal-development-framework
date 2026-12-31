@@ -10,7 +10,6 @@ manifest, evidence package, consistency table and Czech report.
 
 import copy
 import csv
-import hashlib
 import json
 import logging
 import re
@@ -21,7 +20,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from municipal_framework import dependencies, run_store, status_rules
-from municipal_framework.domains import DOMAINS, find_domain, local_inputs
+from municipal_framework.domains import DOMAINS, capacity_comparison, capacity_values, local_inputs
 from municipal_framework.domains.base import Request
 from municipal_framework.domains.base import effective_horizon as _effective_horizon
 from municipal_framework.domains.demand_assumptions import normalize_population_targets
@@ -29,19 +28,16 @@ from municipal_framework.domains.demand_highlights import rows_at_horizon as dem
 from municipal_framework.domains.finance_peers import requested_peers
 from municipal_framework.domains.fiscal import rows_at_horizon as fiscal_rows_at_horizon
 from municipal_framework.domains.spatial_highlights import slug
-from municipal_framework.domains.spatial_runs import DEPENDENCY_NAMES, map_outputs
+from municipal_framework.domains.spatial_runs import map_outputs, recorded_inventories
 from municipal_framework.evidence_policy import (
     build_policy,
     gate_value,
     has_usable_status,
-    row_status,
     scoped_finding_id,
-    status_entry,
 )
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
 from municipal_framework.run_candidates import (
     read_csv_optional,
-    result_checksums,
     same_inventory,
 )
 from municipal_framework.run_values import (
@@ -49,8 +45,6 @@ from municipal_framework.run_values import (
     as_int,
     display_path,
     is_close,
-    is_true,
-    run_directory,
 )
 
 LOG = logging.getLogger(__name__)
@@ -278,58 +272,11 @@ def _sanitize_reason(message, runs_root):
 
 
 def _recorded_dependency_fingerprints(candidate):
-    kind = candidate.get("kind")
-    if not kind:
+    if not candidate.get("kind"):
         return {}
-    parameters = candidate.get("parameters") or {}
-    recorded = {}
-    domain = find_domain(kind)
-    if domain is not None:
-        recorded = domain.recorded_dependencies(parameters)
-    if not recorded:
-        record = dependencies._recorded_dependencies(
-            kind, parameters, candidate.get("result_dir")
-        )
-        for name, item in record.items():
-            recorded[name] = item
-    return recorded
-
-
-def _recorded_dependency_analytical_inventories(candidate):
-    """Return recorded upstream analytical inventories keyed by canonical dependency."""
-    if not isinstance(candidate, dict) or not candidate.get("kind"):
-        return {}
-    metadata = candidate.get("upstream_dependency_metadata") or {}
-    result = {}
-    if isinstance(metadata, dict):
-        for raw_name, item in metadata.items():
-            if not isinstance(item, dict):
-                continue
-            canonical = DEPENDENCY_NAMES.get(str(raw_name), str(raw_name))
-            files = item.get("analytical_files")
-            if isinstance(files, dict) and files:
-                result[canonical] = dict(files)
-    if result:
-        return result
-    parameters = candidate.get("parameters") or {}
-    identity = candidate.get("identity") or {}
-    payloads = [parameters]
-    if isinstance(identity.get("parameters"), dict):
-        payloads.append(identity["parameters"])
-    for payload in payloads:
-        dependencies_payload = payload.get("dependencies") if isinstance(payload, dict) else None
-        if not isinstance(dependencies_payload, dict):
-            continue
-        for raw_name, item in dependencies_payload.items():
-            if not isinstance(item, dict):
-                continue
-            canonical = DEPENDENCY_NAMES.get(str(raw_name), str(raw_name))
-            files = item.get("analytical_files")
-            if isinstance(files, dict) and files:
-                result.setdefault(canonical, dict(files))
-        if result:
-            break
-    return result
+    return DOMAINS[candidate["kind"]].input_runs(
+        candidate.get("parameters") or {}, candidate.get("result_dir")
+    )
 
 
 def _domain_contract_version(candidate):
@@ -421,31 +368,6 @@ def _scan_catalog(runs_root, query, district, explicit_candidates, rejected):
     return candidates, nested
 
 
-def _rank_spatial_capacity(candidate):
-    recorded = _recorded_dependency_fingerprints(candidate)
-    return (
-        1 if candidate["state"] == "complete" else 0,
-        1 if recorded.get("housing-demand") else 0,
-        str(candidate.get("planning_as_of") or ""),
-        str(candidate.get("analytical_fingerprint")),
-    )
-
-
-def _capacity_assumptions_match(candidate, options):
-    requested = options.get("requested_capacity_assumptions")
-    if requested is None:
-        return True
-    parameters = candidate.get("parameters") or {}
-    requested_version = str(requested.get("scenario_version") or "")
-    requested_scenarios = requested.get("scenarios") or {}
-    if str(parameters.get("scenario_version") or candidate.get("scenario_version") or "") != requested_version:
-        return False
-    actual_scenarios = parameters.get("scenarios") or candidate.get("scenarios") or {}
-    return json.dumps(_json_ready(actual_scenarios), sort_keys=True) == json.dumps(
-        _json_ready(requested_scenarios), sort_keys=True
-    )
-
-
 def _normalized_date_text(value):
     if value in (None, ""):
         return None
@@ -464,10 +386,7 @@ def _finding_exceeds_effective_horizon(kind, finding, effective_horizon):
     year = as_int(finding.get("year"))
     if year is None or year <= effective_horizon:
         return False
-    domain = find_domain(kind)
-    if domain is not None:
-        return domain.is_beyond_horizon(finding)
-    return False
+    return DOMAINS[kind].is_beyond_horizon(finding)
 
 
 def _list_missing_years(scope):
@@ -500,223 +419,7 @@ def _domain_scope(domain, role, candidate, request):
 
 
 def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_to):
-    domain = find_domain(kind)
-    if domain is not None:
-        request = Request(options, selected, requested_to)
-        return _domain_scope(domain, role, candidate, request)
-    scope = {
-        "domain": kind,
-        "role": role,
-        "declared_run_window": {"first": None, "through": None},
-        "actual_years": [],
-        "requested_scope": {},
-        "actual_scope": {},
-        "dependency_minimum_scope": {},
-        "coverage": {},
-    }
-    if kind == "spatial-capacity":
-        requested_assumptions = options.get("requested_capacity_assumptions")
-        requested_demand = bool(options.get("capacity_demand_comparison_requested"))
-        scope["requested_scope"]["capacity_assumptions"] = (
-            {
-                "scenario_version": (requested_assumptions or {}).get("scenario_version"),
-                "scenarios": copy.deepcopy((requested_assumptions or {}).get("scenarios")),
-            }
-            if requested_assumptions is not None
-            else None
-        )
-        scope["requested_scope"]["capacity_demand_comparison"] = requested_demand
-        summary_rows = candidate.get("capacity_summary_rows") or []
-        central_summary, central_summary_error = _capacity_central_row(
-            {"summary_rows": summary_rows}
-        )
-        summary = central_summary or {}
-        summary_row_usable = bool(
-            central_summary is not None and has_usable_status(central_summary)
-        )
-        recorded = _recorded_dependency_fingerprints(candidate)
-        actual_scenarios = candidate.get("scenarios") or {}
-        actual_local_inputs = candidate.get("local_inputs") or []
-        raw_comparison_statuses = candidate.get("demand_comparison_statuses") or []
-        comparison_rows = candidate.get("capacity_demand_comparison_rows") or []
-        effective_horizon = _effective_horizon(selected, requested_to)
-        comparison_context = _capacity_comparison_context(
-            selected, candidate, effective_horizon
-        )
-        consumable_comparison_rows = []
-        comparison_withheld_reason = None
-        if central_summary is None:
-            comparison_withheld_reason = central_summary_error
-        elif not summary_row_usable:
-            comparison_withheld_reason = "central_capacity_summary_not_usable"
-        elif not comparison_context.get("available"):
-            comparison_withheld_reason = comparison_context.get("reason")
-        else:
-            for item in comparison_rows:
-                if not isinstance(item, dict):
-                    continue
-                row_scenario = str(item.get("demographic_scenario") or "") or str(
-                    item.get("demand_scenario_id") or ""
-                ).split("|")[0]
-                eligible, reason = _capacity_comparison_row_eligibility(
-                    comparison_context, item, row_scenario
-                )
-                if eligible:
-                    consumable_comparison_rows.append(item)
-                elif comparison_withheld_reason is None:
-                    comparison_withheld_reason = reason
-        if consumable_comparison_rows:
-            comparison_withheld_reason = None
-        comparison_statuses = sorted(
-            {
-                str(item.get("comparison_status") or "")
-                for item in consumable_comparison_rows
-            }
-        )
-        has_demand_dependency = bool(recorded.get("housing-demand"))
-        scope["actual_scope"].update(
-            {
-                "planning_as_of": candidate.get("planning_as_of"),
-                "scenario_version": candidate.get("scenario_version"),
-                "scenarios": actual_scenarios,
-                "local_inputs": actual_local_inputs,
-                "dependency_fingerprints": recorded,
-                "capacity_status": summary.get("capacity_status") if summary_row_usable else None,
-                "capacity_summary_status": summary.get("status") if summary_row_usable else None,
-                "capacity_summary_row_usable": summary_row_usable,
-                "capacity_summary_row_status": (
-                    central_summary.get("status") if central_summary is not None else None
-                ),
-                "capacity_candidate_area_count": as_int(summary.get("capacity_candidate_area_count")) if summary_row_usable else None,
-                "capacity_evaluated_area_count": as_int(summary.get("capacity_evaluated_area_count")) if summary_row_usable else None,
-                "capacity_unavailable_area_count": as_int(summary.get("capacity_unavailable_area_count")) if summary_row_usable else None,
-                "capacity_scenario_ids_and_coverage_status": {
-                    str(row.get("capacity_scenario_id") or ""): {
-                        "row_status": row.get("status"),
-                        "row_usable": has_usable_status(row),
-                        "capacity_status": row.get("capacity_status")
-                        if has_usable_status(row)
-                        else None,
-                    }
-                    for row in summary_rows
-                },
-                "existing_dwelling_data_complete": is_true(summary.get("existing_dwelling_data_complete")) if summary_row_usable else None,
-                "existing_dwelling_count_lower_bound": as_float(summary.get("existing_dwelling_count_lower_bound")) if summary_row_usable else None,
-                "existing_dwelling_count_upper_bound": as_float(summary.get("existing_dwelling_count_upper_bound")) if summary_row_usable else None,
-                "stock_flow_accounting_status": summary.get("stock_flow_accounting_status") if summary_row_usable else None,
-                "non_modelled_opportunity_count": as_int(summary.get("non_modelled_opportunity_count")) if summary_row_usable else None,
-                "non_modelled_opportunity_gross_area_m2": as_float(summary.get("non_modelled_opportunity_gross_area_m2")) if summary_row_usable else None,
-                "non_modelled_opportunity_unknown_geometry_count": as_int(summary.get("non_modelled_opportunity_unknown_geometry_count")) if summary_row_usable else None,
-                "area_specific_rule_verified_area_count": as_int(summary.get("area_specific_rule_verified_area_count")) if summary_row_usable else None,
-                "area_specific_rule_not_supplied_area_count": as_int(summary.get("area_specific_rule_not_supplied_area_count")) if summary_row_usable else None,
-                "area_specific_rule_conflict_area_count": as_int(summary.get("area_specific_rule_conflict_area_count")) if summary_row_usable else None,
-                "eligibility_coverage_status": summary.get("eligibility_coverage_status") if summary_row_usable else None,
-                "demand_comparison_present": bool(consumable_comparison_rows),
-                "demand_comparison_statuses": comparison_statuses,
-                "demand_comparison_consumable_row_count": len(consumable_comparison_rows),
-                "demand_comparison_recorded_row_count": len(comparison_rows),
-                "demand_comparison_withheld_reason": comparison_withheld_reason,
-                "demand_comparison_effective_horizon": effective_horizon,
-                "selected_housing_demand_horizon_year": comparison_context.get("horizon_year"),
-                "demand_dependency_recorded": has_demand_dependency,
-                "plan_geometry_coverage": (
-                    "unavailable_no_effective_plan_geometry"
-                    if str(summary.get("capacity_status") or "").startswith(
-                        "unavailable_no_effective_plan_geometry"
-                    )
-                    or (as_int(summary.get("capacity_evaluated_area_count")) == 0
-                        and (as_int(summary.get("capacity_candidate_area_count")) == 0))
-                    else "available_or_partial"
-                ),
-            }
-        )
-        issues = scope["coverage"].setdefault("issues", [])
-        if requested_assumptions is not None:
-            requested_version = str(requested_assumptions.get("scenario_version") or "")
-            requested_scenarios = requested_assumptions.get("scenarios") or {}
-            if str(candidate.get("scenario_version") or "") != requested_version or actual_scenarios != requested_scenarios:
-                issues.append("requested_capacity_assumptions_or_scenario_version_differ")
-        planning = selected.get("spatial-planning")
-        if planning is not None and str(candidate.get("planning_as_of") or "") != str(planning.get("as_of") or ""):
-            issues.append("capacity_planning_as_of_differs_from_selected_planning")
-        if requested_demand and not has_demand_dependency:
-            issues.append("capacity_demand_comparison_requested_but_not_linked")
-        if requested_demand and has_demand_dependency and not comparison_rows:
-            issues.append("capacity_demand_comparison_rows_unavailable")
-        if (
-            comparison_rows
-            and not consumable_comparison_rows
-        ):
-            if comparison_withheld_reason == "upstream_demand_horizon_beyond_effective_horizon":
-                issues.append("capacity_demand_comparison_withheld_for_effective_horizon")
-            elif any(
-                status != "conditional_demand_comparison"
-                for status in raw_comparison_statuses
-            ):
-                issues.append("capacity_demand_comparison_partial_or_incompatible")
-            else:
-                issues.append(
-                    "capacity_demand_comparison_withheld:"
-                    + str(comparison_withheld_reason or "no_consumable_rows")
-                )
-        elif any(
-            status != "conditional_demand_comparison"
-            for status in raw_comparison_statuses
-        ) and requested_demand:
-            issues.append("capacity_demand_comparison_partial_or_incompatible")
-        if str(summary.get("capacity_status") or "").startswith("unavailable_no_effective_plan_geometry") or (
-            (as_int(summary.get("capacity_evaluated_area_count")) == 0)
-            and (as_int(summary.get("capacity_candidate_area_count")) == 0)
-        ):
-            issues.append("no_effective_machine_readable_plan_geometry")
-            scope["actual_scope"].setdefault("unavailable_fields", {})["effective_plan_geometry"] = True
-        if (as_int(summary.get("non_modelled_opportunity_count")) or 0) > 0:
-            issues.append("non_modelled_opportunities_excluded_from_capacity")
-        if (
-            (as_int(summary.get("area_specific_rule_not_supplied_area_count")) or 0) > 0
-            or (as_int(summary.get("area_specific_rule_conflict_area_count")) or 0) > 0
-        ):
-            issues.append("partial_area_specific_regulation_coverage")
-        if not is_true(summary.get("existing_dwelling_data_complete")) and (
-            as_int(summary.get("capacity_evaluated_area_count")) or 0
-        ) > 0:
-            issues.append("capacity_existing_stock_bounds_partial")
-        if candidate.get("validation_status") != "complete":
-            issues.append("capacity_domain_partial_or_limited")
-    # Dependency minimum usable scope (recorded separately from requested scope).
-    if kind == "spatial-capacity":
-        spatial = selected.get("spatial")
-        planning = selected.get("spatial-planning")
-        recorded = _recorded_dependency_fingerprints(candidate)
-        requirements = {
-            "spatial": spatial.get("fingerprint") if spatial is not None else None,
-            "spatial-planning": planning.get("fingerprint") if planning is not None else None,
-        }
-        satisfied = all(
-            required is not None and recorded.get(name) == required
-            for name, required in requirements.items()
-        )
-        if "housing-demand" in options["closure"]:
-            housing_demand = selected.get("housing-demand")
-            if housing_demand is not None and recorded.get("housing-demand"):
-                satisfied = satisfied and recorded.get("housing-demand") == housing_demand.get("fingerprint")
-        dependency_min = {
-            "required_dependency_fingerprints": requirements,
-            "actual_dependency_fingerprints": recorded,
-            "purpose": "spatial_planning_capacity_dependency",
-            "status": "satisfied" if satisfied else "not_satisfied",
-        }
-    else:
-        dependency_min = {
-            "purpose": "not_a_dependency_of_another_requested_domain",
-            "status": "not_applicable",
-        }
-    scope["dependency_minimum_scope"] = dependency_min
-    # Coverage aggregation.
-    issues = list(scope["coverage"].get("issues") or [])
-    scope["coverage"]["issues"] = sorted(set(issues))
-    scope["coverage"]["status"] = "limited" if issues else "consistent"
-    return scope
+    return _domain_scope(DOMAINS[kind], role, candidate, Request(options, selected, requested_to))
 
 
 def _build_scope_summary(selected, requested, failures, options, requested_to):
@@ -735,16 +438,8 @@ def _build_scope_summary(selected, requested, failures, options, requested_to):
         elif kind in failures:
             role = "requested" if kind in requested else "dependency"
             failure = failures[kind]
-            domain = find_domain(kind)
             request = Request(options, selected, requested_to)
-            requested_scope = domain.requested_scope(request) if domain is not None else {}
-            if kind == "spatial-capacity":
-                requested_scope["capacity_assumptions"] = copy.deepcopy(
-                    options.get("requested_capacity_assumptions")
-                )
-                requested_scope["capacity_demand_comparison"] = bool(
-                    options.get("capacity_demand_comparison_requested")
-                )
+            requested_scope = copy.deepcopy(DOMAINS[kind].requested_scope(request))
             plans[kind] = {
                 "domain": kind,
                 "role": role,
@@ -778,145 +473,14 @@ def _scope_overall_status(scope_plans, failures, closure, selected):
 
 
 def _compatibility(kind, candidate, selected, options, requested_to):
-    reasons = []
     if candidate["kind"] != kind:
         return [f"detected kind {candidate['kind']} differs from requested {kind}"]
-    domain = find_domain(kind)
-    if domain is not None:
-        return domain.mismatches(candidate, Request(options, selected, requested_to))
-    if kind == "spatial-capacity":
-        spatial = selected.get("spatial")
-        planning = selected.get("spatial-planning")
-        if spatial is None or planning is None:
-            reasons.append(
-                "spatial-capacity requires selected spatial and spatial-planning runs"
-            )
-        else:
-            recorded = _recorded_dependency_fingerprints(candidate)
-            if recorded.get("spatial") != spatial.get("fingerprint"):
-                reasons.append(
-                    "spatial-capacity recorded spatial dependency fingerprint "
-                    f"{recorded.get('spatial')!r} differs from selected {spatial.get('fingerprint')!r}"
-                )
-            if recorded.get("spatial-planning") != planning.get("fingerprint"):
-                reasons.append(
-                    "spatial-capacity recorded spatial-planning dependency fingerprint "
-                    f"{recorded.get('spatial-planning')!r} differs from selected "
-                    f"{planning.get('fingerprint')!r}"
-                )
-            recorded_inventories = _recorded_dependency_analytical_inventories(candidate)
-            for dependency_name, selected_dependency in (
-                ("spatial", spatial),
-                ("spatial-planning", planning),
-            ):
-                recorded_inventory = recorded_inventories.get(dependency_name)
-                if recorded_inventory and not same_inventory(
-                    recorded_inventory, selected_dependency
-                ):
-                    reasons.append(
-                        f"spatial-capacity recorded {dependency_name} analytical file "
-                        "inventory differs from selected analytical files"
-                    )
-            metadata = candidate.get("upstream_dependency_metadata") or {}
-            planning_meta = metadata.get("spatial-planning") or {}
-            if planning_meta.get("as_of") is not None and str(planning_meta.get("as_of")) != str(
-                planning.get("as_of") or ""
-            ):
-                reasons.append(
-                    f"spatial-capacity recorded planning effective date {planning_meta.get('as_of')!r} "
-                    f"differs from selected spatial-planning as_of {planning.get('as_of')!r}"
-                )
-            if planning_meta.get("upstream_spatial_fingerprint") not in (None, "") and (
-                planning_meta.get("upstream_spatial_fingerprint") != spatial.get("fingerprint")
-            ):
-                reasons.append(
-                    "spatial-capacity recorded planning upstream spatial fingerprint differs "
-                    "from selected spatial run"
-                )
-            if str(candidate.get("planning_as_of") or "") != str(planning.get("as_of") or ""):
-                reasons.append(
-                    f"spatial-capacity planning_as_of {candidate.get('planning_as_of')!r} differs "
-                    f"from selected spatial-planning as_of {planning.get('as_of')!r}"
-                )
-            requested_as_of = options.get("planning_as_of")
-            if requested_as_of is not None and str(candidate.get("planning_as_of") or "") != str(
-                requested_as_of
-            ):
-                reasons.append(
-                    f"spatial-capacity planning_as_of {candidate.get('planning_as_of')!r} differs "
-                    f"from requested planning as-of {requested_as_of!r}"
-                )
-            if not _capacity_assumptions_match(candidate, options):
-                reasons.append(
-                    "spatial-capacity scenario version or assumptions differ from requested capacity assumptions"
-                )
-            housing_demand = selected.get("housing-demand")
-            recorded_demand = recorded.get("housing-demand")
-            # Demand comparisons are optional and never a reason to reject otherwise
-            # valid static planning capacity. Mismatched optional demand identity or
-            # horizon is withheld by scope/linkage/evidence/consistency consumers.
-            if housing_demand is not None and recorded_demand:
-                if recorded_demand != housing_demand.get("fingerprint"):
-                    pass
-                demand_meta = metadata.get("housing-demand") or {}
-                demand_scope = demand_meta.get("domain_scope") or {}
-                _ = demand_scope
-            elif housing_demand is not None and not recorded_demand:
-                pass
-            elif housing_demand is None and recorded_demand:
-                pass
-    return reasons
+    return DOMAINS[kind].mismatches(candidate, Request(options, selected, requested_to))
 
 
 def _execute_domain(kind, query, district, options, selected, runs_root):
-    requested_to = options.get("requested_to")
-    domain = find_domain(kind)
-    if domain is not None:
-        request = Request(options, selected, requested_to)
-        out, invocation = domain.calculate(query, district, request, runs_root)
-    elif kind == "spatial-capacity":
-        from municipal_framework import spatial_capacity_workflow
-
-        spatial = selected.get("spatial")
-        planning = selected.get("spatial-planning")
-        if spatial is None or planning is None:
-            raise ValueError(
-                "spatial-capacity execution requires selected spatial and spatial-planning runs"
-            )
-        assumptions_path = options.get("capacity_assumptions_path")
-        housing_demand = selected.get("housing-demand")
-        suffix_basis = {
-            "planning": planning.get("fingerprint"),
-            "spatial": spatial.get("fingerprint"),
-            "assumptions": options.get("capacity_assumptions_identity"),
-            "housing_demand": housing_demand.get("fingerprint") if housing_demand else None,
-        }
-        suffix = hashlib.sha256(
-            json.dumps(suffix_basis, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()[:12]
-        out = run_directory(runs_root, kind, suffix)
-        invocation = {
-            "spatial_run": display_path(spatial["path"]),
-            "planning_run": display_path(planning["path"]),
-            "housing_demand_run": display_path(housing_demand["path"])
-            if housing_demand is not None
-            else None,
-            "assumptions": display_path(assumptions_path)
-            if assumptions_path is not None
-            else None,
-        }
-        spatial_capacity_workflow.run(
-            query,
-            district=district,
-            runs_root=Path(runs_root),
-            out=out,
-            spatial_run=spatial["path"],
-            planning_run=planning["path"],
-            housing_demand_run=housing_demand["path"] if housing_demand is not None else None,
-            assumptions=Path(assumptions_path) if assumptions_path is not None else None,
-            discover_housing_demand=False,
-            offline=False,
-        )
+    request = Request(options, selected, options.get("requested_to"))
+    out, invocation = DOMAINS[kind].calculate(query, district, request, runs_root)
     candidate = dependencies.validate_candidate(out)
     if not dependencies.municipality_matches(candidate["municipality"], query, district):
         raise ValueError(f"Executed {kind} run belongs to another municipality")
@@ -927,8 +491,7 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
 
 
 def _another_run_can_help(kind, issues):
-    domain = find_domain(kind)
-    return domain is None or not issues or not domain.permanent_issues.issuperset(issues)
+    return not issues or not DOMAINS[kind].permanent_issues.issuperset(issues)
 
 
 def _resolve_domains(
@@ -992,9 +555,7 @@ def _resolve_domains(
         decisions[kind] = decision
 
     def prepared(kind, candidate):
-        domain = find_domain(kind)
-        request = Request(options, selected, requested_to)
-        return candidate if domain is None else domain.prepared(candidate, request)
+        return DOMAINS[kind].prepared(candidate, Request(options, selected, requested_to))
 
     def scope_priority(kind, role, candidate, current_selected):
         scope = _evaluate_domain_scope(
@@ -1064,24 +625,15 @@ def _resolve_domains(
             candidate = prepared(kind, candidate)
             viable.append(candidate)
         role = "requested" if kind in requested else "dependency"
-        domain = find_domain(kind)
-        if not viable and domain is not None:
-            if reason := domain.obstacle(Request(options, selected, requested_to)):
-                raise ValueError(reason)
+        domain, request = DOMAINS[kind], Request(options, selected, requested_to)
+        if not viable and (reason := domain.obstacle(request)):
+            raise ValueError(reason)
         if viable:
             scored = []
             for item in viable:
                 priority, scope = scope_priority(kind, role, item, selected)
                 scored.append((priority, item, scope))
-            def domain_rank(entry):
-                item_kind, item_candidate = kind, entry[1]
-                if (domain := find_domain(item_kind)) is not None:
-                    return domain.rank(item_candidate, Request(options, selected, requested_to))
-                if item_kind == "spatial-capacity":
-                    return _rank_spatial_capacity(item_candidate)
-                raise ValueError(f"No order of runs for {item_kind}")
-
-            best = max(scored, key=lambda entry: (entry[0], domain_rank(entry)))
+            best = max(scored, key=lambda entry: (entry[0], domain.rank(entry[1], request)))
             chosen, chosen_scope = best[1], best[2]
             selected[kind] = chosen
             decisions[kind] = {
@@ -1261,31 +813,12 @@ def _check(
     }
 
 
-def _load_spatial_capacity_data(candidate):
-    result_dir = candidate["result_dir"]
-    summary_rows = read_csv_optional(result_dir / "capacity_summary.csv")
-    comparison_rows = read_csv_optional(result_dir / "capacity_demand_comparison.csv")
-    return {
-        "summary_rows": summary_rows,
-        "summary_by_scenario": {
-            row.get("capacity_scenario_id"): row for row in summary_rows
-        },
-        "comparison_rows": comparison_rows,
-        "opportunity_coverage": read_csv_optional(result_dir / "opportunity_coverage.csv"),
-        "assumptions": read_csv_optional(result_dir / "capacity_assumptions.csv"),
-        "inventory": read_csv_optional(result_dir / "residential_area_inventory.csv"),
-    }
-
-
 def _load_domain_data(selected, code):
-    loaded = {
+    return {
         kind: domain.load(selected[kind])
         for kind, domain in DOMAINS.items()
         if kind in selected
     }
-    if "spatial-capacity" in selected:
-        loaded["spatial-capacity"] = _load_spatial_capacity_data(selected["spatial-capacity"])
-    return loaded
 
 
 def _build_consistency(
@@ -2390,16 +1923,14 @@ def _build_consistency(
                 spatial_dep_detail["capacity_optional_housing_demand_identity_mismatches"] = (
                     capacity_optional_demand_issues
                 )
-            recorded_inventories = _recorded_dependency_analytical_inventories(
-                capacity_candidate
-            )
+            inventories = recorded_inventories(capacity_candidate)
             for dependency_name, selected_dependency in (
                 ("spatial", spatial_candidate),
                 ("spatial-planning", planning_candidate),
             ):
                 if selected_dependency is None:
                     continue
-                inventory = recorded_inventories.get(dependency_name)
+                inventory = inventories.get(dependency_name)
                 if inventory and not same_inventory(
                     inventory, selected_dependency
                 ):
@@ -2412,7 +1943,7 @@ def _build_consistency(
                         }
                     )
             if housing_demand is not None:
-                hd_inventory = recorded_inventories.get("housing-demand")
+                hd_inventory = inventories.get("housing-demand")
                 if hd_inventory and not same_inventory(
                     hd_inventory, housing_demand
                 ):
@@ -2661,9 +2192,8 @@ def _build_consistency(
             for row in summary_rows:
                 scenario = str(row.get("capacity_scenario_id") or "")
                 row_usable = has_usable_status(row)
-                status_gate = _capacity_summary_gate(
-                    consistency_policy, row, "capacity_status", scenario=scenario
-                )
+                status_gate = capacity_values.summary_value(
+                    consistency_policy, row, "capacity_status")
                 status = str(status_gate.get("value") or "")
                 scenario_entry = {
                     "capacity_status": status_gate.get("value"),
@@ -2672,12 +2202,10 @@ def _build_consistency(
                 }
                 if row_usable and status.startswith("unavailable_no_effective_plan_geometry"):
                     unavailable_geometry = True
-                gross_gate = _capacity_summary_gate(
-                    consistency_policy, row, "gross_new_stock_capacity_dwellings", scenario=scenario
-                )
-                conditional_gate = _capacity_summary_gate(
-                    consistency_policy, row, "conditional_gross_capacity_dwellings", scenario=scenario
-                )
+                gross_gate = capacity_values.summary_value(
+                    consistency_policy, row, "gross_new_stock_capacity_dwellings")
+                conditional_gate = capacity_values.summary_value(
+                    consistency_policy, row, "conditional_gross_capacity_dwellings")
                 gross_new = gross_gate.get("value")
                 conditional_gross = conditional_gate.get("value")
                 if (
@@ -2692,15 +2220,12 @@ def _build_consistency(
                 scenario_entry["gross_new_stock_capacity_dwellings"] = gross_new
                 scenario_entry["conditional_gross_capacity_dwellings"] = conditional_gross
                 for lower_field, upper_field, exact_field in bound_pairs:
-                    lower = _capacity_summary_gate(
-                        consistency_policy, row, lower_field, scenario=scenario
-                    ).get("value")
-                    upper = _capacity_summary_gate(
-                        consistency_policy, row, upper_field, scenario=scenario
-                    ).get("value")
-                    exact = _capacity_summary_gate(
-                        consistency_policy, row, exact_field, scenario=scenario
-                    ).get("value")
+                    lower = capacity_values.summary_value(
+                        consistency_policy, row, lower_field).get("value")
+                    upper = capacity_values.summary_value(
+                        consistency_policy, row, upper_field).get("value")
+                    exact = capacity_values.summary_value(
+                        consistency_policy, row, exact_field).get("value")
                     scenario_entry[exact_field] = exact
                     scenario_entry[lower_field] = lower
                     scenario_entry[upper_field] = upper
@@ -2716,38 +2241,29 @@ def _build_consistency(
                     elif row_usable and (lower is not None or upper is not None):
                         bounded_scenarios.append(scenario)
                         scenario_entry["exact_value_withheld_bounded"] = True
-                complete_gate = _capacity_summary_gate(
-                    consistency_policy, row, "existing_dwelling_data_complete", scenario=scenario
-                )
+                complete_gate = capacity_values.summary_value(
+                    consistency_policy, row, "existing_dwelling_data_complete")
                 if complete_gate.get("value") is False:
                     bounded_scenarios.append(scenario)
                     scenario_entry["existing_dwelling_data_complete"] = False
-                    scenario_entry["existing_dwelling_count_lower_bound"] = _capacity_summary_gate(
+                    scenario_entry["existing_dwelling_count_lower_bound"] = capacity_values.summary_value(
                         consistency_policy,
                         row,
-                        "existing_dwelling_count_lower_bound",
-                        scenario=scenario,
-                    ).get("value")
-                    scenario_entry["existing_dwelling_count_upper_bound"] = _capacity_summary_gate(
+                        "existing_dwelling_count_lower_bound").get("value")
+                    scenario_entry["existing_dwelling_count_upper_bound"] = capacity_values.summary_value(
                         consistency_policy,
                         row,
-                        "existing_dwelling_count_upper_bound",
-                        scenario=scenario,
-                    ).get("value")
+                        "existing_dwelling_count_upper_bound").get("value")
                 elif complete_gate.get("value") is True:
                     scenario_entry["existing_dwelling_data_complete"] = True
-                scenario_entry["stock_flow_accounting_status"] = _capacity_summary_gate(
-                    consistency_policy, row, "stock_flow_accounting_status", scenario=scenario
-                ).get("value")
-                scenario_entry["non_modelled_opportunity_count"] = _capacity_summary_gate(
-                    consistency_policy, row, "non_modelled_opportunity_count", scenario=scenario
-                ).get("value")
-                scenario_entry["area_specific_rule_not_supplied_area_count"] = _capacity_summary_gate(
+                scenario_entry["stock_flow_accounting_status"] = capacity_values.summary_value(
+                    consistency_policy, row, "stock_flow_accounting_status").get("value")
+                scenario_entry["non_modelled_opportunity_count"] = capacity_values.summary_value(
+                    consistency_policy, row, "non_modelled_opportunity_count").get("value")
+                scenario_entry["area_specific_rule_not_supplied_area_count"] = capacity_values.summary_value(
                     consistency_policy,
                     row,
-                    "area_specific_rule_not_supplied_area_count",
-                    scenario=scenario,
-                ).get("value")
+                    "area_specific_rule_not_supplied_area_count").get("value")
                 scenario_detail[scenario] = scenario_entry
             non_modelled_types = {
                 "mixed_use_unknown_stage",
@@ -2763,15 +2279,13 @@ def _build_consistency(
                     for row in coverage_rows
                     if row.get("opportunity_type") in non_modelled_types
                 )
-            capacity_summary_central, _central_error = _capacity_central_row(capacity_data)
+            capacity_summary_central, _central_error = capacity_values.central_row(capacity_data.get("summary_rows"))
             summary_non_modelled = None
             if capacity_summary_central is not None:
-                summary_non_modelled = _capacity_summary_gate(
+                summary_non_modelled = capacity_values.summary_value(
                     consistency_policy,
                     capacity_summary_central,
-                    "non_modelled_opportunity_count",
-                    scenario="central",
-                ).get("value")
+                    "non_modelled_opportunity_count").get("value")
             if (
                 coverage_rows
                 and summary_non_modelled is not None
@@ -2817,7 +2331,7 @@ def _build_consistency(
             planning_summary = data.get("spatial-planning", {}).get("summary", {})
             planning_row_usable = has_usable_status(planning_summary)
             capacity_data = data.get("spatial-capacity", {})
-            capacity_central, _capacity_central_error = _capacity_central_row(capacity_data)
+            capacity_central, _capacity_central_error = capacity_values.central_row(capacity_data.get("summary_rows"))
             capacity_row_usable = bool(
                 capacity_central is not None
                 and has_usable_status(capacity_central)
@@ -2845,9 +2359,8 @@ def _build_consistency(
             def capacity_metric_value(field):
                 if capacity_central is None:
                     return None
-                return _capacity_summary_gate(
-                    consistency_policy, capacity_central, field, scenario="central"
-                ).get("value")
+                return capacity_values.summary_value(
+                    consistency_policy, capacity_central, field).get("value")
 
             effective_areas = planning_metric_value(
                 "effective_plan_area_count",
@@ -2936,10 +2449,10 @@ def _build_consistency(
         if capacity_candidate is not None:
             comparison_rows = data.get("spatial-capacity", {}).get("comparison_rows", [])
             capacity_data = data.get("spatial-capacity", {})
-            comparison_context = _capacity_comparison_context(
+            comparison_context = capacity_comparison.comparison_context(
                 selected, capacity_candidate, effective_horizon
             )
-            central_row, central_error = _capacity_central_row(capacity_data)
+            central_row, central_error = capacity_values.central_row(capacity_data.get("summary_rows"))
             consumable_rows = []
             withheld_reasons = {}
             relevant_comparison_rows = []
@@ -2979,14 +2492,13 @@ def _build_consistency(
                         row_scenario = str(row.get("demographic_scenario") or "") or str(
                             row.get("demand_scenario_id") or ""
                         ).split("|")[0]
-                        eligible, reason = _capacity_comparison_row_eligibility(
+                        reason = capacity_comparison.refusal(
                             comparison_context, row, row_scenario
                         )
-                        if not eligible:
-                            reason = reason or "comparison_row_not_eligible"
+                        if reason:
                             withheld_reasons[reason] = withheld_reasons.get(reason, 0) + 1
                             continue
-                        gated_row = _capacity_comparison_row_gated(
+                        gated_row = capacity_comparison.gated_row(
                             consistency_policy,
                             comparison_context,
                             row,
@@ -3188,7 +2700,7 @@ def _scenario_linkage(
     capacity_data = data.get("spatial-capacity") or {}
     capacity_candidate = selected.get("spatial-capacity") or {}
     capacity_comparison_rows = capacity_data.get("comparison_rows") or []
-    capacity_summary, capacity_summary_error = _capacity_central_row(capacity_data)
+    capacity_summary, capacity_summary_error = capacity_values.central_row(capacity_data.get("summary_rows"))
     capacity_static_gates = {}
     if capacity_summary is not None:
         for field in (
@@ -3204,15 +2716,14 @@ def _scenario_linkage(
             "existing_dwelling_data_complete",
             "stock_flow_accounting_status",
         ):
-            capacity_static_gates[field] = _capacity_summary_gate(
+            capacity_static_gates[field] = capacity_values.summary_value(
                 policy, capacity_summary, field
             )
-    capacity_summary_row_usable = bool(
-        capacity_summary is not None
-        and has_usable_status(capacity_summary)
-    )
-    capacity_comparison_context = _capacity_comparison_context(
-        selected, capacity_candidate, horizon
+    capacity_summary_row_usable = has_usable_status(capacity_summary)
+    capacity_comparison_context = (
+        capacity_comparison.comparison_context(selected, capacity_candidate, horizon)
+        if capacity_selected
+        else {}
     )
     rows = []
     for scenario in scenarios:
@@ -3521,10 +3032,10 @@ def _scenario_linkage(
                 )
         if capacity_selected:
             comparison_values = {
-                field: None for field in CAPACITY_COMPARISON_CORE_FIELDS
+                field: None for field in capacity_comparison.FIELDS
             }
             comparison_evidence_ids = {
-                field: None for field in CAPACITY_COMPARISON_CORE_FIELDS
+                field: None for field in capacity_comparison.FIELDS
             }
             if capacity_summary is None:
                 comparison_status = f"unavailable_{capacity_summary_error}"
@@ -3548,7 +3059,7 @@ def _scenario_linkage(
                     and str(item.get("demand_scenario_id") or "") == expected_scenario_id
                 ]
                 if len(matching_rows) == 1:
-                    gated_row = _capacity_comparison_row_gated(
+                    gated_row = capacity_comparison.gated_row(
                         policy,
                         capacity_comparison_context,
                         matching_rows[0],
@@ -3558,11 +3069,11 @@ def _scenario_linkage(
                         comparison_status = "conditional_demand_comparison"
                         comparison_values = {
                             field: gated_row["fields"][field]["value"]
-                            for field in CAPACITY_COMPARISON_CORE_FIELDS
+                            for field in capacity_comparison.FIELDS
                         }
                         comparison_evidence_ids = {
                             field: gated_row["fields"][field].get("evidence_id")
-                            for field in CAPACITY_COMPARISON_CORE_FIELDS
+                            for field in capacity_comparison.FIELDS
                         }
                     else:
                         reason = gated_row.get("reason") or "comparison_not_usable"
@@ -3583,7 +3094,7 @@ def _scenario_linkage(
                         None,
                     )
                     if diagnostic_row is not None:
-                        _eligible, reason = _capacity_comparison_row_eligibility(
+                        reason = capacity_comparison.refusal(
                             capacity_comparison_context, diagnostic_row, scenario
                         )
                         comparison_status = f"unavailable_{reason or 'no_matching_baseline_comparison'}"
@@ -3717,269 +3228,9 @@ def _scenario_linkage(
 def _domain_highlights(
     kind, candidate, data, policy, scope_plan, effective_horizon, selected=None
 ):
-    domain = find_domain(kind)
-    if domain is not None:
-        return domain.highlights(policy, candidate, data[kind], effective_horizon, scope_plan)
-    if kind == "spatial-capacity":
-        capacity_data = data["spatial-capacity"]
-        summary_rows = capacity_data.get("summary_rows") or []
-        comparison_rows = capacity_data.get("comparison_rows") or []
-        coverage_rows = capacity_data.get("opportunity_coverage") or []
-        budget_fields = {
-            "capacity_evaluated_area_count": "EVALUATED-COUNT",
-            "capacity_unavailable_area_count": "UNAVAILABLE-COUNT",
-            "gross_theoretical_capacity_dwellings": "GROSS-THEORETICAL",
-            "conditional_net_residential_area_m2": "CONDITIONAL-NET-AREA",
-            "potential_additional_dwellings": "ADDITIONAL-DWELLINGS",
-            "replacement_or_redevelopment_capacity_dwellings": "REPLACEMENT-POTENTIAL",
-            "potential_resident_capacity": "RESIDENT-CAPACITY",
-            "gross_new_stock_capacity_dwellings": "GROSS-NEW-STOCK",
-            "conditional_gross_capacity_dwellings": "GROSS-NEW-STOCK",
-            "signed_net_stock_change_dwellings": "SIGNED-NET-STOCK",
-            "positive_additional_dwellings": "POSITIVE-ADDITIONAL",
-            "unreplaced_stock_loss_dwellings": "UNREPLACED-LOSS",
-            "existing_stock_affected_dwellings": "EXISTING-STOCK-AFFECTED",
-            "removed_stock_dwellings": "REMOVED-STOCK",
-            "additional_capacity_lower_bound": "ADDITIONAL-LOWER-BOUND",
-            "additional_capacity_upper_bound": "ADDITIONAL-UPPER-BOUND",
-            "replacement_capacity_lower_bound": "REPLACEMENT-LOWER-BOUND",
-            "replacement_capacity_upper_bound": "REPLACEMENT-UPPER-BOUND",
-            "signed_net_stock_change_lower_bound": "SIGNED-NET-LOWER-BOUND",
-            "signed_net_stock_change_upper_bound": "SIGNED-NET-UPPER-BOUND",
-            "modeled_opportunity_area_count": "MODELED-OPPORTUNITY-COUNT",
-            "non_modelled_opportunity_count": "NON-MODELED-OPPORTUNITY-COUNT",
-            "non_modelled_opportunity_gross_area_m2": "NON-MODELED-OPPORTUNITY-GROSS-AREA",
-            "non_modelled_opportunity_unknown_geometry_count": "NON-MODELED-OPPORTUNITY-UNKNOWN-GEOMETRY-COUNT",
-            "existing_dwelling_data_complete": "EXISTING-DATA-COMPLETE",
-            "existing_dwelling_count_lower_bound": "EXISTING-COUNT-LOWER-BOUND",
-            "existing_dwelling_count_upper_bound": "EXISTING-COUNT-UPPER-BOUND",
-            "existing_dwelling_missing_attribute_count": "EXISTING-MISSING-ATTRIBUTES",
-            "existing_dwelling_missing_geometry_count": "EXISTING-MISSING-GEOMETRY",
-            "area_specific_rule_verified_area_count": "AREA-SPECIFIC-RULE-VERIFIED",
-            "area_specific_rule_not_supplied_area_count": "AREA-SPECIFIC-RULE-NOT-SUPPLIED",
-            "area_specific_rule_conflict_area_count": "AREA-SPECIFIC-RULE-CONFLICT",
-            "eligibility_coverage_status": "ELIGIBILITY-COVERAGE-STATUS",
-            "stock_flow_accounting_status": "STOCK-FLOW-ACCOUNTING-STATUS",
-        }
-        bounded_fields = set(CAPACITY_BOUNDED_FIELDS)
-        numeric_fields = {
-            *budget_fields.keys(),
-            *bounded_fields,
-            "gross_designated_area_m2",
-            "unique_allocated_area_m2",
-            "overlap_excluded_area_m2",
-            "existing_mapped_footprint_area_m2",
-            "conditional_gross_resident_capacity",
-            "theoretical_gross_resident_capacity",
-            "resident_capacity_lower_bound",
-            "resident_capacity_upper_bound",
-            "unreplaced_stock_loss_lower_bound",
-            "unreplaced_stock_loss_upper_bound",
-            "existing_stock_affected_lower_bound",
-            "existing_stock_affected_upper_bound",
-            "removed_stock_lower_bound",
-            "removed_stock_upper_bound",
-        }
-        all_row_fields = (
-            set(numeric_fields)
-            | set(CAPACITY_SUMMARY_EVIDENCE_SUFFIXES)
-            | {
-                "capacity_status",
-                "capacity_scenario_id",
-                "capacity_scenario_version",
-                "summary_scope",
-                "status",
-            }
-        )
-        scenarios_highlight = {}
-        metric_status = {}
-        for row in summary_rows:
-            scenario = str(row.get("capacity_scenario_id") or "")
-            parsed = {}
-            row_statuses = {}
-            for field in sorted(all_row_fields):
-                if field == "capacity_scenario_id":
-                    parsed[field] = row.get(field)
-                    continue
-                if field not in row and field not in numeric_fields and field not in budget_fields:
-                    continue
-                gate = _capacity_summary_gate(policy, row, field)
-                parsed[field] = gate["value"]
-                row_statuses[field] = status_entry(gate)
-            parsed["upstream_row_status"] = row.get("status")
-            if scenario:
-                scenarios_highlight[scenario] = parsed
-                metric_status[scenario] = row_statuses
-        central_rows = [
-            row
-            for row in summary_rows
-            if isinstance(row, dict)
-            and str(row.get("capacity_scenario_id") or "") == "central"
-        ]
-        central = scenarios_highlight.get("central", {}) if len(central_rows) == 1 else {}
-        central_row = central_rows[0] if len(central_rows) == 1 else None
-        context = _capacity_comparison_context(
-            selected or {}, candidate, effective_horizon
-        )
-        comparison_counts = {}
-        withheld_count = 0
-        withheld_reasons = {}
-        if selected is None:
-            withheld_reason = "comparison_context_unavailable"
-        elif central_row is None:
-            withheld_reason = (
-                "missing_central_capacity_scenario"
-                if not central_rows
-                else "ambiguous_multiple_central_capacity_scenarios"
-            )
-        elif not has_usable_status(central_row):
-            withheld_reason = "central_capacity_summary_not_usable"
-        elif not context.get("available"):
-            withheld_reason = context.get("reason") or "comparison_dependency_unavailable"
-        else:
-            for row in comparison_rows:
-                if not isinstance(row, dict):
-                    continue
-                if str(row.get("capacity_scenario_id") or "") != "central":
-                    continue
-                scenario_value = str(row.get("demographic_scenario") or "")
-                if not scenario_value:
-                    scenario_value = str(row.get("demand_scenario_id") or "").split("|")[0]
-                gated_row = _capacity_comparison_row_gated(
-                    policy, context, row, scenario_value
-                )
-                if gated_row.get("usable"):
-                    comparison_counts["conditional_demand_comparison"] = (
-                        comparison_counts.get("conditional_demand_comparison", 0) + 1
-                    )
-                else:
-                    withheld_count += 1
-                    reason = str(gated_row.get("reason") or gated_row.get("status") or "withheld")
-                    withheld_reasons[reason] = withheld_reasons.get(reason, 0) + 1
-            if not comparison_counts:
-                if withheld_reasons:
-                    withheld_reason = sorted(
-                        withheld_reasons,
-                        key=lambda key: (-withheld_reasons[key], key),
-                    )[0]
-                elif comparison_rows:
-                    withheld_reason = "no_matching_central_comparison_rows"
-                else:
-                    withheld_reason = "no_comparison_rows"
-            else:
-                withheld_reason = None
-        coverage_usable = bool(
-            not policy.get("terminal")
-            and central_row is not None
-            and has_usable_status(central_row)
-        )
-        if coverage_usable:
-            opportunity_summary = {
-                "rows": len(coverage_rows),
-                "total_count": sum(as_int(row.get("count")) or 0 for row in coverage_rows),
-                "total_gross_area_m2": sum(
-                    as_float(row.get("gross_area_m2")) or 0.0 for row in coverage_rows
-                ),
-                "total_unique_allocated_area_m2": sum(
-                    as_float(row.get("unique_allocated_area_m2")) or 0.0
-                    for row in coverage_rows
-                ),
-            }
-        else:
-            opportunity_summary = {
-                "rows": None,
-                "total_count": None,
-                "total_gross_area_m2": None,
-                "total_unique_allocated_area_m2": None,
-            }
-        raw_comparison_counts = {}
-        for row in comparison_rows:
-            status = str((row or {}).get("comparison_status") or "")
-            raw_comparison_counts[status] = raw_comparison_counts.get(status, 0) + 1
-        highlight = {
-            "planning_as_of": candidate.get("planning_as_of"),
-            "scenario_version": candidate.get("scenario_version"),
-            "effective_horizon": effective_horizon,
-            "scenario_summary": scenarios_highlight,
-            "summary_by_scenario": scenarios_highlight,
-            **{name: scenarios_highlight.get(name, {}) for name in ("low", "central", "high")},
-            "central": central,
-            "capacity_status": central.get("capacity_status"),
-            "capacity_summary_status": central.get("status"),
-            "comparison_row_count": sum(comparison_counts.values()) if withheld_reason is None else sum(comparison_counts.values()),
-            "comparison_status_counts": comparison_counts,
-            "comparison_statuses": sorted(comparison_counts),
-            "comparison_withheld_reason": withheld_reason,
-            "comparison_withheld_row_count": (
-                None if withheld_reason is not None and not comparison_counts else withheld_count + len(comparison_rows) - sum(1 for row in comparison_rows if isinstance(row, dict) and str(row.get("capacity_scenario_id") or "") == "central")
-            ),
-            "opportunity_coverage_summary": opportunity_summary,
-            "geospatial_artifacts": map_outputs(candidate),
-            "diagnostic_provenance": {
-                "consumable": False,
-                "provenance_only": True,
-                "scenario_parameters": candidate.get("scenarios") or {},
-                "local_inputs": candidate.get("local_inputs") or [],
-                "dependency_fingerprints": _recorded_dependency_fingerprints(candidate),
-                "raw_comparison_row_count": len(comparison_rows),
-                "raw_comparison_status_counts": raw_comparison_counts,
-                "raw_coverage_row_count": len(coverage_rows),
-            },
-            "metric_status": metric_status,
-            "interpretation_boundary": (
-                "conditional planning capacity and conditional housing-demand comparison — not legally "
-                "available land, construction readiness, market demand, satisfied demand, guaranteed "
-                "delivery or fiscal revenue; gross new-build, exact additional/replacement/signed net, "
-                "conditional bounds and unavailable values remain distinct"
-            ),
-        }
-        review = (candidate.get("validation") or {}).get("regulation_review")
-        if review and not policy.get("terminal"):
-            highlight["regulation_review"] = {
-                "validation_artifact_sha256": result_checksums(candidate).get("validation.json"),
-                **{
-                    key: [
-                        {field: item.get(field) for field in (
-                            "review_id", "plan_id", "area_id", "regulation_id", "question",
-                            "capacity_effect", "capacity_outcome", "citation_status",
-                            "page_reference", "page_url", "pdf_sha256", "scope_status",
-                        )}
-                        for item in review.get(key, [])
-                    ]
-                    for key in ("expert_review_queue", "source_input_queue", "model_input_queue")
-                },
-            }
-        for field in (
-            "gross_designated_area_m2",
-            "unique_allocated_area_m2",
-            "conditional_net_residential_area_m2",
-            "gross_theoretical_capacity_dwellings",
-            "conditional_gross_capacity_dwellings",
-            "gross_new_stock_capacity_dwellings",
-            "potential_additional_dwellings",
-            "positive_additional_dwellings",
-            "replacement_or_redevelopment_capacity_dwellings",
-            "unreplaced_stock_loss_dwellings",
-            "signed_net_stock_change_dwellings",
-            "potential_resident_capacity",
-            "additional_capacity_lower_bound",
-            "additional_capacity_upper_bound",
-            "replacement_capacity_lower_bound",
-            "replacement_capacity_upper_bound",
-            "signed_net_stock_change_lower_bound",
-            "signed_net_stock_change_upper_bound",
-            "existing_dwelling_count_lower_bound",
-            "existing_dwelling_count_upper_bound",
-            "existing_dwelling_data_complete",
-            "stock_flow_accounting_status",
-            "non_modelled_opportunity_count",
-            "area_specific_rule_verified_area_count",
-            "area_specific_rule_not_supplied_area_count",
-            "area_specific_rule_conflict_area_count",
-        ):
-            highlight[f"central_{field}"] = central.get(field)
-        return highlight
-    return {}
+    return DOMAINS[kind].highlights(
+        policy, candidate, data[kind], effective_horizon, scope_plan, selected or {}
+    )
 
 
 def _collect_limitations(kind, candidate):
@@ -4099,446 +3350,6 @@ def _usage_scope(status):
     return "observed_or_calculated_evidence"
 
 
-CAPACITY_SUMMARY_EVIDENCE_SUFFIXES = {
-    "capacity_evaluated_area_count": "EVALUATED-COUNT",
-    "capacity_unavailable_area_count": "UNAVAILABLE-COUNT",
-    "gross_theoretical_capacity_dwellings": "GROSS-THEORETICAL",
-    "conditional_net_residential_area_m2": "CONDITIONAL-NET-AREA",
-    "potential_additional_dwellings": "ADDITIONAL-DWELLINGS",
-    "replacement_or_redevelopment_capacity_dwellings": "REPLACEMENT-POTENTIAL",
-    "potential_resident_capacity": "RESIDENT-CAPACITY",
-    "gross_new_stock_capacity_dwellings": "GROSS-NEW-STOCK",
-    "conditional_gross_capacity_dwellings": "GROSS-NEW-STOCK",
-    "signed_net_stock_change_dwellings": "SIGNED-NET-STOCK",
-    "positive_additional_dwellings": "POSITIVE-ADDITIONAL",
-    "unreplaced_stock_loss_dwellings": "UNREPLACED-LOSS",
-    "existing_stock_affected_dwellings": "EXISTING-STOCK-AFFECTED",
-    "removed_stock_dwellings": "REMOVED-STOCK",
-    "additional_capacity_lower_bound": "ADDITIONAL-LOWER-BOUND",
-    "additional_capacity_upper_bound": "ADDITIONAL-UPPER-BOUND",
-    "replacement_capacity_lower_bound": "REPLACEMENT-LOWER-BOUND",
-    "replacement_capacity_upper_bound": "REPLACEMENT-UPPER-BOUND",
-    "signed_net_stock_change_lower_bound": "SIGNED-NET-LOWER-BOUND",
-    "signed_net_stock_change_upper_bound": "SIGNED-NET-UPPER-BOUND",
-    "unreplaced_stock_loss_lower_bound": "UNREPLACED-LOSS-LOWER-BOUND",
-    "unreplaced_stock_loss_upper_bound": "UNREPLACED-LOSS-UPPER-BOUND",
-    "existing_stock_affected_lower_bound": "EXISTING-STOCK-AFFECTED-LOWER-BOUND",
-    "existing_stock_affected_upper_bound": "EXISTING-STOCK-AFFECTED-UPPER-BOUND",
-    "removed_stock_lower_bound": "REMOVED-STOCK-LOWER-BOUND",
-    "removed_stock_upper_bound": "REMOVED-STOCK-UPPER-BOUND",
-    "resident_capacity_lower_bound": "RESIDENT-CAPACITY-LOWER-BOUND",
-    "resident_capacity_upper_bound": "RESIDENT-CAPACITY-UPPER-BOUND",
-    "modeled_opportunity_area_count": "MODELED-OPPORTUNITY-COUNT",
-    "non_modelled_opportunity_count": "NON-MODELED-OPPORTUNITY-COUNT",
-    "non_modelled_opportunity_gross_area_m2": "NON-MODELED-OPPORTUNITY-GROSS-AREA",
-    "non_modelled_opportunity_unknown_geometry_count": "NON-MODELED-OPPORTUNITY-UNKNOWN-GEOMETRY-COUNT",
-    "existing_dwelling_data_complete": "EXISTING-DATA-COMPLETE",
-    "existing_dwelling_count_lower_bound": "EXISTING-COUNT-LOWER-BOUND",
-    "existing_dwelling_count_upper_bound": "EXISTING-COUNT-UPPER-BOUND",
-    "existing_dwelling_missing_attribute_count": "EXISTING-MISSING-ATTRIBUTES",
-    "existing_dwelling_missing_geometry_count": "EXISTING-MISSING-GEOMETRY",
-    "area_specific_rule_verified_area_count": "AREA-SPECIFIC-RULE-VERIFIED",
-    "area_specific_rule_not_supplied_area_count": "AREA-SPECIFIC-RULE-NOT-SUPPLIED",
-    "area_specific_rule_conflict_area_count": "AREA-SPECIFIC-RULE-CONFLICT",
-    "eligibility_coverage_status": "ELIGIBILITY-COVERAGE-STATUS",
-    "stock_flow_accounting_status": "STOCK-FLOW-ACCOUNTING-STATUS",
-}
-
-CAPACITY_BOUNDED_FIELDS = {
-    "additional_capacity_lower_bound",
-    "additional_capacity_upper_bound",
-    "replacement_capacity_lower_bound",
-    "replacement_capacity_upper_bound",
-    "signed_net_stock_change_lower_bound",
-    "signed_net_stock_change_upper_bound",
-    "unreplaced_stock_loss_lower_bound",
-    "unreplaced_stock_loss_upper_bound",
-    "existing_stock_affected_lower_bound",
-    "existing_stock_affected_upper_bound",
-    "removed_stock_lower_bound",
-    "removed_stock_upper_bound",
-    "resident_capacity_lower_bound",
-    "resident_capacity_upper_bound",
-    "existing_dwelling_count_lower_bound",
-    "existing_dwelling_count_upper_bound",
-}
-
-CAPACITY_STRING_FIELDS = {
-    "eligibility_coverage_status",
-    "stock_flow_accounting_status",
-    "capacity_status",
-    "capacity_scenario_version",
-    "summary_scope",
-    "status",
-}
-
-CAPACITY_BOOL_FIELDS = {"existing_dwelling_data_complete"}
-
-CAPACITY_COMPARISON_CORE_FIELDS = (
-    "remaining_overlap_years",
-    "remaining_gross_new_construction_requirement",
-    "remaining_additional_occupied_requirement",
-    "conditional_deliverable_gross_dwellings_within_remaining_overlap",
-    "gross_capacity_minus_gross_new_construction_requirement_dwellings",
-)
-
-
-def _capacity_summary_gate(policy, row, field, *, scenario=None, bounded=None):
-    if not isinstance(row, dict):
-        return {
-            "value": None,
-            "status": "unavailable",
-            "consumption_status": "unavailable",
-            "usable": False,
-            "evidence_id": None,
-            "reason": "missing_capacity_summary_row",
-        }
-    scenario = str(scenario or row.get("capacity_scenario_id") or "")
-    status = row_status(row)
-    raw = row.get(field)
-    if field in CAPACITY_STRING_FIELDS:
-        value = raw if raw not in (None, "") else None
-    elif field in CAPACITY_BOOL_FIELDS:
-        value = is_true(raw) if raw not in (None, "") else None
-    else:
-        value = as_float(raw) if raw not in (None, "") else None
-    suffix = CAPACITY_SUMMARY_EVIDENCE_SUFFIXES.get(field)
-    original_id = (
-        f"CAP-SUMMARY-{scenario.upper()}-{suffix}" if suffix and scenario else None
-    )
-    row_key = f"scenario:{scenario}" if scenario else None
-    gate = gate_value(
-        policy,
-        "spatial-capacity",
-        value,
-        original_id=original_id,
-        raw_status=status,
-        default_consumption="limited",
-        default_status=status,
-        dataset="capacity_summary.csv",
-        field=field,
-        row_key=row_key,
-    )
-    is_bounded = field in CAPACITY_BOUNDED_FIELDS if bounded is None else bool(bounded)
-    if is_bounded:
-        if gate.get("usable") and gate.get("value") is not None:
-            gate = {
-                **gate,
-                "status": "bounded",
-                "consumption_status": "bounded",
-                "usable": True,
-            }
-        elif not gate.get("usable"):
-            # A rejected/unavailable summary row or metric finding must never be
-            # overridden into a consumable bound.
-            gate = dict(gate)
-    return gate
-
-
-def _capacity_central_row(data):
-    rows = [
-        row
-        for row in (data.get("summary_rows") or [])
-        if isinstance(row, dict)
-        and str(row.get("capacity_scenario_id") or "") == "central"
-    ]
-    if len(rows) == 1:
-        return rows[0], None
-    if len(rows) > 1:
-        return None, "ambiguous_multiple_central_capacity_scenarios"
-    by_scenario = data.get("summary_by_scenario") or {}
-    if isinstance(by_scenario, dict) and isinstance(by_scenario.get("central"), dict):
-        return by_scenario["central"], None
-    return None, "missing_central_capacity_scenario"
-
-
-def _capacity_comparison_context(selected, candidate, effective_horizon):
-    context = {
-        "available": False,
-        "reason": None,
-        "effective_horizon": effective_horizon,
-        "selected_housing_demand": None,
-        "recorded_dependency": None,
-        "opening_year": None,
-        "horizon_year": None,
-        "profile": None,
-        "stock_scenario": None,
-    }
-    hd_candidate = selected.get("housing-demand") if isinstance(selected, dict) else None
-    if not hd_candidate:
-        context["reason"] = "housing_demand_not_selected"
-        return context
-    hd_state = (
-        hd_candidate.get("validation_status")
-        or hd_candidate.get("state")
-        or ((hd_candidate.get("validation") or {}).get("status")
-            if isinstance(hd_candidate.get("validation"), dict)
-            else None)
-    )
-    if hd_state and str(hd_state) not in {
-        "complete",
-        "complete_with_limitations",
-        "validated",
-        "validated_with_limitations",
-    }:
-        context["reason"] = "selected_housing_demand_not_validated"
-        return context
-    context["selected_housing_demand"] = hd_candidate
-    recorded = _recorded_dependency_fingerprints(candidate if isinstance(candidate, dict) else {})
-    context["recorded_dependency"] = recorded
-    recorded_fp = recorded.get("housing-demand")
-    hd_fp = hd_candidate.get("fingerprint") or hd_candidate.get("analytical_fingerprint")
-    if not recorded_fp:
-        context["reason"] = "capacity_housing_demand_dependency_not_recorded"
-        return context
-    context["recorded_housing_demand_fingerprint"] = recorded_fp
-    if not hd_fp or recorded_fp != hd_fp:
-        context["reason"] = "capacity_housing_demand_identity_mismatch"
-        return context
-    recorded_inventories = _recorded_dependency_analytical_inventories(candidate)
-    recorded_hd_inventory = recorded_inventories.get("housing-demand")
-    if recorded_hd_inventory and not same_inventory(
-        recorded_hd_inventory, hd_candidate
-    ):
-        context["reason"] = "capacity_housing_demand_analytical_inventory_mismatch"
-        return context
-    parameters = hd_candidate.get("parameters") or {}
-    opening = as_int(
-        hd_candidate.get("opening_year")
-        if hd_candidate.get("opening_year") is not None
-        else parameters.get("opening_year")
-    )
-    horizon = as_int(
-        hd_candidate.get("horizon_year")
-        if hd_candidate.get("horizon_year") is not None
-        else parameters.get("horizon_year")
-    )
-    profile = str(parameters.get("baseline_profile") or "reference")
-    stock = str(parameters.get("baseline_stock_scenario") or "reference")
-    context.update(
-        {
-            "opening_year": opening,
-            "horizon_year": horizon,
-            "profile": profile,
-            "stock_scenario": stock,
-        }
-    )
-    if opening is None or horizon is None:
-        context["reason"] = "selected_housing_demand_scope_missing"
-        return context
-    demand_meta = (candidate.get("upstream_dependency_metadata") or {}).get("housing-demand") or {}
-    demand_scope = demand_meta.get("domain_scope") or {}
-    if demand_scope:
-        recorded_opening = as_int(demand_scope.get("opening_year"))
-        recorded_horizon = as_int(demand_scope.get("horizon_year"))
-        if recorded_opening is not None and recorded_opening != opening:
-            context["reason"] = "capacity_housing_demand_opening_year_mismatch"
-            return context
-        if recorded_horizon is not None and recorded_horizon != horizon:
-            context["reason"] = "capacity_housing_demand_horizon_mismatch"
-            return context
-    if effective_horizon is None:
-        context["reason"] = "effective_horizon_unavailable"
-        return context
-    if effective_horizon > horizon:
-        context["reason"] = "effective_horizon_exceeds_selected_housing_demand_horizon"
-        return context
-    context["available"] = True
-    return context
-
-
-def _capacity_comparison_row_eligibility(context, row, scenario=None):
-    if not context.get("available"):
-        return False, context.get("reason") or "comparison_dependency_unavailable"
-    if not isinstance(row, dict):
-        return False, "missing_comparison_row"
-    effective_horizon = context.get("effective_horizon")
-    horizon = as_int(row.get("demand_horizon_year"))
-    if horizon is None:
-        return False, "missing_demand_horizon_year"
-    if effective_horizon is not None and horizon > effective_horizon:
-        return False, "upstream_demand_horizon_beyond_effective_horizon"
-    if effective_horizon is not None and horizon != effective_horizon:
-        return False, "demand_horizon_mismatch"
-    opening = as_int(row.get("demand_opening_year"))
-    if opening is None:
-        return False, "missing_demand_opening_year"
-    if opening != context.get("opening_year"):
-        return False, "demand_opening_year_mismatch"
-    profile = context.get("profile")
-    stock = context.get("stock_scenario")
-    demand_scenario_id = str(row.get("demand_scenario_id") or "").strip()
-    if not demand_scenario_id:
-        return False, "missing_demand_scenario_id"
-    parts = demand_scenario_id.split("|")
-    row_scenario = scenario if scenario is not None else str(row.get("demographic_scenario") or "")
-    if not row_scenario and parts:
-        row_scenario = parts[0]
-    if not row_scenario:
-        return False, "missing_demand_demographic_scenario"
-    expected_id = f"{row_scenario}|{profile}|{stock}"
-    if demand_scenario_id != expected_id:
-        return False, "demand_scenario_id_mismatch"
-    if row.get("demographic_scenario") not in (None, "") and str(
-        row.get("demographic_scenario")
-    ) != str(row_scenario):
-        return False, "demographic_scenario_mismatch"
-    if row.get("assumption_profile") not in (None, "") and str(
-        row.get("assumption_profile")
-    ) != str(profile):
-        return False, "assumption_profile_mismatch"
-    if row.get("stock_scenario") not in (None, "") and str(
-        row.get("stock_scenario")
-    ) != str(stock):
-        return False, "stock_scenario_mismatch"
-    status = str(row.get("comparison_status") or "").strip()
-    if not status:
-        return False, "missing_comparison_status"
-    if status != "conditional_demand_comparison":
-        return False, f"comparison_status_not_conditional:{status}"
-    units_compatible_raw = row.get("units_compatible")
-    demand_units_raw = row.get("demand_units")
-    capacity_units_raw = row.get("capacity_units")
-    has_units_marker = (
-        units_compatible_raw not in (None, "")
-        or demand_units_raw not in (None, "")
-        or capacity_units_raw not in (None, "")
-    )
-    if not has_units_marker:
-        return False, "missing_comparison_units_contract"
-    if units_compatible_raw not in (None, "") and not is_true(units_compatible_raw):
-        return False, "comparison_units_incompatible"
-    if demand_units_raw not in (None, "") and str(demand_units_raw).strip() != "dwellings":
-        return False, "comparison_demand_units_incompatible"
-    if capacity_units_raw not in (None, "") and "dwell" not in str(
-        capacity_units_raw
-    ).casefold():
-        return False, "comparison_capacity_units_incompatible"
-    annual_slice_status = str(row.get("annual_slice_status") or "").strip()
-    if not annual_slice_status:
-        return False, "missing_annual_slice_status"
-    if not annual_slice_status.casefold().startswith("validated_annual"):
-        return False, "annual_slice_status_not_validated"
-    remaining_overlap = as_float(row.get("remaining_overlap_years"))
-    if remaining_overlap is None or remaining_overlap <= 0:
-        return False, "invalid_remaining_overlap_years"
-    projected_years = as_float(row.get("demand_accounting_years_projected"))
-    if row.get("demand_accounting_years_projected") not in (None, ""):
-        if projected_years is None or projected_years <= 0:
-            return False, "invalid_demand_accounting_years_projected"
-        if remaining_overlap > projected_years + 1e-6:
-            return False, "remaining_overlap_exceeds_projected_years"
-    if opening is not None and horizon is not None and horizon > opening:
-        if remaining_overlap > (horizon - opening) + 1e-6:
-            return False, "remaining_overlap_exceeds_horizon_span"
-    for field in ("remaining_overlap_start_year", "remaining_overlap_end_year"):
-        if row.get(field) not in (None, ""):
-            year_value = as_int(row.get(field))
-            if year_value is None:
-                return False, f"invalid_{field}"
-            if opening is not None and year_value < opening + 1:
-                return False, f"{field}_before_first_demand_year"
-            if horizon is not None and year_value > horizon:
-                return False, f"{field}_after_horizon"
-    start_year = as_int(row.get("remaining_overlap_start_year"))
-    end_year = as_int(row.get("remaining_overlap_end_year"))
-    if start_year is not None and end_year is not None and start_year > end_year:
-        return False, "remaining_overlap_start_after_end"
-    return True, None
-
-
-def _capacity_comparison_row_key(capacity_scenario, demand_scenario_id):
-    return f"scenario:{capacity_scenario}|demand:{demand_scenario_id}"
-
-
-def _capacity_comparison_metric_gate(
-    policy, row, field, *, capacity_scenario=None, demand_scenario_id=None
-):
-    capacity_scenario = str(
-        capacity_scenario or (row or {}).get("capacity_scenario_id") or ""
-    )
-    if demand_scenario_id is None and isinstance(row, dict):
-        demand_scenario_id = str(row.get("demand_scenario_id") or "")
-    row_key = _capacity_comparison_row_key(capacity_scenario, demand_scenario_id)
-    raw = row.get(field) if isinstance(row, dict) else None
-    value = as_float(raw) if raw not in (None, "") else None
-    return gate_value(
-        policy,
-        "spatial-capacity",
-        value,
-        raw_status="conditional",
-        default_consumption="conditional",
-        default_status="conditional_demand_comparison",
-        dataset="capacity_demand_comparison.csv",
-        field=field,
-        row_key=row_key,
-    )
-
-
-def _capacity_comparison_row_gated(
-    policy, context, row, scenario=None
-):
-    """Validate and policy-gate one capacity-demand comparison row."""
-    eligible, reason = _capacity_comparison_row_eligibility(context, row, scenario)
-    if not eligible:
-        return {
-            "usable": False,
-            "status": reason,
-            "reason": reason,
-            "fields": {},
-            "row": row,
-        }
-    capacity_scenario = str(row.get("capacity_scenario_id") or "")
-    demand_scenario_id = str(row.get("demand_scenario_id") or "")
-    fields = {}
-    for field in CAPACITY_COMPARISON_CORE_FIELDS:
-        gate = _capacity_comparison_metric_gate(
-            policy,
-            row,
-            field,
-            capacity_scenario=capacity_scenario,
-            demand_scenario_id=demand_scenario_id,
-        )
-        if not gate.get("usable") or gate.get("value") is None:
-            return {
-                "usable": False,
-                "status": "unavailable_comparison_evidence_not_usable",
-                "reason": f"comparison_metric_not_usable:{field}:{gate.get('consumption_status')}",
-                "fields": fields,
-                "row": row,
-            }
-        fields[field] = gate
-    return {
-        "usable": True,
-        "status": "conditional_demand_comparison",
-        "reason": None,
-        "fields": fields,
-        "row": row,
-    }
-
-
-def _capacity_comparison_rows_by_key(candidate):
-    rows = candidate.get("capacity_demand_comparison_rows")
-    if not isinstance(rows, list):
-        result_dir = candidate.get("result_dir")
-        if result_dir is not None:
-            try:
-                rows = read_csv_optional(Path(result_dir) / "capacity_demand_comparison.csv")
-            except OSError:
-                rows = []
-        else:
-            rows = []
-    mapping = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        capacity_scenario = str(row.get("capacity_scenario_id") or "")
-        demand_scenario_id = str(row.get("demand_scenario_id") or "")
-        if not capacity_scenario or not demand_scenario_id:
-            continue
-        key = _capacity_comparison_row_key(capacity_scenario, demand_scenario_id)
-        mapping.setdefault(key, row)
-    return mapping
 
 
 def _collect_source_refs(finding):
@@ -4619,8 +3430,7 @@ def _assemble_sources(selected, dependency_recorded):
                     enriched.setdefault("usability_status", "unavailable_or_rejected")
                     records[key] = {**records.get(key, {}), **enriched}
                     metadata_pool.setdefault(key, enriched)
-        domain = find_domain(kind)
-        for key, digest in domain.source_objects(candidate).items() if domain is not None else ():
+        for key, digest in DOMAINS[kind].source_objects(candidate).items():
             entry = dict(metadata_pool.get(key) or {})
             entry.setdefault("sha256", digest)
             records[key] = entry
@@ -4972,10 +3782,10 @@ def _assemble_evidence(
     capacity_comparison_contexts = {}
     if "spatial-capacity" in selected:
         capacity_candidate = selected["spatial-capacity"]
-        capacity_comparison_rows["spatial-capacity"] = _capacity_comparison_rows_by_key(
-            capacity_candidate
+        capacity_comparison_rows["spatial-capacity"] = capacity_comparison.rows_by_key(
+            capacity_candidate.get("capacity_demand_comparison_rows") or []
         )
-        capacity_comparison_contexts["spatial-capacity"] = _capacity_comparison_context(
+        capacity_comparison_contexts["spatial-capacity"] = capacity_comparison.comparison_context(
             selected, capacity_candidate, effective_horizon
         )
     spatial_row_statuses = {}
@@ -5051,11 +3861,10 @@ def _assemble_evidence(
             domain_findings = []
         else:
             domain_findings = list(domain_findings)
-        domain = find_domain(kind)
-        if domain is not None:
-            domain_findings = domain.findings(
-                candidate, domain_findings, effective_horizon, sorted(dependency_refs)
-            )
+        domain = DOMAINS[kind]
+        domain_findings = domain.findings(
+            candidate, domain_findings, effective_horizon, sorted(dependency_refs)
+        )
         domain_state = candidate.get("validation_status") or candidate.get("state")
         allowed_sources = dict(domain_source_map.get(kind, {}))
         for entry in line[kind]["complete_source_dependency_chain"]:
@@ -5134,10 +3943,10 @@ def _assemble_evidence(
                         ) or str(
                             comparison_row.get("demand_scenario_id") or ""
                         ).split("|")[0]
-                        eligible, reason = _capacity_comparison_row_eligibility(
+                        reason = capacity_comparison.refusal(
                             context, comparison_row, row_scenario
                         )
-                        if not eligible:
+                        if reason:
                             out_of_scope = True
                             if reason == "upstream_demand_horizon_beyond_effective_horizon":
                                 scope_status = "excluded_upstream_beyond_effective_horizon"
@@ -5733,113 +4542,6 @@ def _integrated_indicators(selected, highlights, findings_by_original):
     for kind, domain in DOMAINS.items():
         for indicator in domain.indicators(highlights[kind]) if kind in highlights else ():
             add(kind, **indicator)
-    if "spatial-capacity" in highlights:
-        h = highlights["spatial-capacity"]
-        capacity_summary_fields = (
-            "capacity_evaluated_area_count",
-            "capacity_unavailable_area_count",
-            "gross_designated_area_m2",
-            "unique_allocated_area_m2",
-            "conditional_net_residential_area_m2",
-            "gross_theoretical_capacity_dwellings",
-            "gross_new_stock_capacity_dwellings",
-            "conditional_gross_capacity_dwellings",
-            "potential_additional_dwellings",
-            "positive_additional_dwellings",
-            "replacement_or_redevelopment_capacity_dwellings",
-            "unreplaced_stock_loss_dwellings",
-            "signed_net_stock_change_dwellings",
-            "potential_resident_capacity",
-            "additional_capacity_lower_bound",
-            "additional_capacity_upper_bound",
-            "replacement_capacity_lower_bound",
-            "replacement_capacity_upper_bound",
-            "signed_net_stock_change_lower_bound",
-            "signed_net_stock_change_upper_bound",
-            "unreplaced_stock_loss_lower_bound",
-            "unreplaced_stock_loss_upper_bound",
-            "existing_stock_affected_lower_bound",
-            "existing_stock_affected_upper_bound",
-            "removed_stock_lower_bound",
-            "removed_stock_upper_bound",
-            "resident_capacity_lower_bound",
-            "resident_capacity_upper_bound",
-            "existing_dwelling_count_lower_bound",
-            "existing_dwelling_count_upper_bound",
-            "non_modelled_opportunity_count",
-            "non_modelled_opportunity_gross_area_m2",
-            "non_modelled_opportunity_unknown_geometry_count",
-            "area_specific_rule_verified_area_count",
-            "area_specific_rule_not_supplied_area_count",
-            "area_specific_rule_conflict_area_count",
-        )
-        metric_units = {
-            "capacity_evaluated_area_count": "plan areas",
-            "capacity_unavailable_area_count": "plan areas",
-            "gross_designated_area_m2": "m2",
-            "unique_allocated_area_m2": "m2",
-            "conditional_net_residential_area_m2": "m2",
-            "potential_resident_capacity": "residents",
-            "resident_capacity_lower_bound": "residents",
-            "resident_capacity_upper_bound": "residents",
-            "non_modelled_opportunity_count": "plan areas",
-            "non_modelled_opportunity_gross_area_m2": "m2",
-            "non_modelled_opportunity_unknown_geometry_count": "plan areas",
-            "area_specific_rule_verified_area_count": "plan areas",
-            "area_specific_rule_not_supplied_area_count": "plan areas",
-            "area_specific_rule_conflict_area_count": "plan areas",
-        }
-        capacity_original_ids = {
-            "capacity_evaluated_area_count": "EVALUATED-COUNT",
-            "capacity_unavailable_area_count": "UNAVAILABLE-COUNT",
-            "gross_theoretical_capacity_dwellings": "GROSS-THEORETICAL",
-            "conditional_net_residential_area_m2": "CONDITIONAL-NET-AREA",
-            "potential_additional_dwellings": "ADDITIONAL-DWELLINGS",
-            "replacement_or_redevelopment_capacity_dwellings": "REPLACEMENT-POTENTIAL",
-            "potential_resident_capacity": "RESIDENT-CAPACITY",
-            "gross_new_stock_capacity_dwellings": "GROSS-NEW-STOCK",
-            "conditional_gross_capacity_dwellings": "GROSS-NEW-STOCK",
-            "signed_net_stock_change_dwellings": "SIGNED-NET-STOCK",
-            "positive_additional_dwellings": "POSITIVE-ADDITIONAL",
-            "unreplaced_stock_loss_dwellings": "UNREPLACED-LOSS",
-            "existing_stock_affected_dwellings": "EXISTING-STOCK-AFFECTED",
-            "removed_stock_dwellings": "REMOVED-STOCK",
-            "additional_capacity_lower_bound": "ADDITIONAL-LOWER-BOUND",
-            "additional_capacity_upper_bound": "ADDITIONAL-UPPER-BOUND",
-            "replacement_capacity_lower_bound": "REPLACEMENT-LOWER-BOUND",
-            "replacement_capacity_upper_bound": "REPLACEMENT-UPPER-BOUND",
-            "signed_net_stock_change_lower_bound": "SIGNED-NET-LOWER-BOUND",
-            "signed_net_stock_change_upper_bound": "SIGNED-NET-UPPER-BOUND",
-            "non_modelled_opportunity_count": "NON-MODELED-OPPORTUNITY-COUNT",
-            "non_modelled_opportunity_gross_area_m2": "NON-MODELED-OPPORTUNITY-GROSS-AREA",
-            "non_modelled_opportunity_unknown_geometry_count": "NON-MODELED-OPPORTUNITY-UNKNOWN-GEOMETRY-COUNT",
-            "existing_dwelling_count_lower_bound": "EXISTING-COUNT-LOWER-BOUND",
-            "existing_dwelling_count_upper_bound": "EXISTING-COUNT-UPPER-BOUND",
-            "area_specific_rule_verified_area_count": "AREA-SPECIFIC-RULE-VERIFIED",
-            "area_specific_rule_not_supplied_area_count": "AREA-SPECIFIC-RULE-NOT-SUPPLIED",
-            "area_specific_rule_conflict_area_count": "AREA-SPECIFIC-RULE-CONFLICT",
-        }
-        for scenario_name in ("low", "central", "high"):
-            scenario_summary = (h.get("scenario_summary") or {}).get(scenario_name) or {}
-            scenario_statuses = (h.get("metric_status") or {}).get(scenario_name) or {}
-            for field in capacity_summary_fields:
-                entry = scenario_statuses.get(field) or {}
-                original_id = capacity_original_ids.get(field)
-                if original_id:
-                    original_id = f"CAP-SUMMARY-{scenario_name.upper()}-{original_id}"
-                add(
-                    "spatial-capacity",
-                    field,
-                    scenario_summary.get(field),
-                    metric_units.get(field, "dwellings"),
-                    scenario=scenario_name,
-                    reference_file="capacity_summary.csv",
-                    original_id=original_id,
-                    status=entry.get("status"),
-                    consumption_status=entry.get("consumption_status"),
-                    usable=entry.get("usable"),
-                    evidence_id=entry.get("evidence_id"),
-                )
     return rows
 
 
@@ -7267,12 +5969,7 @@ def run(
         unavailable_count = sum(1 for finding in findings if finding.get("domain") == kind and finding.get("consumption_status") == "unavailable")
         issues = (candidate.get("validation") or {}).get("issues") or []
         scope = candidate.get("domain_scope") or {}
-        if (domain := find_domain(kind)) is not None:
-            start, end = domain.period(scope)
-        elif kind == "spatial-capacity":
-            start = end = scope.get("planning_as_of")
-        else:
-            start, end = scope.get("request_first"), scope.get("request_last")
+        start, end = DOMAINS[kind].period(scope)
         scope_plan = scope_plans.get(kind, {})
         artifacts = map_outputs(candidate)
         capacity_summary_row = (
@@ -7474,7 +6171,7 @@ def run(
             )
     if "spatial-capacity" in selected:
         capacity_data = data.get("spatial-capacity", {})
-        capacity_summary, capacity_summary_error = _capacity_central_row(capacity_data)
+        capacity_summary, capacity_summary_error = capacity_values.central_row(capacity_data.get("summary_rows"))
         capacity_scope_actual = (
             (scope_plans.get("spatial-capacity") or {}).get("actual_scope") or {}
         )
