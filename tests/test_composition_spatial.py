@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from municipal_framework import cli, composition, dependencies
+from municipal_framework import cli, composition, dependencies, run_store
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
 
@@ -58,7 +58,7 @@ def _write_run(run_dir, result_dir_name, files, fingerprint, state, execution_me
         "fingerprint": fingerprint,
         "validation_status": state,
         "analytical_fingerprint": fingerprint,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(full),
+        "artifact_fingerprint": run_store.artifact_fingerprint(full),
         "result_directory": f"results/{result_dir_name}",
         "analytical_files": analytical,
         "files": full,
@@ -2696,7 +2696,7 @@ def test_spatial_rejected_evidence_and_tampered_geospatial_artifacts(tmp_path):
     }
     cp["files"] = files
     cp["analytical_files"] = {name: digest for name, digest in files.items() if name != "execution.json"}
-    cp["artifact_fingerprint"] = dependencies.artifact_fingerprint(files)
+    cp["artifact_fingerprint"] = run_store.artifact_fingerprint(files)
     (contract_tampered / "checkpoint.json").write_text(json.dumps(cp, sort_keys=True) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="EPSG:5514|valid reusable dependency"):
         dependencies.validate_candidate(contract_tampered)
@@ -2759,7 +2759,7 @@ def test_spatial_analytical_identity_and_offline_reproducibility(tmp_path):
         changed["analytical_files"] = {
             name: digest for name, digest in changed["files"].items() if name != "execution.json"
         }
-    changed["artifact_fingerprint"] = dependencies.artifact_fingerprint(changed["files"])
+    changed["artifact_fingerprint"] = run_store.artifact_fingerprint(changed["files"])
     (spatial_run / "checkpoint.json").write_text(json.dumps(changed, sort_keys=True) + "\n", encoding="utf-8")
     third_out = tmp_path / "third"
     third, _ = composition.run(

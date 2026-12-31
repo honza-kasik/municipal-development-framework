@@ -2,21 +2,18 @@
 """Autonomous historical housing and residential development analysis."""
 
 import csv
-import hashlib
 import json
 import logging
-import platform
 import re
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from importlib.metadata import version
 from pathlib import Path
 from zipfile import BadZipFile
 
 import duckdb
 
-from municipal_framework import demography, finance, finance_peers, housing_quality
+from municipal_framework import demography, finance, finance_peers, housing_quality, run_store
 from municipal_framework.analyze import make_panel
 from municipal_framework.cz import housing_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, identify, write_json
@@ -541,31 +538,21 @@ def _comparison_rows(level, year, cohort, members, values, metric, unit, definit
 
 
 def _fingerprint(parameters, dependency, source_state):
-    package = Path(__file__).parent
-    code = {
-        path.relative_to(package).as_posix(): sha256(path)
-        for path in sorted(
-            [
-                *package.rglob("*.py"),
-                package / "schemas/cz-housing-sources.json",
-                package / "schemas/cz-demography-sources.json",
-            ]
-        )
-    }
     inputs = _json_ready(
         {
             "parameters": parameters,
             "dependency": dependency,
             "source_state": source_state,
-            "code": code,
-            "runtime": {
-                "python": platform.python_version(),
-                **{name: version(name) for name in ("duckdb", "polars", "PyYAML", "jsonschema")},
-            },
+            "code": run_store.package_code("schemas/cz-housing-sources.json", "schemas/cz-demography-sources.json"),
+            "runtime": run_store.runtime_versions(
+                "duckdb",
+                "polars",
+                "PyYAML",
+                "jsonschema",
+            ),
         }
     )
-    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return digest, inputs
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
 def _normalise_manifest(sources, manifest, missing):
@@ -1066,8 +1053,6 @@ def run(
         "demography": {"fingerprint": demo_checkpoint.get("fingerprint"), "state": demo_state},
     }
     digest, identity = _fingerprint(parameters_identity, dependency, source_state)
-    destination = out / "results" / digest
-    checkpoint_path = out / "checkpoint.json"
     execution = {
         "analytical_fingerprint": digest,
         "identity_contract": "Analytical fingerprint identifies normalized analytical inputs and artifacts; execution metadata is separate and included only in artifact fingerprint.",
@@ -1092,43 +1077,17 @@ def run(
         },
         "source_state": source_state,
     }
-    if checkpoint_path.exists():
-        cp = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        validation_path = destination / "validation.json"
-        af = cp.get("analytical_files") or {}
-        expected_files = set(ANALYTICAL_OUTPUT_FILES)
-        actual_files = (
-            {f.name for f in destination.iterdir() if f.is_file()}
-            if destination.is_dir()
-            else set()
-        )
-        cp_state = cp.get("state")
-        if (
-            cp_state in {"complete", "complete_with_limitations"}
-            and cp.get("validation_status") == cp_state
-            and cp.get("fingerprint") == digest
-            and set(af) == expected_files
-            and actual_files == expected_files | {EXECUTION_METADATA_FILE}
-            and validation_path.is_file()
-            and json.loads(validation_path.read_text(encoding="utf-8")).get("status") == cp_state
-            and all(
-                (destination / n).is_file() and sha256(destination / n) == h for n, h in af.items()
-            )
-        ):
-            write_json(destination / EXECUTION_METADATA_FILE, _json_ready(execution))
-            files = {p.name: sha256(p) for p in sorted(destination.iterdir()) if p.is_file()}
-            cp["files"] = files
-            cp["artifact_fingerprint"] = hashlib.sha256(
-                json.dumps(files, sort_keys=True).encode()
-            ).hexdigest()
-            write_json(checkpoint_path, cp)
-            return cp, True
-    if destination.is_dir():
-        allowed = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-        for existing in destination.iterdir():
-            if existing.is_file() and existing.name not in allowed:
-                existing.unlink()
-    destination.mkdir(parents=True, exist_ok=True)
+    execution = _json_ready(execution)
+    reused = run_store.reuse_recorded(
+        out,
+        digest,
+        states={"complete", "complete_with_limitations"},
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
+    if reused is not None:
+        return reused, True
+    destination = run_store.start(out, digest)
     # ===== Census 2021 parsers =====
     census_tables = {
         name: []
@@ -3701,25 +3660,13 @@ def run(
         ),
     )
     write_json(destination / "run_identity.json", identity)
-    write_json(destination / EXECUTION_METADATA_FILE, _json_ready(execution))
-    expected_analytical = ANALYTICAL_OUTPUT_FILES
-    files = {p.name: sha256(p) for p in sorted(destination.iterdir()) if p.is_file()}
-    if set(files) != expected_analytical | {EXECUTION_METADATA_FILE}:
-        raise ValueError(f"Housing output inventory mismatch: {sorted(set(files))}")
-    checkpoint = {
-        "state": validation_status,
-        "fingerprint": digest,
-        "validation_status": validation_status,
-        "analytical_fingerprint": digest,
-        "artifact_fingerprint": hashlib.sha256(
-            json.dumps(files, sort_keys=True).encode()
-        ).hexdigest(),
-        "result_directory": f"results/{digest}",
-        "analytical_files": {n: files[n] for n in sorted(expected_analytical)},
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "files": files,
-    }
-    write_json(checkpoint_path, checkpoint)
+    checkpoint = run_store.record(
+        out,
+        digest,
+        state=validation_status,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
     if validation_status == "validation_failed":
         raise ValueError(
             "Housing validation failed: no usable core focus observations; see validation.json"

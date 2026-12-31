@@ -12,7 +12,7 @@ from shapely.geometry import Point, box
 
 from municipal_framework import spatial_planning
 from municipal_framework.cz import spatial_planning_sources as planning_sources
-from municipal_framework.dependencies import artifact_fingerprint
+from municipal_framework.run_store import artifact_fingerprint
 
 OFFSET_X = -570000.0
 OFFSET_Y = -1110000.0

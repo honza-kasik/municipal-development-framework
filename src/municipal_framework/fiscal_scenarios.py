@@ -1,17 +1,15 @@
 """Conditional fiscal implications of validated Czech demographic scenarios."""
 
 import csv
-import hashlib
 import json
 import logging
-import platform
 import re
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import version
 from pathlib import Path
 
-from municipal_framework import dependencies
+from municipal_framework import dependencies, run_store
 from municipal_framework.cz import rud_rules, rud_sources
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
@@ -85,28 +83,6 @@ def _write_table(path, fields, rows):
         write_csv(path, [{field: row.get(field) for field in fields} for row in rows])
     else:
         path.write_text(";".join(fields) + "\n", encoding="utf-8")
-
-
-def _checkpoint_result(run_dir):
-    checkpoint_path = Path(run_dir) / "checkpoint.json"
-    if not checkpoint_path.is_file():
-        raise ValueError(f"Run directory lacks checkpoint.json: {run_dir}")
-    checkpoint = _read_json(checkpoint_path)
-    if not checkpoint.get("result_directory"):
-        raise ValueError(f"Checkpoint lacks result_directory: {run_dir}")
-    result_dir = Path(run_dir) / checkpoint["result_directory"]
-    if not result_dir.is_dir():
-        raise ValueError(f"Checkpoint result directory is missing: {result_dir}")
-    files = checkpoint.get("files") or {}
-    if not files:
-        raise ValueError(f"Checkpoint has no verified output inventory: {run_dir}")
-    for name, expected in files.items():
-        path = result_dir / name
-        if not path.is_file():
-            raise ValueError(f"Checkpoint output is missing: {path}")
-        if sha256(path) != expected:
-            raise ValueError(f"Checkpoint output hash differs: {path}")
-    return checkpoint, result_dir
 
 
 def _required_files(kind):
@@ -244,7 +220,7 @@ def _municipality_consistency(kind, result_dir, identity_request):
 
 
 def _validate_candidate(run_dir, runs_root=None):
-    checkpoint, result_dir = _checkpoint_result(run_dir)
+    checkpoint, result_dir, *_ = run_store.verify_checkpoint(run_dir)
     if (
         dependencies.demography_contract_mode(result_dir) == "history_only"
         and (result_dir / "run_identity.json").is_file()
@@ -263,13 +239,6 @@ def _validate_candidate(run_dir, runs_root=None):
     missing = required - files.keys()
     if missing:
         raise ValueError(f"Run checkpoint lacks required outputs {sorted(missing)}: {run_dir}")
-    actual_files = {path.name for path in result_dir.iterdir() if path.is_file()}
-    if actual_files != set(files):
-        raise ValueError(
-            "Run checkpoint inventory differs from result directory "
-            f"(unlisted={sorted(actual_files - set(files))}, "
-            f"missing={sorted(set(files) - actual_files)}): {run_dir}"
-        )
     accepted_states = ACCEPTED_STATES_BY_KIND[kind]
     checkpoint_state = checkpoint.get("state")
     if checkpoint_state not in accepted_states:
@@ -1906,47 +1875,26 @@ def _report(
 
 
 def _fingerprint(parameters, dependency_fingerprints, source_hashes):
-    package = Path(__file__).parent
-    code = {
-        source.relative_to(package).as_posix(): sha256(source)
-        for source in sorted(
-            [
-                *package.rglob("*.py"),
-                package / "schemas/cz-rud-sources.json",
-                package / "config/rud_parameters.yaml",
-            ]
-        )
-    }
     inputs = json_ready(
         {
             "parameters": parameters,
             "dependencies": dependency_fingerprints,
             "source_hashes": source_hashes,
-            "code": code,
-            "runtime": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in (
-                        "duckdb",
-                        "polars",
-                        "PyYAML",
-                        "jsonschema",
-                        "xlrd",
-                        "pypdf",
-                        "municipal-development-framework",
-                    )
-                },
-            },
+            "code": run_store.package_code(
+                "schemas/cz-rud-sources.json", "config/rud_parameters.yaml"
+            ),
+            "runtime": run_store.runtime_versions(
+                "duckdb",
+                "polars",
+                "PyYAML",
+                "jsonschema",
+                "xlrd",
+                "pypdf",
+                "municipal-development-framework",
+            ),
         }
     )
-    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return digest, inputs
-
-
-def _artifact_fingerprint(files):
-    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
 def _identity_contract():
@@ -1967,22 +1915,6 @@ def _identity_contract():
             "artifact fingerprints when execution provenance differs."
         ),
     }
-
-
-def _reusable_checkpoint(checkpoint, digest, destination):
-    if checkpoint.get("fingerprint") != digest:
-        return False
-    if checkpoint.get("state") not in ACCEPTED_STATES:
-        return False
-    analytical_files = checkpoint.get("analytical_files")
-    if not isinstance(analytical_files, dict):
-        return False
-    if not set(ANALYTICAL_OUTPUT_FILES) <= analytical_files.keys():
-        return False
-    return all(
-        (destination / name).is_file() and sha256(destination / name) == expected
-        for name, expected in analytical_files.items()
-    )
 
 
 def run(
@@ -3448,8 +3380,6 @@ def run(
     )
     validation["consumption_contract"] = consumption_contract
     digest, identity = _fingerprint(parameters_identity, dependency_fingerprints, source_hashes)
-    destination = out / "results" / digest
-    checkpoint_path = out / "checkpoint.json"
     execution = {
         "analytical_fingerprint": digest,
         "identity_contract": _identity_contract(),
@@ -3476,27 +3406,17 @@ def run(
         "decision_reasons": resolution.get("decisions"),
         "rejected_candidates": resolution.get("rejected_candidates"),
     }
-    if checkpoint_path.exists():
-        checkpoint = _read_json(checkpoint_path)
-        if _reusable_checkpoint(checkpoint, digest, destination):
-            execution_path = destination / EXECUTION_METADATA_FILE
-            write_json(execution_path, json_ready(execution))
-            files = {
-                file.name: sha256(file)
-                for file in sorted(destination.iterdir())
-                if file.is_file()
-            }
-            checkpoint["files"] = files
-            checkpoint["analytical_fingerprint"] = digest
-            checkpoint["analytical_files"] = {
-                name: files[name] for name in sorted(ANALYTICAL_OUTPUT_FILES) if name in files
-            }
-            checkpoint["artifact_fingerprint"] = _artifact_fingerprint(files)
-            checkpoint["execution_metadata_file"] = EXECUTION_METADATA_FILE
-            checkpoint["identity_contract"] = _identity_contract()
-            write_json(checkpoint_path, checkpoint)
-            return checkpoint, True
-    destination.mkdir(parents=True, exist_ok=True)
+    execution = json_ready(execution)
+    reused = run_store.reuse_recorded(
+        out,
+        digest,
+        states=ACCEPTED_STATES,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
+    if reused is not None:
+        return reused, True
+    destination = run_store.start(out, digest)
     write_json(
         destination / "sources.json",
         json_ready(
@@ -3747,25 +3667,15 @@ def run(
     )
     write_json(destination / "validation.json", validation)
     write_json(destination / "evidence.json", evidence)
-    write_json(destination / EXECUTION_METADATA_FILE, json_ready(execution))
-    files = {
-        file.name: sha256(file) for file in sorted(destination.iterdir()) if file.is_file()
-    }
-    checkpoint = {
-        "state": status,
-        "fingerprint": digest,
-        "analytical_fingerprint": digest,
-        "artifact_fingerprint": _artifact_fingerprint(files),
-        "result_directory": f"results/{digest}",
-        "usable_years": demography["years"],
-        "analytical_files": {
-            name: files[name] for name in sorted(ANALYTICAL_OUTPUT_FILES) if name in files
-        },
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "identity_contract": _identity_contract(),
-        "files": files,
-    }
-    write_json(checkpoint_path, checkpoint)
+    checkpoint = run_store.record(
+        out,
+        digest,
+        state=status,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+        usable_years=demography["years"],
+        identity_contract=_identity_contract(),
+    )
     if status == "validation_failed":
         raise ValueError(
             "Fiscal scenario validation failed: unresolved tax-base or baseline "

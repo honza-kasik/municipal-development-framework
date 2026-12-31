@@ -1,16 +1,14 @@
 """Run a municipal population study from a place name and public Czech data."""
 
 import csv
-import hashlib
-import json
 import logging
 from datetime import date
 from importlib.metadata import version
-from pathlib import Path
 
 import duckdb
 from polars.exceptions import PolarsError
 
+from municipal_framework import run_store
 from municipal_framework.analyze import make_panel
 from municipal_framework.cz import normalize
 from municipal_framework.cz.demographic_sources import count, select, unique_map
@@ -32,7 +30,6 @@ from municipal_framework.cz.domestic_migration import (
 from municipal_framework.cz.projection_inputs import AGE_CODES, SEX_CODES
 from municipal_framework.diagnostics import write_csv
 from municipal_framework.migration_evidence import build_migration_findings
-from municipal_framework.profile import sha256
 from municipal_framework.workflow import annual_rows
 
 INDICATORS = {
@@ -577,22 +574,14 @@ def report(destination, evidence, status, missing, notes, parameters, validation
 
 
 def fingerprint(parameters, manifest, missing):
-    package = Path(__file__).parent
-    code = {
-        source.relative_to(package).as_posix(): sha256(source)
-        for source in sorted(
-            [*package.rglob("*.py"), package / "schemas/cz-demography-sources.json"]
-        )
-    }
     inputs = {
         "request": parameters,
         "source_hashes": {key: val["sha256"] for key, val in manifest.items()},
         "source_failures": missing,
-        "code": code,
-        "runtime": {name: version(name) for name in ("duckdb", "polars")},
+        "code": run_store.package_code("schemas/cz-demography-sources.json"),
+        "runtime": run_store.runtime_versions("duckdb", "polars"),
     }
-    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return digest, inputs
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
 def run(
@@ -653,21 +642,11 @@ def run(
         "backtest": backtest,
     }
     digest, identity = fingerprint(params, manifest, missing)
-    destination = out / "results" / digest
-    if checkpoint_path.exists():
-        checkpoint = json.loads(checkpoint_path.read_bytes())
-        if (
-            checkpoint.get("fingerprint") == digest
-            and checkpoint.get("files")
-            and all(name in checkpoint["files"] for name in REQUIRED_RESULTS)
-            and all(
-                (destination / name).is_file() and sha256(destination / name) == expected
-                for name, expected in checkpoint["files"].items()
-            )
-        ):
-            LOG.info("Používám ověřený checkpoint")
-            return checkpoint, True
-    destination.mkdir(parents=True, exist_ok=True)
+    reused = run_store.verify_existing(out, digest, required=REQUIRED_RESULTS)
+    if reused is not None:
+        LOG.info("Používám ověřený checkpoint")
+        return reused, True
+    destination = run_store.start(out, digest)
     write_json(destination / "sources.json", {"verified_objects": manifest, "unavailable": missing})
     checkpoint = {
         "state": "sources_pinned",
@@ -776,7 +755,7 @@ def run(
     report(destination, evidence, status, missing, notes, parameters, validation)
     checkpoint.update(
         state=status,
-        files={file.name: sha256(file) for file in sorted(destination.iterdir()) if file.is_file()},
+        files=run_store.inventory(destination),
     )
     write_json(checkpoint_path, checkpoint)
     return checkpoint, False

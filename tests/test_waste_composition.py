@@ -7,7 +7,6 @@ import pytest
 
 from municipal_framework import (
     composition,
-    dependencies,
     publication_common,
     publication_composition,
     run_store,
@@ -41,7 +40,7 @@ def _edit(folder, name, change):
     checkpoint = json.loads(checkpoint_path.read_text())
     digest = run_store.file_sha256(path)
     checkpoint["files"][name] = checkpoint["analytical_files"][name] = digest
-    checkpoint["artifact_fingerprint"] = dependencies.artifact_fingerprint(checkpoint["files"])
+    checkpoint["artifact_fingerprint"] = run_store.artifact_fingerprint(checkpoint["files"])
     checkpoint_path.write_text(json.dumps(checkpoint))
 
 

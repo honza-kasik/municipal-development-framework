@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from municipal_framework import demography
+from municipal_framework import demography, run_store
 from municipal_framework.cz.demography_sources import mobility_year_source
 from municipal_framework.cz.domestic_migration import (
     FLOW_FIELDS,
@@ -348,7 +348,7 @@ def test_demography_run_inventories_migration_outputs(tmp_path, monkeypatch):
 
     def acquire_local(inputs, *_args, **_kwargs):
         paths = {key: available[key] for key in inputs if key in available}
-        manifest = {key: {"sha256": demography.sha256(value)} for key, value in paths.items()}
+        manifest = {key: {"sha256": run_store.file_sha256(value)} for key, value in paths.items()}
         return paths, manifest, {key: "Unavailable" for key in inputs if key not in available}
 
     monkeypatch.setattr(demography, "acquire", acquire_local)
@@ -583,7 +583,7 @@ def test_rejected_timeinfo_provenance_changes_identity_and_replays_offline(
     def acquire_local(inputs, *_args, **kwargs):
         calls.append({"inputs": sorted(inputs), "offline": kwargs.get("offline")})
         paths = {key: available[key] for key in inputs if key in available}
-        manifest = {key: {"sha256": demography.sha256(value)} for key, value in paths.items()}
+        manifest = {key: {"sha256": run_store.file_sha256(value)} for key, value in paths.items()}
         return paths, manifest, {key: "Unavailable" for key in inputs if key not in available}
 
     monkeypatch.setattr(demography, "acquire", acquire_local)
@@ -592,7 +592,7 @@ def test_rejected_timeinfo_provenance_changes_identity_and_replays_offline(
     )
     assert years == []
     assert name in manifest
-    assert manifest[name]["sha256"] == demography.sha256(timeinfo)
+    assert manifest[name]["sha256"] == run_store.file_sha256(timeinfo)
     assert manifest[name]["validation_status"] == "rejected"
     assert "rejection_reason" in manifest[name]
     assert name in missing
@@ -607,7 +607,7 @@ def test_rejected_timeinfo_provenance_changes_identity_and_replays_offline(
     first_dir = out / first["result_directory"]
     sources = json.loads((first_dir / "sources.json").read_text(encoding="utf-8"))
     entry = sources["verified_objects"][name]
-    assert entry["sha256"] == demography.sha256(timeinfo)
+    assert entry["sha256"] == run_store.file_sha256(timeinfo)
     assert entry["validation_status"] == "rejected"
     assert entry["rejection_reason"] in sources["unavailable"][name]
     replay, reused = demography.run("111111", offline=True, **kwargs)
