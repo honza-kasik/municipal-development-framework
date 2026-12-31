@@ -78,6 +78,11 @@ class HousingDemand(ScenarioDomain):
             raise ValueError(
                 f"Housing-demand run lacks supported horizon/contract fields: {run_dir}"
             ) from error
+        if not isinstance(parameters.get("household_pace"), dict):
+            raise ValueError(
+                "Housing-demand run uses household percentages reached in its last year; "
+                f"calculate it again: {run_dir}"
+            )
         if opening >= horizon:
             raise ValueError(f"Housing-demand run has invalid opening/horizon years: {run_dir}")
         candidate.update(

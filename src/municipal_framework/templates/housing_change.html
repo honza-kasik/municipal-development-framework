@@ -9,10 +9,9 @@ prostorněji; ve skutečnosti se část přebytku takto nejspíš vyrovná. Čí
 ukazuje tlak na bytový fond, ne počet prázdných bytů v roce {{ horizon }}.</p>
 {% endif %}
 {% if size is not none %}
-<p>Čísla počítají s profilem domácností „{{ profile }}“: v roce {{ profile_year }} v průměru
-{{ size | number(2) }} obyvatele na domácnost. Kdyby se domácnosti zmenšovaly, pokles by byl
-menší, nebo by bytů bylo potřeba víc; viz <a href="#velikost-domacnosti">Kolik bytů by bylo
-potřeba, kdyby se domácnosti zmenšovaly?</a></p>
+<p>Hlavní čísla počítají s předpokladem „{{ profile }}“: v roce {{ profile_year }} v průměru
+{{ size | number(2) }} obyvatele na domácnost. Při jiné velikosti domácností vyjde potřeba bytů
+jinak; viz <a href="#velikost-domacnosti">Proč potřeba bytů závisí na velikosti domácností?</a></p>
 {% endif %}
 {% if loss_rate is not none %}
 {% if loss_rate == 0 %}

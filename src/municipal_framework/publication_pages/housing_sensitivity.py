@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 
+from municipal_framework import household_pace
 from municipal_framework.publication_common import _number, _year_from_value, scenario_label
 from municipal_framework.publication_pages.housing_profile import (
     SCENARIO_PREFIX,
@@ -22,7 +23,6 @@ GROUPS = {
     "dwelling_stock_replacement_rates": "Zánik bytů",
     "activation_of_unoccupied_dwellings": "Využití neobydlených bytů",
     "baseline_housing_stock_uncertainty": "Výchozí počet bytů",
-    "household_size_and_occupancy_density": "Velikost domácností a obsazenost",
     "future_construction_intensity": "Tempo budoucí výstavby",
 }
 NO_RESULT = "výsledek není k dispozici"
@@ -34,13 +34,6 @@ REASONS = {
 BASELINE_FIELDS = {
     "horizon_occupied_dwellings": "occupied",
     "cumulative_gross_new_construction": "gross",
-}
-FACTORS = {
-    "singleton_factor_2040": ("jednočlenných domácností bude o", "více", "méně", ""),
-    "multi_person_size_factor_2040": ("vícečlenné domácnosti budou o", "větší", "menší", ""),
-    "households_per_dwelling_factor_2040": (
-        "na jeden obydlený byt připadne o", "více", "méně", " domácností"
-    ),
 }
 # Changes below half a dwelling are shown as zero.
 VISIBLE = 0.5
@@ -65,19 +58,19 @@ def _opening_change(value):
     return f"výchozí počet bytů se z jiných důvodů ročně {direction} o {cz_number(count, 0)} {noun}"
 
 
-def _factor(parameter, value):
-    if abs(value - 1) < 1e-9:
-        return "domácnosti zůstanou jako při sčítání 2021"
-    start, more, less, end = FACTORS[parameter]
-    return f"{start} {cz_percent(abs(value - 1))} {more if value > 1 else less}{end}"
+def _household_size(value):
+    if value == 0:
+        return "domácnosti zůstanou stejně velké jako při sčítání 2021"
+    direction = "zmenšovat" if value < 0 else "zvětšovat"
+    return f"domácnosti se budou {direction} o {cz_percent(abs(value))} ročně"
 
 
 def assumption_text(parameter, value):
     """The assumption as a clause of a sentence."""
     if value is None:
         return "hodnota předpokladu není k dispozici"
-    if parameter in FACTORS:
-        return _factor(parameter, value)
+    if parameter == household_pace.OPTION:
+        return _household_size(value)
     if parameter == "opening_net_other_per_year":
         return _opening_change(value)
     share = cz_percent(value)

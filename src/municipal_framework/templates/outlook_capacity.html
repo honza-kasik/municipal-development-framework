@@ -9,7 +9,7 @@
 {% if comparison %}
 Ve zbývajícím období do roku {{ horizon }} odpovídá uvažovanému tempu výstavby
 přibližně <strong>{{ comparison.deliverable | number }} bytů</strong> a modelová potřeba
-nové výstavby v referenční variantě bydlení za totéž zbývající období je
+nové výstavby v hlavní variantě bydlení za totéž zbývající období je
 <strong>{{ comparison.requirement | number }} bytů</strong>.
 {% else %}
 Ověřené srovnání s podmíněnou potřebou bydlení pro tento horizont není
@@ -22,7 +22,7 @@ k dispozici; statická kapacita zůstává podmíněně použitelná.
 <dd>{{ capacity | number }} bytů</dd></div>
 <div><dt>Uvažované tempo ve zbývajícím období do roku {{ horizon }} (scénář „{{ scenario }}“)</dt>
 <dd>přibližně {{ comparison.deliverable | number }} bytů</dd></div>
-<div><dt>Modelová potřeba nové výstavby v referenční variantě bydlení za totéž zbývající období</dt>
+<div><dt>Modelová potřeba nové výstavby v hlavní variantě bydlení za totéž zbývající období</dt>
 <dd>{{ comparison.requirement | number }} bytů</dd></div>
 </dl>
 {% call caveat() %}

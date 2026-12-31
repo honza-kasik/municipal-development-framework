@@ -19,27 +19,42 @@ from municipal_framework.publication_readability import (
 )
 
 SIZES = {
-    "shared_occupancy": 2.32,
-    "reference": 2.26,
-    "higher_formation": 2.09,
-    "declining_household_size": 2.05,
+    "households_as_in_2021": 2.26,
+    "long_term_pace": 2.02,
+    "recent_pace": 1.86,
 }
 REQUIREMENT = {
-    ("recent", "shared_occupancy"): -780.0,
-    ("recent", "reference"): -439.0,
-    ("recent", "higher_formation"): -76.0,
-    ("recent", "declining_household_size"): -77.0,
-    ("constant_population", "shared_occupancy"): -384.0,
-    ("constant_population", "reference"): 0.0,
-    ("constant_population", "higher_formation"): 410.0,
-    ("constant_population", "declining_household_size"): 408.0,
+    ("recent", "households_as_in_2021"): -439.0,
+    ("recent", "long_term_pace"): -118.0,
+    ("recent", "recent_pace"): 151.0,
+    ("constant_population", "households_as_in_2021"): 0.0,
+    ("constant_population", "long_term_pace"): 374.0,
+    ("constant_population", "recent_pace"): 686.0,
 }
+PACES = {"households_as_in_2021": 0.0, "long_term_pace": -0.0059, "recent_pace": -0.0103}
 PROFILE_OPTIONS = {
-    "reference": {},
-    "declining_household_size": {"singleton_factor_2040": 1.15, "multi_person_size_factor_2040": 0.9},
-    "higher_formation": {"singleton_factor_2040": 1.12, "households_per_dwelling_factor_2040": 0.98},
-    "shared_occupancy": {"households_per_dwelling_factor_2040": 1.08},
+    name: {"household_size_change_per_year": change} for name, change in PACES.items()
 }
+
+
+def annual_rows():
+    return [
+        {
+            "scenario_id": f"recent|{name}|reference", "year": str(year),
+            "status": "conditional_scenario", "model_opening_population": "9448",
+            "occupied_dwellings": str(4000 + index * 100 + year - 2026),
+        }
+        for index, name in enumerate(PACES) for year in (2026, 2027, 2040, 2045)
+    ]
+
+
+def census_findings():
+    stem = "HDB-BASELINE-household_pace-residents_per_occupied_dwelling_"
+    return [
+        {"domain": "housing-demand", "id": f"housing-demand:{stem}{year}",
+         "original_id": f"{stem}{year}", "value": value}
+        for year, value in ((2011, 2.677), (2021, 2.414))
+    ]
 
 
 def scenario_findings(scenario, profile, stock="reference", year=2040):
@@ -57,6 +72,7 @@ def scenario_findings(scenario, profile, stock="reference", year=2040):
     values = {
         "ADDITIONAL-OCCUPIED": ("additional_occupied_requirement", REQUIREMENT[(scenario, profile)]),
         "PERSONS-PER-HOUSEHOLD": ("horizon_population_per_household", SIZES[profile]),
+        "POPULATION": ("horizon_population", 8387.0),
         "HOUSEHOLDS": ("horizon_households", 4000.0),
         "GROSS-CONSTRUCTION": ("cumulative_gross_new_construction", 0.0),
         "OCCUPIED-DWELLINGS": ("horizon_occupied_dwellings", 3474.8),
@@ -78,7 +94,7 @@ def sensitivity(dimension, label, parameter, value, base, occupied, gross, year=
         "parameter_value": f'{{"{parameter}": {value}}}',
         "base_parameter_value": f'{{"{parameter}": {base}}}',
         "demographic_scenario": "recent",
-        "assumption_profile": "reference",
+        "assumption_profile": "long_term_pace",
         "stock_scenario": "reference",
     }
     stem = f"HDB-SENSITIVITY-{dimension}-{label}"
@@ -93,10 +109,11 @@ class FakeContext:
         self.all_findings = {item["id"]: item for item in findings}
         self.gated = set(gated)
         self.claims = []
+        self.deferred = []
         self.effective_horizon = horizon
         self.highlights = {
             "housing-demand": {
-                "baseline_profile": "reference",
+                "baseline_profile": "long_term_pace",
                 "baseline_stock_scenario": "reference",
                 "preferred_demographic_scenario": "recent",
                 "reference_profile_horizon_summary": [
@@ -110,6 +127,11 @@ class FakeContext:
                 name: {"effective_options": options} for name, options in PROFILE_OPTIONS.items()
             },
             "stock_scenarios": {"reference": {"effective_options": {"annual_stock_loss_rate": loss_rate}}},
+            "household_pace": {
+                "recent_pace_basis": "municipality_2011_2021",
+                "national_members_per_household": {"1991": 2.57, "2021": 2.15},
+                "national_source": {"publisher": "ČSÚ", "url": "https://csu.gov.cz/x"},
+            },
         }
 
     def usable_original(self, domain, original_id):
@@ -121,12 +143,18 @@ class FakeContext:
     def upstream_object(self, domain, name):
         return self.parameters if name == "parameters.json" else None
 
+    def upstream_rows(self, domain, name):
+        return annual_rows()
+
+    def defer_claim(self, page, section, label, **kwargs):
+        self.deferred.append((label, kwargs))
+
     def add_claim(self, page, section, label, **kwargs):
         self.claims.append((label, kwargs))
 
 
 def all_findings():
-    findings = []
+    findings = census_findings()
     for scenario, profile in REQUIREMENT:
         findings += scenario_findings(scenario, profile)
     findings += sensitivity(
@@ -134,10 +162,6 @@ def all_findings():
     )
     findings += sensitivity(
         "dwelling_stock_replacement_rates", "loss_rate_0_005", "annual_stock_loss_rate", 0.005, 0.0, 0.0, 0.0
-    )
-    findings += sensitivity(
-        "household_size_and_occupancy_density", "multi_person_size_0_95",
-        "multi_person_size_factor_2040", 0.95, 1.0, 117.6, 0.0,
     )
     findings += sensitivity(
         "future_construction_intensity", "historical_factor_1_5",
@@ -156,32 +180,52 @@ def page(section):
     return f"<html><body><main><h1>Potřeba bydlení</h1>{section}</main></body></html>"
 
 
-def test_slider_steps_are_the_validated_profiles_ordered_by_household_size():
+def section_text(context):
+    section = build_housing_profile_section(context, "potreba-bydleni")
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", section))
+
+
+def test_section_explains_every_variant_before_the_numbers():
     context = FakeContext(all_findings())
-    data = housing_profile_data(context)
-    assert data["profiles"] == [
-        "shared_occupancy", "reference", "higher_formation", "declining_household_size",
-    ]
-    html_text = build_housing_profile_section(context, "potreba-bydleni")
-    assert 'max="3"' in html_text and 'value="1"' in html_text
-    assert "Profil 2 z 4: 2,26 · Referenční vývoj domácností" in html_text
-    steps = re.findall(r'<div class="hp-profile" data-step="(\d)"[^>]*?( hidden)?>', html_text)
-    assert [(step, hidden) for step, hidden in steps] == [
-        ("0", " hidden"), ("1", ""), ("2", " hidden"), ("3", " hidden"),
-    ]
-    # Controls stay hidden until the script reveals them; no values are computed in the browser.
-    assert '<div class="hp-controls" hidden>' in html_text
+    assert housing_profile_data(context)["profiles"] == list(PACES)
+    text = section_text(context)
+    assert "připadlo v obci na jeden obydlený byt 2,68 obyvatele, v roce 2021 už jen 2,41" in text
+    assert "zůstanou stejně velké jako v roce 2021: asi o 440 obydlených bytů méně" in text
+    assert "zmenšovat jako v celém Česku od roku 1991, o 0,6 % ročně (hlavní varianta): asi o 120" in text
+    assert "jako v této obci mezi sčítáními 2011 a 2021, o 1,0 % ročně: asi o 150 obydlených bytů více" in text
+    assert "z 9 448 na 8 387" in text.replace("\u00a0", " ")
+    assert "ne o počet bytů, které je potřeba postavit" in text
+    assert "Tak malé domácnosti v roce 2021 neměla žádná česká obec" in text
+
+
+def test_annual_course_ends_at_the_horizon_and_shows_every_variant():
+    html_text = build_housing_profile_section(FakeContext(all_findings()), "potreba-bydleni")
+    assert html_text.count('class="line-series') >= 3 or "line-series-3" in html_text
+    assert "2040" in html_text and "2045" not in html_text
     assert "<script" not in html_text
-    assert "−77" in html_text and "+408" in html_text
+
+
+def test_growing_households_and_national_pace_are_described_as_such():
+    context = FakeContext(all_findings())
+    context.parameters["household_pace"]["recent_pace_basis"] = "czechia_2011_2021"
+    context.parameters["profiles"]["recent_pace"]["effective_options"] = {
+        "household_size_change_per_year": 0.004
+    }
+    text = section_text(context)
+    assert "budou zvětšovat jako v celém Česku mezi sčítáními 2011 a 2021" in text
+    assert "proto používáme celostátní" in text
+    del context.parameters["household_pace"]["recent_pace_basis"]
+    context._housing_profile_data = None
+    assert "celostátní" not in section_text(context)
 
 
 def test_no_js_exact_table_holds_every_profile_and_scenario():
     context = FakeContext(all_findings())
     html_text = build_housing_profile_section(context, "potreba-bydleni")
-    table = html_text.split("Zobrazit přesné hodnoty pro všechny profily a scénáře")[1]
+    table = html_text.split("Zobrazit všechny scénáře vývoje obyvatel")[1]
     table = table.split("</details>")[0]
     assert len(re.findall(r"<tr>", table)) - 1 == len(REQUIREMENT)
-    assert "Klesající velikost domácností" in table and "(hlavní výsledek)" in table
+    assert "Nedávné tempo změny velikosti domácností" in table and "(hlavní výsledek)" in table
     fields, rows = pc.housing_profile_csv_export(context)
     assert len(rows) == len(REQUIREMENT)
     assert {row["horizon_year"] for row in rows} == {2040}
@@ -209,21 +253,20 @@ def test_claims_match_their_findings():
 
 
 def test_gated_or_out_of_horizon_profile_rows_stay_absent():
-    beyond = {item["id"] for item in scenario_findings("recent", "shared_occupancy")}
+    beyond = {item["id"] for item in scenario_findings("recent", "recent_pace")}
     findings = [item for item in all_findings() if item["id"] not in beyond]
-    findings += scenario_findings("recent", "shared_occupancy", year=2045)
+    findings += scenario_findings("recent", "recent_pace", year=2045)
     context = FakeContext(
         findings,
-        gated={"HDB-SCENARIO-constant_population_declining_household_size_reference-HORIZON-ADDITIONAL-OCCUPIED"},
+        gated={"HDB-SCENARIO-constant_population_long_term_pace_reference-HORIZON-ADDITIONAL-OCCUPIED"},
     )
     data = housing_profile_data(context)
-    assert ("constant_population", "declining_household_size") not in data["cells"]
-    assert ("recent", "shared_occupancy") not in data["cells"]
-    # A profile without a value at the effective horizon is not a slider step.
-    assert "shared_occupancy" not in data["profiles"]
+    assert ("constant_population", "long_term_pace") not in data["cells"]
+    assert ("recent", "recent_pace") not in data["cells"]
+    # A variant without a value at the effective horizon is not shown.
+    assert "recent_pace" not in data["profiles"]
     html_text = build_housing_profile_section(context, "potreba-bydleni")
-    assert "+408" not in html_text and "nelze určit" in html_text
-    assert "−780" not in html_text
+    assert "374" not in html_text and "151" not in html_text
 
 
 def test_sensitivities_keep_unavailable_results_and_name_the_largest_effect():
@@ -248,7 +291,7 @@ def test_sensitivity_beyond_effective_horizon_is_not_published():
 def test_main_result_states_profile_and_zero_dwelling_loss_assumption():
     context = FakeContext(all_findings())
     text = change_notes(context)
-    assert "profilem domácností „Referenční vývoj domácností“" in text
+    assert "předpokladem „Dlouhodobé tempo změny velikosti domácností“" in text
     assert "žádný byt nezanikne (roční úbytek 0 %" in text
     assert "neznamená bourání" in text
     assert 'href="#citlivost-bydleni"' in text and 'href="#velikost-domacnosti"' in text

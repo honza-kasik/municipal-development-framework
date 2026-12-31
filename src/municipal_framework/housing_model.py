@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from math import fsum, isclose, isfinite
 
+from municipal_framework import household_pace
+
 
 @dataclass(frozen=True)
 class HouseholdAnchor:
@@ -53,16 +55,15 @@ def household_anchor(ages, residents, members, households, singles, occupied, si
     )
 
 
-def formation(ages, rates, anchor, options, progress):
-    fraction(progress)
+def formation(ages, rates, anchor, options, year):
+    """Households and occupied dwellings of a year; their size changes from the 2021 census."""
     nonnegative(ages.values())
     total = fsum(ages.values())
-    private_share = min(
-        1,
-        fraction(anchor.private_share) + options["private_population_share_delta_2040"] * progress,
+    private_share = fraction(anchor.private_share)
+    private = total * private_share
+    single_factor, other_size = household_pace.household_structure(
+        anchor, options[household_pace.OPTION], year - household_pace.CENSUS_YEAR
     )
-    private = total * fraction(private_share)
-    single_factor = 1 + (options["singleton_factor_2040"] - 1) * progress
     nonnegative((single_factor, anchor.singleton_scale))
     scale = anchor.singleton_scale * single_factor
     adult_private = fsum(n for (_, band), n in ages.items() if int(band.split("_")[0]) >= 15)
@@ -83,12 +84,7 @@ def formation(ages, rates, anchor, options, progress):
         )
         by_age[key] = n * private_share * probability
     singles = fsum(by_age.values())
-    other_size = anchor.multi_person_size * (
-        1 + (options["multi_person_size_factor_2040"] - 1) * progress
-    )
-    per_occupied = anchor.households_per_occupied * (
-        1 + (options["households_per_dwelling_factor_2040"] - 1) * progress
-    )
+    per_occupied = anchor.households_per_occupied
     if other_size < 2 or per_occupied <= 0:
         raise ValueError("Invalid multi-person household size or occupied-dwelling factor")
     multiperson = (private - singles) / other_size
@@ -114,9 +110,9 @@ def formation(ages, rates, anchor, options, progress):
 
 
 def opening_dwelling_stock(total, occupied, census_vacancies, activation_share):
+    """Dwellings of the opening year; a need above the stock is left for the first year."""
     nonnegative((total, occupied, census_vacancies))
-    if occupied > total:
-        raise ValueError("Opening occupied demand exceeds assumed physical stock")
+    occupied = min(occupied, total)
     vacant = total - occupied
     reuse = min(vacant, census_vacancies * fraction(activation_share))
     return DwellingStock(occupied, reuse, vacant - reuse)

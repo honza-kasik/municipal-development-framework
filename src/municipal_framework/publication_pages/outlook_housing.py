@@ -6,6 +6,7 @@ from functools import partial
 
 from markupsafe import Markup
 
+from municipal_framework import household_pace
 from municipal_framework import publication_outlook as outlook
 from municipal_framework.capacity_coverage_publication import (
     SECTION_ANCHOR as CAPACITY_COVERAGE_ANCHOR,
@@ -59,7 +60,7 @@ COMPARED = (
     ),
     (
         "requirement", "remaining_gross_new_construction_requirement",
-        "Modelová potřeba nové výstavby v referenční variantě bydlení (hrubé byty)",
+        "Modelová potřeba nové výstavby v hlavní variantě bydlení (hrubé byty)",
     ),
 )
 
@@ -109,14 +110,14 @@ def _chart(context, name, scenarios, variants):
     return Markup(chart)
 
 
-def _difference(claim, base, smaller):
-    """How many more occupied dwellings smaller households need at the horizon."""
-    if not smaller or None in (base["value"], smaller["value"]):
+def _difference(claim, unchanged, main):
+    """How many more occupied dwellings the main variant needs than unchanged households."""
+    if not unchanged or not main or None in (unchanged["value"], main["value"]):
         return None
-    change = smaller["value"] - base["value"]
+    change = main["value"] - unchanged["value"]
     claim(
-        "Rozdíl v počtu obydlených bytů při menších domácnostech", change, "bytů",
-        f"{smaller['source_reference']} minus {base['source_reference']}",
+        "Rozdíl v počtu obydlených bytů kvůli změně velikosti domácností", change, "bytů",
+        f"{main['source_reference']} minus {unchanged['source_reference']}",
     )
     direction = 0 if abs(change) <= 0.5 else 1 if change > 0 else -1
     return {"direction": direction, "dwellings": about(change, tens_from=10)}
@@ -132,10 +133,10 @@ def _construction_period(context, scenarios):
     return cz_period(min(years), max(years))
 
 
-def _construction(context, claim, smaller, replacement):
-    """New dwellings for smaller households, without and with an annual loss of dwellings."""
+def _construction(context, claim, main, replacement):
+    """New dwellings in the main variant, without and with an annual loss of dwellings."""
     gross = outlook.endpoints(context, "housing-demand", GROSS)
-    rows = [gross.get(name) or {} for name in (smaller, replacement)]
+    rows = [gross.get(name) or {} for name in (main, replacement)]
     if any(row.get("value") is None for row in rows):
         return None
     loss = _housing_stock_loss_rate(context, replacement.split("|")[2])
@@ -151,12 +152,12 @@ def _construction(context, claim, smaller, replacement):
         "bez ztrát fondu", "s ročním úbytkem fondu"
     ), strict=True):
         claim(
-            f"Nové byty při menších domácnostech {what}", value, "bytů", row["source_reference"]
+            f"Nové byty v hlavní variantě {what}", value, "bytů", row["source_reference"]
         )
     return {
-        "period": _construction_period(context, (smaller, replacement)),
+        "period": _construction_period(context, (main, replacement)),
         "loss": None if loss is None else loss * 100,
-        "smaller": dwellings[0],
+        "main": dwellings[0],
         "replacement": dwellings[1],
     }
 
@@ -224,15 +225,18 @@ def build_outlook_housing(context):
     profile = highlights.get("baseline_profile") or "reference"
     stock = highlights.get("baseline_stock_scenario") or "reference"
     base = f"{demographic}|{profile}|{stock}"
-    smaller = f"{demographic}|declining_household_size|{stock}"
-    replacement = f"{demographic}|declining_household_size|replacement_maintenance"
+    unchanged = f"{demographic}|{household_pace.AS_IN_CENSUS}|{stock}"
+    faster = f"{demographic}|{household_pace.RECENT}|{stock}"
+    replacement = f"{demographic}|{profile}|replacement_maintenance"
     occupied = outlook.endpoints(context, "housing-demand", "occupied_dwellings")
     if base not in occupied:
         return ""
     claim = partial(_claim_derived, context)
     # Both lists stay in the order of the charts, without repeating a scenario.
-    compared = list(dict.fromkeys((base, smaller)))
-    built = list(dict.fromkeys((base, smaller, replacement)))
+    compared = [
+        name for name in dict.fromkeys((unchanged, base, faster)) if name in occupied
+    ]
+    built = [*compared, replacement]
     variants = {name: _variant(context, name) for name in built}
     census = _census_occupancy(context)
     census_data = census_household_dwelling_data(context)
@@ -247,10 +251,10 @@ def build_outlook_housing(context):
             for name in CHARTS
         },
         difference=_difference(
-            claim, occupied[base], occupied.get(smaller) if smaller != base else None
+            claim, occupied.get(unchanged), occupied[base] if unchanged != base else None
         ),
         variants=list(variants.values()),
-        construction=_construction(context, claim, smaller, replacement),
+        construction=_construction(context, claim, base, replacement),
         census_anchor=CENSUS_ANCHOR if census_data["status"] == "available" else None,
         capacity=Markup(build_outlook_capacity(context, demographic)),
     )

@@ -595,7 +595,7 @@ def test_housing_demand_smoke_baseline_and_scenarios(tmp_path):
         row
         for row in horizon
         if row["demographic_scenario"] == "reference"
-        and row["assumption_profile"] == "reference"
+        and row["assumption_profile"] == "households_as_in_2021"
         and row["stock_scenario"] == "reference"
     )
     assert float(reference["horizon_population"]) == 260
@@ -606,7 +606,7 @@ def test_housing_demand_smoke_baseline_and_scenarios(tmp_path):
         row
         for row in horizon
         if row["demographic_scenario"] == "constant_population"
-        and row["assumption_profile"] == "reference"
+        and row["assumption_profile"] == "households_as_in_2021"
         and row["stock_scenario"] == "reference"
     )
     assert float(constant["horizon_population"]) == 240
@@ -637,18 +637,13 @@ def test_declining_population_can_increase_housing_demand_with_declining_occupan
     env = _setup(tmp_path)
     assumptions = {
         "baseline_demographic_scenario": "declining",
-        "profiles": {
-            "declining_household_size": {
-                "multi_person_size_factor_2040": 0.90,
-                "singleton_factor_2040": 2.5,
-            }
-        },
+        "profiles": {"own_pace": {"household_size_change_per_year": -0.045}},
     }
     cp, _ = _run(env, "declining", assumptions=assumptions)
     result = env["workspace"] / "declining" / cp["result_directory"]
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    base_density = _horizon(horizon, "declining|constant_occupancy_density|reference")
-    declining_size = _horizon(horizon, "declining|declining_household_size|reference")
+    base_density = _horizon(horizon, "declining|households_as_in_2021|reference")
+    declining_size = _horizon(horizon, "declining|own_pace|reference")
     assert float(declining_size["horizon_population"]) == pytest.approx(200.0)
     assert float(declining_size["opening_population"]) == 240.0
     assert float(declining_size["horizon_occupied_dwellings"]) > 90.0
@@ -658,7 +653,9 @@ def test_declining_population_can_increase_housing_demand_with_declining_occupan
 
 def test_constant_population_and_constant_occupancy_density_baselines(tmp_path):
     env = _setup(tmp_path)
-    cp, _ = _run(env, "baselines")
+    cp, _ = _run(
+        env, "baselines", assumptions={"baseline_profile": "households_as_in_2021"}
+    )
     result = env["workspace"] / "baselines" / cp["result_directory"]
     constant_population = list(csv.DictReader((result / "constant_population_baseline.csv").open()))
     assert constant_population
@@ -682,12 +679,48 @@ def test_constant_population_and_constant_occupancy_density_baselines(tmp_path):
     assert len(occupied_ratios) == 1
 
 
+def test_list_of_assumptions_gives_the_pace_of_the_main_variant(tmp_path):
+    cp, _ = _run(_setup(tmp_path), "listed")
+    path = tmp_path / "listed" / cp["result_directory"] / "baseline_assumptions.csv"
+    rows = {row["assumption_id"]: row["value"] for row in csv.DictReader(path.open())}
+    assert float(rows["household_size_change_per_year"]) == pytest.approx(-0.0059, abs=1e-4)
+
+
+def test_nearly_full_dwellings_do_not_lose_the_result(tmp_path):
+    env = _setup(tmp_path)
+    cp, _ = _run(env, "full", to=2026, assumptions={"opening_net_other_per_year": -5})
+    result = tmp_path / "full" / cp["result_directory"]
+    validation = json.loads((result / "validation.json").read_text())
+    issue = next(
+        item for item in validation["issues"]
+        if item["check"] == "opening_need_above_dwelling_stock"
+    )
+    assert issue["profiles"] == ["long_term_pace", "recent_pace"]
+    horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
+    row = _horizon(horizon, "constant_population|long_term_pace|reference")
+    assert row["status"] == "conditional_scenario"
+    assert float(row["cumulative_gross_new_construction"]) > 0
+
+
+def test_a_year_has_the_same_values_whatever_the_last_year_is(tmp_path):
+    env, rows = _setup(tmp_path), {}
+    for last_year in (2028, 2030):
+        cp, _ = _run(env, f"to-{last_year}", to=last_year)
+        path = tmp_path / f"to-{last_year}" / cp["result_directory"] / "demand_scenarios_annual.csv"
+        rows[last_year] = {
+            (row["scenario_id"], row["year"]): row["occupied_dwellings"]
+            for row in csv.DictReader(path.open())
+        }
+    assert rows[2028]
+    assert rows[2028].items() <= rows[2030].items()
+
+
 def test_population_growth_and_construction_comparison(tmp_path):
     env = _setup(tmp_path)
     cp, _ = _run(env, "growth")
     result = env["workspace"] / "growth" / cp["result_directory"]
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    reference = _horizon(horizon, "reference|reference|reference")
+    reference = _horizon(horizon, "reference|households_as_in_2021|reference")
     assert float(reference["horizon_population"]) == 260.0
     assert float(reference["horizon_households"]) > 96.0
     assert float(reference["horizon_occupied_dwellings"]) > 90.0
@@ -700,7 +733,7 @@ def test_population_growth_and_construction_comparison(tmp_path):
         row
         for row in comparison
         if row["construction_scenario"] == "zero_new_construction"
-        and row["assumption_profile"] == "reference"
+        and row["assumption_profile"] == "households_as_in_2021"
     )
     required = float(zero["required_cumulative_gross_new_construction"])
     assert float(zero["specified_cumulative_gross_new_construction"]) == 0.0
@@ -709,7 +742,7 @@ def test_population_growth_and_construction_comparison(tmp_path):
         row
         for row in comparison
         if row["construction_scenario"] == "historical_continuation"
-        and row["assumption_profile"] == "reference"
+        and row["assumption_profile"] == "households_as_in_2021"
     )
     assert float(historical["specified_cumulative_gross_new_construction"]) == pytest.approx(10.0)
     assert float(historical["construction_surplus_deficit_units"]) == pytest.approx(10.0 - required)
@@ -733,7 +766,8 @@ def test_multiple_households_sharing_one_dwelling_are_preserved(tmp_path):
     row = next(
         row
         for row in annual
-        if row["scenario_id"] == "constant_population|reference|reference" and row["year"] == "2026"
+        if row["scenario_id"] == "constant_population|households_as_in_2021|reference"
+        and row["year"] == "2026"
     )
     assert float(row["households"]) == pytest.approx(96.0)
     assert float(row["occupied_dwellings"]) == pytest.approx(90.0)
@@ -767,9 +801,9 @@ def test_replacement_construction_and_partial_vacancy_activation(tmp_path):
     cp, _ = _run(env, "stock")
     result = env["workspace"] / "stock" / cp["result_directory"]
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    base = _horizon(horizon, "reference|reference|reference")
-    replacement = _horizon(horizon, "reference|reference|replacement_maintenance")
-    activation = _horizon(horizon, "reference|reference|partial_vacancy_activation")
+    base = _horizon(horizon, "reference|households_as_in_2021|reference")
+    replacement = _horizon(horizon, "reference|households_as_in_2021|replacement_maintenance")
+    activation = _horizon(horizon, "reference|households_as_in_2021|partial_vacancy_activation")
     assert float(replacement["cumulative_losses"]) > 0.0
     assert float(replacement["cumulative_gross_new_construction"]) > float(
         base["cumulative_gross_new_construction"]
@@ -779,7 +813,9 @@ def test_replacement_construction_and_partial_vacancy_activation(tmp_path):
     )
     annual = list(csv.DictReader((result / "demand_scenarios_annual.csv").open()))
     replacement_rows = [
-        row for row in annual if row["scenario_id"] == "reference|reference|replacement_maintenance"
+        row
+        for row in annual
+        if row["scenario_id"] == "reference|households_as_in_2021|replacement_maintenance"
     ]
     assert any(float(row["replacement_need_within_occupied_gap"]) > 0 for row in replacement_rows)
     assert any(float(row["losses"]) > 0 for row in replacement_rows)
@@ -856,10 +892,11 @@ def test_unavailable_and_malformed_demographic_scenarios_are_isolated(tmp_path):
         for issue in validation["issues"]
     )
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    unavailable = _horizon(horizon, "unavailable_scenario|reference|reference")
+    unavailable = _horizon(horizon, "unavailable_scenario|long_term_pace|reference")
     assert unavailable["status"] == "unavailable"
-    assert "reference|reference|reference" in {row["scenario_id"] for row in horizon}
-    assert _horizon(horizon, "reference|reference|reference")["status"] == "conditional_scenario"
+    assert "reference|households_as_in_2021|reference" in {row["scenario_id"] for row in horizon}
+    available = _horizon(horizon, "reference|households_as_in_2021|reference")
+    assert available["status"] == "conditional_scenario"
     # Missing age groups for one scenario must reject that scenario, preserving others.
     env2 = _setup(tmp_path / "second")
     groups_path = env2["demo_result"] / "projection_groups.csv"
@@ -884,11 +921,12 @@ def test_unavailable_and_malformed_demographic_scenarios_are_isolated(tmp_path):
         for issue in validation2["issues"]
     )
     horizon2 = list(csv.DictReader((result2 / "horizon_summary.csv").open()))
-    assert _horizon(horizon2, "declining|reference|reference")["status"] in {
+    assert _horizon(horizon2, "declining|long_term_pace|reference")["status"] in {
         "rejected",
         "unavailable",
     }
-    assert _horizon(horizon2, "reference|reference|reference")["status"] == "conditional_scenario"
+    available = _horizon(horizon2, "reference|households_as_in_2021|reference")
+    assert available["status"] == "conditional_scenario"
 
 
 def test_migration_turnover_is_aggregate_non_additive_and_no_double_counting(tmp_path):
@@ -968,7 +1006,6 @@ def test_sensitivity_inputs_are_traceable_and_recomputable(tmp_path):
     rows = list(csv.DictReader((result / "sensitivity.csv").open()))
     dimensions = {row["sensitivity_dimension"] for row in definitions}
     assert dimensions == {
-        "household_size_and_occupancy_density",
         "dwelling_stock_replacement_rates",
         "activation_of_unoccupied_dwellings",
         "future_construction_intensity",
@@ -977,24 +1014,24 @@ def test_sensitivity_inputs_are_traceable_and_recomputable(tmp_path):
     definition = next(
         row
         for row in definitions
-        if row["sensitivity_dimension"] == "household_size_and_occupancy_density"
-        and row["sensitivity_label"] == "multi_person_size_0_95"
+        if row["sensitivity_dimension"] == "dwelling_stock_replacement_rates"
+        and row["sensitivity_label"] == "loss_rate_0_005"
     )
-    base_options = parameters["profiles"]["reference"]["effective_options"]
+    base_options = parameters["profiles"]["long_term_pace"]["effective_options"]
     overrides = json.loads(definition["overrides_json"])
     expected_options = {**base_options, **overrides}
-    assert overrides == {"multi_person_size_factor_2040": 0.95}
+    assert overrides == {"annual_stock_loss_rate": 0.005}
     assert json.loads(definition["effective_options_json"]) == expected_options
     assert json.loads(definition["parameter_value"]) == overrides
     assert (
-        float(json.loads(definition["base_parameter_value"])["multi_person_size_factor_2040"])
-        == 1.0
+        float(json.loads(definition["base_parameter_value"])["annual_stock_loss_rate"])
+        == 0.0
     )
     variant = next(
         row
         for row in rows
-        if row["sensitivity_dimension"] == "household_size_and_occupancy_density"
-        and row["sensitivity_label"] == "multi_person_size_0_95"
+        if row["sensitivity_dimension"] == "dwelling_stock_replacement_rates"
+        and row["sensitivity_label"] == "loss_rate_0_005"
         and row["year"] == "2030"
     )
     assert json.loads(variant["input_options_json"]) == expected_options
@@ -1004,7 +1041,7 @@ def test_sensitivity_inputs_are_traceable_and_recomputable(tmp_path):
     base = next(
         row
         for row in annual
-        if row["scenario_id"] == "reference|reference|reference" and row["year"] == "2030"
+        if row["scenario_id"] == "reference|long_term_pace|reference" and row["year"] == "2030"
     )
     base_gross = float(base["cumulative_gross_new_construction"])
     variant_gross = float(variant["cumulative_gross_new_construction"])
@@ -1186,20 +1223,20 @@ def test_horizon_opening_households_use_model_opening_not_first_projection_year(
     cp, _ = _run(env, "d1")
     result = env["workspace"] / "d1" / cp["result_directory"]
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    growth = _horizon(horizon, "reference|reference|reference")
+    growth = _horizon(horizon, "reference|households_as_in_2021|reference")
     assert float(growth["opening_households"]) == pytest.approx(96.0)
     assert float(growth["horizon_households"]) == pytest.approx(104.0)
     assert float(growth["households_change"]) == pytest.approx(8.0)
     assert float(growth["opening_population"]) == pytest.approx(240.0)
     assert float(growth["population_change"]) == pytest.approx(20.0)
-    decline = _horizon(horizon, "declining|reference|reference")
+    decline = _horizon(horizon, "declining|households_as_in_2021|reference")
     assert float(decline["opening_households"]) == pytest.approx(96.0)
     assert float(decline["horizon_households"]) == pytest.approx(80.0)
     assert float(decline["households_change"]) == pytest.approx(-16.0)
     cp1, _ = _run(env, "d1-one", to=2026)
     result1 = env["workspace"] / "d1-one" / cp1["result_directory"]
     horizon1 = list(csv.DictReader((result1 / "horizon_summary.csv").open()))
-    one_year = _horizon(horizon1, "reference|reference|reference")
+    one_year = _horizon(horizon1, "reference|households_as_in_2021|reference")
     assert int(one_year["years_projected"]) == 1
     assert float(one_year["opening_households"]) == pytest.approx(96.0)
     assert float(one_year["horizon_households"]) == pytest.approx(97.6)
@@ -1208,7 +1245,8 @@ def test_horizon_opening_households_use_model_opening_not_first_projection_year(
     annual_row = next(
         row
         for row in annual
-        if row["scenario_id"] == "reference|reference|reference" and row["year"] == "2026"
+        if row["scenario_id"] == "reference|households_as_in_2021|reference"
+        and row["year"] == "2026"
     )
     assert float(annual_row["model_opening_households"]) == pytest.approx(96.0)
 
@@ -1246,10 +1284,7 @@ def test_construction_supply_preserves_released_dwelling_policy_nonmonotone(tmp_
         "annual_conversion_rate": 0.0,
         "released_units_reusable_share": 0.0,
         "market_reserve_per_occupied": 0.0,
-        "private_population_share_delta_2040": 0.0,
-        "singleton_factor_2040": 1.0,
-        "multi_person_size_factor_2040": 1.0,
-        "households_per_dwelling_factor_2040": 1.0,
+        "household_size_change_per_year": 0.0,
         "flat_singleton_rate": True,
     }
     for share, expected_unmet, expected_capacity in [
@@ -1440,7 +1475,7 @@ def test_cross_domain_bridge_missing_years_rejected_and_population_overlap_unava
         for issue in validation2["issues"]
     )
     horizon2 = list(csv.DictReader((result2 / "horizon_summary.csv").open()))
-    reference = _horizon(horizon2, "reference|reference|reference")
+    reference = _horizon(horizon2, "reference|households_as_in_2021|reference")
     assert float(reference["cumulative_gross_new_construction"]) > 0.0
 
 
@@ -1582,7 +1617,7 @@ def test_historical_exposure_status_and_contiguous_window(tmp_path):
     source_ids = json.loads(baseline["historical_mean_annual_completions"]["source_ids"])
     assert "demography:demo-fp" in source_ids
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    reference = _horizon(horizon, "reference|reference|reference")
+    reference = _horizon(horizon, "reference|households_as_in_2021|reference")
     assert reference["historical_intensity_status"] == "unavailable"
     assert float(reference["historical_mean_annual_completions"]) == pytest.approx(2.0)
     comparison = list(csv.DictReader((result / "construction_comparison.csv").open()))
@@ -1590,7 +1625,7 @@ def test_historical_exposure_status_and_contiguous_window(tmp_path):
         row
         for row in comparison
         if row["construction_scenario"] == "historical_continuation"
-        and row["assumption_profile"] == "reference"
+        and row["assumption_profile"] == "households_as_in_2021"
     )
     assert float(continuation["specified_cumulative_gross_new_construction"]) == pytest.approx(10.0)
     # Rejecting a middle completion year stops the contiguous window instead of skipping it.
@@ -1664,7 +1699,7 @@ def test_opening_bridge_territorial_break_bounds_and_report_semantics(tmp_path):
     assert "Podmíněná potřeba" in report
     assert "100,0" in report or "100.0" in report
     horizon = list(csv.DictReader((result / "horizon_summary.csv").open()))
-    reference = _horizon(horizon, "reference|reference|reference")
+    reference = _horizon(horizon, "reference|households_as_in_2021|reference")
     assert reference["required_intensity_denominator_basis"] == (
         "mean_projected_closing_population"
     )
@@ -1694,8 +1729,9 @@ def test_every_household_profile_and_sensitivity_is_admitted_to_evidence(tmp_pat
         if row["status"] == "conditional_scenario"
     ]
     assert {row["assumption_profile"] for row in horizon} >= {
-        "reference",
-        "declining_household_size",
+        "households_as_in_2021",
+        "long_term_pace",
+        "recent_pace",
     }
     for row in horizon:
         prefix = "HDB-SCENARIO-" + housing_demand._stable_slug(row["scenario_id"]) + "-HORIZON-"

@@ -1,66 +1,81 @@
-{# Requirement under every household profile, with a slider that shows one profile at a time. #}
-{% from "parts.html" import exact_values, in_section, note, unavailable %}
-{% macro change(value) %}{% if value | abs < 0.5 %}přibližně stejně obydlených bytů jako v roce {{ opening_year }}{% else %}zhruba o {{ value | about }} obydlených bytů {{ "více" if value > 0 else "méně" }} než v roce {{ opening_year }}{% endif %}{% endmacro %}
+{# Why the need for dwellings depends on household size; three variants in text, chart and table. #}
+{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% macro result(value) %}{% if value | abs < 0.5 %}přibližně stejně obydlených bytů jako v roce {{ opening_year }}{% else %}asi o {{ value | about }} obydlených bytů <strong>{{ "více" if value > 0 else "méně" }}</strong> než v roce {{ opening_year }}{% endif %}{% endmacro %}
+{% macro direction(change) %}{{ "zmenšovat" if change < 0 else "zvětšovat" }}{% endmacro %}
+{% macro assumption(variant) %}
+{% if variant.change is none %}{{ variant.label }}
+{%- elif variant.change == 0 %}Domácnosti zůstanou stejně velké jako v roce 2021
+{%- elif variant.key == "long_term_pace" %}Domácnosti se budou {{ direction(variant.change) }} jako v celém Česku od roku 1991, o {{ (variant.change * 100) | abs | number(1) }} % ročně
+{%- elif variant.key == "recent_pace" and recent_basis == "municipality_2011_2021" %}Domácnosti se budou {{ direction(variant.change) }} tak rychle jako v této obci mezi sčítáními 2011 a 2021, o {{ (variant.change * 100) | abs | number(1) }} % ročně
+{%- elif variant.key == "recent_pace" and recent_basis %}Domácnosti se budou {{ direction(variant.change) }} jako v celém Česku mezi sčítáními 2011 a 2021, o {{ (variant.change * 100) | abs | number(1) }} % ročně
+{%- else %}Domácnosti se budou {{ direction(variant.change) }} o {{ (variant.change * 100) | abs | number(1) }} % ročně
+{%- endif %}{% endmacro %}
 {% call in_section(section, anchor) %}
 {% if not available %}
 {% call unavailable() %}
-Výsledky pro jiné předpoklady o velikosti domácností nejsou v tomto ověřeném
+Výsledky pro různou velikost domácností nejsou v tomto ověřeném
 běhu k dispozici; nedopočítáváme je.
 {% endcall %}
 {% else %}
-<p>Hlavní výsledek počítá s tím, že domácnosti budou v roce {{ horizon }} stejně velké
-jako při sčítání 2021: v průměru {{ base.size | number(2) }} obyvatele na domácnost.
-Ve scénáři „{{ scenario }}“ pak vychází {{ change(base.additional) }}.
-{% if smaller %}
-Kdyby se domácnosti zmenšily na {{ smaller.size | number(2) }} obyvatele,
-vycházelo by {{ change(smaller.additional) }}.
+<p>Potřeba bytů nezávisí jen na tom, kolik v obci žije lidí, ale i na tom, kolik jich bydlí
+v jednom bytě. Když lidé bydlí po menším počtu, je pro stejný počet obyvatel potřeba více bytů.
+{% if census %}
+V roce 2011 připadlo v obci na jeden obydlený byt {{ census.opening | number(2) }} obyvatele,
+v roce 2021 {% if census.closing < census.opening %}už jen {% endif %}{{ census.closing | number(2) }}.
+{% endif %}
+{% if national %}
+V celém Česku se průměrná domácnost zmenšila z {{ national["1991"] | number(2) }} člena v roce 1991
+na {{ national["2021"] | number(2) }} v roce 2021, hlavně proto, že přibývá lidí, kteří bydlí sami
+(<a href="{{ national_source.url }}">{{ national_source.publisher }}</a>).
 {% endif %}
 </p>
-<div class="hp" data-hp>
-<div class="hp-controls" hidden>
-<label for="hp-range">Průměrná velikost domácnosti v roce {{ horizon }}</label>
-<input type="range" id="hp-range" min="0" max="{{ profiles | length - 1 }}" step="1" value="{{ published_index }}" aria-valuetext="{{ profiles[published_index].step }}">
-<ol class="hp-ticks" aria-hidden="true">
-{% for profile in profiles %}
-<li><strong>{{ profile.size | number(2) }}</strong> {{ profile.short }}</li>
+<p>Jak rychle se velikost domácností bude měnit dál, nikdo neví. Proto ukazujeme více možností
+pro rok {{ horizon }}:</p>
+<ul>
+{% for variant in variants %}
+<li>{{ assumption(variant) }}{% if variant.main %} (hlavní varianta){% endif %}: {{ result(variant.additional) }}.</li>
 {% endfor %}
-</ol>
-<p class="hp-status" aria-live="polite">Profil {{ published_index + 1 }} z {{ profiles | length }}: {{ profiles[published_index].step }}</p>
-</div>
-{% for profile in profiles %}
-<div class="hp-profile" data-step="{{ loop.index0 }}" data-label="{{ profile.step }}"{% if loop.index0 != published_index %} hidden{% endif %}>
-<p class="hp-key"><strong>{{ profile.additional | change }}</strong> obydlených bytů v roce {{ horizon }}
-proti roku {{ opening_year }} (scénář „{{ scenario }}“)</p>
-<p>Profil „{{ profile.label }}“: v průměru {{ profile.size | number(2) }} obyvatele na domácnost;
-{{ profile.explanation }}.
-{% if loop.index0 == published_index %}
-Tento profil používá hlavní výsledek.
+</ul>
+<p>{% if annual and annual.opening_population and population %}
+Všechny počítají se stejným vývojem obyvatel: z {{ annual.opening_population | number }}
+na {{ population | number }} (scénář „{{ scenario }}“).
+{% else %}
+Všechny počítají se stejným vývojem obyvatel (scénář „{{ scenario }}“).
 {% endif %}
-</p>
-{{ change_chart("Změna potřeby obydlených bytů " ~ opening_year ~ "–" ~ horizon ~ " podle demografických scénářů, profil „" ~ profile.label ~ "“ (byty)", profile.bars, scale) }}
-</div>
-{% endfor %}
-</div>
-{% call exact_values("Zobrazit přesné hodnoty pro všechny profily a scénáře") %}
-{{ table("Potřeba obydlených bytů podle profilu domácností, " ~ opening_year ~ "–" ~ horizon,
-         [("Demografický scénář", "text"), ("Profil domácností", "text"),
+Jde o byty, ve kterých někdo bydlí, ne o počet bytů, které je potřeba postavit.</p>
+{% if annual %}
+{{ annual.chart }}
+<p>Čáry nezačínají ve stejném bodě: počet lidí v jednom bytě se naposledy zjišťoval při sčítání 2021
+a od té doby se podle každé varianty mění jinak.</p>
+{% call exact_values("Zobrazit všechny roky") %}
+{{ table(annual.title ~ " (scénář „" ~ scenario ~ "“)", annual.columns, annual.rows) }}
+{% endcall %}
+{% endif %}
+{% call exact_values("Zobrazit všechny scénáře vývoje obyvatel") %}
+{{ table("Potřeba obydlených bytů podle velikosti domácností, " ~ opening_year ~ "–" ~ horizon,
+         [("Demografický scénář", "text"), ("Velikost domácností", "text"),
           ("Obyvatel na domácnost " ~ horizon, "num"), ("Domácnosti " ~ horizon, "num"),
           ("Změna potřeby obydlených bytů " ~ opening_year ~ "–" ~ horizon, "num"),
           ("Hrubá nová výstavba " ~ opening_year ~ "–" ~ horizon, "num")], rows) }}
 {% endcall %}
-{% call exact_values("Co jednotlivé profily předpokládají") %}
-{{ table("Co jednotlivé profily předpokládají",
-         [("Profil domácností", "text"), ("Obyvatel na domácnost " ~ horizon, "num"),
-          ("Předpoklad", "text")], assumptions) }}
-{% endcall %}
 <p class="method-note"><a href="{{ export }}">Data (CSV)</a></p>
 {{ evidence_note(evidence_ids) }}
+{% if below_observed %}
+{% call caveat(key="housing-profile-observed") %}
+V roce {{ horizon }} by podle {{ "této možnosti" if below_observed | length == 1 else "těchto možností" }}
+připadalo na domácnost méně než {{ lowest_observed | number(2) }} obyvatele: {{ below_observed | join("; ") }}.
+Tak malé domácnosti v roce 2021 neměla žádná česká obec nad 2 000 obyvatel, výsledek je proto méně jistý.
+{% endcall %}
+{% endif %}
 {% call note(key="housing-profile-method") %}
-Profily jsou ilustrativní podmíněné předpoklady, ne kalibrovaná prognóza.
-Stárnutí obyvatel se do počtu jednočlenných domácností samo nepromítá, protože
-pro obec nejsou k dispozici ověřené místní údaje o tom, jak často lidé
-v jednotlivých věkových skupinách žijí sami. Domácnost není byt a obyvatel
-není domácnost.
+Dřívější vydání počítala s tím, že domácnosti zůstanou stejně velké jako v roce 2021. Když se hlavní
+číslo od staršího vydání liší, může to být tímto novým výpočtem, ne změnou v obci.
+Tempo vychází ze sčítání a není předpovědí. Srovnání let 2011 a 2021 může zkreslit to,
+že se v roce 2021 na vztahy mezi lidmi v domácnosti ptalo sčítání jinak.
+{% if recent_basis == "czechia_2011_2021" %}
+Místní tempo se tu nedá spolehlivě určit (obec měla v roce 2011 méně než 5 000 obyvatel, změnilo se
+její území nebo se údaje ze sčítání příliš liší), proto používáme celostátní.
+{% endif %}
 {% endcall %}
 {% endif %}
 {% endcall %}
