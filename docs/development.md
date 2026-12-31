@@ -83,6 +83,19 @@ domains that it compares are not selected.
 - A disagreement is a mismatch. Missing data or an optional input only limit the check.
 - Checks do not import `composition.py`. Put what a value of one domain means in `domains/`.
 
+## Sources and findings of the composition
+
+`composition_sources.py` keeps every source file once and traces each result to its runs.
+`composition_evidence.py` decides which findings can be used. Both ask the domain about what is
+special to it:
+
+- `source_records()` and `input_markers()` say how the run records its sources. Domains with map
+  outputs share them in `domains/spatial_sources.py`.
+- `exclusion()` says why a finding is outside the composition, for example beyond the target year.
+- `source_row_status()` gives the status of the table row behind a finding. The composition
+  follows the row when the finding states a better status.
+- `complete_finding()` adds facts that only the domain knows.
+
 ## Reuse
 
 Build from the bottom up. First find or write the general building block, such as a gated

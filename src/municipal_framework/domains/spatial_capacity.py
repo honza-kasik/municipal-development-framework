@@ -8,9 +8,11 @@ from municipal_framework.domains import (
     capacity_highlights,
     capacity_values,
     local_inputs,
+    source_rows,
     spatial_runs,
 )
-from municipal_framework.domains.base import Domain, Scope
+from municipal_framework.domains.base import Scope
+from municipal_framework.domains.spatial_sources import SpatialDomain
 from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional, same_inventory
 from municipal_framework.run_store import artifact_fingerprint
@@ -180,7 +182,7 @@ def _dependency_minimum(contract, recorded, request):
     }
 
 
-class SpatialCapacity(Domain):
+class SpatialCapacity(SpatialDomain):
     kind = "spatial-capacity"
     contract = {
         "analytical_contract_version": "1.1.0",
@@ -426,3 +428,9 @@ class SpatialCapacity(Domain):
 
     def indicators(self, highlights):
         return capacity_highlights.indicators(highlights)
+
+    def source_row_status(self, candidate):
+        return source_rows.of_capacity(candidate)
+
+    def exclusion(self, candidate, selected, horizon):
+        return capacity_comparison.exclusion(candidate, selected, horizon)

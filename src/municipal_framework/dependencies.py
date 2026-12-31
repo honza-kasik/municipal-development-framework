@@ -60,6 +60,13 @@ def contract_version(candidate):
     return stated or DOMAIN_CONTRACTS[candidate["kind"]]["analytical_contract_version"]
 
 
+def selected_inputs(kind, selected):
+    """The selected domains that the domain is calculated from, also the optional ones."""
+    contract = DOMAIN_CONTRACTS[kind]
+    names = (*contract.get("dependencies", ()), *contract.get("optional_dependencies", ()))
+    return [name for name in dict.fromkeys(names) if name in selected]
+
+
 def recorded_runs(candidate):
     """Fingerprints of the runs that the run was made from, by domain."""
     if not candidate.get("kind"):

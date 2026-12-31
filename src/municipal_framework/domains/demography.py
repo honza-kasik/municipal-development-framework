@@ -7,7 +7,11 @@ from datetime import date
 from pathlib import Path
 
 from municipal_framework.age_composition import build_age_composition_findings
-from municipal_framework.domains import demography_highlights, demography_runs
+from municipal_framework.domains import (
+    demography_findings,
+    demography_highlights,
+    demography_runs,
+)
 from municipal_framework.domains.base import NOT_A_DEPENDENCY, calculation, effective_horizon
 from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.run_candidates import read_csv, read_csv_optional, read_json
@@ -120,6 +124,7 @@ def _verified_sources(candidate, folder):
 
 class Demography(HistoricalDomain):
     kind = "demography"
+    findings_need_status = False
     contract = demography_runs.CONTRACT
     workflow_module = "demography"
     distinct_files = demography_runs.PROJECTION_FILES
@@ -310,6 +315,9 @@ class Demography(HistoricalDomain):
                 scenario_parameters=_read_json_optional(folder / "scenario_parameters.json"),
             ),
         ]
+
+    def complete_finding(self, finding, candidate):
+        demography_findings.complete(self.kind, finding)
 
     def is_beyond_horizon(self, finding):
         kind = str(finding.get("kind") or "").casefold()

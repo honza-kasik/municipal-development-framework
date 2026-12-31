@@ -228,3 +228,56 @@ def gated_row(policy, context, row, scenario=None):
             break
         fields[field] = gate
     return {"usable": reason is None, "reason": reason, "fields": fields}
+
+
+def _is_comparison(finding):
+    return (
+        finding.get("dataset") == COMPARISON
+        or str(finding.get("kind") or "").casefold() == "capacity_demand_comparison"
+        or str(finding.get("id") or "").startswith("DEMAND-COMPARISON-")
+    )
+
+
+def _explained(reason):
+    """The status and the explanation of a comparison that cannot be used."""
+    if reason == BEYOND_TARGET_YEAR:
+        return (
+            "excluded_upstream_beyond_effective_horizon",
+            "Upstream capacity-demand comparison refers to a demand horizon beyond the effective "
+            "composition horizon; retained only as labelled upstream source scope diagnostic and "
+            "not usable in composition evidence.",
+        )
+    if reason == "housing_demand_not_selected":
+        return (
+            "withheld_capacity_comparison_housing_demand_not_selected",
+            "Capacity-demand comparison requires a selected validated housing-demand dependency; "
+            "no housing-demand run is selected.",
+        )
+    return (
+        "withheld_capacity_comparison_not_consumable",
+        "Capacity-demand comparison row does not match the selected housing-demand dependency "
+        "identity, scenario, opening year, effective horizon, units or overlap semantics: "
+        f"{reason}",
+    )
+
+
+def exclusion(candidate, selected, horizon):
+    """A function that says why a finding about the comparison cannot be used."""
+    context = comparison_context(selected, candidate, horizon)
+    rows = rows_by_key(candidate.get("capacity_demand_comparison_rows") or [])
+
+    def excluded(finding):
+        if not _is_comparison(finding):
+            return None
+        row = rows.get(str(finding.get("row_key")))
+        if row is None:
+            return (
+                "withheld_capacity_comparison_row_unavailable",
+                "Capacity-demand comparison finding lacks a verified comparison CSV row identity; "
+                "retained as labelled upstream scope diagnostic and not usable in composition "
+                "evidence.",
+            )
+        reason = refusal(context, row, demographic_scenario(row))
+        return _explained(reason) if reason else None
+
+    return excluded

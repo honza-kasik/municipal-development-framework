@@ -74,6 +74,7 @@ def _population_exposure(parameters, validation):
 
 class Finance(HistoricalDomain):
     kind = "finance"
+    findings_need_status = False
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": (),

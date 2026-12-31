@@ -12,11 +12,30 @@ from municipal_framework.run_candidates import (
     read_csv_optional,
     validate_standalone,
 )
+from municipal_framework.run_values import as_int
 
 NOT_A_DEPENDENCY = {
     "purpose": "not_a_dependency_of_another_requested_domain",
     "status": "not_applicable",
 }
+
+BEYOND_TARGET_YEAR = (
+    "excluded_upstream_beyond_effective_horizon",
+    "Upstream scenario finding refers to a horizon beyond the effective composition horizon; "
+    "retained only as labelled upstream source scope diagnostic and not usable in composition "
+    "evidence.",
+)
+
+
+def record_entries(record):
+    """The items of a record that are records themselves; none when it is not a record."""
+    items = record.items() if isinstance(record, dict) else ()
+    return {name: item for name, item in items if isinstance(item, dict)}
+
+
+def own_references(kind, prefix, values):
+    """Identifiers of findings under the names that the composition gives them."""
+    return [f"{kind}:{value}" if str(value).startswith(prefix) else value for value in values]
 
 
 def calculation(name):
@@ -111,6 +130,10 @@ class Domain:
     tables = ()
     # What the summary says besides the dates and the missing sources.
     summary_fields = ()
+    # Whether a finding without a status cannot be used.
+    findings_need_status = True
+    # What it means when the run was made from another run than the selected one.
+    other_input_run = "recorded_dependency_mismatch_requires_validation_failure"
     # Issues that another run of the domain cannot remove.
     permanent_issues = frozenset()
 
@@ -209,6 +232,14 @@ class Domain:
         """
         raise NotImplementedError
 
+    def source_records(self, candidate):
+        """What the run recorded about its source files, by their name in the run."""
+        return record_entries(record_entries(candidate.get("sources")).get("verified_objects"))
+
+    def input_markers(self, candidate):
+        """Input runs that stand among the sources: their name there, domain and record."""
+        return {}
+
     def source_objects(self, candidate):
         """Checksums of source files that the run lists apart from its source records."""
         return {}
@@ -219,6 +250,22 @@ class Domain:
 
     def complete_finding(self, finding, candidate):
         """Add what the composition needs to know about one finding, in place."""
+
+    def exclusion(self, candidate, selected, horizon):
+        """A function that says why a finding is outside the composition, or returns None.
+
+        The reason is a status and its explanation.
+        """
+        def excluded(finding):
+            year = as_int(finding.get("year"))
+            later = None not in (year, horizon) and year > horizon
+            return BEYOND_TARGET_YEAR if later and self.is_beyond_horizon(finding) else None
+
+        return excluded
+
+    def source_row_status(self, candidate):
+        """A function that returns the status of the table row behind a finding, if known."""
+        return lambda finding: None
 
     def is_beyond_horizon(self, finding):
         """Whether the finding depends on the target year, so later years do not count."""

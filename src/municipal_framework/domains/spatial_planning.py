@@ -3,8 +3,14 @@
 from datetime import date
 from pathlib import Path
 
-from municipal_framework.domains import local_inputs, planning_highlights, spatial_runs
-from municipal_framework.domains.base import Domain, Scope
+from municipal_framework.domains import (
+    local_inputs,
+    planning_highlights,
+    source_rows,
+    spatial_runs,
+)
+from municipal_framework.domains.base import Scope
+from municipal_framework.domains.spatial_sources import SpatialDomain
 from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_store import artifact_fingerprint
@@ -54,7 +60,7 @@ def _dependency_minimum(candidate, spatial):
     }
 
 
-class SpatialPlanning(Domain):
+class SpatialPlanning(SpatialDomain):
     kind = "spatial-planning"
     contract = {
         "analytical_contract_version": "1.1.0",
@@ -267,3 +273,6 @@ class SpatialPlanning(Domain):
 
     def indicators(self, highlights):
         return planning_highlights.indicators(highlights)
+
+    def source_row_status(self, candidate):
+        return source_rows.of_plan(candidate)

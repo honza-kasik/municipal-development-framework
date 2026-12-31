@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-from municipal_framework.domains import spatial_highlights, spatial_runs
-from municipal_framework.domains.base import Domain, Scope
+from municipal_framework.domains import source_rows, spatial_highlights, spatial_runs
+from municipal_framework.domains.base import Scope
+from municipal_framework.domains.spatial_sources import SpatialDomain
 from municipal_framework.run_candidates import read_csv_optional
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import display_path, run_directory
@@ -44,7 +45,7 @@ def _differs_from_snapshot(candidate, options):
     return requested is not None and str(requested) != str(candidate.get("snapshot") or "")
 
 
-class Spatial(Domain):
+class Spatial(SpatialDomain):
     kind = "spatial"
     contract = {
         "analytical_contract_version": "1.2.0",
@@ -205,3 +206,6 @@ class Spatial(Domain):
 
     def indicators(self, highlights):
         return spatial_highlights.indicators(highlights)
+
+    def source_row_status(self, candidate):
+        return source_rows.of_territory(candidate)

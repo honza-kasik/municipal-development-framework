@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from municipal_framework import cli, composition, dependencies, domains, evidence_policy, run_store
+from municipal_framework.composition_evidence import assemble_evidence
+from municipal_framework.composition_sources import SourceGraph
 from municipal_framework.domains import local_inputs, peer_comparison
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
@@ -3927,17 +3929,10 @@ def test_assemble_evidence_planning_summary_row_key_gates_constraint_overlap(tmp
         line = {
             "spatial-planning": {
                 "complete_source_dependency_chain": [],
-                "dependency_reference_ids": [],
-                "embedded_dependency_references": [],
             }
         }
-        assembled, _unresolved, _duplicates, _counts = composition._assemble_evidence(
-            {"spatial-planning": candidate},
-            {},
-            {},
-            {},
-            line,
-        )
+        sources = SourceGraph(lineage=line)
+        assembled = assemble_evidence({"spatial-planning": candidate}, sources).findings
         return {finding["original_id"]: finding for finding in assembled}
 
     # Rejected planning summary status clears the diagnostic regardless of

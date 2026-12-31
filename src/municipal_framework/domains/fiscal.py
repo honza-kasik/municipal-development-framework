@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from municipal_framework.domains.base import own_references
 from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
 from municipal_framework.evidence_policy import gate_value, scoped_finding_id, set_gated
 from municipal_framework.fiscal_sensitivity import (
@@ -352,12 +353,9 @@ class Fiscal(ScenarioDomain):
         if str(finding.get("id") or "").startswith(SENSITIVITY_PREFIX):
             for field in REFERENCE_FIELDS:
                 if isinstance(finding.get(field), list):
-                    finding[field] = [
-                        f"{self.kind}:{value}"
-                        if str(value).startswith(SENSITIVITY_PREFIX)
-                        else value
-                        for value in finding[field]
-                    ]
+                    finding[field] = own_references(
+                        self.kind, SENSITIVITY_PREFIX, finding[field]
+                    )
 
     def is_beyond_horizon(self, finding):
         kind = str(finding.get("kind") or "").casefold()
