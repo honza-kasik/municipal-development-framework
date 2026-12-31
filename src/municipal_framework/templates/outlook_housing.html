@@ -28,22 +28,12 @@ poměr vychází z počtu osob v domácnostech a má odlišné vymezení.</p>
 {%- if variant.loss %} (hypotetický roční úbytek fondu {{ variant.loss | number(1) }} %){% endif %}.</li>
 {% endfor %}
 </ul></div>
+<h3>Kolik bytů by bylo potřeba postavit</h3>
 {% if construction %}
-<p><strong>Potřeba nové výstavby:</strong> Počítá se rok po roce a odděleně
-od počtu obydlených bytů. V hlavní variantě bez modelovaných ztrát
-fondu vychází v součtu za {{ construction.period }} potřeba nových bytů
-zhruba <strong>{{ construction.main | number }}</strong>.
-{% if construction.loss is none %}
-Při předpokladu modelovaného ročního úbytku fondu (výše není v datech dostupná)
+{{ construction }}
 {% else %}
-Při předpokladu hypotetického ročního úbytku fondu {{ construction.loss | number(1) }} % ročně
-{% endif %}
-vychází zhruba <strong>{{ construction.replacement | number }}</strong>. Tento předpokládaný roční
-úbytek je vstupem hypotetického scénáře, nikoli pozorovanou skutečností.</p>
-{% else %}
-<p><strong>Potřeba nové výstavby:</strong> Ověřené hodnoty hlavní
-varianty bez ztrát nebo s modelovaným úbytkem fondu nejsou pro tento
-horizont k dispozici; chybějící hodnoty nedosazujeme.</p>
+<p>Ověřené hodnoty potřeby nové výstavby nejsou pro tento horizont k dispozici;
+chybějící hodnoty nedosazujeme.</p>
 {% endif %}
 {{ charts.gross }}
 <p><a href="potreba-bydleni.html#velikost-domacnosti">Proč potřeba bytů závisí na velikosti domácností?</a> ·

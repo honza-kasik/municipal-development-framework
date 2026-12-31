@@ -42,7 +42,8 @@ Inspect `checkpoint.json`, `validation.json`, `evidence.json`, `parameters.json`
 - `construction_requirements.csv`, `housing_stock_development.csv`,
   `replacement_activation_scenarios.csv` — additional occupied requirements, gross new
   construction, conversions, reuse, losses and replacement need, with stock-flow and
-  cumulative identities checked. Zero loss/activation are explicit assumptions; activation
+  cumulative identities checked. Zero loss/activation are explicit assumptions; report new
+  construction as a range by the yearly loss in `sensitivity.csv`, never as one number; activation
   is only the configured share of Census 2021 unoccupied dwellings and never assumes all
   are available.
 - `construction_comparison.csv`, `construction_supply_annual.csv`,

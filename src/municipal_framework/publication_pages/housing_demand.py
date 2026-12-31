@@ -21,6 +21,7 @@ from municipal_framework.publication_common import (
     scenario_label,
     status_cs,
 )
+from municipal_framework.publication_pages.housing_construction import build_construction_range
 from municipal_framework.publication_pages.housing_profile import (
     build_housing_profile_section,
     housing_profile_data,
@@ -297,6 +298,7 @@ def build_housing_demand_page(context: PublicationContext):
     household_profiles = Markup(build_housing_profile_section(context, slug))
     opening = _opening(context, slug, highlights)
     requirement = _requirement(context, slug, horizon_rows, horizon_label)
+    construction = Markup(build_construction_range(context, slug))
     return domain_page(
         context,
         "housing-demand",
@@ -306,6 +308,7 @@ def build_housing_demand_page(context: PublicationContext):
         requirement=requirement,
         horizon_label=horizon_label,
         household_profiles=household_profiles,
+        construction=construction,
         sensitivity=Markup(build_housing_sensitivity_section(context, slug)),
         catalogue=housing_scenario_catalogue(context),
         annual=_annual(context, slug, highlights, horizon_rows, requirement["evidence_ids"]),

@@ -213,9 +213,9 @@ HOUSING_PROFILE_LABELS_CS = {
 
 HOUSING_STOCK_LABELS_CS = {
     "reference": "Referenční zásoba a obnova",
-    "conversion_additions_0_001": "Dodatečné konverze 0,1 % ročně",
+    "conversion_additions_0_001": "Dodatečné konverze 0,1 % ročně",  # older runs
+    "released_units_reuse_0_5": "Polovina uvolněných bytů znovu využitelná",  # older runs
     "partial_vacancy_activation": "Částečné využití 25 % neobydlených bytů",
-    "released_units_reuse_0_5": "Polovina uvolněných bytů znovu využitelná",
     "replacement_and_partial_activation": "Náhrada a částečné využití neobydlených bytů",
     "replacement_maintenance": "Náhradní údržba zásoby",
 }

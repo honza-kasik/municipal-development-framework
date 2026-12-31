@@ -36,6 +36,10 @@ pro rok {{ horizon }}:</p>
 <li>{{ assumption(variant) }}{% if variant.main %} (hlavní varianta){% endif %}: {{ result(variant.additional) }}.</li>
 {% endfor %}
 </ul>
+{% if variants | selectattr("main") | selectattr("key", "equalto", "long_term_pace") | list %}
+<p>Za hlavní bereme dlouhodobé tempo, protože vychází ze třiceti let, ne jen z jednoho desetiletí.
+Neznamená to, že je nejpravděpodobnější.</p>
+{% endif %}
 <p>{% if annual and annual.opening_population and population %}
 Všechny počítají se stejným vývojem obyvatel: z {{ annual.opening_population | number }}
 na {{ population | number }} (scénář „{{ scenario }}“).

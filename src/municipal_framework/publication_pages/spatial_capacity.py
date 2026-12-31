@@ -22,6 +22,10 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.capacity_coverage import (
     build_capacity_coverage_section,
 )
+from municipal_framework.publication_pages.housing_construction import (
+    assumes_no_loss,
+    construction_range,
+)
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import finding_or_reference, usable_number
@@ -238,6 +242,8 @@ def _joint_reading(context, slug, static):
         "compared": compared and deliverable is not None and requirement is not None,
         "deliverable": deliverable,
         "requirement": requirement,
+        "no_loss": assumes_no_loss(context),
+        "has_range": construction_range(context) is not None,
         "scenario": scenario_label(reference, "demography"),
     }
 

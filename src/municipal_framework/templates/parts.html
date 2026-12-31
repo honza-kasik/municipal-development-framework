@@ -11,6 +11,12 @@
 {%- endmacro %}
 
 {# A quiet factual note: price index, reference dates, checks, coverage. #}
+{# Beside the requirement of the main variant, which counts with no lost dwelling. #}
+{% macro no_loss_note(has_range) -%}
+Modelová potřeba počítá s tím, že žádný byt nezanikne.
+{%- if has_range %} Kolik bytů by bylo potřeba postavit, kdyby
+jich část zanikla, ukazuje <a href="potreba-bydleni.html#potreba-vystavby">rozpětí na stránce potřeby bydlení</a>.{% endif %}
+{%- endmacro %}
 {% macro note(title=none, key=none) -%}
 <p class="method-note"{{ _key(key) }}>{% if title %}<strong>{{ title }}:</strong> {% endif %}{{ caller() | trim }}</p>
 {%- endmacro %}

@@ -1,5 +1,5 @@
 {# How many dwellings could be built, next to the modelled requirement. #}
-{% from "parts.html" import caveat %}
+{% from "parts.html" import caveat, no_loss_note %}
 {% if not available %}
 <p><a href="kapacita.html">Co víme o možnostech výstavby</a></p>
 {% else %}
@@ -31,6 +31,7 @@ posuzovaných ploch) platí pro celé plánovací období, kdežto údaje o uva�
 tempu a modelové potřebě se vztahují ke zbývajícímu období do roku
 {{ horizon }}. Čísla proto nesrovnáváme jako stejné období. Nulový modelový
 požadavek neznamená nulovou poptávku po bytech.
+{% if no_loss %}{{ no_loss_note(has_range) }}{% endif %}
 {% endcall %}
 {% endif %}
 <p><a href="kapacita.html">Předpoklady kapacity a další varianty</a>

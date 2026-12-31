@@ -57,7 +57,8 @@ total dwellings separate; one household is not assumed to equal one dwelling.
   and both bases are labelled separately.
 - Reconstructed opening stock is explicitly modelled: Census 2021 stock plus accepted
   completions in complete calendar years 2022 through the opening year, plus an explicit
-  share of 2021 completions assumed to occur after the 2021-03-26 census date, plus an
+  share of 2021 completions after the 2021-03-26 census date (280 of 365 days, completions
+  spread evenly over the year), plus an
   explicit annual other-net stock assumption. Harmonized demolition, conversion and
   occupancy-change observations are unavailable and are not replaced by observed zeros.
   All bridge method/territorial break years and limited completions are disclosed; a bridge
@@ -125,8 +126,9 @@ calculated with them is not reused.
 
 Default stock scenarios cover explicit zero
 replacement/activation, replacement maintenance, partial activation of Census 2021
-unoccupied dwellings, replacement plus activation, conversion additions and reduced reuse
-of released units. Zero replacement and zero activation are explicit assumptions, never
+unoccupied dwellings, and replacement plus activation. Conversions and reduced reuse of
+released units have no source for a default; `annual_conversion_rate` and
+`released_units_reusable_share` remain available as own assumptions. Zero replacement and zero activation are explicit assumptions, never
 observations. The activation share is capped by Census 2021 unoccupied dwellings and never
 assumes all statistically unoccupied dwellings are available.
 
@@ -154,7 +156,9 @@ Additional outputs cover:
   accounting; this is a conditional scenario, not an independent cohort projection.
 - **Sensitivity:** independent conditional variants cover household size/occupancy density,
   dwelling-stock replacement rates, activation of unoccupied dwellings, future construction
-  intensity/accommodation capacity and reconstructed opening-stock uncertainty. Actual
+  intensity/accommodation capacity and reconstructed opening-stock uncertainty. The
+  unexplained yearly change of the opening stock is 0.05 % of the Census 2021 stock, so it
+  is in proportion to the municipality. Actual
   effective options, overrides, base values and outputs are exported for independent
   recomputation. These are conditional assumption contrasts, not statistical confidence
   intervals.
@@ -220,7 +224,15 @@ and an occupied-dwelling delta (`...-OCCUPIED-DELTA`) carrying the dimension, la
 parameter, changed and base values and the baseline scenario; an unavailable delta stays
 null, never zero (issues #39, #31). Numerical results are unchanged.
 
+No source gives a reliable yearly loss of dwellings: between the censuses it cannot be told
+apart from formerly unoccupied dwellings that became occupied. The website therefore shows
+new construction as a range by the yearly loss (`publication_pages/housing_construction.py`),
+not as one number. The percentages are examples, not estimates for the municipality.
+
 ## Validation case
+
+The numbers below come from the version that introduced this domain, including default
+variants that no longer exist.
 
 **Mohelnice** (540471, opening 2025, horizon 2040, automatic dependencies):
 Census 2021 panel: 9,104 residents, 4,597 total / 4,070 occupied / 527 unoccupied

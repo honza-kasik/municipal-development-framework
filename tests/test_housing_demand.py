@@ -6,6 +6,7 @@ import shutil
 import pytest
 
 from municipal_framework import housing_demand
+from municipal_framework.housing_assumptions import SHARE_OF_2021_AFTER_CENSUS
 
 CODE = "111111"
 NAME = "Testov"
@@ -1066,11 +1067,11 @@ def test_sensitivity_inputs_are_traceable_and_recomputable(tmp_path):
         row
         for row in definitions
         if row["sensitivity_dimension"] == "baseline_housing_stock_uncertainty"
-        and row["sensitivity_label"] == "opening_other_net_minus_2"
+        and row["sensitivity_label"] == "opening_other_net_minus"
     )
     assert (
         json.loads(stock_uncertainty["effective_options_json"])["opening_net_other_per_year"]
-        == -2.0
+        == -0.05
     )
     assert {
         "dwelling_stock_replacement_rates",
@@ -1689,7 +1690,9 @@ def test_opening_bridge_territorial_break_bounds_and_report_semantics(tmp_path):
         baseline["opening_modelled_physical_stock_lower_bound_excluding_break_year_completions"][
             "value"
         ]
-    ) == pytest.approx(110.5 - 5.0)
+    ) == pytest.approx(
+        109 + 2 * SHARE_OF_2021_AFTER_CENSUS - 5.0
+    )
     assert baseline["opening_modelled_physical_stock"]["status"] in {
         "modelled",
         "modelled_conditional_bound",

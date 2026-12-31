@@ -6,6 +6,7 @@ import re
 
 from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import housing_demand as page_housing_demand
+from municipal_framework.publication_pages.housing_construction import build_construction_range
 from municipal_framework.publication_pages.housing_profile import (
     build_housing_profile_section,
     housing_profile_data,
@@ -78,10 +79,13 @@ def scenario_findings(scenario, profile, stock="reference", year=2040):
         "OCCUPIED-DWELLINGS": ("horizon_occupied_dwellings", 3474.8),
         "CUMULATIVE-LOSSES": ("cumulative_losses", 0.0),
     }
-    return [
+    findings = [
         {**common, "id": f"housing-demand:{prefix}{suffix}", "original_id": prefix + suffix, "field": field, "value": value}
         for suffix, (field, value) in values.items()
     ]
+    # As in real results, only some findings state the opening year.
+    findings[-1].pop("opening_year")
+    return findings
 
 
 def sensitivity(dimension, label, parameter, value, base, occupied, gross, year=2040):
@@ -111,8 +115,10 @@ class FakeContext:
         self.claims = []
         self.deferred = []
         self.effective_horizon = horizon
+        self.scenario_series = []
         self.highlights = {
             "housing-demand": {
+                "opening_year": 2025,
                 "baseline_profile": "long_term_pace",
                 "baseline_stock_scenario": "reference",
                 "preferred_demographic_scenario": "recent",
@@ -195,6 +201,7 @@ def test_section_explains_every_variant_before_the_numbers():
     assert "jako v této obci mezi sčítáními 2011 a 2021, o 1,0 % ročně: asi o 150 obydlených bytů více" in text
     assert "z 9 448 na 8 387" in text.replace("\u00a0", " ")
     assert "ne o počet bytů, které je potřeba postavit" in text
+    assert "Za hlavní bereme dlouhodobé tempo, protože vychází ze třiceti let" in text
     assert "Tak malé domácnosti v roce 2021 neměla žádná česká obec" in text
 
 
@@ -307,3 +314,47 @@ def test_negative_change_is_explained_as_pressure_not_empty_dwellings():
     assert "nepočítá s tím, že by přebytek bytů zlevnil bydlení" in text
     assert "ne počet prázdných bytů v roce 2040" in text
     assert "Záporné číslo znamená" not in change_notes(context, [0.0, 12.0])
+
+
+def construction_text(context):
+    section = build_construction_range(context, "potreba-bydleni")
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", section))
+
+
+def test_new_construction_is_a_range_by_the_yearly_loss_of_dwellings():
+    context = FakeContext(all_findings())
+    text = construction_text(context)
+    assert "Za roky 2026–2040 by bylo potřeba postavit asi 0, když žádný byt nezanikne" in text
+    assert "asi 120, když každý rok zanikne 1 % bytů" in text
+    assert "příklady, ne odhad pro tuto obec" in text
+    values = [claim["value"] for _label, claim in context.deferred]
+    assert values == [0.0, 0.0, 119.04]
+
+
+def test_new_construction_without_two_values_is_not_presented_as_one_number():
+    findings = [item for item in all_findings() if "loss_rate" not in item["id"]]
+    assert build_construction_range(FakeContext(findings), "potreba-bydleni") == ""
+
+
+def test_new_construction_of_a_thousand_dwellings_or_more_is_readable():
+    findings = all_findings()
+    for item in findings:
+        if item["id"].endswith("loss_rate_0_01-DELTA"):
+            item["value"] = 1234.0
+    text = construction_text(FakeContext(findings))
+    assert "asi 1 230, když každý rok zanikne 1 % bytů" in text
+
+
+def test_new_construction_before_the_last_year_of_the_run_comes_from_annual_scenarios():
+    context = FakeContext(all_findings(), horizon="2035")
+    context.parameters["stock_scenarios"]["replacement_maintenance"] = {
+        "effective_options": {"annual_stock_loss_rate": 0.005}
+    }
+    context.scenario_series = [
+        {"domain": "housing-demand", "metric": "cumulative_gross_new_construction", "year": 2035,
+         "scenario": f"recent|long_term_pace|{stock}", "value": value, "source_reference": stock}
+        for stock, value in (("reference", 12.0), ("replacement_maintenance", 90.0))
+    ]
+    text = construction_text(context)
+    assert "Za roky 2026–2035 by bylo potřeba postavit asi 12, když žádný byt nezanikne" in text
+    assert "asi 90, když každý rok zanikne 0,5 % bytů" in text
