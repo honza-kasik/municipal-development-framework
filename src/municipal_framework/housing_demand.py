@@ -28,7 +28,7 @@ from municipal_framework import (
     run_store,
 )
 from municipal_framework.domains import demography_runs
-from municipal_framework.housing_summary import stable_slug
+from municipal_framework.run_values import stable_slug
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"

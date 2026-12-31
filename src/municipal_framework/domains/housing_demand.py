@@ -7,25 +7,28 @@ from municipal_framework import housing_summary
 from municipal_framework.domains import demand_highlights
 from municipal_framework.domains.demand_assumptions import assumptions_match, requested_assumptions
 from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
-from municipal_framework.run_candidates import read_csv, read_csv_optional, read_json
-from municipal_framework.run_values import as_float, as_int, display_path, is_close, run_directory
+from municipal_framework.run_candidates import read_csv
+from municipal_framework.run_values import as_float, as_int, display_path, is_close
 
 
-def _tables(candidate):
-    """The annual rows and the summaries to the last year."""
-    folder = candidate["result_dir"]
-    names = (housing_summary.ANNUAL_FILE, housing_summary.SUMMARY_FILE)
-    return [read_csv_optional(folder / name) for name in names]
+def _scenarios(candidate, tables, at_target):
+    """Scenarios of the baseline variant with a usable value in the target year, and the others."""
+    variant = demand_highlights.baseline_variant(candidate)
 
+    def names(rows):
+        return {
+            demand_highlights.scenario_id(row, variant)
+            for row in rows
+            if demand_highlights.is_variant(row, variant)
+        }
 
-def _present_endpoints(candidate, horizon):
-    """Scenarios of the baseline variant with a usable value in the target year."""
-    annual, summaries = _tables(candidate)
-    if None not in (horizon, candidate["horizon_year"]) and horizon < candidate["horizon_year"]:
-        summaries = housing_summary.summaries_to_year(annual, summaries, horizon)
-    rows = demand_highlights.rows_at_horizon({"horizon": summaries}, candidate, horizon)
-    present = {row.get("scenario_id") for row in rows if is_usable_row(row)}
-    return sorted(str(scenario) for scenario in present if scenario)
+    present = names(row for row in at_target if is_usable_row(row))
+    # A scenario whose calculation failed has no rows, only a record of the failure.
+    coverage = (candidate.get("validation") or {}).get("scenario_coverage") or {}
+    failed = {row["scenario_id"] for row in coverage.get("combined_scenarios_rejected") or []}
+    failed = {name for name in failed if name.endswith("|" + "|".join(variant))}
+    expected = names([*tables["annual"], *tables["horizon"]]) | failed
+    return sorted(present), sorted(expected - present)
 
 
 def _population_by_scenario(rows):
@@ -65,17 +68,11 @@ class HousingDemand(ScenarioDomain):
     last_year_key = last_year_column = "horizon_year"
     last_year_label = "horizon"
     tables_by_year = ("population",)
-    summaries_by_scenario = ("horizon_by_id",)
+    summary_module = housing_summary
+    table_files = {"annual": housing_summary.ANNUAL_FILE, "horizon": housing_summary.SUMMARY_FILE}
+    scenario_column = "scenario_id"
 
     def validate(self, run_dir, checkpoint, result_dir, files):
-        recorded = result_dir / "parameters.json"
-        version = self.contract["analytical_contract_version"]
-        if recorded.is_file() and read_json(recorded).get("analytical_contract_version") != version:
-            raise ValueError(
-                "Housing-demand run comes from another version of the framework; calculate "
-                "it, the capacity that compares with it and their composition again: "
-                f"{display_path(run_dir)}"
-            )
         candidate = self.checked_run(run_dir, checkpoint, result_dir, files)
         parameters = candidate["parameters"]
         try:
@@ -122,11 +119,15 @@ class HousingDemand(ScenarioDomain):
         scope.requested["population_targets"] = requested_assumptions(request.options)[1]
         for name in ("population_targets", "normalized_assumptions"):
             scope.actual[name] = parameters.get(name)
-        present = []
+        present, missing = [], []
         if candidate.get("result_dir") is not None:
-            present = _present_endpoints(candidate, horizon)
+            tables = self.tables(candidate)
+            at_target = self.summaries_at(tables, horizon)
+            present, missing = _scenarios(candidate, tables, at_target)
             scope.actual["present_housing_demand_endpoints"] = present
-        if horizon is not None and not present:
+        if missing:
+            scope.actual["unavailable_fields"] = {"housing_demand_scenarios": missing}
+        if horizon is not None and (missing or not present):
             scope.issues.append("missing_or_unavailable_requested_housing_demand_endpoints")
         if not assumptions_match(parameters, request.options):
             scope.issues.append("requested_assumptions_or_population_targets_differ")
@@ -155,7 +156,8 @@ class HousingDemand(ScenarioDomain):
         paths = {name: request.selected[name]["path"] for name in self.contract["dependencies"]}
         assumptions = request.options.get("assumptions")
         targets = request.options.get("population_targets")
-        out = run_directory(runs_root, self.kind, f"to-{request.requested_to or 'full'}")
+        settings = {"assumptions": assumptions, "population_targets": targets}
+        out = self.output_directory(request, runs_root, **settings)
         self.workflow.run(
             query,
             district=district,
@@ -175,32 +177,9 @@ class HousingDemand(ScenarioDomain):
         }
 
     def load(self, candidate):
-        annual = read_csv(candidate["result_dir"] / housing_summary.ANNUAL_FILE)
-        horizon = read_csv(candidate["result_dir"] / housing_summary.SUMMARY_FILE)
-        population, conflicts = _population_by_scenario(annual)
-        return {
-            "annual": annual,
-            "horizon": horizon,
-            "population": population,
-            "population_conflicts": conflicts,
-            "horizon_by_id": {row.get("scenario_id"): row for row in horizon},
-        }
-
-    def clip(self, data, horizon):
-        """The tables up to the target year, with summaries to that year."""
-        if any((as_int(row.get("horizon_year")) or 0) > horizon for row in data["horizon"]):
-            rows = housing_summary.summaries_to_year(data["annual"], data["horizon"], horizon)
-            data["horizon"] = rows
-            data["horizon_by_id"] = {row.get("scenario_id"): row for row in rows}
-        return super().clip(data, horizon)
-
-    def findings(self, candidate, findings, horizon, default_source_ids):
-        """The evidence of the scenarios with the values of the target year."""
-        if None in (horizon, candidate.get("result_dir")) or horizon >= candidate["horizon_year"]:
-            return findings
-        rows = housing_summary.summaries_to_year(*_tables(candidate), horizon)
-        summaries = {row.get("scenario_id"): row for row in rows}
-        return [housing_summary.finding_in_year(finding, summaries) for finding in findings]
+        tables = self.tables(candidate, read_csv)
+        population, conflicts = _population_by_scenario(tables["annual"])
+        return {**tables, "population": population, "population_conflicts": conflicts}
 
     def highlights(self, policy, candidate, data, horizon, scope, selected):
         return demand_highlights.highlights(policy, candidate, data, horizon)

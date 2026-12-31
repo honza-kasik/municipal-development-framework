@@ -9,13 +9,14 @@ from decimal import Decimal, InvalidOperation
 from importlib.metadata import version
 from pathlib import Path
 
-from municipal_framework import dependencies, run_store
+from municipal_framework import dependencies, fiscal_summary, run_store
 from municipal_framework.cz import rud_rules, rud_sources
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
 from municipal_framework.domains import demography_runs
 from municipal_framework.profile import sha256
 from municipal_framework.rud import json_ready
+from municipal_framework.run_values import stable_slug
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -61,13 +62,6 @@ def _normalized(text):
         for char in unicodedata.normalize("NFKD", str(text).casefold())
         if not unicodedata.combining(char)
     ).strip()
-
-
-def _stable_slug(value):
-    text = str(value)
-    text = text.replace("+", "_plus_").replace("-", "_minus_")
-    text = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")
-    return text or "value"
 
 
 def _read_json(path):
@@ -1986,6 +1980,7 @@ def run(
         for kind in ("demography", "finance", "rud")
     }
     parameters_identity = {
+        "analytical_contract_version": fiscal_summary.CONTRACT_VERSION,
         "municipality": municipality,
         "requested_to": requested_to,
         "effective_first_fiscal_year": demography["years"][0],
@@ -2736,141 +2731,18 @@ def run(
                 ),
             )
     # Horizon summary per scenario and constant baseline.
-    horizon_rows = []
-    scenario_names = ["constant_population_baseline", *demography["scenarios"]]
-    for scenario in scenario_names:
-        if scenario == "constant_population_baseline":
-            rows = [
-                {
-                    "scenario": scenario,
-                    "year": row["year"],
-                    "population": _dec(row["population_input"]),
-                    "share_lower": baseline_share["share_lower"],
-                    "share_upper": baseline_share["share_upper"],
-                    "share_exact": baseline_share["exact"],
-                    "revenue": baseline_base_revenue,
-                    "annual_low": ZERO,
-                    "annual_high": ZERO,
-                    "cum_low": ZERO,
-                    "cum_high": ZERO,
-                    "status": "exact"
-                    if baseline_base_revenue["exact"]
-                    else "bounded_uncertain_raw_area",
-                    "cumulative_status": "exact"
-                    if cumulative_baseline_exact
-                    else "bounded_uncertain_raw_area",
-                }
-                for row in baseline_rows
-            ]
-        else:
-            rows = []
-            for row in scenario_years[scenario]:
-                rows.append(
-                    {
-                        "scenario": scenario,
-                        "year": row["year"],
-                        "population": _dec(row["population_input"]),
-                        "share_lower": _dec(row["statutory_share_pct_lower"]),
-                        "share_upper": _dec(row["statutory_share_pct_upper"]),
-                        "share_exact": row.get("statutory_share_pct") is not None,
-                        "annual_low": _dec(
-                            row["annual_difference_vs_constant_population_lower_czk"]
-                        ),
-                        "annual_high": _dec(
-                            row["annual_difference_vs_constant_population_upper_czk"]
-                        ),
-                        "cum_low": _dec(
-                            row["cumulative_difference_vs_constant_population_lower_czk"]
-                        ),
-                        "cum_high": _dec(
-                            row["cumulative_difference_vs_constant_population_upper_czk"]
-                        ),
-                        "status": row["status"],
-                        "cumulative_status": row.get(
-                            "cumulative_status", row["status"]
-                        ),
-                        "revenue_bounds": (
-                            row.get("total_revenue_czk_upper"),
-                            row.get("total_revenue_czk_upper"),
-                        ),
-                    }
-                )
-        if not rows:
-            continue
-        last = rows[-1]
-        horizon_status = last.get("cumulative_status", last["status"])
-        if scenario == "constant_population_baseline":
-            last_population = last["population"]
-            cumulative_revenue_low = baseline_base_revenue["total_lower"] * len(rows)
-            cumulative_revenue_high = baseline_base_revenue["total_upper"] * len(rows)
-            cumulative_exact = horizon_status == "exact"
-            cumulative_demographic_low = cumulative_demographic_high = ZERO
-        else:
-            last_population = last["population"]
-            scenario_rows = scenario_years[scenario]
-            cumulative_revenue_low = sum(
-                (_dec(row["total_revenue_czk_lower"]) for row in scenario_rows),
-                ZERO,
-            )
-            cumulative_revenue_high = sum(
-                (_dec(row["total_revenue_czk_upper"]) for row in scenario_rows),
-                ZERO,
-            )
-            cumulative_exact = horizon_status == "exact"
-            cumulative_demographic_low = last["cum_low"]
-            cumulative_demographic_high = last["cum_high"]
-        baseline_low = baseline_base_revenue["total_lower"] * len(rows)
-        baseline_high = baseline_base_revenue["total_upper"] * len(rows)
-        horizon_rows.append(
-            {
-                "scenario": scenario,
-                "first_year": rows[0]["year"],
-                "last_year": rows[-1]["year"],
-                "years": len(rows),
-                "baseline_population": json_ready(baseline_population),
-                "final_population_input": json_ready(last_population),
-                "final_population_difference": json_ready(last_population - baseline_population),
-                "final_statutory_share_pct": (
-                    json_ready(last["share_upper"])
-                    if last["share_exact"]
-                    else None
-                ),
-                "final_statutory_share_pct_lower": json_ready(last["share_lower"]),
-                "final_statutory_share_pct_upper": json_ready(last["share_upper"]),
-                "cumulative_revenue_czk": (
-                    json_ready(cumulative_revenue_high) if cumulative_exact else None
-                ),
-                "cumulative_revenue_czk_lower": json_ready(cumulative_revenue_low),
-                "cumulative_revenue_czk_upper": json_ready(cumulative_revenue_high),
-                "cumulative_constant_population_baseline_revenue_czk": (
-                    json_ready(baseline_high)
-                    if baseline_base_revenue["exact"]
-                    else None
-                ),
-                "cumulative_constant_population_baseline_revenue_czk_lower": json_ready(
-                    baseline_low
-                ),
-                "cumulative_constant_population_baseline_revenue_czk_upper": json_ready(
-                    baseline_high
-                ),
-                "cumulative_demographic_effect_czk": (
-                    json_ready(cumulative_demographic_high)
-                    if cumulative_exact
-                    else None
-                ),
-                "cumulative_demographic_effect_lower_czk": json_ready(
-                    cumulative_demographic_low
-                ),
-                "cumulative_demographic_effect_upper_czk": json_ready(
-                    cumulative_demographic_high
-                ),
-                "status": horizon_status,
-                "final_year_status": last["status"],
-                "legislative_assumption_status": (
-                    "hypothetical_not_guaranteed_future_law"
-                ),
-            }
+    last_rows = {fiscal_summary.BASELINE: baseline_rows[-1]}
+    last_rows |= {name: scenario_years[name][-1] for name in demography["scenarios"]}
+    horizon_rows = [
+        fiscal_summary.summary_to_year(
+            name,
+            row,
+            baseline_rows[-1],
+            first_year=demography["years"][0],
+            baseline_population=json_ready(baseline_population),
         )
+        for name, row in last_rows.items()
+    ]
     # Effects summary: demographic and sensitivity effects in long form.
     effects_summary = []
     all_years = list(demography["years"])
@@ -3197,75 +3069,24 @@ def run(
             "web_publication": "not_implemented",
         }
     )
-    evidence_findings = []
-    horizon_by_scenario = {row["scenario"]: row for row in horizon_rows}
-    for scenario in demography["scenarios"]:
-        horizon = horizon_by_scenario[scenario]
-        evidence_findings.append(
-            {
-                "id": f"FISCAL-DEMOGRAPHIC-CUMULATIVE-{_stable_slug(scenario)}",
-                "kind": "conditional_scenario",
-                "scenario": scenario,
-                "year": horizon["last_year"],
-                "field": "cumulative_difference_vs_constant_population_czk",
-                "value": horizon["cumulative_demographic_effect_czk"],
-                "value_lower": horizon["cumulative_demographic_effect_lower_czk"],
-                "value_upper": horizon["cumulative_demographic_effect_upper_czk"],
-                "final_year_status": horizon["final_year_status"],
-                "status": horizon["status"],
-                "source_file": "horizon_summary.csv",
-                "source_ids": [
-                    f"demography:{selected['demography']['fingerprint']}",
-                    f"finance:{selected['finance']['fingerprint']}",
-                    f"rud:{selected['rud']['fingerprint']}",
-                    "fa_statutory_gross_revenue",
-                    rud_context["annex_source_id"],
-                ],
-                "definition": (
-                    "Cumulative difference of fully recalculated RUD-based modelled "
-                    "revenue from constant-population baseline under identical "
-                    "legislation, tax base and other municipalities."
-                ),
-            }
-        )
-    last_baseline = baseline_rows[-1]
-    baseline_status = last_baseline.get(
-        "cumulative_status", last_baseline["status"]
-    )
-    evidence_findings.append(
-        {
-            "id": "FISCAL-CONSTANT-POPULATION-BASELINE-HORIZON",
-            "kind": "constant_population_baseline",
-            "scenario": "constant_population_baseline",
-            "year": last_baseline["year"],
-            "field": "cumulative_revenue_czk",
-            "value": last_baseline.get("cumulative_revenue_czk"),
-            "value_lower": last_baseline.get("cumulative_revenue_czk_lower"),
-            "value_upper": last_baseline.get("cumulative_revenue_czk_upper"),
-            "status": baseline_status,
-            "source_file": "constant_population_baseline.csv",
-            "source_ids": [
-                f"demography:{selected['demography']['fingerprint']}",
-                f"finance:{selected['finance']['fingerprint']}",
-                f"rud:{selected['rud']['fingerprint']}",
-                "fa_statutory_gross_revenue",
-                rud_context["annex_source_id"],
-            ],
-            "definition": (
-                "Cumulative modelled RUD revenue under the constant-population baseline "
-                "with identical legislation, real tax base and other municipalities."
-            ),
-        }
-    )
+    evidence_source_ids = [
+        *(f"{kind}:{selected[kind]['fingerprint']}" for kind in ("demography", "finance", "rud")),
+        "fa_statutory_gross_revenue",
+        rud_context["annex_source_id"],
+    ]
+    evidence_findings = [
+        fiscal_summary.scenario_finding(row, evidence_source_ids)
+        for row in [*horizon_rows[1:], horizon_rows[0]]
+    ]
     for effect_row in effects_summary:
         if effect_row["effect_type"] == "demographic":
             continue
-        slug = _stable_slug(effect_row["assumption_value"])
+        slug = stable_slug(effect_row["assumption_value"])
         evidence_findings.append(
             {
                 "id": (
                     f"FISCAL-{effect_row['effect_type'].upper()}-"
-                    f"{_stable_slug(effect_row['scenario'])}-{slug}"
+                    f"{stable_slug(effect_row['scenario'])}-{slug}"
                 ),
                 "kind": "conditional_sensitivity",
                 "scenario": effect_row["scenario"],
@@ -3295,13 +3116,7 @@ def run(
                 ),
                 "status": effect_row["status"],
                 "source_file": "effects_summary.csv",
-                "source_ids": [
-                    f"demography:{selected['demography']['fingerprint']}",
-                    f"finance:{selected['finance']['fingerprint']}",
-                    f"rud:{selected['rud']['fingerprint']}",
-                    "fa_statutory_gross_revenue",
-                    rud_context["annex_source_id"],
-                ],
+                "source_ids": evidence_source_ids,
                 "definition": effect_row.get("note"),
                 "traceability": {
                     "summary_file": "effects_summary.csv",
@@ -3435,6 +3250,7 @@ def run(
         destination / "parameters.json",
         json_ready(
             {
+                "analytical_contract_version": fiscal_summary.CONTRACT_VERSION,
                 "request": {
                     "requested_to": requested_to,
                     "tax_base_growth_sensitivities_pct": growth_values,

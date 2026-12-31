@@ -59,6 +59,12 @@ def run_directory(runs_root, kind, suffix):
     return Path(runs_root) / f"{kind}-composition-{safe_suffix}"
 
 
+def stable_slug(value):
+    """The value as a part of an identifier."""
+    text = str(value).replace("+", "_plus_").replace("-", "_minus_")
+    return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_") or "value"
+
+
 def json_ready(value):
     """The value as JSON can store it; a number that is not finite becomes null."""
     if isinstance(value, dict):

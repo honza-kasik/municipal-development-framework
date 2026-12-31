@@ -5,10 +5,7 @@ import shutil
 
 import pytest
 
-from municipal_framework import (
-    housing_demand,
-    housing_summary,
-)
+from municipal_framework import housing_demand, run_values
 from municipal_framework.housing_assumptions import SHARE_OF_2021_AFTER_CENSUS
 
 CODE = "111111"
@@ -704,6 +701,14 @@ def test_nearly_full_dwellings_do_not_lose_the_result(tmp_path):
     row = _horizon(horizon, "constant_population|long_term_pace|reference")
     assert row["status"] == "conditional_scenario"
     assert float(row["cumulative_gross_new_construction"]) > 0
+    # The dwellings missing in the opening year are part of the need, as in the annual table.
+    annual = csv.DictReader((result / "demand_scenarios_annual.csv").open())
+    [last] = [item for item in annual if item["scenario_id"] == row["scenario_id"]]
+    additional = float(row["additional_occupied_requirement"])
+    assert additional == pytest.approx(float(last["cumulative_additional_occupied_requirement"]))
+    assert additional > float(last["occupied_dwellings"]) - float(
+        last["model_opening_occupied_dwellings"]
+    )
 
 
 def test_a_year_has_the_same_values_whatever_the_last_year_is(tmp_path):
@@ -1713,7 +1718,7 @@ def test_every_household_profile_and_sensitivity_is_admitted_to_evidence(tmp_pat
         "recent_pace",
     }
     for row in horizon:
-        prefix = "HDB-SCENARIO-" + housing_summary.stable_slug(row["scenario_id"]) + "-HORIZON-"
+        prefix = "HDB-SCENARIO-" + run_values.stable_slug(row["scenario_id"]) + "-HORIZON-"
         additional = evidence[prefix + "ADDITIONAL-OCCUPIED"]
         assert additional["value"] == pytest.approx(float(row["additional_occupied_requirement"]))
         assert additional["assumption_profile"] == row["assumption_profile"]
@@ -1739,9 +1744,9 @@ def test_every_household_profile_and_sensitivity_is_admitted_to_evidence(tmp_pat
     for row in sensitivity:
         stem = (
             "HDB-SENSITIVITY-"
-            + housing_summary.stable_slug(row["sensitivity_dimension"])
+            + run_values.stable_slug(row["sensitivity_dimension"])
             + "-"
-            + housing_summary.stable_slug(row["sensitivity_label"])
+            + run_values.stable_slug(row["sensitivity_label"])
         )
         occupied = evidence[stem + "-OCCUPIED-DELTA"]
         gross = evidence[stem + "-DELTA"]

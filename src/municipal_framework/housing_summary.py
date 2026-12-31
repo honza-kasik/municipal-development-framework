@@ -4,10 +4,9 @@ The annual rows are the result; a summary is always derived from them.  The calc
 the last year and the composition for an earlier target year.
 """
 
-import re
 from math import fsum
 
-from municipal_framework.run_values import as_float, as_int
+from municipal_framework.run_values import as_float, as_int, stable_slug
 
 # Version 2 states the evidence for a whole series of years.
 CONTRACT_VERSION = "2.0.0"
@@ -80,11 +79,10 @@ NUMBERS = (
     "households",
     "occupied_dwellings",
     "opening_population",
-    "opening_modelled_occupied_dwellings",
     "opening_total_stock",
     "model_opening_population",
     "model_opening_households",
-    "model_opening_occupied_dwellings",
+    "opening_2025_occupied",
     "total_stock_if_requirements_met",
     "cumulative_gross_new_construction",
     "cumulative_built_for_occupancy",
@@ -93,11 +91,6 @@ NUMBERS = (
     "cumulative_conversion_additions",
     "cumulative_losses",
 )
-
-
-def stable_slug(value):
-    text = str(value).replace("+", "_plus_").replace("-", "_minus_")
-    return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_") or "value"
 
 
 def finding_id(scenario_id, suffix):
@@ -117,9 +110,8 @@ def _ratio(value, other):
 
 def _change(first, last):
     """What changed from the opening year to the year of the summary."""
-    occupied = first.get(
-        "model_opening_occupied_dwellings", first.get("opening_modelled_occupied_dwellings")
-    )
+    # At most the dwelling stock; a need above it belongs to the first year.
+    occupied = first.get("opening_2025_occupied")
     population = first.get("model_opening_population", first.get("opening_population"))
     households = first.get("model_opening_households")
     additional = _minus(last.get("occupied_dwellings"), occupied)
@@ -209,13 +201,13 @@ def _earlier(summary, rows, year):
     )
 
 
-def summaries_to_year(annual, summaries, year):
+def summaries_to_year(annual, horizon, year):
     """Summaries of all scenarios of a finished run to a year before its last one."""
     by_scenario = {}
     for row in annual:
         if (as_int(row.get("year")) or year + 1) <= year:
             by_scenario.setdefault(row.get("scenario_id"), []).append(row)
-    return [_earlier(row, by_scenario.get(row.get("scenario_id"), []), year) for row in summaries]
+    return [_earlier(row, by_scenario.get(row.get("scenario_id"), []), year) for row in horizon]
 
 
 # Evidence

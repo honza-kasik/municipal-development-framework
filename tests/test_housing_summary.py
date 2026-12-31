@@ -31,7 +31,7 @@ def _annual(last_year, status="conditional_scenario"):
             "households": 400.0,
             "occupied_dwellings": 380.0 + year - 2025,
             "model_opening_population": 1000.0,
-            "model_opening_occupied_dwellings": 380.0,
+            "opening_2025_occupied": 380.0,
             "cumulative_gross_new_construction": 2.0 * (year - 2025),
             "cumulative_losses": 0.5 * (year - 2025),
         }

@@ -10,7 +10,7 @@ from municipal_framework.domains import DOMAINS, capacity_comparison
 from municipal_framework.domains.base import Domain, Request
 from municipal_framework.domains.demand_assumptions import assumptions_match
 from municipal_framework.domains.demography_runs import HISTORY_FILES
-from municipal_framework.domains.fiscal import BASELINE, rows_at_horizon
+from municipal_framework.domains.fiscal import rows_at_horizon
 from municipal_framework.domains.observed_years import history_coverage, observation_window
 
 PACKAGE = Path(dependencies.__file__).parent
@@ -57,19 +57,68 @@ def test_no_step_of_the_composition_imports_the_whole():
         assert "composition" not in _imports(path), path.name
 
 
-def test_target_year_before_the_end_of_the_run_comes_from_the_annual_table():
-    annual = {"population_input": "90", "cumulative_scenario_revenue_czk": "5", "status": "x"}
-    data = {
-        "horizon": [{"scenario": "low", "last_year": "2040"}],
-        "by_scenario_year": {("low", 2030): annual},
-        "scenarios": ["low", "high", BASELINE],
+def test_a_scenario_without_the_target_year_is_named():
+    data = {"horizon": [{"scenario": "low", "last_year": "2030"}], "scenarios": ["low", "high"]}
+    [high, low] = rows_at_horizon(data, {"first_fiscal_year": 2026}, 2030)
+    assert low == data["horizon"][0]
+    assert high["status"] == "unavailable" and "cumulative_revenue_czk" not in high
+
+
+def _demand_scope(folder, last_year, target, statuses, failed=()):
+    """The scope of a run with one row a year for each scenario and its status."""
+    columns = "demographic_scenario,assumption_profile,stock_scenario,scenario_id,status"
+    rows = [
+        f"{name},reference,reference,{name}|reference|reference,{status}"
+        for name, status in statuses.items()
+    ]
+    annual = [f"{row},{year}" for row in rows for year in range(2026, last_year + 1)]
+    for name, header, lines in (
+        ("demand_scenarios_annual.csv", f"{columns},year", annual),
+        (
+            "horizon_summary.csv",
+            f"{columns},horizon_year,opening_year",
+            [f"{row},{last_year},2025" for row in rows],
+        ),
+    ):
+        (folder / name).write_text("\n".join([header, *lines]), encoding="utf-8")
+    rejected = [{"scenario_id": name} for name in failed]
+    candidate = {
+        "result_dir": folder,
+        "horizon_year": last_year,
+        "parameters": {},
+        "validation": {"scenario_coverage": {"combined_scenarios_rejected": rejected}},
     }
-    candidate = {"first_fiscal_year": 2026, "last_fiscal_year": 2040}
-    rows = {row["scenario"]: row for row in rows_at_horizon(data, candidate, 2030)}
-    assert rows["low"]["cumulative_revenue_czk"] == "5" and rows["low"]["last_year"] == 2030
-    # A year without a value is named, never replaced by a later one.
-    assert rows["high"]["cumulative_revenue_czk"] is None
-    assert rows["high"]["status"] == rows[BASELINE]["status"] == "unavailable"
+    request = Request({}, {"demography": {"end_year": last_year}}, target)
+    return DOMAINS["housing-demand"].scope(candidate, request)
+
+
+@pytest.mark.parametrize("last_year", [2030, 2040])
+def test_every_missing_demand_scenario_is_reported(tmp_path, last_year):
+    calculated = {"low": "conditional_scenario", "high": "conditional_scenario"}
+    scope = _demand_scope(tmp_path, last_year, 2030, calculated)
+    assert scope.issues == [] and "unavailable_fields" not in scope.actual
+    refused = {**calculated, "high": "rejected"}
+    # A scenario that failed has no rows; another profile is not part of the main result.
+    failed = ["middle|reference|reference", "middle|other|reference"]
+    scope = _demand_scope(tmp_path, last_year, 2030, refused, failed)
+    assert scope.issues == ["missing_or_unavailable_requested_housing_demand_endpoints"]
+    missing = ["high|reference|reference", "middle|reference|reference"]
+    assert scope.actual["unavailable_fields"] == {"housing_demand_scenarios": missing}
+
+
+def test_runs_with_other_inputs_or_settings_have_their_own_directory(tmp_path):
+    base = tmp_path / "housing-demand"
+    base.mkdir()
+    (base / "checkpoint.json").write_text("{}", encoding="utf-8")
+
+    def directory(fingerprint="a", **settings):
+        selected = {name: {"fingerprint": fingerprint} for name in ("demography", "housing")}
+        request = Request({}, selected, 2030)
+        return DOMAINS["housing-demand"].output_directory(request, tmp_path, **settings)
+
+    assert directory(assumptions={"loss": 1}) == directory(assumptions={"loss": 1})
+    others = {directory(), directory("b"), directory(assumptions={"loss": 1})}
+    assert len(others) == 3 and base not in others
 
 
 def test_fiscal_run_must_come_from_the_selected_runs():

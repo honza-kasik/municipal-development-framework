@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from municipal_framework import fiscal_summary
 from municipal_framework.domains.base import own_references
 from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
 from municipal_framework.evidence_policy import gate_scenario_value, scoped_finding_id, set_gated
@@ -10,10 +11,10 @@ from municipal_framework.fiscal_sensitivity import (
     derive_horizon_sensitivity_findings,
     sensitive_group_id,
 )
+from municipal_framework.fiscal_summary import BASELINE, finding_id
 from municipal_framework.run_candidates import read_csv, read_csv_optional
-from municipal_framework.run_values import as_float, as_int, display_path, run_directory
+from municipal_framework.run_values import as_float, as_int, display_path
 
-BASELINE = "constant_population_baseline"
 SENSITIVITY_PREFIX = "FISCAL-SENSITIVITY-"
 YEAR_FIELDS = ("first_fiscal_year", "last_fiscal_year", "tax_base_year")
 REFERENCE_FIELDS = (
@@ -22,21 +23,15 @@ REFERENCE_FIELDS = (
     "lineage_finding_ids",
     "component_finding_ids",
 )
-# Values of the target year, with the column of the annual table that also carries them.
-HORIZON_FIELDS = {
-    "final_population_input": "population_input",
-    "cumulative_revenue_czk": "cumulative_scenario_revenue_czk",
-    "cumulative_constant_population_baseline_revenue_czk": (
-        "cumulative_constant_population_baseline_revenue_czk"
-    ),
-    "cumulative_demographic_effect_czk": "cumulative_difference_vs_constant_population_czk",
-    "cumulative_demographic_effect_lower_czk": (
-        "cumulative_difference_vs_constant_population_lower_czk"
-    ),
-    "cumulative_demographic_effect_upper_czk": (
-        "cumulative_difference_vs_constant_population_upper_czk"
-    ),
-}
+# Values of the target year.
+HORIZON_FIELDS = (
+    "final_population_input",
+    "cumulative_revenue_czk",
+    "cumulative_constant_population_baseline_revenue_czk",
+    "cumulative_demographic_effect_czk",
+    "cumulative_demographic_effect_lower_czk",
+    "cumulative_demographic_effect_upper_czk",
+)
 # Columns next to a demographic scenario; the last one says how all of them can be used.
 SCENARIO_COLUMNS = {
     "fiscal_population_input": "final_population_input",
@@ -68,90 +63,36 @@ def _years(parameters, validation, run_dir):
 
 
 def rows_at_horizon(data, candidate, horizon):
-    """One row per scenario for the target year; a missing one says why it is missing.
-
-    A run calculated to a later year has the target year only in its annual table.
-    """
-    upstream = as_int(candidate.get("last_fiscal_year"))
-    clipped = upstream is None or upstream > (horizon or -1)
-    common = {
+    """One row per demographic scenario for the target year; a missing one says so."""
+    rows = {}
+    for row in data["horizon"]:
+        if as_int(row.get("last_year")) == horizon:
+            rows.setdefault(row.get("scenario"), row)
+    missing = {
         "first_year": candidate.get("first_fiscal_year"),
         "last_year": horizon,
-        "baseline_population": (candidate.get("parameters") or {}).get("baseline_population"),
+        "status": "unavailable",
+        "legislative_assumption_status": fiscal_summary.LEGISLATION,
+        "reason": "missing_horizon_summary_endpoint_at_effective_horizon",
     }
-    exact = {}
-    for row in data.get("horizon") or []:
-        if as_int(row.get("last_year")) == horizon:
-            exact.setdefault(row.get("scenario"), row)
-
-    def unavailable(scenario, reason):
-        return {
-            "scenario": scenario,
-            **common,
-            **dict.fromkeys(HORIZON_FIELDS),
-            "status": "unavailable",
-            "legislative_assumption_status": "hypothetical_not_guaranteed_future_law",
-            "clipped_from_upstream_horizon": upstream if clipped else None,
-            "reason": reason,
-        }
-
-    def row_for(scenario):
-        if scenario in exact:
-            return exact[scenario]
-        if not clipped:
-            return unavailable(scenario, "missing_horizon_summary_endpoint_at_effective_horizon")
-        if scenario == BASELINE:
-            return unavailable(
-                scenario, f"{BASELINE}_annual_row_unavailable_at_requested_horizon"
-            )
-        annual = (data.get("by_scenario_year") or {}).get((scenario, horizon))
-        if annual is None:
-            return unavailable(scenario, "fiscal_annual_row_unavailable_at_requested_horizon")
-        return {
-            "scenario": scenario,
-            **common,
-            **{field: annual.get(column) for field, column in HORIZON_FIELDS.items()},
-            "status": annual.get("status"),
-            "legislative_assumption_status": annual.get("legislative_assumption_status"),
-            "clipped_from_upstream_horizon": upstream,
-        }
-
-    return [row_for(scenario) for scenario in sorted(data.get("scenarios") or [])]
+    names = sorted(data.get("scenarios") or [])
+    return [rows.get(name, {"scenario": name, **missing}) for name in names]
 
 
-def _scenario_endpoints(folder, horizon, clipped):
-    """The scenarios without a value in the target year and those with an unusable one."""
-    annual = read_csv_optional(folder / "annual.csv")
-    endpoints = [
-        row
-        for row in read_csv_optional(folder / "horizon_summary.csv")
-        if row.get("scenario") and as_int(row.get("last_year")) == horizon
-    ]
-    present = {row["scenario"] for row in endpoints if is_usable_row(row)}
-    unavailable = {row["scenario"] for row in endpoints if not is_usable_row(row)}
-    if clipped:
-        at_horizon = {
-            row["scenario"]: row
-            for row in annual
-            if row.get("scenario") and as_int(row.get("year")) == horizon
-        }
-        for scenario in at_horizon.keys() - present:
-            (present if is_usable_row(at_horizon[scenario]) else unavailable).add(scenario)
-    expected = {row["scenario"] for row in annual if row.get("scenario")} - {BASELINE}
+def _scenario_endpoints(tables, at_target):
+    """The scenarios without a usable value in the target year and those with an unusable one."""
+    present = {row["scenario"] for row in at_target if is_usable_row(row)}
+    unavailable = {row["scenario"] for row in at_target} - present
+    # The baseline is not in the annual table, but every effect is a difference from it.
+    expected = {row["scenario"] for row in tables["annual"] if row.get("scenario")} | {BASELINE}
     return sorted(expected - present), sorted(unavailable)
-
-
-def _horizon_finding_id(scenario):
-    if scenario == BASELINE:
-        return "FISCAL-CONSTANT-POPULATION-BASELINE-HORIZON"
-    return f"FISCAL-DEMOGRAPHIC-CUMULATIVE-{scenario}"
 
 
 def _gated_row(policy, row, horizon):
     scenario = row.get("scenario")
     year = as_int(row.get("last_year"))
     at_horizon = year == horizon
-    finding_id = scoped_finding_id(policy, "fiscal", _horizon_finding_id(scenario), horizon)
+    evidence = scoped_finding_id(policy, "fiscal", finding_id(scenario), horizon)
     gated = {
         "scenario": scenario,
         "first_year": as_int(row.get("first_year")),
@@ -162,7 +103,7 @@ def _gated_row(policy, row, horizon):
     for key in ("baseline_population", *HORIZON_FIELDS):
         value = as_float(row.get(key)) if at_horizon else None
         status = row.get("status") if at_horizon else "unavailable"
-        gate = gate_scenario_value(policy, "fiscal", value, status, finding_id)
+        gate = gate_scenario_value(policy, "fiscal", value, status, evidence)
         set_gated(gated, statuses, key, gate)
     main = statuses["cumulative_demographic_effect_czk"]
     for key in ("status", "consumption_status", "usable", "evidence_id"):
@@ -179,7 +120,7 @@ class Fiscal(ScenarioDomain):
         "future_legislation_is_conditional_assumption_not_guaranteed_law",
     )
     contract = {
-        "analytical_contract_version": "1.0.0",
+        "analytical_contract_version": fiscal_summary.CONTRACT_VERSION,
         "dependencies": ("demography", "finance", "rud"),
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Conditional RUD revenue implications of demographic scenarios.",
@@ -194,7 +135,13 @@ class Fiscal(ScenarioDomain):
     last_year_label = "last year"
     last_year_column = "last_year"
     tables_by_year = ("by_scenario_year",)
-    summaries_by_scenario = ("horizon_by_scenario",)
+    summary_module = fiscal_summary
+    table_files = {
+        "annual": fiscal_summary.ANNUAL_FILE,
+        "constant": fiscal_summary.BASELINE_FILE,
+        "horizon": fiscal_summary.SUMMARY_FILE,
+    }
+    scenario_column = "scenario"
 
     def validate(self, run_dir, checkpoint, result_dir, files):
         candidate = self.checked_run(run_dir, checkpoint, result_dir, files)
@@ -227,10 +174,9 @@ class Fiscal(ScenarioDomain):
         scope = super().scope(candidate, request)
         if candidate.get("result_dir") is None:
             return scope
-        longer = scope.actual["clipped_to_requested_horizon"]
-        missing, unavailable = _scenario_endpoints(
-            candidate["result_dir"], request.effective_horizon, longer
-        )
+        tables = self.tables(candidate)
+        at_target = self.summaries_at(tables, request.effective_horizon)
+        missing, unavailable = _scenario_endpoints(tables, at_target)
         scope.actual["missing_fiscal_scenario_endpoints"] = missing
         scope.actual["unavailable_fiscal_scenario_endpoints"] = unavailable
         if missing or unavailable:
@@ -249,7 +195,7 @@ class Fiscal(ScenarioDomain):
     def calculate(self, query, district, request, runs_root):
         paths = {name: request.selected[name]["path"] for name in self.contract["dependencies"]}
         cache = Path(request.options["finance_cache"])
-        out = run_directory(runs_root, self.kind, f"to-{request.requested_to or 'full'}")
+        out = self.output_directory(request, runs_root)
         self.workflow.run(
             query,
             district=district,
@@ -267,18 +213,15 @@ class Fiscal(ScenarioDomain):
         }
 
     def load(self, candidate):
-        annual = read_csv(candidate["result_dir"] / "annual.csv")
-        horizon = read_csv(candidate["result_dir"] / "horizon_summary.csv")
+        tables = self.tables(candidate, read_csv)
         by_scenario_year = {
             (row["scenario"], as_int(row.get("year"))): row
-            for row in annual
+            for row in tables["annual"]
             if row.get("scenario") is not None and as_int(row.get("year")) is not None
         }
         return {
-            "annual": annual,
-            "horizon": horizon,
+            **tables,
             "by_scenario_year": by_scenario_year,
-            "horizon_by_scenario": {row.get("scenario"): row for row in horizon},
             "scenarios": sorted({scenario for scenario, _year in by_scenario_year}),
         }
 
@@ -316,11 +259,11 @@ class Fiscal(ScenarioDomain):
             if scenario not in rows:
                 return {}
             row, values = rows[scenario], {}
-            name = _horizon_finding_id(scenario)
-            finding_id = scoped_finding_id(policy, self.kind, name, horizon)
+            name = finding_id(scenario)
+            evidence = scoped_finding_id(policy, self.kind, name, horizon)
             for column, field in SCENARIO_COLUMNS.items():
                 gate = gate_scenario_value(
-                    policy, self.kind, row.get(field), row.get("status"), finding_id
+                    policy, self.kind, row.get(field), row.get("status"), evidence
                 )
                 values[column] = gate["value"]
             return {
@@ -339,7 +282,8 @@ class Fiscal(ScenarioDomain):
         return used if isinstance(used, dict) else {}
 
     def findings(self, candidate, findings, horizon, default_source_ids):
-        """Add the sensitivity of the target year when the run has it only year by year."""
+        """The evidence for the target year; a longer run has sensitivity only year by year."""
+        findings = super().findings(candidate, findings, horizon, default_source_ids)
         year = as_int(horizon)
         last = candidate.get("last_fiscal_year")
         sensitivity = [
@@ -407,7 +351,7 @@ class Fiscal(ScenarioDomain):
                 "year": row.get("last_year"),
                 "scenario": row.get("scenario"),
                 "reference_file": "horizon_summary.csv",
-                "original_id": _horizon_finding_id(row.get("scenario")),
+                "original_id": finding_id(row.get("scenario")),
                 "status": row.get("status") or "conditional_scenario",
                 "consumption_status": row.get("consumption_status"),
                 "usable": row.get("usable"),

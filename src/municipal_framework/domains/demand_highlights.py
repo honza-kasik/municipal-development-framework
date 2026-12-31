@@ -149,13 +149,12 @@ def _gated_census(policy, parameters):
     return values, statuses
 
 
-def _reference_row(rows, preferred, variant, data):
+def _reference_row(rows, preferred, variant):
     """The row of the preferred demographic scenario."""
     if not preferred:
         return None
     wanted = "|".join((str(preferred), *variant))
-    known = wanted in data["horizon_by_id"]
-    exact = [row for row in rows if known and row["scenario_id"] == wanted]
+    exact = [row for row in rows if row["scenario_id"] == wanted]
     similar = [row for row in rows if row["demographic_scenario"] == preferred]
     return next(iter([*exact, *similar]), None)
 
@@ -179,7 +178,7 @@ def highlights(policy, candidate, data, horizon):
         "baseline_observed_status": census_statuses,
         "opening_stock_bridge": parameters.get("opening_stock_bridge"),
         "historical_construction_intensity": parameters.get("historical_construction_intensity"),
-        "baseline_reference_horizon": _reference_row(rows, preferred, variant, data),
+        "baseline_reference_horizon": _reference_row(rows, preferred, variant),
         "reference_profile_horizon_summary": rows,
         "cross_domain_population_reconciliation": (validation.get("baseline") or {}).get(
             "cross_domain_population_reconciliation"
