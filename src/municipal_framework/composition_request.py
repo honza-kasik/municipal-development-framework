@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from municipal_framework import dependencies
+from municipal_framework import dependencies, housing_assumptions
 from municipal_framework.domains import local_inputs
 from municipal_framework.domains.base import Request, calculation
 from municipal_framework.domains.demand_assumptions import normalize_population_targets
@@ -206,6 +206,7 @@ def _options(arguments, domains, closure):
     peers = {name: getattr(arguments, name) for name in ("peers", "peer_min", "peer_max")}
     settings = {name: getattr(arguments, name) for name in SPATIAL_SETTINGS}
     assumptions_path = _optional_path(arguments.capacity_assumptions)
+    housing_assumptions.check_user_options(arguments.assumptions)
     return {
         **_dates_and_inputs(arguments),
         **_capacity_assumptions(assumptions_path, closure),

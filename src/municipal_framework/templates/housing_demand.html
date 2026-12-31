@@ -65,12 +65,10 @@ vybraná zásoba bytů: <strong>{{ catalogue.stock_label }}</strong>.</p>
             catalogue.stocks_table) }}
 {{ variants("Srovnání dodávky nové výstavby", "Scénáře srovnání nové výstavby",
             [("Scénář výstavby", "text"), ("Předpis", "text")], catalogue.construction_table) }}
-{{ variants("Předpoklady obměny obyvatel a bytů", "Předpoklady obměny",
-            [("Předpoklad", "text"), ("Hodnota", "text")], catalogue.turnover_table) }}
-{% if not (catalogue.profiles_table or catalogue.stocks_table or catalogue.construction_table or catalogue.turnover_table) %}
+{% if not (catalogue.profiles_table or catalogue.stocks_table or catalogue.construction_table) %}
 {% call unavailable() %}
-Podrobné definice profilů domácností, variant zásoby bytů, srovnání výstavby
-ani obměny nejsou v ověřeném souboru parametrů k dispozici; nejsou dopočítávány.
+Podrobné definice profilů domácností, variant zásoby bytů ani srovnání
+výstavby nejsou v ověřeném souboru parametrů k dispozici; nejsou dopočítávány.
 {% endcall %}
 {% endif %}
 {% call caveat() %}

@@ -52,11 +52,8 @@ Inspect `checkpoint.json`, `validation.json`, `evidence.json`, `parameters.json`
   specified construction scenarios (including historical continuation), conditional
   surplus/deficit and accommodation capacity. Construction scenarios never generate
   population or migration; capacity is conditional, not predicted migration.
-- `migration_turnover.csv`, `migration_scenario_comparison.csv` — aggregate-only
-  conditional turnover equivalents and alternative demographic scenario comparisons.
-  Migration is already included in demographic scenarios; turnover is explicitly
-  non-additive, no domestic/international split is fabricated, and double-counting is
-  prevented.
+- `migration_scenario_comparison.csv` — alternative demographic scenario comparisons.
+  Migration is already included in demographic scenarios, so it is never added again.
 - `population_target_scenarios.csv` — conditional requirements for user-defined horizon
   targets by scaling the reference age structure; not an independent cohort forecast.
 - `sensitivity.csv`, `sensitivity_definitions.csv`, `scenario_definitions.csv` —

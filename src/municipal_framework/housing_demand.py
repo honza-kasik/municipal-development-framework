@@ -44,7 +44,6 @@ ANALYTICAL_OUTPUT_FILES = {
     "replacement_activation_scenarios.csv",
     "construction_comparison.csv",
     "construction_supply_annual.csv",
-    "migration_turnover.csv",
     "migration_scenario_comparison.csv",
     "population_target_scenarios.csv",
     "sensitivity.csv",
@@ -151,14 +150,6 @@ DEFAULT_ASSUMPTIONS = {
                 "overrides": {"opening_2021_completions_fraction": 1.0},
             },
         ],
-    },
-    "turnover_assumptions": {
-        "reference": {
-            "persons_per_arrival_group": 1.5,
-            "persons_per_departure_group": 1.5,
-            "arrival_independent_share": 0.5,
-            "departure_release_share": 0.5,
-        }
     },
     "construction_scenarios": {
         "zero_new_construction": {"annual_units": 0.0},
@@ -1203,32 +1194,6 @@ def _normalize_assumptions(user_assumptions, anchor=None, baseline=None):
                     f"Sensitivity {dimension}/{label} requires overrides, historical_factor or annual_units"
                 )
         normalized_sensitivities[dimension] = normalized
-    turnover = merged.get("turnover_assumptions")
-    if not isinstance(turnover, dict) or not turnover:
-        raise ValueError("turnover_assumptions must be a non-empty object")
-    normalized_turnover = {}
-    for label, options in sorted(turnover.items()):
-        if not isinstance(options, dict):
-            raise ValueError(f"Turnover assumption {label!r} must be an object")
-        for key in (
-            "persons_per_arrival_group",
-            "persons_per_departure_group",
-            "arrival_independent_share",
-            "departure_release_share",
-        ):
-            value = options.get(key)
-            if (
-                not isinstance(value, (int, float))
-                or isinstance(value, bool)
-                or not isfinite(value)
-            ):
-                raise ValueError(f"Turnover assumption {label!r} has invalid {key}")
-            if key in {"persons_per_arrival_group", "persons_per_departure_group"}:
-                if value < 1:
-                    raise ValueError(f"Turnover assumption {label!r} {key} must be at least 1")
-            elif not 0 <= value <= 1:
-                raise ValueError(f"Turnover assumption {label!r} {key} must be a fraction")
-        normalized_turnover[label] = dict(options)
     construction = merged.get("construction_scenarios")
     if not isinstance(construction, dict) or not construction:
         raise ValueError("construction_scenarios must be a non-empty object")
@@ -1286,7 +1251,6 @@ def _normalize_assumptions(user_assumptions, anchor=None, baseline=None):
         "construction_stock_scenario": construction_stock_scenario,
         "historical_window_years": historical_window,
         "sensitivities": normalized_sensitivities,
-        "turnover_assumptions": normalized_turnover,
         "construction_scenarios": normalized_construction,
         "population_targets": normalized_targets,
     }
@@ -3407,76 +3371,6 @@ def _construction_rows_for_combo(
     return comparison_rows, annual_rows
 
 
-def _turnover_rows(
-    code,
-    demo_data,
-    opening_year,
-    horizon,
-    turnover_assumptions,
-    demography_reference,
-):
-    rows = []
-    for scenario_name in sorted(demo_data["scenarios"]):
-        info = demo_data["scenarios"][scenario_name]
-        if scenario_name == "constant_population":
-            continue
-        for year_value in range(opening_year + 1, horizon + 1):
-            event = info["events"][year_value]
-            arrivals = event.get("arrivals")
-            departures = event.get("departures")
-            for label, options in sorted(turnover_assumptions.items()):
-                if arrivals is None or departures is None:
-                    rows.append(
-                        {
-                            "municipality_code": code,
-                            "demographic_scenario": scenario_name,
-                            "year": year_value,
-                            "assumption": label,
-                            "scope": "aggregate_combined",
-                            "arrivals": arrivals,
-                            "departures": departures,
-                            "assumed_independent_dwelling_takeup_equivalents": None,
-                            "assumed_dwelling_release_equivalents": None,
-                            "internal_moves": None,
-                            "local_formation_events": None,
-                            "household_dissolutions": None,
-                            "domestic_international_split_available": False,
-                            "additive_to_stock_requirement": False,
-                            "already_included_in_demographic_scenario": True,
-                            "double_counting_prevented": True,
-                            "status": "unavailable",
-                            "reason": "aggregate_arrivals_or_departures_unavailable",
-                            "source_ids": [demography_reference],
-                        }
-                    )
-                    continue
-                placed, released = housing_model.turnover_equivalents(arrivals, departures, options)
-                rows.append(
-                    {
-                        "municipality_code": code,
-                        "demographic_scenario": scenario_name,
-                        "year": year_value,
-                        "assumption": label,
-                        "scope": "aggregate_combined",
-                        "arrivals": arrivals,
-                        "departures": departures,
-                        "assumed_independent_dwelling_takeup_equivalents": placed,
-                        "assumed_dwelling_release_equivalents": released,
-                        "internal_moves": None,
-                        "local_formation_events": None,
-                        "household_dissolutions": None,
-                        "domestic_international_split_available": False,
-                        "additive_to_stock_requirement": False,
-                        "already_included_in_demographic_scenario": True,
-                        "double_counting_prevented": True,
-                        "status": "illustrative_conditional_turnover_not_additive",
-                        "reason": "aggregate_migration_only_no_fabricated_split",
-                        "source_ids": [demography_reference],
-                    }
-                )
-    return rows
-
-
 def _migration_comparison_rows(
     annual_rows,
     preferred,
@@ -4214,23 +4108,6 @@ REQUIRED_FIELDS = {
         "accommodated_population_capacity",
         "population_capacity_surplus_deficit",
     ],
-    "migration_turnover.csv": [
-        "municipality_code",
-        "demographic_scenario",
-        "year",
-        "assumption",
-        "scope",
-        "arrivals",
-        "departures",
-        "assumed_independent_dwelling_takeup_equivalents",
-        "assumed_dwelling_release_equivalents",
-        "domestic_international_split_available",
-        "additive_to_stock_requirement",
-        "already_included_in_demographic_scenario",
-        "double_counting_prevented",
-        "status",
-        "reason",
-    ],
     "migration_scenario_comparison.csv": [
         "municipality_code",
         "demographic_scenario",
@@ -4355,7 +4232,7 @@ def run(
     user_assumptions = copy.deepcopy(assumptions or {})
     if population_targets is not None:
         user_assumptions["population_targets"] = copy.deepcopy(population_targets)
-    household_pace.check_user_options(user_assumptions)
+    housing_assumptions.check_user_options(user_assumptions)
     pre_config = _normalize_assumptions(user_assumptions, anchor=None)
     selected, resolution = resolve_dependencies(
         query,
@@ -4881,14 +4758,13 @@ def run(
         "demographic_scenarios": scenario_availability,
         "construction_scenarios": config["construction_scenarios"],
         "sensitivity_definitions": config["sensitivities"],
-        "turnover_assumptions": config["turnover_assumptions"],
         "population_targets": config["population_targets"],
         "definitions": {
             "model_methodology": "Litovel-extracted household anchor and dwelling-year accounting model; conditional scenarios",
             "household_anchor": "Census 2021 households, members, singleton households, occupied dwellings and population with flat singleton share because verified local age-specific household formation rates are unavailable",
             "opening_stock": "Census 2021 stock plus accepted completions and explicit boundary/other-net assumptions; reconstructed modelled baseline, not current observed stock",
             "additional_vs_gross": "Additional occupied dwelling requirement is distinct from gross new construction, which also covers losses, market reserve and reuse/conversion assumptions",
-            "migration": "Demographic scenarios already include migration; aggregate turnover equivalents are illustrative and never additive; domestic/international split is not fabricated",
+            "migration": "Demographic scenarios already include migration; domestic/international split is not fabricated",
             "building_age": "Building age structure is contextual only; no demolition rate, technical condition, renovation need or remaining lifetime is inferred from building age",
             "construction_supply_semantics": "Fixed supply simulation maintains occupied, reusable and other-unoccupied stock; released occupied dwellings follow released_units_reusable_share (non-reusable releases go to other unoccupied, never available); conversions are gap-limited up to the same cap as dwelling_year; unused newly constructed units enter reusable newly built vacancies; unmet occupancy requirements remain explicit and never become occupied stock",
             "historical_intensity_basis": "Historical intensity sums published mid-year population exposure; projected required intensity divides required average annual construction by mean projected closing population; both denominators are labelled separately and are not identical exposure conventions",
@@ -5265,18 +5141,9 @@ def run(
                     }
                 )
                 limitations.add(f"construction_scenario_unavailable:{name}")
-    # Migration diagnostics and scenario comparison.
-    migration_turnover = []
+    # Comparison of demographic scenarios.
     migration_comparison = []
     if not core_failure and preferred is not None:
-        migration_turnover = _turnover_rows(
-            code,
-            demo_data,
-            opening_year,
-            horizon,
-            config["turnover_assumptions"],
-            demography_reference,
-        )
         migration_comparison = _migration_comparison_rows(
             all_annual,
             preferred,
@@ -5955,7 +5822,7 @@ def run(
             "rule": (
                 "Ignore rejected and unavailable findings. Never treat unoccupied dwellings as "
                 "automatically available; never infer demolition, condition or lifetime from building age; "
-                "never add migration turnover equivalents to housing requirements already containing migration."
+                "never add migration to housing requirements, which already contain it."
             ),
         },
         "assumptions": [
@@ -5964,7 +5831,7 @@ def run(
             "Local verified age-specific household formation rates are unavailable; a flat baseline singleton share is combined with explicit formation/occupancy assumptions.",
             "Households, occupied dwellings and residents are modelled distinctly; one household is not assumed to equal one dwelling.",
             "Zero replacement and zero activation are explicit assumptions, not observed facts.",
-            "Demographic scenarios already incorporate migration; turnover equivalents are illustrative and never additive.",
+            "Demographic scenarios already incorporate migration.",
             "Construction scenarios do not generate population or migration; accommodation capacity is conditional.",
             "Building age structure is contextual only and is not a replacement forecast.",
             "Sensitivity contrasts are conditional assumption variations, not statistical confidence intervals.",
@@ -6063,11 +5930,6 @@ def run(
         destination / "construction_supply_annual.csv",
         construction_supply_annual,
         REQUIRED_FIELDS["construction_supply_annual.csv"],
-    )
-    _write_csv(
-        destination / "migration_turnover.csv",
-        migration_turnover,
-        REQUIRED_FIELDS["migration_turnover.csv"],
     )
     _write_csv(
         destination / "migration_scenario_comparison.csv",
@@ -6598,12 +6460,10 @@ def _write_report(
     )
     lines += [
         "",
-        "## Migrace a dopravní/výměnná diagnostika",
+        "## Srovnání demografických scénářů",
         "",
-        "Demografické scénáře již zahrnují migraci. Následující přepočty jsou pouze "
-        "ilustrativní podmíněné ekvivalenty odchodů a příchodů; nejsou přičítány k "
-        "požadavkům na byty a nevytvářejí domácí/mezinárodní rozdělení, protože zdroj "
-        "obsahuje pouze souhrnné toky.",
+        "Demografické scénáře již zahrnují migraci, proto se k požadavkům na byty znovu "
+        "nepřičítá. Zdroj obsahuje pouze souhrnné toky bez rozdělení na domácí a mezinárodní.",
         "",
     ]
     if migration_rows:

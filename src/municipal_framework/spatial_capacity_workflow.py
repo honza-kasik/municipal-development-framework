@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import math
 import re
 import unicodedata
@@ -1116,9 +1117,8 @@ def validate_housing_demand_run(run_dir, *, query=None, district=None):
 
 def _discover_housing_demand_run(query, district, runs_root):
     runs_root = Path(runs_root)
-    candidates = []
-    explicit = []
-    independent, _ = dependencies.discover_run_directories(runs_root, explicit=explicit)
+    candidates, rejected = [], []
+    independent, _ = dependencies.discover_run_directories(runs_root, explicit=[])
     for run_dir in independent:
         checkpoint_path = run_dir / "checkpoint.json"
         try:
@@ -1126,13 +1126,12 @@ def _discover_housing_demand_run(query, district, runs_root):
             files = checkpoint.get("files") or {}
             if not ({"demand_scenarios_annual.csv", "baseline_stock.csv"} <= set(files)):
                 continue
-            candidate = validate_housing_demand_run(
-                run_dir, query=query, district=district
-            )
-            candidates.append(candidate)
-        except (OSError, ValueError, KeyError, json.JSONDecodeError):
-            continue
+            candidates.append(validate_housing_demand_run(run_dir, query=query, district=district))
+        except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
+            rejected.append(str(error))
     if not candidates:
+        for reason in rejected:
+            logging.getLogger(__name__).warning("Skipped housing-demand run: %s", reason)
         return None
     if len(candidates) > 1:
         candidates.sort(

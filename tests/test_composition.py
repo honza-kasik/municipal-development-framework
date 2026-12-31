@@ -919,7 +919,6 @@ def make_housing_demand(
         "replacement_activation_scenarios.csv": ["field", "value"],
         "construction_comparison.csv": ["field", "value"],
         "construction_supply_annual.csv": ["field", "value"],
-        "migration_turnover.csv": ["field", "value"],
         "migration_scenario_comparison.csv": ["field", "value"],
         "population_target_scenarios.csv": ["field", "value"],
         "sensitivity.csv": ["field", "value"],

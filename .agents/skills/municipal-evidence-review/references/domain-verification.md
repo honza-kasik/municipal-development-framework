@@ -175,8 +175,7 @@ stock-flow identities (`closing = opening + constructed + conversions - losses`)
 additional occupied requirement versus gross new construction, required average intensity
 against observed historical intensity, specified construction scenario surplus/deficit and
 conditional accommodation capacity (not predicted migration). Confirm demand scenarios
-already include migration; aggregate-only turnover is marked illustrative, non-additive
-and has no fabricated domestic/international split; migration comparison differences are
+already include migration, without a fabricated domestic/international split; migration comparison differences are
 not double-counted. Check user population targets are labelled conditional scaled
 requirements. Audit sensitivity variants for household size/occupancy density, replacement
 rates, activation, future construction intensity/capacity and opening-stock uncertainty:

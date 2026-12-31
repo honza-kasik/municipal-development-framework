@@ -11,7 +11,6 @@ from municipal_framework.housing_model import (
     formation,
     household_anchor,
     opening_dwelling_stock,
-    turnover_equivalents,
 )
 
 
@@ -110,30 +109,3 @@ def annual_path(
                 if k in cohort
             },
         )
-
-
-def turnover_rows(code, scenario, components, config):
-    for year in range(config["opening_year"] + 1, config["end_year"] + 1):
-        annual = components[code, scenario, year]
-        for label, assumptions in config["turnover"].items():
-            for scope in ("domestic", "international"):
-                arrivals, departures = (
-                    annual[f"{scope}_{name}"] for name in ("arrivals", "departures")
-                )
-                placed, released = turnover_equivalents(arrivals, departures, assumptions)
-                yield dict(
-                    municipality_code=code,
-                    scenario=scenario,
-                    year=year,
-                    assumption=label,
-                    scope=scope,
-                    arrivals=arrivals,
-                    departures=departures,
-                    assumed_independent_dwelling_takeup_equivalents=placed,
-                    assumed_dwelling_release_equivalents=released,
-                    internal_moves=None,
-                    local_formation_events=None,
-                    household_dissolutions=None,
-                    additive_to_stock_requirement=False,
-                    status="illustrative_turnover_not_linked_households",
-                )

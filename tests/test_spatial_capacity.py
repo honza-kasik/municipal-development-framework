@@ -2597,3 +2597,14 @@ def test_k5_missing_or_invalid_replacement_need_is_not_zero_or_discarded(tmp_pat
     assert "replacement_need_within_occupied_gap_unavailable_not_zero" not in central[
         "limitations"
     ]
+
+
+def test_capacity_says_why_it_skipped_a_housing_demand_run(tmp_path, caplog):
+    run = tmp_path / "demand"
+    result = run / "results" / "abc"
+    result.mkdir(parents=True)
+    names = ("demand_scenarios_annual.csv", "baseline_stock.csv", "migration_turnover.csv")
+    checkpoint = {"files": dict.fromkeys(names, "sha256"), "result_directory": "results/abc"}
+    (run / "checkpoint.json").write_text(json.dumps(checkpoint))
+    assert spatial_capacity_workflow._discover_housing_demand_run("Any", None, tmp_path) is None
+    assert "Skipped housing-demand run" in caplog.text

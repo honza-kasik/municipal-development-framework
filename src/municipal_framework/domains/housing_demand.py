@@ -9,6 +9,9 @@ from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, display_path, is_close, run_directory
 
+# Every run from before the household pace came from censuses has this file.
+RETIRED_FILE = "migration_turnover.csv"
+
 
 def _present_endpoints(candidate, horizon, longer):
     """Scenarios of the baseline variant with a usable value in the target year."""
@@ -70,6 +73,12 @@ class HousingDemand(ScenarioDomain):
     summaries_by_scenario = ("horizon_by_id",)
 
     def validate(self, run_dir, checkpoint, result_dir, files):
+        if RETIRED_FILE in files:
+            raise ValueError(
+                "Housing-demand run comes from an older version with other assumptions; calculate "
+                "it, the capacity that compares with it and their composition again: "
+                f"{display_path(run_dir)}"
+            )
         candidate = self.checked_run(run_dir, checkpoint, result_dir, files)
         parameters = candidate["parameters"]
         try:
@@ -78,11 +87,6 @@ class HousingDemand(ScenarioDomain):
             raise ValueError(
                 f"Housing-demand run lacks supported horizon/contract fields: {run_dir}"
             ) from error
-        if not isinstance(parameters.get("household_pace"), dict):
-            raise ValueError(
-                "Housing-demand run uses household percentages reached in its last year; "
-                f"calculate it again: {run_dir}"
-            )
         if opening >= horizon:
             raise ValueError(f"Housing-demand run has invalid opening/horizon years: {run_dir}")
         candidate.update(

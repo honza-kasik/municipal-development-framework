@@ -145,11 +145,9 @@ Additional outputs cover:
   excludes method-break and incomplete years; building-age structure is contextual only
   and never used to infer demolition, technical condition, renovation need or remaining
   lifetime.
-- **Migration and capacity:** aggregate migration turnover equivalents use
-  `housing_model.turnover_equivalents` and remain explicitly illustrative and
-  non-additive. No domestic/international split is fabricated when the demographic source
-  has only aggregate flows. Demographic scenarios already include migration; turnover rows
-  are never added to their requirements. Alternative demographic scenarios are compared
+- **Migration and capacity:** demographic scenarios already include migration, so it is
+  never added to their requirements. No domestic/international split is fabricated when the
+  demographic source has only aggregate flows. Alternative demographic scenarios are compared
   with the preferred scenario without double-counting.
 - **Population targets:** user-defined horizon population targets scale the preferred
   reference age structure linearly to the target, then apply the same household/dwelling
@@ -205,7 +203,7 @@ Analytical outputs include `baseline_stock.csv`, `baseline_assumptions.csv`,
 `constant_population_baseline.csv`, `constant_occupancy_density_baseline.csv`,
 `construction_requirements.csv`, `housing_stock_development.csv`,
 `replacement_activation_scenarios.csv`, `construction_comparison.csv`,
-`construction_supply_annual.csv`, `migration_turnover.csv`,
+`construction_supply_annual.csv`,
 `migration_scenario_comparison.csv`, `population_target_scenarios.csv`,
 `sensitivity.csv`, `sensitivity_definitions.csv`, `scenario_definitions.csv`,
 `horizon_summary.csv`, `historical_intensity_comparison.csv`, `evidence.json`,
@@ -228,6 +226,10 @@ No source gives a reliable yearly loss of dwellings: between the censuses it can
 apart from formerly unoccupied dwellings that became occupied. The website therefore shows
 new construction as a range by the yearly loss (`publication_pages/housing_construction.py`),
 not as one number. The percentages are examples, not estimates for the municipality.
+
+Runs that contain `migration_turnover.csv` come from an older version and are not reused:
+calculate the housing need again, then the capacity that compares with it and their
+composition. A finished composition with such a run cannot be published again.
 
 ## Validation case
 

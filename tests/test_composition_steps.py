@@ -37,6 +37,7 @@ def _plan(**coverage):
         ({"as_of": "1.1.2026"}, "must be an ISO date"),
         ({"overrides": {"weather": "x"}}, "weather"),
         ({"domains": "waste", "capacity_assumptions": "x.json"}, "spatial-capacity is not"),
+        ({"assumptions": {"turnover_assumptions": {}}}, "no longer exist"),
     ],
 )
 def test_a_wrong_option_is_refused_before_any_work(options, message):
