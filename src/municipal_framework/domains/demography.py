@@ -297,6 +297,9 @@ class Demography(HistoricalDomain):
         window = scope.get("requested_scope", {}).get("observation_window", {})
         return demography_highlights.highlights(policy, data, horizon, window)
 
+    def scenario_columns(self, policy, candidate, data, horizon, selected):
+        return demography_highlights.scenario_columns(policy, data, horizon)
+
     def findings(self, candidate, findings, horizon, default_source_ids):
         """Add the age composition, which the run has only as a table."""
         if candidate.get("result_dir") is None:

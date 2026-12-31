@@ -12,6 +12,7 @@ import pytest
 
 from municipal_framework import cli, composition, dependencies, domains, evidence_policy, run_store
 from municipal_framework.composition_evidence import assemble_evidence
+from municipal_framework.composition_scenarios import link_scenarios
 from municipal_framework.composition_sources import SourceGraph
 from municipal_framework.domains import local_inputs, peer_comparison
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
@@ -3059,9 +3060,7 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         evidence_policy.build_policy([], terminal=True),
         evidence_policy.build_policy([]),
     ):
-        row = composition._scenario_linkage(
-            selected, data, 2030, policy, {}, 2030
-        )[0]
+        row = link_scenarios(selected, data, policy, 2030)[0]
         assert row["spatial_capacity_conditional_gross_dwellings"] is None
         assert row["spatial_capacity_additional_lower_bound"] is None
         assert row["spatial_capacity_additional_upper_bound"] is None
@@ -3099,9 +3098,7 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "demography": _review_demography_data(),
         "spatial-capacity": low_only,
     }
-    row = composition._scenario_linkage(
-        selected, missing_data, 2030, nonterminal, {}, 2030
-    )[0]
+    row = link_scenarios(selected, missing_data, nonterminal, 2030)[0]
     assert row["spatial_capacity_gross_new_stock_dwellings"] is None
     assert row["spatial_capacity_additional_lower_bound"] is None
     missing_highlight = composition._domain_highlights(
@@ -3332,9 +3329,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
         "spatial-capacity": selected["spatial-capacity"],
     }
     policy = evidence_policy.build_policy([])
-    row = composition._scenario_linkage(
-        selected_no_hd, data, 2030, policy, {}, 2030
-    )[0]
+    row = link_scenarios(selected_no_hd, data, policy, 2030)[0]
     assert row["spatial_capacity_gross_new_stock_dwellings"] == 538.0
     assert row["spatial_capacity_additional_lower_bound"] == 361.0
     assert row["spatial_capacity_demand_comparison_status"] == "unavailable_housing_demand_not_selected"
@@ -3344,9 +3339,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
     # Valid same-horizon comparison with exact scenario identity.
     selected_valid, data_valid = _capacity_selection_context(tmp_path / "valid", [_valid_comparison_row()])
     policy = evidence_policy.build_policy([])
-    row = composition._scenario_linkage(
-        selected_valid, data_valid, 2030, policy, {}, 2030
-    )[0]
+    row = link_scenarios(selected_valid, data_valid, policy, 2030)[0]
     assert row["spatial_capacity_demand_comparison_status"] == "conditional_demand_comparison"
     assert row["spatial_capacity_remaining_overlap_years"] == 5.0
     assert row["spatial_capacity_remaining_gross_new_construction_requirement"] == 100.0
@@ -3369,9 +3362,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
             tmp_path / f"invalid-{index}",
             [_valid_comparison_row(**variant)],
         )
-        row = composition._scenario_linkage(
-            selected_variant, data_variant, 2030, policy, {}, 2030
-        )[0]
+        row = link_scenarios(selected_variant, data_variant, policy, 2030)[0]
         assert row["spatial_capacity_gross_new_stock_dwellings"] == 538.0
         assert row["spatial_capacity_additional_lower_bound"] == 361.0
         assert row["spatial_capacity_demand_comparison_status"] != "conditional_demand_comparison"
@@ -3395,9 +3386,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
         "value": None,
     }
     rejected_policy = evidence_policy.build_policy([rejected_finding])
-    row = composition._scenario_linkage(
-        selected_rejected, data_rejected, 2030, rejected_policy, {}, 2030
-    )[0]
+    row = link_scenarios(selected_rejected, data_rejected, rejected_policy, 2030)[0]
     assert row["spatial_capacity_gross_new_stock_dwellings"] == 538.0
     assert row["spatial_capacity_remaining_overlap_years"] is None
     assert row["spatial_capacity_demand_comparison_status"] != "conditional_demand_comparison"

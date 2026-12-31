@@ -6,6 +6,7 @@ from pathlib import Path
 from municipal_framework.domains import (
     capacity_comparison,
     capacity_highlights,
+    capacity_linkage,
     capacity_values,
     local_inputs,
     source_rows,
@@ -428,6 +429,9 @@ class SpatialCapacity(SpatialDomain):
 
     def indicators(self, highlights):
         return capacity_highlights.indicators(highlights)
+
+    def scenario_columns(self, policy, candidate, data, horizon, selected):
+        return capacity_linkage.scenario_columns(policy, candidate, data, horizon, selected)
 
     def source_row_status(self, candidate):
         return source_rows.of_capacity(candidate)

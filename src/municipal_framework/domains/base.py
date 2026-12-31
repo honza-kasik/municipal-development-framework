@@ -232,6 +232,10 @@ class Domain:
         """
         raise NotImplementedError
 
+    def scenario_columns(self, policy, candidate, data, horizon, selected):
+        """A function that returns the values for a demographic scenario in the target year."""
+        return lambda scenario: {}
+
     def source_records(self, candidate):
         """What the run recorded about its source files, by their name in the run."""
         return record_entries(record_entries(candidate.get("sources")).get("verified_objects"))

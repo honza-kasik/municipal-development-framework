@@ -1,6 +1,7 @@
 """The main values of demography: the observed change and the scenarios in the target year."""
 
 from municipal_framework.evidence_policy import (
+    gate_scenario_value,
     gate_value,
     scoped_finding_id,
     set_gated,
@@ -60,25 +61,31 @@ def _scenario_gate(policy, data, scenario, horizon):
     endpoint = data["projection"].get((scenario, horizon))
     finding_id = scoped_finding_id(policy, "demography", f"SCENARIO-{scenario.upper()}", horizon)
     if endpoint is not None:
-        return gate_value(
-            policy,
-            "demography",
-            endpoint.get("closing_population"),
-            original_id=finding_id,
-            raw_status=endpoint.get("status") or "conditional_scenario",
-            default_consumption="conditional",
-            default_status="conditional_scenario",
-        )
-    gate = gate_value(
-        policy,
-        "demography",
-        None,
-        original_id=finding_id,
-        raw_status="unavailable",
-        default_consumption="conditional",
-    )
+        status = endpoint.get("status") or "conditional_scenario"
+        value = endpoint.get("closing_population")
+        return gate_scenario_value(policy, "demography", value, status, finding_id)
+    gate = gate_scenario_value(policy, "demography", None, "unavailable", finding_id)
     gate["reason"] = gate.get("reason") or "missing_requested_projection_endpoint"
     return gate
+
+
+def scenario_columns(policy, data, horizon):
+    """A function that returns the population of a scenario at both ends of the projection."""
+    opening = data["annual"].get(data["opening_year"], {}).get("population")
+    first = gate_value(policy, "demography", opening, original_id="POP-END")
+
+    def columns(scenario):
+        last = _scenario_gate(policy, data, scenario, horizon)
+        return {
+            "demography_opening_population": first["value"],
+            "demography_horizon_population": last["value"],
+            "demography_horizon_status": last["status"],
+            "demography_consumption_status": last["consumption_status"],
+            "demography_usable": last["usable"],
+            "demography_evidence_id": last["evidence_id"],
+        }
+
+    return columns
 
 
 def _projection(policy, data, horizon, statuses):

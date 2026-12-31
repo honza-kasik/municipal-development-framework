@@ -180,6 +180,9 @@ class HousingDemand(ScenarioDomain):
     def highlights(self, policy, candidate, data, horizon, scope, selected):
         return demand_highlights.highlights(policy, candidate, data, horizon)
 
+    def scenario_columns(self, policy, candidate, data, horizon, selected):
+        return demand_highlights.scenario_columns(policy, candidate, data, horizon)
+
     def is_beyond_horizon(self, finding):
         kind = str(finding.get("kind") or "").casefold()
         return "conditional" in kind or "-HORIZON-" in str(finding.get("id") or "")

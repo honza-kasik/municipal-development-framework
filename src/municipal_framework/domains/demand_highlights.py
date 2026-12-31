@@ -3,6 +3,7 @@
 import re
 
 from municipal_framework.evidence_policy import (
+    gate_scenario_value,
     gate_value,
     scoped_finding_id,
     set_gated,
@@ -35,6 +36,8 @@ HORIZON_FIELDS = {
     "required_average_annual_construction": "GROSS-CONSTRUCTION",
     "required_average_annual_intensity_per_1000_population": "GROSS-CONSTRUCTION",
 }
+# Construction before the scenarios, which no finding backs.
+HISTORICAL_FIELDS = ("historical_mean_annual_completions", "historical_mean_intensity_per_1000")
 INTERPRETATION_BOUNDARY = (
     "conditional housing requirements are not market demand, financially feasible "
     "construction, legal development capacity or unoccupied-dwelling availability"
@@ -162,17 +165,10 @@ def _gated_row(policy, row, horizon):
     }
     statuses = {}
     for field, suffix in HORIZON_FIELDS.items():
-        gate = gate_value(
-            policy,
-            KIND,
-            as_float(row.get(field)) if year == horizon else None,
-            original_id=scoped_finding_id(
-                policy, KIND, horizon_finding_id(scenario, suffix), horizon
-            ),
-            raw_status=row.get("status") if year == horizon else "unavailable",
-            default_consumption="conditional",
-            default_status="conditional_scenario",
-        )
+        value = as_float(row.get(field)) if year == horizon else None
+        status = row.get("status") if year == horizon else "unavailable"
+        name = scoped_finding_id(policy, KIND, horizon_finding_id(scenario, suffix), horizon)
+        gate = gate_scenario_value(policy, KIND, value, status, name)
         set_gated(gated, statuses, field, gate)
     gross = statuses["cumulative_gross_new_construction"]
     occupied = statuses["horizon_occupied_dwellings"]
@@ -184,6 +180,44 @@ def _gated_row(policy, row, horizon):
         "usable": bool(gross["usable"] and occupied["usable"]),
         "metric_status": statuses,
     }
+
+
+def scenario_columns(policy, candidate, data, horizon):
+    """A function that returns the demand of a demographic scenario in the baseline variant."""
+    variant = baseline_variant(candidate)
+    rows = {
+        str(row.get("scenario_id")): row
+        for row in (rows_at_horizon(data, candidate, horizon) if data else ())
+    }
+
+    def columns(scenario):
+        name = "|".join((scenario, *map(str, variant)))
+        if name not in rows:
+            return {}
+        row, gates = rows[name], {}
+        for field, suffix in {**HORIZON_FIELDS, **dict.fromkeys(HISTORICAL_FIELDS)}.items():
+            finding = horizon_finding_id(name, suffix) if suffix else None
+            evidence = scoped_finding_id(policy, KIND, finding, horizon)
+            gates[field] = gate_scenario_value(
+                policy, KIND, row.get(field), row.get("status"), evidence
+            )
+        gross = gates["cumulative_gross_new_construction"]
+        main = (gates["horizon_population"], gates["horizon_occupied_dwellings"], gross)
+        values = {f"housing_demand_{field}": gate["value"] for field, gate in gates.items()}
+        if not gross["usable"]:
+            values["housing_demand_additional_occupied_requirement"] = None
+        return {
+            **values,
+            "housing_demand_baseline_scenario_id": name,
+            "housing_demand_summary_status": gross["status"],
+            "housing_demand_consumption_status": gross["consumption_status"],
+            "housing_demand_usable": all(gate["usable"] for gate in main),
+            "housing_demand_finding_id": (
+                f"{KIND}:{horizon_finding_id(name, 'GROSS-CONSTRUCTION')}"
+            ),
+        }
+
+    return columns
 
 
 def _gated_census(policy, parameters):

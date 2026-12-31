@@ -140,6 +140,19 @@ def gate_value(
     }
 
 
+def gate_scenario_value(policy, domain, value, status, original_id=None):
+    """A value that holds only under the assumptions of a scenario."""
+    return gate_value(
+        policy,
+        domain,
+        value,
+        original_id=original_id,
+        raw_status=status,
+        default_consumption="conditional",
+        default_status="conditional_scenario",
+    )
+
+
 def row_status(row):
     """The status that a table row states about its values."""
     status = row.get("status") if isinstance(row, dict) else None

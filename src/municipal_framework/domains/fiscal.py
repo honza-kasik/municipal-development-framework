@@ -4,7 +4,7 @@ from pathlib import Path
 
 from municipal_framework.domains.base import own_references
 from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
-from municipal_framework.evidence_policy import gate_value, scoped_finding_id, set_gated
+from municipal_framework.evidence_policy import gate_scenario_value, scoped_finding_id, set_gated
 from municipal_framework.fiscal_sensitivity import (
     DEFAULT_PRICE_BASIS,
     derive_horizon_sensitivity_findings,
@@ -36,6 +36,13 @@ HORIZON_FIELDS = {
     "cumulative_demographic_effect_upper_czk": (
         "cumulative_difference_vs_constant_population_upper_czk"
     ),
+}
+# Columns next to a demographic scenario; the last one says how all of them can be used.
+SCENARIO_COLUMNS = {
+    "fiscal_population_input": "final_population_input",
+    "fiscal_cumulative_effect_lower_czk": "cumulative_demographic_effect_lower_czk",
+    "fiscal_cumulative_effect_upper_czk": "cumulative_demographic_effect_upper_czk",
+    "fiscal_cumulative_demographic_effect_czk": "cumulative_demographic_effect_czk",
 }
 INTERPRETATION_BOUNDARY = (
     "conditional RUD revenue implications only; not net municipal fiscal benefit, "
@@ -153,15 +160,9 @@ def _gated_row(policy, row, horizon):
     }
     statuses = {}
     for key in ("baseline_population", *HORIZON_FIELDS):
-        gate = gate_value(
-            policy,
-            "fiscal",
-            as_float(row.get(key)) if at_horizon else None,
-            original_id=finding_id,
-            raw_status=row.get("status") if at_horizon else "unavailable",
-            default_consumption="conditional",
-            default_status="conditional_scenario",
-        )
+        value = as_float(row.get(key)) if at_horizon else None
+        status = row.get("status") if at_horizon else "unavailable"
+        gate = gate_scenario_value(policy, "fiscal", value, status, finding_id)
         set_gated(gated, statuses, key, gate)
     main = statuses["cumulative_demographic_effect_czk"]
     for key in ("status", "consumption_status", "usable", "evidence_id"):
@@ -296,6 +297,37 @@ class Fiscal(ScenarioDomain):
             ],
             "interpretation_boundary": INTERPRETATION_BOUNDARY,
         }
+
+    def scenario_columns(self, policy, candidate, data, horizon, selected):
+        annual = data.get("annual")
+        tax_base = as_float(annual[0].get("tax_base_year")) if annual else None
+        rows = {
+            row["scenario"]: row
+            for row in rows_at_horizon(data, candidate, horizon)
+            if row["scenario"] != BASELINE
+        }
+
+        def columns(scenario):
+            if scenario not in rows:
+                return {}
+            row, values = rows[scenario], {}
+            name = _horizon_finding_id(scenario)
+            finding_id = scoped_finding_id(policy, self.kind, name, horizon)
+            for column, field in SCENARIO_COLUMNS.items():
+                gate = gate_scenario_value(
+                    policy, self.kind, row.get(field), row.get("status"), finding_id
+                )
+                values[column] = gate["value"]
+            return {
+                **values,
+                "fiscal_tax_base_year": tax_base,
+                "fiscal_summary_status": gate["status"],
+                "fiscal_consumption_status": gate["consumption_status"],
+                "fiscal_usable": gate["usable"],
+                "fiscal_evidence_id": gate["evidence_id"],
+            }
+
+        return columns
 
     def source_objects(self, candidate):
         used = (candidate.get("sources") or {}).get("source_objects_used")

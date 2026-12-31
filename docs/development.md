@@ -96,6 +96,18 @@ special to it:
   follows the row when the finding states a better status.
 - `complete_finding()` adds facts that only the domain knows.
 
+## Scenarios and findings across domains
+
+`composition_scenarios.py` puts the values of the domains for one demographic scenario in one
+row. Each domain supplies its own columns with `scenario_columns()`. A new column also needs a
+place in `LINKAGE_FIELDS`, which is the order in the exported table.
+
+`composition_findings.py` holds what no single domain can state. Add a limit of interpretation
+as a line in `BOUNDARIES`, and a check whose result is also a finding to `REPORTED_CHECKS`.
+
+A value that holds only under the assumptions of a scenario goes through
+`gate_scenario_value()`.
+
 ## Reuse
 
 Build from the bottom up. First find or write the general building block, such as a gated
