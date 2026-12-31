@@ -46,15 +46,42 @@ Jejich kapacita patří celé škole, proto ji nesčítáme do kapacity obce.
 {% endif %}
 {% if children %}
 <h3>Kapacita škol a počet dětí</h3>
-{{ table("Kapacita škol v obci a děti v obci na konci roku (scénář „" ~ children.scenario ~ "“)", [("Druh školy", "text"), ("Kapacita", "num"), ("Děti " ~ children.first_year, "num"), ("Děti " ~ children.last_year, "num")], children.rows) }}
+<p>
+Školy v obci mají podle rejstříku povolenou kapacitu:
+{% for name, capacity in children.capacities %}
+{{ name }} {{ capacity }}{{ "." if loop.last else "," }}
+{% endfor %}
+Grafy ukazují, kolik dětí by v obci žilo na konci každého roku
+{{ children.first_year }}–{{ children.last_year }} podle {% if children.only_scenario %}jediného dostupného scénáře „{{ children.only_scenario }}“{% else %}různých scénářů{% endif %}.
+{% if children.missing_scenarios %}
+Aspoň u jedné věkové skupiny chybí scénáře: {{ children.missing_scenarios | join("; ") }}.
+Možné rozpětí proto může být větší, než je vidět.
+{% endif %}
+</p>
+<div class="line-chart-pair">{% for group in children.groups %}{{ group.chart }}{% endfor %}</div>
+{% for group in children.groups if group.born_until %}
+{% if loop.first %}
+<p>
+Nejjistější je začátek: děti, o které jde, se už narodily a jejich počet změní hlavně stěhování.
+{% endif %}
+U {{ group.noun }} to platí do roku {{ group.born_until }}.
+{% if loop.last %}
+Další vývoj závisí i na tom, kolik dětí se teprve narodí.
+</p>
+{% endif %}
+{% endfor %}
+{% for group in children.groups %}
+{% call exact_values(group.title ~ ": zobrazit všechny roky") %}
+{{ table(group.title ~ " na konci roku podle scénáře", group.columns, group.rows) }}
+{% endcall %}
+{% endfor %}
 {% call note() %}
 Kapacita je nejvyšší povolený počet dětí nebo žáků zapsaný v rejstříku škol,
-ne počet volných míst. Děti ve věku 3–5 a 6–14 let jsou obyvatelé obce na konci
-roku {{ children.first_year }} a {{ children.last_year }} podle demografického scénáře
-„{{ children.scenario }}“; jde o podmíněný výhled, ne o předpověď.
+ne počet volných míst. Počty dětí jsou obyvatelé obce podle demografických scénářů;
+jde o podmíněný výhled, ne o předpověď.
 Školy navštěvují i děti z okolních obcí a ne
-všechny děti z obce chodí do školy v obci, takže rozdíl mezi čísly neukazuje
-nedostatek ani přebytek míst.
+všechny děti z obce chodí do školy v obci, takže rozdíl mezi kapacitou a počtem dětí
+neukazuje nedostatek ani přebytek míst.
 {% endcall %}
 {% endif %}
 {% call caveat() %}

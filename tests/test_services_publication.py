@@ -1,3 +1,4 @@
+import re
 
 from municipal_framework import publication_common, publication_exports, publication_maps
 from municipal_framework import services_publication as sp
@@ -122,10 +123,10 @@ class FakeContext:
         self.claims.append((label, kwargs))
 
 
-def _page(monkeypatch, context):
+def _page(monkeypatch, context, ages=None):
     monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     monkeypatch.setattr(
-        page_services, "age_composition_data", lambda _context: {"status": "unavailable"}
+        page_services, "age_composition_data", lambda _context: ages or {"status": "unavailable"}
     )
     return page_services.build_services_page(context)
 
@@ -211,35 +212,121 @@ def test_page_unavailable_without_services_domain(monkeypatch):
     assert publication_exports.domain_export(context, sp) is None
 
 
-def test_children_context_is_labelled_as_scenario_not_need(monkeypatch):
+YEARS = range(2026, 2042)
+
+
+def _page_with_children(monkeypatch, values):
+    """The services page of a run with the ``values`` by group, scenario and year."""
     highlight, findings = fixture()
-    findings.append({"id": "demography:AGE-PRE-2026", "value": 50.0, "usable": True})
-    findings.append({"id": "demography:AGE-PRE-2040", "value": 40.0, "usable": True})
+    names = {key: "demography:AGE-" + "-".join(map(str, key)) for key in values}
+    findings += [
+        {"id": names[key], "value": value, "usable": True} for key, value in values.items()
+    ]
     context = FakeContext(highlight, findings)
-    presentation = {"status": "available", "years": [2026, 2040], "reference_scenario": "recent"}
-    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
-    monkeypatch.setattr(page_services, "age_composition_data", lambda _context: presentation)
-    values = {("preschool_3_5", 2026): 50.0, ("preschool_3_5", 2040): 40.0}
+    presentation = {
+        "status": "available", "years": list(YEARS),
+        "groups": [
+            {
+                "id": group,
+                "values": {
+                    scenario: [values.get((group, scenario, year)) for year in YEARS]
+                    for scenario in page_services.CHILD_SCENARIOS
+                },
+            }
+            for group in ("preschool_3_5", "school_6_14")
+        ],
+    }
     monkeypatch.setattr(
-        page_services, "_age_value_at", lambda _p, group, _s, year: values.get((group, year))
-    )
-    monkeypatch.setattr(
-        page_services,
-        "_age_finding_for",
-        lambda _c, group, _s, year: (
-            {"id": f"demography:AGE-PRE-{year}", "consumption_status": "conditional"}
-            if (group, year) in values
-            else None
+        page_services, "_age_finding_for",
+        lambda _context, *key: (
+            {"id": names[key], "consumption_status": "conditional"} if key in names else None
         ),
     )
-    body = page_services.build_services_page(context)["body"]
-    assert "Kapacita škol a počet dětí" in body
-    assert "podmíněný výhled, ne o předpověď" in body
-    assert "nedostatek ani přebytek míst" in body
-    row = body.split("Mateřská škola</span></th>")[1].split("</tr>")[0]
-    assert "65" in row and "50" in row and "40" in row
-    # Basic school has capacity but no scenario values: its row is omitted.
-    assert "Základní škola</span></th>" not in body.split("Kapacita škol a počet dětí")[1]
+    body = _page(monkeypatch, context, presentation)["body"]
+    return context, body, " ".join(body.split("Kapacita škol a počet dětí")[-1].split())
+
+
+def _table_rows(section):
+    """Cells of the first table by year."""
+    table = section.split("<tbody>")[1].split("</tbody>")[0]
+    texts = [re.sub(r"<[^>]+>", " ", row).split() for row in table.split("</tr>")]
+    return {cells[0]: cells[1:] for cells in texts if cells}
+
+
+def test_children_are_shown_for_every_year_and_scenario_and_not_as_a_need(monkeypatch):
+    values = {
+        ("preschool_3_5", scenario, year): 50.0 + shift - abs(year - 2030)
+        for shift, scenario in enumerate(page_services.CHILD_SCENARIOS)
+        for year in YEARS
+    }
+    context, body, section = _page_with_children(monkeypatch, values)
+    assert "podmíněný výhled, ne o předpověď" in section
+    assert "nedostatek ani přebytek míst" in section
+    assert "mateřská škola 65." in section
+    # The table has the turn between the first and the last year, and ends at the horizon.
+    rows = _table_rows(section)
+    assert list(rows) == [str(year) for year in range(2026, 2041)]
+    assert rows["2030"] == ["50", "51", "52", "53"]
+    claimed = [label for label, _ in context.claims if "3–5 let v roce" in label]
+    assert len(claimed) == len(set(claimed)) == 4 * 15
+    assert_claims_match_findings(context)
+    assert_readable("sluzby.html", "Služby", body)
+    # Basic school has capacity but no scenario values, so it has neither a chart nor a capacity.
+    assert section.count("<figure") == 1 and "základní škola" not in section
+
+
+def test_the_page_says_until_when_the_children_are_already_born(monkeypatch):
+    groups = ("preschool_3_5", "school_6_14")
+    values = {(group, "recent", year): 50.0 for group in groups for year in YEARS}
+    _context, _body, section = _page_with_children(monkeypatch, values)
+    # The youngest were born by the end of 2025, the last year before the scenarios.
+    assert "U dětí ve věku 3–5 let to platí do roku 2028." in section
+    assert "U dětí ve věku 6–14 let to platí do roku 2031." in section
+
+
+def test_a_year_without_evidence_stays_in_the_table(monkeypatch):
+    values = {("preschool_3_5", "recent", year): 50.0 for year in (2026, 2027, 2029)}
+    values |= {("preschool_3_5", "zero", year): 40.0 for year in range(2026, 2028)}
+    _context, _body, section = _page_with_children(monkeypatch, values)
+    rows = _table_rows(section)
+    assert rows["2027"] == ["50", "40"] and rows["2029"] == ["50", "—"]
+    assert rows["2028"] == rows["2040"] == ["—", "—"]
+    assert "2026–2040" in section
+
+
+def test_missing_scenarios_are_named(monkeypatch):
+    names = page_services.CHILD_SCENARIOS
+    alone = {("preschool_3_5", "zero", year): 40.0 for year in YEARS}
+    _context, _body, section = _page_with_children(monkeypatch, alone)
+    assert f"jediného dostupného scénáře „{names['zero']}“" in section
+    assert "různých scénářů" not in section
+    missing = section.split("chybí scénáře: ")[1].split(". ")[0]
+    assert missing == "; ".join(name for key, name in names.items() if key != "zero")
+    several = {("preschool_3_5", key, year): 40.0 for key in names for year in YEARS}
+    _context, _body, section = _page_with_children(monkeypatch, several)
+    assert "různých scénářů" in section and "chybí scénáře" not in section
+
+
+def test_a_scenario_looks_the_same_in_both_charts(monkeypatch):
+    values = {
+        (group, scenario, year): 40.0
+        for group in ("preschool_3_5", "school_6_14")
+        for scenario in page_services.CHILD_SCENARIOS
+        for year in YEARS
+        if (group, scenario) != ("school_6_14", "recent_fertility3")
+    }
+    _context, _body, section = _page_with_children(monkeypatch, values)
+    legends = [
+        dict(re.findall(r'class="line-series-(\d)"[^>]*></span>\s*([^<]+?)\s*<', chart))
+        for chart in section.split("<figure")[1:]
+    ]
+    assert len(legends[0]) == 4
+    assert legends[1] == {style: name for style, name in legends[0].items() if style != "2"}
+
+
+def test_children_are_left_out_without_scenario_values(monkeypatch):
+    _context, body, _section = _page_with_children(monkeypatch, {})
+    assert "Kapacita škol a počet dětí" not in body
 
 
 def test_service_map_layers_hide_health_provider_names():

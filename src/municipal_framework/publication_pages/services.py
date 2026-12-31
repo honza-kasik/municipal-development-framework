@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import re
 
+from markupsafe import Markup
+
 from municipal_framework import (
+    chart_components,
     publication_release,
     services_publication,
 )
@@ -60,9 +63,17 @@ SERVICES_COUNT_NOUNS = {
     ),
     "pharmacy": ("lékárnu", "lékárny", "lékáren"),
 }
+# Age group of a school type, its lowest age and its name inside and at the start of a sentence.
 SERVICES_CHILD_GROUPS = {
-    "kindergarten": ("preschool_3_5", "dětí ve věku 3–5 let"),
-    "basic_school": ("school_6_14", "dětí ve věku 6–14 let"),
+    "kindergarten": ("preschool_3_5", 3, "dětí ve věku 3–5 let", "Děti ve věku 3–5 let"),
+    "basic_school": ("school_6_14", 6, "dětí ve věku 6–14 let", "Děti ve věku 6–14 let"),
+}
+# One scenario would look like a forecast. Births and migration both decide about the children.
+CHILD_SCENARIOS = {
+    "recent": SCENARIOS_CS["recent"],
+    "recent_fertility3": "Nedávná migrace a porodnost posledních 3 let",
+    "zero": SCENARIOS_CS["zero"],
+    "stress": SCENARIOS_CS["stress"],
 }
 
 
@@ -96,53 +107,80 @@ def _services_dates_text(dates):
     return "; ".join(bits)
 
 
-def _child_counts(context, presentation, group_id, noun, years):
-    """Children of one age group in the first and the last year, or ``None`` when unknown."""
-    scenario = presentation.get("reference_scenario")
-    values = []
+def _child_counts(context, presentation, group_id, noun, scenario, years):
+    """Children of one age group by year; a year without a value or its evidence is left out."""
+    counts = {}
     for year in years:
         value = _age_value_at(presentation, group_id, scenario, year)
         finding = _age_finding_for(context, group_id, scenario, year)
         if value is None or finding is None:
-            values.append(None)
             continue
-        values.append(value)
+        counts[year] = value
         context.add_claim(
             DOMAIN_PAGES["services"][0], SECTION,
-            f"{noun} v roce {year} (scénář {SCENARIOS_CS.get(scenario, scenario)})",
+            f"{noun} v roce {year} (scénář {CHILD_SCENARIOS[scenario]})",
             evidence_ids=[finding["id"]], value=value, unit="osob",
             status=finding.get("consumption_status"), kind="finding_value",
             numeric_check=False,
         )
-    return values
+    return counts
+
+
+def _child_group(context, presentation, group, years):
+    """Chart and table of one age group in all scenarios; ``None`` without any value."""
+    group_id, lowest_age, noun, title = group
+    every_scenario = [
+        (name, _child_counts(context, presentation, group_id, noun, scenario, years))
+        for scenario, name in CHILD_SCENARIOS.items()
+    ]
+    series = [(name, counts) for name, counts in every_scenario if counts]
+    if not series:
+        return None
+    # The scenarios start from the population one year before their first year.
+    born_until = years[0] - 1 + lowest_age
+    return {
+        "title": title,
+        "noun": noun,
+        "scenarios": [name for name, _counts in series],
+        "born_until": born_until if born_until < years[-1] else None,
+        "chart": Markup(chart_components.line_chart(title, every_scenario, zero=True)),
+        "columns": [("Rok", "text"), *((name, "num") for name, _counts in series)],
+        "rows": [
+            [str(year), *(cz_number_or_dash(counts.get(year)) for _name, counts in series)]
+            for year in years
+        ],
+    }
 
 
 def _children(context, data):
-    """School capacity next to scenario children counts: context, never unmet need."""
+    """School capacity and the course of scenario children counts: context, never unmet need."""
     presentation = age_composition_data(context)
-    years = presentation.get("years") or []
+    horizon = _year_from_value(context.effective_horizon)
+    years = [
+        year for year in presentation.get("years") or [] if horizon is None or year <= horizon
+    ]
     if presentation.get("status") != "available" or not years:
         return None
-    scenario = presentation.get("reference_scenario")
-    horizon = _year_from_value(context.effective_horizon) or years[-1]
-    shown_years = (years[0], horizon if horizon in years else years[-1])
-    rows = []
-    for key, (group_id, noun) in SERVICES_CHILD_GROUPS.items():
-        total = data["capacity_totals"].get(key) or {}
-        if total.get("value") is None:
-            continue
-        values = _child_counts(context, presentation, group_id, noun, shown_years)
-        if any(value is not None for value in values):
-            label = FULL_LABELS[key]
-            rows.append(
-                [label[0].upper() + label[1:], cz_number(total["value"], 0)]
-                + [cz_number_or_dash(value) for value in values]
-            )
-    if not rows:
+    capacities, groups = [], []
+    for key, group in SERVICES_CHILD_GROUPS.items():
+        total = (data["capacity_totals"].get(key) or {}).get("value")
+        shown = None if total is None else _child_group(context, presentation, group, years)
+        if shown:
+            capacities.append((FULL_LABELS[key], cz_number(total, 0)))
+            groups.append(shown)
+    if not groups:
         return None
+    shown_everywhere = set.intersection(*(set(group["scenarios"]) for group in groups))
+    shown_names = {name for group in groups for name in group["scenarios"]}
     return {
-        "scenario": SCENARIOS_CS.get(scenario, scenario),
-        "first_year": shown_years[0], "last_year": shown_years[1], "rows": rows,
+        "only_scenario": shown_names.pop() if len(shown_names) == 1 else None,
+        "missing_scenarios": [
+            name for name in CHILD_SCENARIOS.values() if name not in shown_everywhere
+        ],
+        "capacities": capacities,
+        "groups": groups,
+        "first_year": years[0],
+        "last_year": years[-1],
     }
 
 

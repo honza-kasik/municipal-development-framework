@@ -472,7 +472,9 @@ def test_publication_composition_does_not_publish_rejected_capacity_values(tmp_p
     capacity = (site / "kapacita.html").read_text(encoding="utf-8")
     # Rejected central scenario values are gated and never shown as facts.
     assert "Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné" in capacity
-    assert "361" not in capacity and "531" not in capacity
+    # The fingerprint of a linked file can contain any digits.
+    shown = re.sub(r"\?v=[0-9a-f]+", "", capacity)
+    assert "361" not in shown and "531" not in shown
     assert manifest["published_scope"]["maps_available"] is False
     evidence = json.loads((site / "evidence-public.json").read_text(encoding="utf-8"))
     assert all(item["usable"] is True for item in evidence["findings"])

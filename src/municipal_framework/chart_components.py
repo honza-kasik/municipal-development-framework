@@ -231,6 +231,8 @@ def line_chart(
 
     ``split`` names the first scenario year: the first series is then the observed history.
     Series whose label is in ``context`` describe similar municipalities.
+    A series without values is not drawn, but keeps its style free, so that the same series
+    looks the same in charts next to each other.
     """
     years = sorted({year for _label, values in series for year in values})
     numbers = [value for _label, values in series for value in values.values()]
@@ -251,7 +253,10 @@ def line_chart(
         name = "context" if label in context else index + (0 if split else 1)
         return f"line-series-{name}"
 
-    styled = [(css(index, label), label, values) for index, (label, values) in enumerate(series)]
+    styled = [
+        (css(index, label), label, values)
+        for index, (label, values) in enumerate(series) if values
+    ]
     return _chart(
         "line_chart",
         caption,
