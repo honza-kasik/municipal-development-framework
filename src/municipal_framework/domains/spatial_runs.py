@@ -21,9 +21,40 @@ METADATA_FILES = {
 }
 AUTHORITATIVE = {"validated", "validated_with_limitations"}
 
+# Names under which the runs record their input runs.
+DEPENDENCY_NAMES = {
+    "spatial": "spatial",
+    "spatial_8a": "spatial",
+    "spatial_planning": "spatial-planning",
+    "spatial-planning": "spatial-planning",
+    "housing_demand": "housing-demand",
+    "housing-demand": "housing-demand",
+}
+
 
 def _object(value):
     return value if isinstance(value, dict) else {}
+
+
+def identity_parameters(identity):
+    """The parameters that the identity of the run repeats."""
+    return _object(_object(identity).get("parameters"))
+
+
+def run_identity(result_dir):
+    path = result_dir / "run_identity.json"
+    return read_json(path) if path.is_file() else {}
+
+
+def dependencies_in_sources(result_dir):
+    """Fingerprints of the input runs from the record of sources."""
+    path = result_dir / "sources.json"
+    items = _object(read_json(path)).get("dependency_fingerprints") if path.is_file() else None
+    return {
+        DEPENDENCY_NAMES[str(name)]: item["fingerprint"]
+        for name, item in (items or {}).items()
+        if str(name) in DEPENDENCY_NAMES and isinstance(item, dict) and item.get("fingerprint")
+    }
 
 
 def _layer_files(spec):

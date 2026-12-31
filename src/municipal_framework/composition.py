@@ -21,7 +21,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from municipal_framework import dependencies, run_store, status_rules
-from municipal_framework.domains import DOMAINS, find_domain
+from municipal_framework.domains import DOMAINS, find_domain, local_inputs
 from municipal_framework.domains.base import Request
 from municipal_framework.domains.base import effective_horizon as _effective_horizon
 from municipal_framework.domains.demand_assumptions import normalize_population_targets
@@ -29,20 +29,16 @@ from municipal_framework.domains.demand_highlights import rows_at_horizon as dem
 from municipal_framework.domains.finance_peers import requested_peers
 from municipal_framework.domains.fiscal import rows_at_horizon as fiscal_rows_at_horizon
 from municipal_framework.domains.spatial_highlights import slug
-from municipal_framework.domains.spatial_runs import map_outputs
+from municipal_framework.domains.spatial_runs import DEPENDENCY_NAMES, map_outputs
 from municipal_framework.evidence_policy import (
     build_policy,
     gate_value,
+    has_usable_status,
+    row_status,
     scoped_finding_id,
     status_entry,
 )
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
-from municipal_framework.profile import sha256
-from municipal_framework.regulation_review import (
-    REVIEW_INPUT_ROLES,
-    load_review_inputs,
-    review_input_identity,
-)
 from municipal_framework.run_candidates import (
     read_csv_optional,
     result_checksums,
@@ -309,7 +305,7 @@ def _recorded_dependency_analytical_inventories(candidate):
         for raw_name, item in metadata.items():
             if not isinstance(item, dict):
                 continue
-            canonical = dependencies.DEPENDENCY_KEY_ALIASES.get(str(raw_name), str(raw_name))
+            canonical = DEPENDENCY_NAMES.get(str(raw_name), str(raw_name))
             files = item.get("analytical_files")
             if isinstance(files, dict) and files:
                 result[canonical] = dict(files)
@@ -327,7 +323,7 @@ def _recorded_dependency_analytical_inventories(candidate):
         for raw_name, item in dependencies_payload.items():
             if not isinstance(item, dict):
                 continue
-            canonical = dependencies.DEPENDENCY_KEY_ALIASES.get(str(raw_name), str(raw_name))
+            canonical = DEPENDENCY_NAMES.get(str(raw_name), str(raw_name))
             files = item.get("analytical_files")
             if isinstance(files, dict) and files:
                 result.setdefault(canonical, dict(files))
@@ -352,66 +348,6 @@ def _selected_dependency_kinds(kind, selected):
         if optional in selected and optional not in result:
             result.append(optional)
     return tuple(result)
-
-
-def _normalize_requested_local_inputs(plan_data, regulations, constraint_data):
-    entries = []
-    values = []
-    if plan_data is not None:
-        values.append(("plan_data", plan_data))
-    if regulations is not None:
-        values.append(("regulations", regulations))
-    if constraint_data is not None:
-        if isinstance(constraint_data, (str, Path)):
-            constraint_values = [constraint_data]
-        else:
-            constraint_values = list(constraint_data)
-        values.extend(("constraint_data", item) for item in constraint_values)
-    for role, raw in values:
-        if raw is None:
-            continue
-        if not isinstance(raw, (str, Path)) or str(raw).strip() == "":
-            raise ValueError(f"Explicit planning adapter input for role {role!r} is invalid")
-        path = Path(raw)
-        if not path.is_file():
-            raise ValueError(
-                f"Explicit planning adapter input for role {role!r} is not a readable file: {raw}"
-            )
-        try:
-            if role == "regulations":
-                content = path.read_bytes()
-                entries.append(review_input_identity(role, path, content))
-                if path.suffix.casefold() == ".json":
-                    try:
-                        payload = json.loads(content.decode("utf-8"))
-                    except ValueError:
-                        payload = None
-                    _, inputs, _ = load_review_inputs(path, payload)
-                    entries.extend(
-                        review_input_identity(input_role, input_path, data)
-                        for input_role, (input_path, data) in inputs.items()
-                    )
-                continue
-            digest = sha256(path)
-        except OSError as error:
-            raise ValueError(
-                f"Explicit planning adapter input for role {role!r} is not readable: {raw}"
-            ) from error
-        entries.append(
-            {
-                "role": role,
-                "sha256": digest,
-                "suffix": path.suffix.casefold(),
-            }
-        )
-    return sorted(
-        entries,
-        key=lambda item: (
-            item["role"],
-            str(item.get("sha256") or ""),
-            str(item.get("suffix") or ""),
-        ),
-    )
 
 
 def _validate_explicit(kind, path):
@@ -485,17 +421,6 @@ def _scan_catalog(runs_root, query, district, explicit_candidates, rejected):
     return candidates, nested
 
 
-def _rank_spatial_planning(candidate):
-    summary = candidate.get("planning_summary") or {}
-    areas = as_int(summary.get("effective_plan_area_count")) or 0
-    return (
-        1 if candidate["state"] == "complete" else 0,
-        1 if areas > 0 else 0,
-        str(candidate.get("as_of") or ""),
-        str(candidate.get("analytical_fingerprint")),
-    )
-
-
 def _rank_spatial_capacity(candidate):
     recorded = _recorded_dependency_fingerprints(candidate)
     return (
@@ -519,89 +444,6 @@ def _capacity_assumptions_match(candidate, options):
     return json.dumps(_json_ready(actual_scenarios), sort_keys=True) == json.dumps(
         _json_ready(requested_scenarios), sort_keys=True
     )
-
-
-def _local_input_role_inventory(entries):
-    counts = {}
-    for item in entries or []:
-        if not isinstance(item, dict):
-            continue
-        role = str(item.get("role") or "").strip()
-        digest = item.get("sha256")
-        if not role or (not digest and role not in REVIEW_INPUT_ROLES):
-            continue
-        key = (role, str(digest or ""), item.get("suffix"))
-        counts[key] = counts.get(key, 0) + 1
-    return counts
-
-
-def _valid_requested_local_input(item):
-    return isinstance(item, dict) and (
-        bool(item.get("sha256")) or item.get("role") in REVIEW_INPUT_ROLES
-    )
-
-
-def _local_inputs_exact_match(requested_entries, actual_entries):
-    """Match exact normalized identities for every explicitly requested role.
-
-    Unspecified roles may be supplied by reuse/discovery and are disclosed through
-    actual candidate local inputs; any explicitly requested role must match with exact
-    content identity and multiplicity (no omission and no additional content).
-    """
-    requested = _local_input_role_inventory(requested_entries)
-    if not requested:
-        return True
-    actual = _local_input_role_inventory(actual_entries)
-    requested_roles = {role for role, _digest, _suffix in requested}
-    for key, count in requested.items():
-        if actual.get(key, 0) != count:
-            return False
-    for role in requested_roles:
-        actual_role_keys = {
-            key for key in actual if key[0] == role
-        }
-        requested_role_keys = {
-            key for key in requested if key[0] == role
-        }
-        if actual_role_keys != requested_role_keys:
-            return False
-    return True
-
-
-def _planning_local_inputs_match(candidate, options):
-    requested = [
-        item
-        for item in (options.get("requested_local_inputs") or [])
-        if isinstance(item, dict)
-    ]
-    if not requested:
-        return True
-    if not all(map(_valid_requested_local_input, requested)):
-        return False
-    return _local_inputs_exact_match(requested, candidate.get("local_inputs") or [])
-
-
-def _local_input_mismatch_detail(requested_entries, actual_entries):
-    def records_for_role(inventory, role):
-        return sorted(
-            (
-                {"sha256": digest, "suffix": suffix, "count": count}
-                for (item_role, digest, suffix), count in inventory.items()
-                if item_role == role
-            ),
-            key=lambda item: (item["sha256"], str(item["suffix"]), item["count"]),
-        )
-
-    requested = _local_input_role_inventory(requested_entries)
-    actual = _local_input_role_inventory(actual_entries)
-    roles = sorted({role for role, _digest, _suffix in requested})
-    details = []
-    for role in roles:
-        expected = records_for_role(requested, role)
-        found = records_for_role(actual, role)
-        if expected != found:
-            details.append({"role": role, "requested": expected, "actual": found})
-    return details
 
 
 def _normalized_date_text(value):
@@ -672,98 +514,6 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         "dependency_minimum_scope": {},
         "coverage": {},
     }
-    if kind == "spatial-planning":
-        requested_as_of = options.get("planning_as_of")
-        requested_local_inputs = options.get("requested_local_inputs") or []
-        scope["requested_scope"]["as_of"] = requested_as_of
-        scope["requested_scope"]["local_inputs"] = requested_local_inputs
-        summary = candidate.get("planning_summary") or {}
-        actual_local_inputs = candidate.get("local_inputs") or []
-        summary_row_usable = _capacity_row_status_usable(summary)
-        effective_areas_value = as_int(summary.get("effective_plan_area_count")) if summary_row_usable else None
-        effective_areas = effective_areas_value or 0
-        limitations = " ".join((candidate.get("validation") or {}).get("limitations") or [])
-        geometry_available = bool(summary_row_usable) and effective_areas > 0 and "no_effective_machine_readable_plan_geometry" not in limitations
-        requested_local_mismatches = []
-        if requested_local_inputs:
-            if not all(map(_valid_requested_local_input, requested_local_inputs)) or not (
-                _local_inputs_exact_match(requested_local_inputs, actual_local_inputs)
-            ):
-                requested_local_mismatches = _local_input_mismatch_detail(
-                    requested_local_inputs, actual_local_inputs
-                ) or [{"role": "explicit", "requested": "invalid_or_unmatched", "actual": actual_local_inputs}]
-        scope["actual_scope"].update(
-            {
-                "as_of": candidate.get("as_of"),
-                "effective_plan_date_max": max(
-                    [
-                        str(row.get("effective_date") or "")
-                        for row in read_csv_optional(candidate["result_dir"] / "development_area_inventory.csv")
-                        if row.get("plan_status") == "effective"
-                        and row.get("applicable_as_of") in {"True", "true", "1"}
-                        and row.get("effective_date")
-                    ],
-                    default=None,
-                ),
-                "local_inputs": actual_local_inputs,
-                "specified_adapter_roles": sorted(
-                    {
-                        item.get("role")
-                        for item in requested_local_inputs
-                        if isinstance(item, dict) and item.get("role")
-                    }
-                ),
-                "unspecified_adapter_roles_disclosed_through_local_inputs": sorted(
-                    {
-                        item.get("role")
-                        for item in actual_local_inputs
-                        if isinstance(item, dict)
-                        and item.get("role")
-                        and item.get("role")
-                        not in {
-                            requested.get("role")
-                            for requested in requested_local_inputs
-                            if isinstance(requested, dict)
-                        }
-                    }
-                ),
-                "upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
-                "plan_document_count": as_int(summary.get("plan_document_count")) if summary_row_usable else None,
-                "effective_plan_document_count": as_int(summary.get("effective_plan_document_count")) if summary_row_usable else None,
-                "draft_plan_document_count": as_int(summary.get("draft_plan_document_count")) if summary_row_usable else None,
-                "superseded_plan_document_count": as_int(summary.get("superseded_plan_document_count")) if summary_row_usable else None,
-                "effective_plan_area_count": effective_areas_value,
-                "effective_plan_geometry_status": (
-                    "available"
-                    if geometry_available
-                    else "unavailable"
-                    if summary_row_usable
-                    else "unavailable_rejected_or_unknown_status"
-                ),
-                "effective_plan_gross_area_sum_m2": as_float(summary.get("effective_plan_gross_area_sum_m2")) if summary_row_usable else None,
-                "constraint_layer_count": as_int(summary.get("constraint_layer_count")) if summary_row_usable else None,
-                "constraint_unavailable_layer_count": as_int(summary.get("constraint_unavailable_layer_count")) if summary_row_usable else None,
-                "constraint_partial_layer_count": as_int(summary.get("constraint_partial_layer_count")) if summary_row_usable else None,
-                "constraint_verified_absent_layer_count": as_int(summary.get("constraint_verified_absent_layer_count")) if summary_row_usable else None,
-                "effective_plan_gross_area_m2": as_float(summary.get("effective_plan_gross_area_sum_m2")) if summary_row_usable else None,
-                "planning_summary_row_status": summary.get("status"),
-                "planning_summary_row_usable": summary_row_usable,
-            }
-        )
-        if requested_as_of is not None and str(requested_as_of) != str(candidate.get("as_of")):
-            scope["coverage"].setdefault("issues", []).append("planning_as_of_differs_from_requested")
-        if requested_local_mismatches:
-            scope["coverage"].setdefault("issues", []).append("requested_planning_adapter_identity_differs")
-            scope["actual_scope"]["requested_adapter_mismatches"] = requested_local_mismatches
-        if not geometry_available:
-            scope["coverage"].setdefault("issues", []).append("no_effective_machine_readable_plan_geometry")
-            scope["actual_scope"].setdefault("unavailable_fields", {})["effective_plan_geometry"] = True
-        if candidate.get("validation_status") != "complete":
-            scope["coverage"].setdefault("issues", []).append("planning_domain_partial_or_limited")
-        if (as_int(summary.get("constraint_unavailable_layer_count")) or 0) > 0 or (
-            as_int(summary.get("constraint_partial_layer_count")) or 0
-        ) > 0:
-            scope["coverage"].setdefault("issues", []).append("constraint_coverage_partial_or_unavailable")
     if kind == "spatial-capacity":
         requested_assumptions = options.get("requested_capacity_assumptions")
         requested_demand = bool(options.get("capacity_demand_comparison_requested"))
@@ -782,7 +532,7 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         )
         summary = central_summary or {}
         summary_row_usable = bool(
-            central_summary is not None and _capacity_row_status_usable(central_summary)
+            central_summary is not None and has_usable_status(central_summary)
         )
         recorded = _recorded_dependency_fingerprints(candidate)
         actual_scenarios = candidate.get("scenarios") or {}
@@ -843,9 +593,9 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
                 "capacity_scenario_ids_and_coverage_status": {
                     str(row.get("capacity_scenario_id") or ""): {
                         "row_status": row.get("status"),
-                        "row_usable": _capacity_row_status_usable(row),
+                        "row_usable": has_usable_status(row),
                         "capacity_status": row.get("capacity_status")
-                        if _capacity_row_status_usable(row)
+                        if has_usable_status(row)
                         else None,
                     }
                     for row in summary_rows
@@ -934,20 +684,7 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         if candidate.get("validation_status") != "complete":
             issues.append("capacity_domain_partial_or_limited")
     # Dependency minimum usable scope (recorded separately from requested scope).
-    if kind == "spatial-planning":
-        spatial = selected.get("spatial")
-        dependency_min = {
-            "required_upstream_spatial_fingerprint": spatial.get("fingerprint")
-            if spatial is not None
-            else None,
-            "actual_upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
-            "purpose": "spatial_geometry_base_dependency",
-            "status": "satisfied"
-            if spatial is not None
-            and candidate.get("upstream_spatial_fingerprint") == spatial.get("fingerprint")
-            else "not_satisfied",
-        }
-    elif kind == "spatial-capacity":
+    if kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
         recorded = _recorded_dependency_fingerprints(candidate)
@@ -1001,11 +738,6 @@ def _build_scope_summary(selected, requested, failures, options, requested_to):
             domain = find_domain(kind)
             request = Request(options, selected, requested_to)
             requested_scope = domain.requested_scope(request) if domain is not None else {}
-            if kind == "spatial-planning":
-                requested_scope["as_of"] = options.get("planning_as_of")
-                requested_scope["local_inputs"] = copy.deepcopy(
-                    options.get("requested_local_inputs") or []
-                )
             if kind == "spatial-capacity":
                 requested_scope["capacity_assumptions"] = copy.deepcopy(
                     options.get("requested_capacity_assumptions")
@@ -1052,28 +784,7 @@ def _compatibility(kind, candidate, selected, options, requested_to):
     domain = find_domain(kind)
     if domain is not None:
         return domain.mismatches(candidate, Request(options, selected, requested_to))
-    if kind == "spatial-planning":
-        spatial = selected.get("spatial")
-        if spatial is None:
-            reasons.append("spatial-planning requires a selected spatial run")
-        elif candidate.get("upstream_spatial_fingerprint") != spatial.get("fingerprint"):
-            reasons.append(
-                "spatial-planning upstream spatial fingerprint "
-                f"{candidate.get('upstream_spatial_fingerprint')!r} differs from selected "
-                f"spatial {spatial.get('fingerprint')!r}"
-            )
-        requested_as_of = options.get("planning_as_of")
-        if requested_as_of is not None and str(candidate.get("as_of") or "") != str(requested_as_of):
-            reasons.append(
-                f"spatial-planning as_of {candidate.get('as_of')!r} differs from requested "
-                f"planning as-of {requested_as_of!r}"
-            )
-        if not _planning_local_inputs_match(candidate, options):
-            reasons.append(
-                "spatial-planning local plan/regulation/constraint adapter identities differ "
-                "from requested adapter inputs"
-            )
-    elif kind == "spatial-capacity":
+    if kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
         if spatial is None or planning is None:
@@ -1159,57 +870,10 @@ def _compatibility(kind, candidate, selected, options, requested_to):
 
 def _execute_domain(kind, query, district, options, selected, runs_root):
     requested_to = options.get("requested_to")
-    refresh = bool(options.get("refresh"))
     domain = find_domain(kind)
     if domain is not None:
         request = Request(options, selected, requested_to)
         out, invocation = domain.calculate(query, district, request, runs_root)
-    elif kind == "spatial-planning":
-        from municipal_framework import spatial_planning
-
-        spatial = selected.get("spatial")
-        if spatial is None:
-            raise ValueError("spatial-planning execution requires a selected spatial run")
-        spatial_cache = Path(options["spatial_cache"])
-        planning_as_of = options.get("planning_as_of") or date.today().isoformat()
-        plan_data = options.get("plan_data")
-        regulations = options.get("regulations")
-        constraint_data = options.get("constraint_data") or []
-        if isinstance(constraint_data, (str, Path)):
-            constraint_data = [constraint_data]
-        adapter_digest = run_store.artifact_fingerprint(
-            {
-                "plan_data": options.get("requested_local_inputs"),
-                "as_of": planning_as_of,
-                "upstream_spatial": spatial.get("fingerprint"),
-            }
-        )[:12]
-        suffix = f"asof-{planning_as_of}-adapters-{adapter_digest}"
-        out = run_directory(runs_root, kind, suffix)
-        invocation = {
-            "as_of": planning_as_of,
-            "spatial_run": display_path(spatial["path"]),
-            "plan_data": display_path(plan_data) if plan_data is not None else None,
-            "regulations": display_path(regulations) if regulations is not None else None,
-            "constraint_data": [
-                display_path(path) for path in constraint_data
-            ],
-            "cache": display_path(spatial_cache),
-        }
-        spatial_planning.run(
-            query,
-            district=district,
-            as_of=planning_as_of,
-            spatial_run=spatial["path"],
-            runs_root=Path(runs_root),
-            out=out,
-            cache=spatial_cache,
-            plan_data=Path(plan_data) if plan_data is not None else None,
-            regulations=Path(regulations) if regulations is not None else None,
-            constraint_data=[Path(path) for path in constraint_data] or None,
-            offline=False,
-            refresh=refresh,
-        )
     elif kind == "spatial-capacity":
         from municipal_framework import spatial_capacity_workflow
 
@@ -1413,8 +1077,6 @@ def _resolve_domains(
                 item_kind, item_candidate = kind, entry[1]
                 if (domain := find_domain(item_kind)) is not None:
                     return domain.rank(item_candidate, Request(options, selected, requested_to))
-                if item_kind == "spatial-planning":
-                    return _rank_spatial_planning(item_candidate)
                 if item_kind == "spatial-capacity":
                     return _rank_spatial_capacity(item_candidate)
                 raise ValueError(f"No order of runs for {item_kind}")
@@ -1599,18 +1261,6 @@ def _check(
     }
 
 
-def _load_spatial_planning_data(candidate):
-    result_dir = candidate["result_dir"]
-    summary_rows = read_csv_optional(result_dir / "planning_summary.csv")
-    return {
-        "summary": summary_rows[0] if summary_rows else {},
-        "inventory": read_csv_optional(result_dir / "development_area_inventory.csv"),
-        "plan_documents": read_csv_optional(result_dir / "plan_documents.csv"),
-        "constraint_coverage": read_csv_optional(result_dir / "constraint_coverage.csv"),
-        "plan_regulations_count": len(read_csv_optional(result_dir / "plan_regulations.csv")),
-    }
-
-
 def _load_spatial_capacity_data(candidate):
     result_dir = candidate["result_dir"]
     summary_rows = read_csv_optional(result_dir / "capacity_summary.csv")
@@ -1633,8 +1283,6 @@ def _load_domain_data(selected, code):
         for kind, domain in DOMAINS.items()
         if kind in selected
     }
-    if "spatial-planning" in selected:
-        loaded["spatial-planning"] = _load_spatial_planning_data(selected["spatial-planning"])
     if "spatial-capacity" in selected:
         loaded["spatial-capacity"] = _load_spatial_capacity_data(selected["spatial-capacity"])
     return loaded
@@ -2885,22 +2533,11 @@ def _build_consistency(
                 )
         if requested_local_inputs and planning_candidate is not None:
             actual_inputs = planning_candidate.get("local_inputs") or []
-            if not all(map(_valid_requested_local_input, requested_local_inputs)) or not (
-                _local_inputs_exact_match(requested_local_inputs, actual_inputs)
-            ):
+            if different := local_inputs.differences(requested_local_inputs, actual_inputs):
                 date_mismatches.append(
                     {
                         "field": "planning_adapter_identity",
-                        "mismatches": _local_input_mismatch_detail(
-                            requested_local_inputs, actual_inputs
-                        )
-                        or [
-                            {
-                                "role": "explicit",
-                                "requested": requested_local_inputs,
-                                "actual": actual_inputs,
-                            }
-                        ],
+                        "mismatches": different,
                         "actual_local_inputs": actual_inputs,
                     }
                 )
@@ -3023,7 +2660,7 @@ def _build_consistency(
             )
             for row in summary_rows:
                 scenario = str(row.get("capacity_scenario_id") or "")
-                row_usable = _capacity_row_status_usable(row)
+                row_usable = has_usable_status(row)
                 status_gate = _capacity_summary_gate(
                     consistency_policy, row, "capacity_status", scenario=scenario
                 )
@@ -3178,12 +2815,12 @@ def _build_consistency(
         # 22. Plan geometry availability and overall planning/capacity coverage.
         if planning_candidate is not None or capacity_candidate is not None:
             planning_summary = data.get("spatial-planning", {}).get("summary", {})
-            planning_row_usable = _capacity_row_status_usable(planning_summary)
+            planning_row_usable = has_usable_status(planning_summary)
             capacity_data = data.get("spatial-capacity", {})
             capacity_central, _capacity_central_error = _capacity_central_row(capacity_data)
             capacity_row_usable = bool(
                 capacity_central is not None
-                and _capacity_row_status_usable(capacity_central)
+                and has_usable_status(capacity_central)
             )
 
             def planning_metric_value(field, original_id=None, dataset="planning_summary.csv", row_key="municipality"):
@@ -3309,14 +2946,14 @@ def _build_consistency(
             comparison_statuses = {}
             if (
                 central_row is None
-                or not _capacity_row_status_usable(central_row)
+                or not has_usable_status(central_row)
                 or not comparison_context.get("available")
             ):
                 withheld_reason = (
                     central_error
                     if central_row is None
                     else "central_capacity_summary_not_usable"
-                    if not _capacity_row_status_usable(central_row)
+                    if not has_usable_status(central_row)
                     else comparison_context.get("reason")
                     or "comparison_dependency_unavailable"
                 )
@@ -3572,7 +3209,7 @@ def _scenario_linkage(
             )
     capacity_summary_row_usable = bool(
         capacity_summary is not None
-        and _capacity_row_status_usable(capacity_summary)
+        and has_usable_status(capacity_summary)
     )
     capacity_comparison_context = _capacity_comparison_context(
         selected, capacity_candidate, horizon
@@ -4083,140 +3720,6 @@ def _domain_highlights(
     domain = find_domain(kind)
     if domain is not None:
         return domain.highlights(policy, candidate, data[kind], effective_horizon, scope_plan)
-    if kind == "spatial-planning":
-        planning_data = data["spatial-planning"]
-        summary = planning_data.get("summary") or {}
-        summary_status = str(summary.get("status") or "").strip() or "unavailable"
-        metric_status = {}
-        highlight = {}
-        planning_numeric_fields = (
-            "plan_document_count",
-            "effective_plan_document_count",
-            "draft_plan_document_count",
-            "superseded_plan_document_count",
-            "local_plan_feature_count",
-            "accepted_local_plan_feature_count",
-            "effective_plan_area_count",
-            "draft_plan_area_count",
-            "superseded_plan_area_count",
-            "excluded_plan_area_count",
-            "effective_plan_gross_area_sum_m2",
-            "effective_plan_dissolved_area_m2",
-            "effective_plan_overlap_area_m2",
-            "effective_plan_parcel_intersection_area_m2",
-            "effective_plan_occupied_footprint_area_m2",
-            "effective_plan_occupied_footprint_building_count",
-            "effective_plan_combined_constraint_area_m2",
-            "effective_plan_combined_legally_binding_area_m2",
-            "effective_plan_individual_constraint_sum_m2",
-            "effective_plan_constraint_overlap_double_count_m2",
-            "constraint_layer_count",
-            "constraint_available_layer_count",
-            "constraint_unavailable_layer_count",
-            "constraint_partial_layer_count",
-            "constraint_verified_absent_layer_count",
-            "constraint_overlap_layer_count",
-        )
-        summary_gates = {}
-        for metric in planning_numeric_fields:
-            if metric not in summary:
-                continue
-            raw = summary.get(metric)
-            value = as_float(raw) if metric.endswith(("_m2",)) else as_int(raw)
-            if metric == "plan_document_count":
-                original_id = "PLAN-REGISTRY-COUNT"
-                dataset = "plan_documents.csv"
-                row_key = "municipality"
-            elif metric == "effective_plan_area_count":
-                original_id = "PLAN-EFFECTIVE-GEOMETRY-COUNT"
-                dataset = "development_area_inventory.csv"
-                row_key = "effective_areas"
-            else:
-                original_id = None
-                dataset = "planning_summary.csv"
-                row_key = "municipality"
-            gate = gate_value(
-                policy,
-                "spatial-planning",
-                value,
-                original_id=original_id,
-                raw_status=summary_status,
-                default_consumption="limited",
-                default_status=summary_status,
-                dataset=dataset,
-                field=metric,
-                row_key=row_key,
-            )
-            summary_gates[metric] = gate
-            highlight[metric] = gate["value"]
-            metric_status[metric] = status_entry(gate)
-        gated_planning_summary = {}
-        for key, raw in summary.items():
-            if key in planning_numeric_fields:
-                gated_planning_summary[key] = summary_gates.get(key, {}).get("value")
-            elif key == "status":
-                status_gate = gate_value(
-                    policy,
-                    "spatial-planning",
-                    raw if raw not in (None, "") else None,
-                    raw_status=summary_status,
-                    default_consumption="limited",
-                    default_status=summary_status,
-                    dataset="planning_summary.csv",
-                    field="status",
-                    row_key="municipality",
-                )
-                gated_planning_summary[key] = status_gate["value"]
-            else:
-                gated_planning_summary[key] = raw
-        gated_planning_summary["upstream_row_status"] = summary.get("status")
-        gated_planning_summary["metric_status"] = {
-            key: status_entry(summary_gates[key])
-            for key in planning_numeric_fields
-            if key in summary_gates
-        }
-        effective_areas_gate = summary_gates.get("effective_plan_area_count")
-        if effective_areas_gate and effective_areas_gate.get("usable"):
-            geometry_status = (
-                "available"
-                if (effective_areas_gate.get("value") or 0) > 0
-                else "unavailable"
-            )
-        elif effective_areas_gate is None:
-            geometry_status = "unavailable"
-        else:
-            geometry_status = (
-                "unavailable_rejected"
-                if effective_areas_gate.get("consumption_status") == "rejected"
-                else "unavailable"
-            )
-        highlight.update(
-            {
-                "as_of": candidate.get("as_of"),
-                "effective_plan_date_max": max(
-                    [
-                        str(row.get("effective_date") or "")
-                        for row in planning_data.get("inventory", [])
-                        if row.get("plan_status") == "effective"
-                        and row.get("applicable_as_of") in {"True", "true", "1"}
-                        and row.get("effective_date")
-                    ],
-                    default=None,
-                ),
-                "upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
-                "local_inputs": candidate.get("local_inputs") or [],
-                "planning_summary": gated_planning_summary,
-                "effective_plan_geometry_status": geometry_status,
-                "geospatial_artifacts": map_outputs(candidate),
-                "metric_status": metric_status,
-                "interpretation_boundary": (
-                    "only effective plan areas contribute capacity; draft, superseded, rejected and "
-                    "unknown-status documents are excluded; verified constraints are not standalone "
-                    "legal prohibitions or analytical assumption deductions"
-                ),
-            }
-        )
-        return highlight
     if kind == "spatial-capacity":
         capacity_data = data["spatial-capacity"]
         summary_rows = capacity_data.get("summary_rows") or []
@@ -4329,7 +3832,7 @@ def _domain_highlights(
                 if not central_rows
                 else "ambiguous_multiple_central_capacity_scenarios"
             )
-        elif not _capacity_row_status_usable(central_row):
+        elif not has_usable_status(central_row):
             withheld_reason = "central_capacity_summary_not_usable"
         elif not context.get("available"):
             withheld_reason = context.get("reason") or "comparison_dependency_unavailable"
@@ -4368,7 +3871,7 @@ def _domain_highlights(
         coverage_usable = bool(
             not policy.get("terminal")
             and central_row is not None
-            and _capacity_row_status_usable(central_row)
+            and has_usable_status(central_row)
         )
         if coverage_usable:
             opportunity_summary = {
@@ -4680,20 +4183,6 @@ CAPACITY_COMPARISON_CORE_FIELDS = (
 )
 
 
-def _capacity_row_status(row):
-    if not isinstance(row, dict):
-        return "unavailable"
-    raw = str(row.get("status") or "").strip()
-    return raw or "unavailable"
-
-
-def _capacity_row_status_usable(row):
-    consumption, _display, error = status_rules.classify_metric(
-        _capacity_row_status(row), default_consumption="limited"
-    )
-    return not error and status_rules.is_usable(consumption)
-
-
 def _capacity_summary_gate(policy, row, field, *, scenario=None, bounded=None):
     if not isinstance(row, dict):
         return {
@@ -4705,7 +4194,7 @@ def _capacity_summary_gate(policy, row, field, *, scenario=None, bounded=None):
             "reason": "missing_capacity_summary_row",
         }
     scenario = str(scenario or row.get("capacity_scenario_id") or "")
-    row_status = _capacity_row_status(row)
+    status = row_status(row)
     raw = row.get(field)
     if field in CAPACITY_STRING_FIELDS:
         value = raw if raw not in (None, "") else None
@@ -4723,9 +4212,9 @@ def _capacity_summary_gate(policy, row, field, *, scenario=None, bounded=None):
         "spatial-capacity",
         value,
         original_id=original_id,
-        raw_status=row_status,
+        raw_status=status,
         default_consumption="limited",
-        default_status=row_status,
+        default_status=status,
         dataset="capacity_summary.csv",
         field=field,
         row_key=row_key,
@@ -6244,48 +5733,6 @@ def _integrated_indicators(selected, highlights, findings_by_original):
     for kind, domain in DOMAINS.items():
         for indicator in domain.indicators(highlights[kind]) if kind in highlights else ():
             add(kind, **indicator)
-    if "spatial-planning" in highlights:
-        h = highlights["spatial-planning"]
-        status_entries = h.get("metric_status") or {}
-        planning_metrics = (
-            ("plan_document_count", "documents", "planning_summary.csv", "PLAN-REGISTRY-COUNT"),
-            (
-                "effective_plan_area_count",
-                "plan areas",
-                "planning_summary.csv",
-                "PLAN-EFFECTIVE-GEOMETRY-COUNT",
-            ),
-            ("effective_plan_document_count", "documents", "planning_summary.csv", None),
-            ("draft_plan_document_count", "documents", "planning_summary.csv", None),
-            ("superseded_plan_document_count", "documents", "planning_summary.csv", None),
-            ("effective_plan_gross_area_sum_m2", "m2", "planning_summary.csv", None),
-            ("effective_plan_dissolved_area_m2", "m2", "planning_summary.csv", None),
-            ("effective_plan_occupied_footprint_area_m2", "m2", "planning_summary.csv", None),
-            ("constraint_layer_count", "constraint layers", "planning_summary.csv", None),
-            ("constraint_available_layer_count", "constraint layers", "planning_summary.csv", None),
-            ("constraint_unavailable_layer_count", "constraint layers", "planning_summary.csv", None),
-            ("constraint_partial_layer_count", "constraint layers", "planning_summary.csv", None),
-            (
-                "constraint_verified_absent_layer_count",
-                "constraint layers",
-                "planning_summary.csv",
-                None,
-            ),
-        )
-        for metric, unit, reference_file, original_id in planning_metrics:
-            entry = status_entries.get(metric) or {}
-            add(
-                "spatial-planning",
-                metric,
-                h.get(metric),
-                unit,
-                reference_file=reference_file,
-                original_id=original_id,
-                status=entry.get("status"),
-                consumption_status=entry.get("consumption_status"),
-                usable=entry.get("usable"),
-                metric_status_key=metric,
-            )
     if "spatial-capacity" in highlights:
         h = highlights["spatial-capacity"]
         capacity_summary_fields = (
@@ -7231,7 +6678,7 @@ def run(
         planning_as_of if planning_as_of is not None else as_of
     )
     requested_snapshot = _normalized_date_text(snapshot)
-    requested_local_inputs = _normalize_requested_local_inputs(
+    requested_local_inputs = local_inputs.requested(
         plan_data, regulations, constraint_data
     )
     requested_spatial_settings = {
@@ -7822,8 +7269,6 @@ def run(
         scope = candidate.get("domain_scope") or {}
         if (domain := find_domain(kind)) is not None:
             start, end = domain.period(scope)
-        elif kind == "spatial-planning":
-            start = end = scope.get("as_of")
         elif kind == "spatial-capacity":
             start = end = scope.get("planning_as_of")
         else:
@@ -7886,7 +7331,7 @@ def run(
                         .get("stock_flow_accounting_status")
                     )
                     if kind == "spatial-capacity"
-                    and _capacity_row_status_usable(capacity_summary_row)
+                    and has_usable_status(capacity_summary_row)
                     else None
                 )
                 if kind == "spatial-capacity"
@@ -8011,7 +7456,7 @@ def run(
             )
     if "spatial-planning" in selected:
         planning_summary = data.get("spatial-planning", {}).get("summary", {})
-        if not _capacity_row_status_usable(planning_summary):
+        if not has_usable_status(planning_summary):
             unavailable_areas.append(
                 {
                     "domain": "spatial-planning",
@@ -8041,7 +7486,7 @@ def run(
                     "reason": capacity_summary_error or "missing_central_capacity_scenario",
                 }
             )
-        elif not _capacity_row_status_usable(capacity_summary):
+        elif not has_usable_status(capacity_summary):
             unavailable_areas.append(
                 {
                     "domain": "spatial-capacity",

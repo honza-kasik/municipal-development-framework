@@ -3,8 +3,9 @@
 import re
 from functools import partial
 
+from municipal_framework.domains.base import indicator_status
 from municipal_framework.domains.spatial_runs import map_outputs
-from municipal_framework.evidence_policy import gate_value, status_entry
+from municipal_framework.evidence_policy import gate_row_value, status_entry
 from municipal_framework.run_values import as_float
 
 KIND = "spatial"
@@ -129,23 +130,6 @@ def slug(value):
     return text.strip("_") or "unknown"
 
 
-def _status(row):
-    return str(row.get("status") or "").strip() or "unavailable"
-
-
-def _gate(policy, row, value, *, default_consumption="limited", **evidence):
-    status = _status(row)
-    return gate_value(
-        policy,
-        KIND,
-        value,
-        raw_status=status,
-        default_consumption=default_consumption,
-        default_status=status,
-        **evidence,
-    )
-
-
 def _gated_row(policy, row, *, dataset, fields, row_key, finding_id, evidence_field=None):
     """The row with each number checked against its evidence."""
     gated = {key: raw for key, raw in row.items() if key not in {*fields, "metric_status"}}
@@ -153,8 +137,9 @@ def _gated_row(policy, row, *, dataset, fields, row_key, finding_id, evidence_fi
     for field in fields:
         if field not in row:
             continue
-        gate = _gate(
+        gate = gate_row_value(
             policy,
+            KIND,
             row,
             as_float(row[field]),
             original_id=finding_id(row, field),
@@ -214,8 +199,9 @@ def _density_median(policy, rows):
     if row is None:
         return None
     raw = row.get("median")
-    return _gate(
+    return gate_row_value(
         policy,
+        KIND,
         row,
         as_float(row.get("value") if raw in (None, "") else raw),
         default_consumption="contextual",
@@ -277,8 +263,9 @@ def highlights(policy, candidate, data):
     values, statuses = {}, {}
 
     def add(metric):
-        gate = _gate(
+        gate = gate_row_value(
             policy,
+            KIND,
             territory,
             as_float(territory.get(metric)),
             original_id=f"SPATIAL-TERRITORY-{metric.upper()}",
@@ -297,7 +284,9 @@ def highlights(policy, candidate, data):
     for metric in OPTIONAL_TERRITORY_METRICS:
         if metric in territory:
             add(metric)
-    status = _gate(policy, territory, territory.get("status") or None, field="status", **evidence)
+    status = gate_row_value(
+        policy, KIND, territory, territory.get("status") or None, field="status", **evidence
+    )
     return {
         **main_values,
         "requested_snapshot": candidate.get("snapshot"),
@@ -318,10 +307,6 @@ def highlights(policy, candidate, data):
         "metric_status": statuses,
         "interpretation_boundary": INTERPRETATION_BOUNDARY,
     }
-
-
-def _status_fields(entry):
-    return {name: entry.get(name) for name in ("status", "consumption_status", "usable")}
 
 
 def _land_indicator(category):
@@ -353,7 +338,7 @@ def indicators(highlight):
             "value": highlight.get(metric),
             "unit": unit,
             "reference_file": file,
-            **_status_fields(statuses.get(metric) or {}),
+            **indicator_status(statuses.get(metric)),
         }
         for metric, unit, file in metrics
     ]

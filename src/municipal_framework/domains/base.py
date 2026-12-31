@@ -7,7 +7,11 @@ measures.  Checks between two domains belong to the composition, not to a domain
 from dataclasses import dataclass, field
 from importlib import import_module
 
-from municipal_framework.run_candidates import read_csv_optional, validate_standalone
+from municipal_framework.run_candidates import (
+    fallback_dependencies,
+    read_csv_optional,
+    validate_standalone,
+)
 
 NOT_A_DEPENDENCY = {
     "purpose": "not_a_dependency_of_another_requested_domain",
@@ -48,6 +52,11 @@ def effective_horizon(selected, requested_to):
     if end_year is None:
         return None
     return min(int(requested_to), end_year) if requested_to is not None else end_year
+
+
+def indicator_status(entry):
+    """The part of a value's status that the table of integrated indicators repeats."""
+    return {name: (entry or {}).get(name) for name in ("status", "consumption_status", "usable")}
 
 
 @dataclass(frozen=True)
@@ -126,6 +135,10 @@ class Domain:
     def recorded_dependencies(self, parameters):
         """Fingerprints of the runs this run was calculated from, by domain."""
         return {}
+
+    def recorded_in_files(self, result_dir):
+        """The same fingerprints from the other records, when the parameters lack them."""
+        return fallback_dependencies(result_dir)
 
     def summary(self, candidate):
         """The main facts about the coverage of the run."""

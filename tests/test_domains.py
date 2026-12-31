@@ -215,3 +215,28 @@ def test_run_identity_covers_the_code_that_checks_its_input_runs():
         waiting |= set(_loaded_files(name)) - seen
     assert {"domains/__init__.py", "domains/spatial_runs.py"} <= seen
     assert seen <= set(run_store.code_hashes("dependencies.py"))
+
+
+def test_plan_used_for_another_request_says_what_differs(tmp_path):
+    planning = find_domain("spatial-planning")
+    entry = {"role": "plan_data", "sha256": "a", "suffix": ".gpkg"}
+    asked = {"planning_as_of": "2026-06-01", "requested_local_inputs": [entry]}
+    request = Request(asked, {"spatial": {"fingerprint": "new"}})
+    run = {
+        "result_dir": tmp_path,
+        "validation_status": "complete",
+        "as_of": "2026-01-01",
+        "upstream_spatial_fingerprint": "old",
+        "local_inputs": [{**entry, "sha256": "b"}],
+        "planning_summary": {"status": "observed", "effective_plan_area_count": "2"},
+    }
+    scope = planning.scope(run, request)
+    assert scope.every_issue() == [
+        "planning_as_of_differs_from_requested",
+        "requested_planning_adapter_identity_differs",
+    ]
+    assert scope.dependency_minimum["status"] == "not_satisfied"
+    assert len(planning.mismatches(run, request)) == 3
+    same = {**run, "as_of": "2026-06-01", "upstream_spatial_fingerprint": "new"}
+    same["local_inputs"] = [entry, {**entry, "role": "constraint_data"}]
+    assert planning.scope(same, request).every_issue() == planning.mismatches(same, request) == []

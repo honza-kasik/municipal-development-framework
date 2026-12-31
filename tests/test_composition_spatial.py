@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from municipal_framework import cli, composition, dependencies, domains, evidence_policy, run_store
-from municipal_framework.domains import peer_comparison
+from municipal_framework.domains import local_inputs, peer_comparison
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
 
@@ -3533,10 +3533,10 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     file_b.write_text('{"type":"FeatureCollection","features":[1]}\n', encoding="utf-8")
     copy_a = tmp_path / "copy-of-a.geojson"
     copy_a.write_bytes(file_a.read_bytes())
-    requested_ab = composition._normalize_requested_local_inputs(
+    requested_ab = local_inputs.requested(
         None, None, [file_a, file_b]
     )
-    reordered = composition._normalize_requested_local_inputs(
+    reordered = local_inputs.requested(
         None, None, [file_b, copy_a]
     )
     assert requested_ab == reordered
@@ -3544,51 +3544,25 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     sha_b = requested_ab[1]["sha256"]
     entry_a = {"role": "constraint_data", "sha256": sha_a, "suffix": ".geojson"}
     entry_b = {"role": "constraint_data", "sha256": sha_b, "suffix": ".geojson"}
-    assert composition._planning_local_inputs_match(
-        {"local_inputs": [entry_a, entry_b]},
-        {"requested_local_inputs": [entry_a, entry_b]},
-    )
-    assert composition._planning_local_inputs_match(
-        {"local_inputs": [entry_b, entry_a]},
-        {"requested_local_inputs": [entry_a, entry_b]},
-    )
-    assert not composition._planning_local_inputs_match(
-        {"local_inputs": [entry_a, entry_b]},
-        {"requested_local_inputs": [entry_a]},
-    )
-    assert not composition._planning_local_inputs_match(
-        {"local_inputs": [entry_a]},
-        {"requested_local_inputs": [entry_a, entry_b]},
-    )
-    assert not composition._planning_local_inputs_match(
-        {"local_inputs": [entry_a, entry_b]},
-        {"requested_local_inputs": [entry_a, entry_a]},
-    )
+    assert not local_inputs.differences([entry_a, entry_b], [entry_a, entry_b])
+    assert not local_inputs.differences([entry_a, entry_b], [entry_b, entry_a])
+    assert local_inputs.differences([entry_a], [entry_a, entry_b])
+    assert local_inputs.differences([entry_a, entry_b], [entry_a])
+    assert local_inputs.differences([entry_a, entry_a], [entry_a, entry_b])
     # Unspecified adapter roles may be reused and are disclosed.
-    assert composition._planning_local_inputs_match(
-        {
-            "local_inputs": [
-                {"role": "plan_data", "sha256": "p" * 64, "suffix": ".gpkg"},
-                entry_b,
-            ]
-        },
-        {
-            "requested_local_inputs": [
-                {"role": "plan_data", "sha256": "p" * 64, "suffix": ".gpkg"}
-            ]
-        },
-    )
+    plan_entry = {"role": "plan_data", "sha256": "p" * 64, "suffix": ".gpkg"}
+    assert not local_inputs.differences([plan_entry], [plan_entry, entry_b])
 
     for bad in (
         tmp_path / "missing.gpkg",
         tmp_path,
     ):
         with pytest.raises(ValueError):
-            composition._normalize_requested_local_inputs(bad, None, None)
+            local_inputs.requested(bad, None, None)
         with pytest.raises(ValueError):
-            composition._normalize_requested_local_inputs(None, bad, None)
+            local_inputs.requested(None, bad, None)
         with pytest.raises(ValueError):
-            composition._normalize_requested_local_inputs(None, None, [bad])
+            local_inputs.requested(None, None, [bad])
 
     # Readability failure when permissions prevent reading.
     unreadable = tmp_path / "unreadable.json"
@@ -3596,7 +3570,7 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     unreadable.chmod(0)
     try:
         with pytest.raises(ValueError):
-            composition._normalize_requested_local_inputs(None, unreadable, None)
+            local_inputs.requested(None, unreadable, None)
     finally:
         unreadable.chmod(0o644)
 
@@ -3608,7 +3582,7 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     regs_file.write_text('{"regulations":[]}\n', encoding="utf-8")
     plan_sha = hashlib.sha256(plan_file.read_bytes()).hexdigest()
     regs_sha = hashlib.sha256(regs_file.read_bytes()).hexdigest()
-    local_inputs = [
+    planning_inputs = [
         {"role": "plan_data", "sha256": plan_sha, "suffix": ".gpkg"},
         {"role": "regulations", "sha256": regs_sha, "suffix": ".json"},
         {
@@ -3624,7 +3598,7 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     ]
     runs = tmp_path / "runs"
     make_spatial_run(runs / "spatial")
-    make_planning_run(runs / "spatial-planning", local_inputs=local_inputs)
+    make_planning_run(runs / "spatial-planning", local_inputs=planning_inputs)
     with pytest.raises(ValueError, match="adapter identities differ"):
         composition.run(
             NAME,
@@ -3687,7 +3661,7 @@ def test_l3_explicit_adapter_inputs_exact_identity_and_file_validation(tmp_path)
     manifest = json.loads((result / "manifest.json").read_text())
     planning_scope = manifest["request"]["scope_coverage"]["spatial-planning"]
     expected_sorted = sorted(
-        local_inputs,
+        planning_inputs,
         key=lambda item: (
             item.get("role") or "",
             item.get("sha256") or "",

@@ -9,13 +9,13 @@ import pytest
 from shapely.geometry import box
 
 from municipal_framework import (
-    composition,
     housing_demand,
     run_store,
     spatial_capacity,
     spatial_capacity_workflow,
     spatial_planning,
 )
+from municipal_framework.domains import local_inputs
 from tests import test_spatial_planning as spf
 from tests.test_regulation_review import _write_text_pdf
 
@@ -177,7 +177,7 @@ def test_citation_review_gates_only_affected_capacity_and_replays_decisions(tmp_
     assert all(item["page_url"] == "https://example.test/plan.pdf#page=1"
                for item in review["expert_review_queue"])
     assert _capacity_run(tmp_path)[1]
-    original_inputs = composition._normalize_requested_local_inputs(
+    original_inputs = local_inputs.requested(
         None, tmp_path / "custom_regulations.json", None
     )
     first = next(item for item in review["expert_review_queue"] if item["area_id"] == "A1")
@@ -188,11 +188,11 @@ def test_citation_review_gates_only_affected_capacity_and_replays_decisions(tmp_
         "reviewed_on": "2026-12-16",
         "reason": "The requirement is contextual for this model.",
     }]}))
-    changed_inputs = composition._normalize_requested_local_inputs(
+    changed_inputs = local_inputs.requested(
         None, tmp_path / "custom_regulations.json", None
     )
-    assert not composition._local_inputs_exact_match(original_inputs, changed_inputs)
-    assert not composition._local_inputs_exact_match(changed_inputs, original_inputs)
+    assert local_inputs.differences(original_inputs, changed_inputs)
+    assert local_inputs.differences(changed_inputs, original_inputs)
     new_planning, new_capacity, rows, review = run()
     assert new_planning["analytical_fingerprint"] != planning["analytical_fingerprint"]
     assert new_capacity["analytical_fingerprint"] != capacity["analytical_fingerprint"]

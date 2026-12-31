@@ -140,6 +140,34 @@ def gate_value(
     }
 
 
+def row_status(row):
+    """The status that a table row states about its values."""
+    status = row.get("status") if isinstance(row, dict) else None
+    return str(status or "").strip() or "unavailable"
+
+
+def has_usable_status(row):
+    """Whether the row states a status that lets its values be used."""
+    consumption, _display, error = status_rules.classify_metric(
+        row_status(row), default_consumption="limited"
+    )
+    return not error and status_rules.is_usable(consumption)
+
+
+def gate_row_value(policy, domain, row, value, *, default_consumption="limited", **evidence):
+    """One value of a table row, checked against the status of the row and its evidence."""
+    status = row_status(row)
+    return gate_value(
+        policy,
+        domain,
+        value,
+        raw_status=status,
+        default_consumption=default_consumption,
+        default_status=status,
+        **evidence,
+    )
+
+
 def status_entry(gated):
     return {
         "status": gated["status"],

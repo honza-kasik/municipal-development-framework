@@ -13,6 +13,7 @@ from municipal_framework.domains.population_peers import PopulationPeers
 from municipal_framework.domains.rud import Rud
 from municipal_framework.domains.services import Services
 from municipal_framework.domains.spatial import Spatial
+from municipal_framework.domains.spatial_planning import SpatialPlanning
 from municipal_framework.domains.transport import Transport
 from municipal_framework.domains.waste import Waste
 
@@ -30,6 +31,7 @@ ANSWERING = (
     Waste(),
     HousingDemand(),
     Spatial(),
+    SpatialPlanning(),
 )
 DOMAINS = {domain.kind: domain for domain in ANSWERING}
 
