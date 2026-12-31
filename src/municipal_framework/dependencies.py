@@ -10,13 +10,12 @@ results.
 # ruff: noqa: E501
 
 import csv
-import hashlib
 import json
 import re
 import unicodedata
 from pathlib import Path
 
-from municipal_framework.profile import sha256
+from municipal_framework import run_store
 
 ANALYTICAL_CONTRACT_VERSION = "1.0.0"
 EXECUTION_METADATA_FILE = "execution.json"
@@ -164,11 +163,6 @@ def normalized(text):
         for char in unicodedata.normalize("NFKD", str(text or "").casefold())
         if not unicodedata.combining(char)
     ).strip()
-
-
-def artifact_fingerprint(files):
-    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
 
 
 def normalize_domain_name(value):
@@ -549,69 +543,6 @@ def discover_run_directories(runs_root, explicit=()):
     return independent, nested
 
 
-def _verify_checkpoint(run_dir):
-    run_dir = Path(run_dir)
-    checkpoint_path = run_dir / "checkpoint.json"
-    if not checkpoint_path.is_file():
-        raise ValueError(f"Run directory lacks checkpoint.json: {run_dir}")
-    checkpoint = read_json(checkpoint_path)
-    if not checkpoint.get("result_directory"):
-        raise ValueError(f"Checkpoint lacks result_directory: {run_dir}")
-    result_dir = run_dir / checkpoint["result_directory"]
-    if not result_dir.is_dir():
-        raise ValueError(f"Checkpoint result directory is missing: {result_dir}")
-    files = checkpoint.get("files") or {}
-    if not isinstance(files, dict) or not files:
-        raise ValueError(f"Checkpoint has no verified output inventory: {run_dir}")
-    actual_files = {path.name for path in result_dir.iterdir() if path.is_file()}
-    if actual_files != set(files):
-        raise ValueError(
-            "Run checkpoint inventory differs from result directory "
-            f"(unlisted={sorted(actual_files - set(files))}, "
-            f"missing={sorted(set(files) - actual_files)}): {run_dir}"
-        )
-    for name, expected in sorted(files.items()):
-        path = result_dir / name
-        if not path.is_file():
-            raise ValueError(f"Checkpoint output is missing: {path}")
-        if sha256(path) != expected:
-            raise ValueError(f"Checkpoint output hash differs: {path}")
-    if checkpoint.get("artifact_fingerprint"):
-        compact = artifact_fingerprint(files)
-        spaced = hashlib.sha256(
-            json.dumps(files, sort_keys=True).encode("utf-8")
-        ).hexdigest()
-        if checkpoint["artifact_fingerprint"] not in {compact, spaced}:
-            raise ValueError(
-                f"Checkpoint artifact fingerprint differs from file inventory: {run_dir}"
-            )
-    execution_name = checkpoint.get("execution_metadata_file") or EXECUTION_METADATA_FILE
-    if checkpoint.get("execution_metadata_file") and execution_name not in files:
-        raise ValueError(f"Checkpoint declares missing execution metadata file: {run_dir}")
-    expected_analytical = {
-        name: digest for name, digest in files.items() if name != execution_name
-    }
-    analytical_files = checkpoint.get("analytical_files")
-    if analytical_files is not None:
-        if not isinstance(analytical_files, dict) or analytical_files != expected_analytical:
-            raise ValueError(
-                "Checkpoint analytical_files differs from verified files excluding "
-                f"execution metadata: {run_dir}"
-            )
-    else:
-        analytical_files = expected_analytical
-    if not analytical_files:
-        raise ValueError(f"Checkpoint has no analytical output files: {run_dir}")
-    analytical_fingerprint = checkpoint.get("analytical_fingerprint")
-    if analytical_fingerprint and checkpoint.get("fingerprint") and (
-        analytical_fingerprint != checkpoint.get("fingerprint")
-    ):
-        raise ValueError(
-            f"Checkpoint analytical fingerprint conflicts with run fingerprint: {run_dir}"
-        )
-    return checkpoint, result_dir, files, analytical_files, execution_name
-
-
 def _municipality_identity(kind, result_dir):
     candidates = []
     for name in ("parameters.json", "scenario_parameters.json", "validation.json", "evidence.json"):
@@ -649,7 +580,7 @@ def _municipality_identity(kind, result_dir):
 
 def _validate_history_demography_candidate(run_dir, runs_root=None):
     run_dir = Path(run_dir)
-    checkpoint, result_dir, files, analytical_files, execution_name = _verify_checkpoint(run_dir)
+    checkpoint, result_dir, files, analytical_files, execution_name = run_store.verify_checkpoint(run_dir)
     required = {
         "annual.csv",
         "validation.json",
@@ -1605,14 +1536,14 @@ def validate_candidate(run_dir, runs_root=None):
     run_dir = Path(run_dir)
     kind = preview_kind(run_dir)
     if kind is None:
-        checkpoint, result_dir, files, analytical_files, execution_name = _verify_checkpoint(
+        checkpoint, result_dir, files, analytical_files, execution_name = run_store.verify_checkpoint(
             run_dir
         )
         kind = detect_domain(result_dir, files)
         if kind is None:
             raise ValueError(f"Run is not a supported analytical dependency: {run_dir}")
     else:
-        checkpoint, result_dir, files, analytical_files, execution_name = _verify_checkpoint(
+        checkpoint, result_dir, files, analytical_files, execution_name = run_store.verify_checkpoint(
             run_dir
         )
     if kind == "composition":
@@ -1671,7 +1602,7 @@ def validate_candidate(run_dir, runs_root=None):
         candidate["analytical_fingerprint"] = checkpoint.get("analytical_fingerprint") or candidate[
             "fingerprint"
         ]
-        candidate["artifact_fingerprint"] = checkpoint.get("artifact_fingerprint") or artifact_fingerprint(
+        candidate["artifact_fingerprint"] = checkpoint.get("artifact_fingerprint") or run_store.artifact_fingerprint(
             files
         )
     # Verify common analytical identity / inventory fields irrespective of domain validator.
@@ -1699,7 +1630,7 @@ def validate_candidate(run_dir, runs_root=None):
     candidate["execution_metadata_file"] = execution_name
     candidate["files"] = files
     candidate["fingerprint"] = analytical_fp
-    candidate["artifact_fingerprint"] = checkpoint.get("artifact_fingerprint") or artifact_fingerprint(
+    candidate["artifact_fingerprint"] = checkpoint.get("artifact_fingerprint") or run_store.artifact_fingerprint(
         files
     )
     supported_version = DOMAIN_CONTRACTS[kind]["analytical_contract_version"]

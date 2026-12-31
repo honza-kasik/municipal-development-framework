@@ -13,7 +13,6 @@ import csv
 import hashlib
 import json
 import logging
-import platform
 import re
 from collections import defaultdict
 from datetime import date
@@ -22,9 +21,9 @@ from importlib.metadata import version
 from math import isclose, isfinite
 from pathlib import Path
 
-from municipal_framework import dependencies, status_rules
+from municipal_framework import dependencies, run_store, status_rules
 from municipal_framework.age_composition import build_age_composition_findings
-from municipal_framework.dependencies import read_csv, read_json
+from municipal_framework.dependencies import read_csv
 from municipal_framework.fiscal_sensitivity import (
     DEFAULT_PRICE_BASIS,
     derive_horizon_sensitivity_findings,
@@ -305,11 +304,6 @@ def _is_true(value):
 
 def _close(left, right):
     return isclose(left, right, rel_tol=1e-9, abs_tol=1e-6)
-
-
-def _inventory_digest(files):
-    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
 
 
 def _recorded_dependency_fingerprints(candidate):
@@ -3246,7 +3240,7 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
         constraint_data = options.get("constraint_data") or []
         if isinstance(constraint_data, (str, Path)):
             constraint_data = [constraint_data]
-        adapter_digest = _inventory_digest(
+        adapter_digest = run_store.artifact_fingerprint(
             {
                 "plan_data": options.get("requested_local_inputs"),
                 "as_of": planning_as_of,
@@ -9513,7 +9507,7 @@ def _assemble_sources(selected, dependency_recorded):
                     "object_type": "dependency_reference",
                     "domain": dependency,
                     "analytical_fingerprint": selected_fp,
-                    "analytical_files_sha256": _inventory_digest(
+                    "analytical_files_sha256": run_store.artifact_fingerprint(
                         selected[dependency]["analytical_files"]
                     ),
                     "referenced_by": [],
@@ -9596,7 +9590,7 @@ def _assemble_sources(selected, dependency_recorded):
                     "domain": node,
                     "analytical_fingerprint": candidate["fingerprint"],
                     "contract_version": _domain_contract_version(candidate),
-                    "analytical_files_sha256": _inventory_digest(candidate["analytical_files"]),
+                    "analytical_files_sha256": run_store.artifact_fingerprint(candidate["analytical_files"]),
                 }
             )
             for dependency in _selected_dependency_kinds(node, selected):
@@ -11778,44 +11772,24 @@ def _write_report(
 
 
 def _fingerprint(parameters_identity, domain_identities):
-    package = Path(__file__).parent
-    code = {
-        path.relative_to(package).as_posix(): sha256(path)
-        for path in sorted(
-            [
-                *package.rglob("*.py"),
-                *package.glob("schemas/*.json"),
-                *package.glob("config/*.yaml"),
-            ]
-        )
-    }
     inputs = _json_ready(
         {
             "contract": COMPOSITION_CONTRACT,
             "parameters": parameters_identity,
             "domains": domain_identities,
-            "code": code,
-            "runtime": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in (
-                        "duckdb",
-                        "polars",
-                        "PyYAML",
-                        "jsonschema",
-                        "xlrd",
-                        "pypdf",
-                        "municipal-development-framework",
-                    )
-                },
-            },
+            "code": run_store.package_code("schemas/*.json", "config/*.yaml"),
+            "runtime": run_store.runtime_versions(
+                "duckdb",
+                "polars",
+                "PyYAML",
+                "jsonschema",
+                "xlrd",
+                "pypdf",
+                "municipal-development-framework",
+            ),
         }
     )
-    digest = hashlib.sha256(
-        json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    return digest, inputs
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
 def _identity_contract():
@@ -11833,32 +11807,6 @@ def _identity_contract():
             "only in execution.json. Upstream analytical inventory excludes execution metadata."
         ),
     }
-
-
-def _reusable_checkpoint(checkpoint, digest, destination):
-    if checkpoint.get("fingerprint") != digest:
-        return False
-    if checkpoint.get("state") not in status_rules.ACCEPTED_COMPOSITION_STATES:
-        return False
-    analytical_files = checkpoint.get("analytical_files")
-    if not isinstance(analytical_files, dict):
-        return False
-    if set(analytical_files) != ANALYTICAL_OUTPUT_FILES:
-        return False
-    allowed = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-    actual = {path.name for path in destination.iterdir() if path.is_file()} if destination.is_dir() else set()
-    if not (ANALYTICAL_OUTPUT_FILES <= actual <= allowed):
-        return False
-    if not all(
-        (destination / name).is_file() and sha256(destination / name) == expected
-        for name, expected in analytical_files.items()
-    ):
-        return False
-    validation_path = destination / "validation.json"
-    if not validation_path.is_file():
-        return False
-    validation = read_json(validation_path)
-    return validation.get("status") == checkpoint.get("state")
 
 
 def run(
@@ -12137,8 +12085,6 @@ def run(
         "failure_outcomes": failure_outcomes,
     }
     digest, identity = _fingerprint(parameters_identity, domain_identities)
-    destination = out / "results" / digest
-    checkpoint_path = out / "checkpoint.json"
     execution = {
         "analytical_fingerprint": digest,
         "identity_contract": _identity_contract(),
@@ -12210,30 +12156,17 @@ def run(
         ),
         "scope_policy": "Requested scope is not silently reduced; failed domains remain explicit unavailable areas.",
     }
-    if checkpoint_path.is_file():
-        try:
-            old = read_json(checkpoint_path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            old = None
-        if old and _reusable_checkpoint(old, digest, destination):
-            _write_json(destination / EXECUTION_METADATA_FILE, execution)
-            files = {
-                path.name: sha256(path)
-                for path in sorted(destination.iterdir())
-                if path.is_file()
-            }
-            old["files"] = files
-            old["artifact_fingerprint"] = dependencies.artifact_fingerprint(files)
-            old["execution_metadata_file"] = EXECUTION_METADATA_FILE
-            old["identity_contract"] = _identity_contract()
-            old["contract_version"] = COMPOSITION_CONTRACT["version"]
-            _write_json(checkpoint_path, old)
-            return old, True
-    destination.mkdir(parents=True, exist_ok=True)
-    allowed = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-    for existing in destination.iterdir():
-        if existing.is_file() and existing.name not in allowed:
-            existing.unlink()
+    execution = _json_ready(execution)
+    reused = run_store.reuse_recorded(
+        out,
+        digest,
+        states=status_rules.ACCEPTED_COMPOSITION_STATES,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
+    if reused is not None:
+        return reused, True
+    destination = run_store.start(out, digest)
 
     data = _load_domain_data(selected, municipality.get("code"))
     data = _clip_domain_data(data, effective_horizon)
@@ -12609,7 +12542,7 @@ def run(
                 "status": candidate.get("state"),
                 "contract_version": _domain_contract_version(candidate),
                 "analytical_fingerprint": candidate["fingerprint"],
-                "analytical_inventory_sha256": _inventory_digest(candidate["analytical_files"]),
+                "analytical_inventory_sha256": run_store.artifact_fingerprint(candidate["analytical_files"]),
                 "horizon_start": start,
                 "horizon_end": end,
                 "scope_coverage_status": scope_coverage.get("status"),
@@ -12912,7 +12845,7 @@ def run(
                 "state": selected[kind]["state"],
                 "validation_status": selected[kind]["validation_status"],
                 "analytical_fingerprint": selected[kind]["fingerprint"],
-                "analytical_inventory_sha256": _inventory_digest(
+                "analytical_inventory_sha256": run_store.artifact_fingerprint(
                     selected[kind]["analytical_files"]
                 ),
                 "contract_version": _domain_contract_version(selected[kind]),
@@ -13263,7 +13196,7 @@ def run(
                 "analytical_fingerprint": selected[kind]["fingerprint"],
                 "result_directory": selected[kind]["checkpoint"].get("result_directory"),
                 "analytical_files": selected[kind]["analytical_files"],
-                "analytical_inventory_sha256": _inventory_digest(
+                "analytical_inventory_sha256": run_store.artifact_fingerprint(
                     selected[kind]["analytical_files"]
                 ),
                 "analytical_files_contract": selected[kind]["analytical_files_contract"],
@@ -13459,31 +13392,15 @@ def run(
         sources_payload,
         validation,
     )
-    _write_json(destination / EXECUTION_METADATA_FILE, execution)
-    expected = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-    files = {
-        path.name: sha256(path) for path in sorted(destination.iterdir()) if path.is_file()
-    }
-    if set(files) != expected:
-        raise ValueError(
-            f"Composition output inventory mismatch: {sorted(set(files) ^ expected)}"
-        )
-    checkpoint = {
-        "state": validation_status,
-        "fingerprint": digest,
-        "validation_status": validation_status,
-        "analytical_fingerprint": digest,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(files),
-        "result_directory": f"results/{digest}",
-        "analytical_files": {
-            name: files[name] for name in sorted(ANALYTICAL_OUTPUT_FILES)
-        },
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "identity_contract": _identity_contract(),
-        "contract_version": COMPOSITION_CONTRACT["version"],
-        "files": files,
-    }
-    _write_json(checkpoint_path, checkpoint)
+    checkpoint = run_store.record(
+        out,
+        digest,
+        state=validation_status,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+        identity_contract=_identity_contract(),
+        contract_version=COMPOSITION_CONTRACT["version"],
+    )
     if validation_status == "validation_failed":
         raise ValueError(
             "Cross-domain composition validation failed: "

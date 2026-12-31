@@ -10,8 +10,8 @@ from shapely.geometry import box
 
 from municipal_framework import (
     composition,
-    dependencies,
     housing_demand,
+    run_store,
     spatial_capacity,
     spatial_capacity_workflow,
     spatial_planning,
@@ -557,7 +557,7 @@ def _build_housing_demand_run(
         "fingerprint": identity,
         "validation_status": state,
         "analytical_fingerprint": identity,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(files),
+        "artifact_fingerprint": run_store.artifact_fingerprint(files),
         "result_directory": "results/fixture",
         "analytical_files": analytical,
         "execution_metadata_file": "execution.json",
@@ -836,7 +836,7 @@ def test_capacity_missing_regulations_and_constraint_coverage_unavailable(tmp_pa
     planning_checkpoint["analytical_files"] = {
         name: digest for name, digest in files.items() if name != "execution.json"
     }
-    planning_checkpoint["artifact_fingerprint"] = dependencies.artifact_fingerprint(files)
+    planning_checkpoint["artifact_fingerprint"] = run_store.artifact_fingerprint(files)
     (case2 / "custom-planning" / "checkpoint.json").write_text(
         json.dumps(planning_checkpoint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -1353,7 +1353,7 @@ def _refresh_checkpoint(run_dir, result_dir):
     checkpoint["analytical_files"] = {
         name: digest for name, digest in files.items() if name != "execution.json"
     }
-    checkpoint["artifact_fingerprint"] = dependencies.artifact_fingerprint(files)
+    checkpoint["artifact_fingerprint"] = run_store.artifact_fingerprint(files)
     checkpoint_path.write_text(
         json.dumps(checkpoint, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from municipal_framework import dependencies, run_store, services
+from municipal_framework import run_store, services
 
 MUNICIPALITY = {"code": "500001", "name": "Testov"}
 PARTS = {"1001": "Testov", "1002": "Ves"}
@@ -310,7 +310,7 @@ def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
         "500001", out=out, cache=tmp_path / "cache", today=date(2026, 12, 20)
     )
     assert not reused and result["state"] == "complete_with_limitations"
-    checkpoint, result_dir, files, analytical, execution = dependencies._verify_checkpoint(out)
+    checkpoint, result_dir, files, analytical, execution = run_store.verify_checkpoint(out)
     assert set(analytical) == set(services.ANALYTICAL_OUTPUT_FILES)
     assert execution == "execution.json" and "execution.json" not in analytical
     again, reused = services.run(
@@ -322,7 +322,7 @@ def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
         "500001", out=out, cache=tmp_path / "cache", today=date(2026, 12, 20)
     )
     assert not reused
-    dependencies._verify_checkpoint(out)
+    run_store.verify_checkpoint(out)
     validation = json.loads((Path(out) / third["result_directory"] / "validation.json").read_text())
     assert validation["reference_dates"]["address"] == "2026-11-30"
     # The unlocated gynaecology record names Testov: health counts are only a lower bound.

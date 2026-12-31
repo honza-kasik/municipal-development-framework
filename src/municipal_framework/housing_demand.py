@@ -8,20 +8,22 @@ validation and analytical-identity contracts.
 
 import copy
 import csv
-import hashlib
 import json
 import logging
 import math
-import platform
 import re
 import unicodedata
 from collections import defaultdict
-from importlib.metadata import version
 from math import fsum, isclose, isfinite
 from pathlib import Path
 
-from municipal_framework import fiscal_scenarios, housing_history, housing_model, housing_scenarios
-from municipal_framework.profile import sha256
+from municipal_framework import (
+    fiscal_scenarios,
+    housing_history,
+    housing_model,
+    housing_scenarios,
+    run_store,
+)
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -357,46 +359,23 @@ def _clean_sources(manifest):
 
 
 def _fingerprint(parameters, dependency_fingerprints, source_hashes):
-    package = Path(__file__).parent
-    code = {
-        source.relative_to(package).as_posix(): sha256(source)
-        for source in sorted(
-            [
-                *package.rglob("*.py"),
-                *package.glob("schemas/*.json"),
-            ]
-        )
-    }
     inputs = _json_ready(
         {
             "parameters": parameters,
             "dependencies": dependency_fingerprints,
             "source_hashes": source_hashes,
-            "code": code,
-            "runtime": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in (
-                        "duckdb",
-                        "polars",
-                        "PyYAML",
-                        "jsonschema",
-                        "xlrd",
-                        "pypdf",
-                    )
-                },
-            },
+            "code": run_store.package_code("schemas/*.json"),
+            "runtime": run_store.runtime_versions(
+                "duckdb",
+                "polars",
+                "PyYAML",
+                "jsonschema",
+                "xlrd",
+                "pypdf",
+            ),
         }
     )
-    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return digest, inputs
-
-
-def _artifact_fingerprint(files):
-    return hashlib.sha256(
-        json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
 def _identity_contract():
@@ -510,28 +489,7 @@ def _dependency_analytical_inventory(checkpoint, files, *, kind):
 
 def _validate_housing_candidate(run_dir, runs_root=None):
     run_dir = Path(run_dir)
-    checkpoint_path = run_dir / "checkpoint.json"
-    if not checkpoint_path.is_file():
-        raise ValueError(f"Run directory lacks checkpoint.json: {run_dir}")
-    checkpoint = _read_json(checkpoint_path)
-    result_dir = run_dir / str(checkpoint.get("result_directory", ""))
-    if not checkpoint.get("result_directory") or not result_dir.is_dir():
-        raise ValueError(f"Checkpoint result directory is missing: {run_dir}")
-    files = checkpoint.get("files") or {}
-    if not files:
-        raise ValueError(f"Checkpoint has no verified output inventory: {run_dir}")
-    for name, expected in files.items():
-        path = result_dir / name
-        if not path.is_file():
-            raise ValueError(f"Checkpoint output is missing: {path}")
-        if sha256(path) != expected:
-            raise ValueError(f"Checkpoint output hash differs: {path}")
-    actual_files = {path.name for path in result_dir.iterdir() if path.is_file()}
-    if actual_files != set(files):
-        raise ValueError(
-            "Run checkpoint inventory differs from result directory "
-            f"(unlisted={sorted(actual_files - set(files))}, missing={sorted(set(files) - actual_files)}): {run_dir}"
-        )
+    checkpoint, result_dir, files, *_ = run_store.verify_checkpoint(run_dir)
     required = {
         "annual_construction.csv",
         "census_dwellings.csv",
@@ -4995,8 +4953,6 @@ def run(
         },
     }
     digest, identity = _fingerprint(params_identity, dependency_fingerprints, source_hashes)
-    destination = Path(out) / "results" / digest
-    checkpoint_path = Path(out) / "checkpoint.json"
     execution = {
         "analytical_fingerprint": digest,
         "identity_contract": _identity_contract(),
@@ -5032,43 +4988,17 @@ def run(
         "source_normalization": "Dependency source manifests are normalized without download timestamps, resolved URLs or missing error strings.",
         "validation_failure_policy": "Terminal validation failure retains rejected evidence findings and emits checkpoint state validation_failed before raising.",
     }
-    if checkpoint_path.is_file():
-        old = _read_json(checkpoint_path)
-        expected_analytical = set(ANALYTICAL_OUTPUT_FILES)
-        analytical_files = old.get("analytical_files") or {}
-        actual_files = (
-            {path.name for path in destination.iterdir() if path.is_file()}
-            if destination.is_dir()
-            else set()
-        )
-        if (
-            old.get("state") in ACCEPTED_HOUSING_STATES
-            and old.get("validation_status") == old.get("state")
-            and old.get("fingerprint") == digest
-            and set(analytical_files) == expected_analytical
-            and actual_files == expected_analytical | {EXECUTION_METADATA_FILE}
-            and destination.is_dir()
-            and (destination / "validation.json").is_file()
-            and _read_json(destination / "validation.json").get("status") == old.get("state")
-            and all(
-                (destination / name).is_file() and sha256(destination / name) == expected
-                for name, expected in analytical_files.items()
-            )
-        ):
-            _write_json(destination / EXECUTION_METADATA_FILE, execution)
-            files = {
-                path.name: sha256(path) for path in sorted(destination.iterdir()) if path.is_file()
-            }
-            old["files"] = files
-            old["artifact_fingerprint"] = _artifact_fingerprint(files)
-            _write_json(checkpoint_path, old)
-            return old, True
-    if destination.is_dir():
-        allowed = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-        for existing in destination.iterdir():
-            if existing.is_file() and existing.name not in allowed:
-                existing.unlink()
-    destination.mkdir(parents=True, exist_ok=True)
+    execution = _json_ready(execution)
+    reused = run_store.reuse_recorded(
+        out,
+        digest,
+        states=ACCEPTED_HOUSING_STATES,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
+    if reused is not None:
+        return reused, True
+    destination = run_store.start(out, digest)
 
     all_annual = []
     horizon_rows = []
@@ -6247,26 +6177,14 @@ def run(
     _write_json(destination / "parameters.json", params_identity)
     _write_json(destination / "sources.json", normalized_sources)
     _write_json(destination / "run_identity.json", identity)
-    _write_json(destination / EXECUTION_METADATA_FILE, execution)
-    expected_analytical = set(ANALYTICAL_OUTPUT_FILES)
-    files = {path.name: sha256(path) for path in sorted(destination.iterdir()) if path.is_file()}
-    if set(files) != expected_analytical | {EXECUTION_METADATA_FILE}:
-        raise ValueError(
-            f"Housing demand output inventory mismatch: {sorted(set(files) ^ (expected_analytical | {EXECUTION_METADATA_FILE}))}"
-        )
-    checkpoint = {
-        "state": validation_status,
-        "fingerprint": digest,
-        "validation_status": validation_status,
-        "analytical_fingerprint": digest,
-        "artifact_fingerprint": _artifact_fingerprint(files),
-        "result_directory": f"results/{digest}",
-        "analytical_files": {name: files[name] for name in sorted(expected_analytical)},
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "identity_contract": _identity_contract(),
-        "files": files,
-    }
-    _write_json(checkpoint_path, checkpoint)
+    checkpoint = run_store.record(
+        out,
+        digest,
+        state=validation_status,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+        identity_contract=_identity_contract(),
+    )
     if validation_status == "validation_failed":
         raise ValueError(
             "Housing demand validation failed: see validation.json and rejected evidence findings"

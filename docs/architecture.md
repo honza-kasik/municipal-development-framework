@@ -45,6 +45,20 @@ Package module paths below are relative to [`src/municipal_framework/`](../src/m
 | Evidence and document review | `document_text.py`, `claim_candidates.py`, `text_similarity.py`, `strategy_audit*.py` | Extract and match passages and support a separate review of an official strategy |
 | Publication | `publication.py`, `publication_demography.py` (deprecated compatibility), `publication_composition.py` (builds the site), `publication_common.py` (shared context, labels and formatting), `publication_values.py` (building blocks for gated values), `publication_exports.py` (CSV files of the domains), `publication_series.py` (annual values of one municipality for charts and claims), `publication_pages/` (one module per page), `templates/` with `page_templates.py` and `publication_parts.py` (HTML templates and the shared parts they call), `publication_maps.py`, `publication_checks.py`, `age_composition.py`, `age_composition_publication.py`, `fiscal_sensitivity.py`, `fiscal_sensitivity_publication.py`, `migration_evidence.py`, `migration_publication.py`, `publication_edition*.py`, `assets/` | Generate local websites from verified autonomous demography or cross-domain composition runs, with reusable static rendering, explorer/map/profile assets |
 
+Every workflow stores its result through `run_store.py`. A run is reused only when its
+fingerprint matches and its files are exactly those of the checkpoint: a changed, missing or
+extra file means a new calculation into an empty result directory. Two differences remain on
+purpose:
+
+- `demography`, `finance` and `rud` write the checkpoint already while they work, so a failed
+  run says where it stopped. They have no `execution.json`, and some of their files are optional.
+- The fingerprint of `spatial-planning` and `spatial-capacity` covers only the modules that
+  decide their result, because these runs take minutes. The other older workflows cover the
+  whole package.
+
+A workflow that reads another run verifies it with `run_store.verify_checkpoint` or, for
+spatial runs, with its own stricter check.
+
 `finance` runs from a separate municipality workspace and writes a checkpoint, annual
 and functional expenditure tables, evidence, validation, run identity and a Markdown
 briefing. It reuses `finance_ingest` and `finance_metrics`, parameterized by requested

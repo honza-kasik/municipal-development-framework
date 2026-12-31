@@ -1,9 +1,7 @@
 """Run a municipal finance study from a place name and public Czech data."""
 
 import hashlib
-import json
 import logging
-import platform
 import re
 import zipfile
 from collections import defaultdict
@@ -18,6 +16,7 @@ import yaml
 
 from municipal_framework import finance_metrics as metrics
 from municipal_framework import finance_peers as peer_analysis
+from municipal_framework import run_store
 from municipal_framework.cz import finance_ingest
 from municipal_framework.cz.demography_sources import acquire, write_json
 from municipal_framework.cz.finance_sources import (
@@ -232,38 +231,22 @@ def load_classification(path=None):
 
 
 def fingerprint(parameters, manifest, missing):
-    package = Path(__file__).parent
-    code = {
-        source.relative_to(package).as_posix(): sha256(source)
-        for source in sorted(
-            [
-                *package.rglob("*.py"),
-                package / "schemas/cz-finance-sources.json",
-                package / "config/finance_classification.yaml",
-            ]
-        )
-    }
     inputs = {
         "request": parameters,
         "source_hashes": {key: val["sha256"] for key, val in manifest.items()},
         "source_failures": missing,
-        "code": code,
-        "runtime": {
-            "python": platform.python_version(),
-            **{
-                name: version(name)
-                for name in (
-                    "duckdb",
-                    "polars",
-                    "PyYAML",
-                    "jsonschema",
-                    "municipal-development-framework",
-                )
-            },
-        },
+        "code": run_store.package_code(
+            "schemas/cz-finance-sources.json", "config/finance_classification.yaml"
+        ),
+        "runtime": run_store.runtime_versions(
+            "duckdb",
+            "polars",
+            "PyYAML",
+            "jsonschema",
+            "municipal-development-framework",
+        ),
     }
-    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return digest, inputs
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
 def annual_coverage(rows):
@@ -1065,23 +1048,18 @@ def resolve_explicit_peers(tokens, directory, focus_code, territories_path, year
     return sorted(set(codes))
 
 
-def reusable_checkpoint(checkpoint, digest, destination):
-    if checkpoint.get("fingerprint") != digest:
-        return False
-    if checkpoint.get("state") not in ACCEPTED_STATES:
-        return False
-    if not checkpoint.get("usable_actual_years"):
-        return False
-    files = checkpoint.get("files") or {}
-    required = set(REQUIRED_OUTPUT_FILES)
-    if checkpoint.get("peer_comparison_enabled"):
-        required |= REQUIRED_PEER_FILES
-    if not required <= files.keys():
-        return False
-    return all(
-        (destination / name).is_file() and sha256(destination / name) == expected
-        for name, expected in files.items()
+def reusable_checkpoint(out, digest):
+    """Verified earlier run with at least one usable year or period, or ``None``."""
+    checkpoint = run_store.verify_existing(
+        out, digest, states=ACCEPTED_STATES, required=REQUIRED_OUTPUT_FILES
     )
+    if checkpoint is None or not checkpoint.get("usable_actual_years"):
+        return None
+    if checkpoint.get("peer_comparison_enabled") and not REQUIRED_PEER_FILES <= set(
+        checkpoint["files"]
+    ):
+        return None
+    return checkpoint
 
 
 def run(
@@ -1218,13 +1196,11 @@ def run(
         "peer_comparison": peer_identity,
     }
     digest, identity = fingerprint(parameters, manifest, missing)
-    destination = out / "results" / digest
-    if checkpoint_path.exists():
-        checkpoint = json.loads(checkpoint_path.read_bytes())
-        if reusable_checkpoint(checkpoint, digest, destination):
-            LOG.info("Používám ověřený checkpoint")
-            return checkpoint, True
-    destination.mkdir(parents=True, exist_ok=True)
+    reused = reusable_checkpoint(out, digest)
+    if reused is not None:
+        LOG.info("Používám ověřený checkpoint")
+        return reused, True
+    destination = run_store.start(out, digest)
     write_json(
         destination / "sources.json",
         {"verified_objects": manifest, "unavailable": missing},
@@ -1828,11 +1804,7 @@ def run(
         write_json(destination / "validation.json", validation)
         checkpoint.update(
             state="no_usable_financial_year",
-            files={
-                file.name: sha256(file)
-                for file in sorted(destination.iterdir())
-                if file.is_file()
-            },
+            files=run_store.inventory(destination),
         )
         write_json(checkpoint_path, checkpoint)
         raise ValueError("No usable MONITOR financial year for the requested window")
@@ -2370,11 +2342,7 @@ def run(
         state=status,
         usable_actual_years=processed_years,
         peer_comparison_enabled=peer_enabled,
-        files={
-            file.name: sha256(file)
-            for file in sorted(destination.iterdir())
-            if file.is_file()
-        },
+        files=run_store.inventory(destination),
     )
     write_json(checkpoint_path, checkpoint)
     if status == "validation_failed":

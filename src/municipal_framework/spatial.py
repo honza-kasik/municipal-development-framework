@@ -4,14 +4,11 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 import logging
-import platform
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
-from importlib.metadata import version
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
@@ -21,11 +18,9 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from municipal_framework import housing_quality, spatial_capacity
+from municipal_framework import housing_quality, run_store, spatial_capacity
 from municipal_framework.cz import normalize, spatial_sources
 from municipal_framework.cz.demography_sources import identify, write_json
-from municipal_framework.dependencies import artifact_fingerprint
-from municipal_framework.profile import sha256
 from municipal_framework.spatial_layers import (
     HECTARE,
     METRIC_CRS,
@@ -45,7 +40,6 @@ EXECUTION_METADATA_FILE = "execution.json"
 SPATIAL_OUTPUT_CONTRACT_VERSION = "1.2.0"
 ANALYTICAL_CONTRACT_VERSION = "1.2.0"
 GEOPARQUET_SCHEMA_VERSION = "1.1.0"
-OUTPUT_DIRECTORY = "results"
 BOUNDARY_TOLERANCE_M2 = 5.0
 MIN_PLAUSIBLE_COMPLETION_YEAR = 1000
 MAX_PLAUSIBLE_COMPLETION_YEAR = 2100
@@ -8384,19 +8378,11 @@ def _write_report(
 
 
 def _code_hashes():
-    package = Path(__file__).parent
-    files = [
-        *package.rglob("*.py"),
-        package / "schemas/cz-spatial-sources.json",
-    ]
-    return {
-        path.relative_to(package).as_posix(): sha256(path)
-        for path in sorted(set(files))
-    }
+    return run_store.package_code("schemas/cz-spatial-sources.json")
 
 
 def _runtime_versions():
-    modules = [
+    return run_store.runtime_versions(
         "municipal-development-framework",
         "duckdb",
         "polars",
@@ -8409,14 +8395,7 @@ def _runtime_versions():
         "pyproj",
         "pyogrio",
         "pyarrow",
-    ]
-    result = {"python": platform.python_version()}
-    for name in modules:
-        try:
-            result[name] = version(name)
-        except Exception:  # pragma: no cover - runtime metadata fallback
-            result[name] = None
-    return result
+    )
 
 
 def _coordinate_check(frames):
@@ -8686,11 +8665,8 @@ def _terminal_failure_outputs(
             "spatial_output_contract_version": SPATIAL_OUTPUT_CONTRACT_VERSION,
         },
     }
-    digest = hashlib.sha256(
-        json.dumps(_json_ready(identity_inputs), sort_keys=True).encode("utf-8")
-    ).hexdigest()
-    destination = Path(out) / OUTPUT_DIRECTORY / digest
-    destination.mkdir(parents=True, exist_ok=True)
+    digest = run_store.analytical_fingerprint(_json_ready(identity_inputs))
+    destination = run_store.start(out, digest)
     for name, fields in CSV_FIELDS.items():
         _write_csv(destination / name, [], fields)
     for layer_name, properties in GEOSPATIAL_PROPERTIES.items():
@@ -8806,24 +8782,13 @@ def _terminal_failure_outputs(
             "status_overrides": status_overrides,
         },
     }
-    _write_json(destination / EXECUTION_METADATA_FILE, execution)
-    checkpoint_path = Path(out) / "checkpoint.json"
-    files = {path.name: sha256(path) for path in sorted(destination.iterdir()) if path.is_file()}
-    checkpoint = {
-        "state": "validation_failed",
-        "fingerprint": digest,
-        "validation_status": "validation_failed",
-        "analytical_fingerprint": digest,
-        "artifact_fingerprint": artifact_fingerprint(files),
-        "result_directory": f"{OUTPUT_DIRECTORY}/{digest}",
-        "analytical_files": {
-            name: files[name] for name in sorted(ANALYTICAL_OUTPUT_FILES) if name in files
-        },
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "files": files,
-    }
-    write_json(checkpoint_path, checkpoint)
-    return checkpoint
+    return run_store.record(
+        out,
+        digest,
+        state="validation_failed",
+        execution=_json_ready(execution),
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
 
 
 def _logical_vfr_failure_specs():
@@ -9550,11 +9515,7 @@ def run(
             "spatial_output_contract_version": SPATIAL_OUTPUT_CONTRACT_VERSION,
         },
     }
-    digest = hashlib.sha256(
-        json.dumps(_json_ready(identity_inputs), sort_keys=True).encode("utf-8")
-    ).hexdigest()
-    destination = out / OUTPUT_DIRECTORY / digest
-    checkpoint_path = out / "checkpoint.json"
+    digest = run_store.analytical_fingerprint(_json_ready(identity_inputs))
     execution = {
         "analytical_fingerprint": digest,
         "executed_at": datetime.now(UTC).isoformat(),
@@ -9573,49 +9534,17 @@ def run(
             },
         },
     }
-    if checkpoint_path.exists():
-        try:
-            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            checkpoint = {}
-        validation_path = destination / "validation.json"
-        analytical = checkpoint.get("analytical_files") or {}
-        expected_files = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-        actual_files = (
-            {path.name for path in destination.iterdir() if path.is_file()}
-            if destination.is_dir()
-            else set()
-        )
-        if (
-            checkpoint.get("state") in RESOLUTION_STATUSES
-            and checkpoint.get("validation_status") == checkpoint.get("state")
-            and checkpoint.get("fingerprint") == digest
-            and set(analytical) == ANALYTICAL_OUTPUT_FILES
-            and actual_files == expected_files
-            and validation_path.is_file()
-            and json.loads(validation_path.read_text(encoding="utf-8")).get("status")
-            == checkpoint.get("state")
-            and all(
-                (destination / name).is_file()
-                and sha256(destination / name) == expected
-                for name, expected in analytical.items()
-            )
-        ):
-            _write_json(destination / EXECUTION_METADATA_FILE, execution)
-            files = {
-                path.name: sha256(path)
-                for path in sorted(destination.iterdir())
-                if path.is_file()
-            }
-            checkpoint["files"] = files
-            checkpoint["artifact_fingerprint"] = artifact_fingerprint(files)
-            write_json(checkpoint_path, checkpoint)
-            return checkpoint, True
-    if destination.is_dir():
-        allowed = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-        for existing in destination.iterdir():
-            if existing.is_file() and existing.name not in allowed:
-                existing.unlink()
+    execution = _json_ready(execution)
+    reused = run_store.reuse_recorded(
+        out,
+        digest,
+        states=RESOLUTION_STATUSES,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
+    if reused is not None:
+        return reused, True
+    destination = run_store.start(out, digest)
 
     # 9. Spatial calculations.
     parcel_rows = _build_parcel_statistics_rows(
@@ -10135,28 +10064,11 @@ def run(
         density_settings=density_settings,
     )
     execution["status"] = validation_status
-    _write_json(destination / EXECUTION_METADATA_FILE, execution)
-    files = {
-        path.name: sha256(path) for path in sorted(destination.iterdir()) if path.is_file()
-    }
-    expected = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-    if set(files) != expected:
-        raise ValueError(
-            f"Spatial output inventory mismatch: missing={sorted(expected - set(files))}; "
-            f"unexpected={sorted(set(files) - expected)}"
-        )
-    checkpoint = {
-        "state": validation_status,
-        "fingerprint": digest,
-        "validation_status": validation_status,
-        "analytical_fingerprint": digest,
-        "artifact_fingerprint": artifact_fingerprint(files),
-        "result_directory": f"{OUTPUT_DIRECTORY}/{digest}",
-        "analytical_files": {
-            name: files[name] for name in sorted(ANALYTICAL_OUTPUT_FILES)
-        },
-        "execution_metadata_file": EXECUTION_METADATA_FILE,
-        "files": files,
-    }
-    write_json(checkpoint_path, checkpoint)
+    checkpoint = run_store.record(
+        out,
+        digest,
+        state=validation_status,
+        execution=execution,
+        analytical_files=ANALYTICAL_OUTPUT_FILES,
+    )
     return checkpoint, False

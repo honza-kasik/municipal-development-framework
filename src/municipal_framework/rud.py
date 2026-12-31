@@ -3,7 +3,6 @@
 import hashlib
 import json
 import logging
-import platform
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import version
@@ -12,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from municipal_framework import run_store
 from municipal_framework.cz import (
     finance_ingest,
     finance_sources,
@@ -2045,58 +2045,34 @@ def _report(
 
 
 def fingerprint(parameters, manifest, missing):
-    package = Path(__file__).parent
-    code = {
-        source.relative_to(package).as_posix(): sha256(source)
-        for source in sorted(
-            [
-                *package.rglob("*.py"),
-                package / "schemas/cz-rud-sources.json",
-                package / "config/rud_parameters.yaml",
-            ]
-        )
-    }
-    inputs = json_ready(
-        {
-            "request": parameters,
-            "source_hashes": {key: val["sha256"] for key, val in manifest.items()},
-            "source_failures": missing,
-            "code": code,
-            "runtime": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in (
-                        "duckdb",
-                        "polars",
-                        "PyYAML",
-                        "jsonschema",
-                        "xlrd",
-                        "pypdf",
-                        "municipal-development-framework",
-                    )
-                },
-            },
-        }
-    )
-    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    return digest, inputs
+    inputs = json_ready({
+        "request": parameters,
+        "source_hashes": {key: val["sha256"] for key, val in manifest.items()},
+        "source_failures": missing,
+        "code": run_store.package_code(
+            "schemas/cz-rud-sources.json", "config/rud_parameters.yaml"
+        ),
+        "runtime": run_store.runtime_versions(
+            "duckdb",
+            "polars",
+            "PyYAML",
+            "jsonschema",
+            "xlrd",
+            "pypdf",
+            "municipal-development-framework",
+        ),
+    })
+    return run_store.analytical_fingerprint(inputs), inputs
 
 
-def reusable_checkpoint(checkpoint, digest, destination):
-    if checkpoint.get("fingerprint") != digest:
-        return False
-    if checkpoint.get("state") not in ACCEPTED_STATES:
-        return False
-    if not checkpoint.get("usable_periods"):
-        return False
-    files = checkpoint.get("files") or {}
-    if not set(REQUIRED_OUTPUT_FILES) <= files.keys():
-        return False
-    return all(
-        (destination / name).is_file() and sha256(destination / name) == expected
-        for name, expected in files.items()
+def reusable_checkpoint(out, digest):
+    """Verified earlier run with at least one usable year or period, or ``None``."""
+    checkpoint = run_store.verify_existing(
+        out, digest, states=ACCEPTED_STATES, required=REQUIRED_OUTPUT_FILES
     )
+    if checkpoint is None or not checkpoint.get("usable_periods"):
+        return None
+    return checkpoint
 
 
 def _write_table(path, fields, rows):
@@ -2228,13 +2204,11 @@ def run(
         },
     }
     digest, identity = fingerprint(parameters_identity, manifest, missing)
-    destination = out / "results" / digest
-    if checkpoint_path.exists():
-        checkpoint = json.loads(checkpoint_path.read_bytes())
-        if reusable_checkpoint(checkpoint, digest, destination):
-            LOG.info("Používám ověřený checkpoint")
-            return checkpoint, True
-    destination.mkdir(parents=True, exist_ok=True)
+    reused = reusable_checkpoint(out, digest)
+    if reused is not None:
+        LOG.info("Používám ověřený checkpoint")
+        return reused, True
+    destination = run_store.start(out, digest)
     write_json(
         destination / "sources.json",
         {
@@ -3089,11 +3063,7 @@ def run(
         write_json(destination / "validation.json", validation)
         checkpoint.update(
             state="no_usable_rud_period",
-            files={
-                file.name: sha256(file)
-                for file in sorted(destination.iterdir())
-                if file.is_file()
-            },
+            files=run_store.inventory(destination),
         )
         write_json(checkpoint_path, checkpoint)
         raise ValueError("No usable RUD legal period for the requested window")
@@ -3376,11 +3346,7 @@ def run(
         state=status,
         usable_periods=[row["period_id"] for row in rows],
         usable_allocation_years=sorted({row["allocation_year"] for row in rows}),
-        files={
-            file.name: sha256(file)
-            for file in sorted(destination.iterdir())
-            if file.is_file()
-        },
+        files=run_store.inventory(destination),
     )
     write_json(checkpoint_path, checkpoint)
     if status == "validation_failed":

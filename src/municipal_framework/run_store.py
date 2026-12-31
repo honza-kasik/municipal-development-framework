@@ -9,15 +9,19 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import logging
+import os
 import platform
 import shutil
+import tempfile
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from municipal_framework import dependencies
-
+LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
+# Files that a file manager adds on its own; they are no part of a result.
+SYSTEM_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def file_sha256(path):
@@ -29,10 +33,19 @@ def file_sha256(path):
 
 
 def write_json(path, value):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    """Write a JSON file in one step, so an interrupted run leaves no half of it."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    # A unique name keeps two runs with the same output apart.
+    descriptor, partial = tempfile.mkstemp(dir=path.parent, suffix=".partial")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(partial, path)
+    except BaseException:
+        Path(partial).unlink(missing_ok=True)
+        raise
 
 
 def write_csv(path, fields, rows, cell=lambda value: "" if value is None else value):
@@ -43,11 +56,23 @@ def write_csv(path, fields, rows, cell=lambda value: "" if value is None else va
             writer.writerow({field: cell(row.get(field)) for field in fields})
 
 
-def framework_version():
+def _package_version(name):
     try:
-        return version("municipal-development-framework")
-    except PackageNotFoundError:  # pragma: no cover
+        return version(name)
+    except PackageNotFoundError:
         return None
+
+
+def framework_version():
+    return _package_version("municipal-development-framework")
+
+
+def runtime_versions(*names):
+    """Versions of Python and of the packages that decide the result."""
+    return {
+        "python": platform.python_version(),
+        **{name: _package_version(name) for name in names},
+    }
 
 
 def code_hashes(*names):
@@ -56,9 +81,64 @@ def code_hashes(*names):
     return {name: file_sha256(root / name) for name in (*names, "run_store.py")}
 
 
+def package_code(*data_files):
+    """Hashes of every package module and of the named data files or patterns."""
+    root = Path(__file__).resolve().parent
+    data = {path for pattern in data_files for path in root.glob(pattern)}
+    return {
+        path.relative_to(root).as_posix(): file_sha256(path)
+        for path in sorted({*root.rglob("*.py"), *data})
+    }
+
+
 def analytical_fingerprint(identity):
-    payload = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    # The deprecated publish-demography recomputes this from run_identity.json.
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def artifact_fingerprint(files):
+    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def result_file_names(result_dir):
+    """Names of the files in a result directory without those the system adds itself."""
+    return {
+        path.name
+        for path in Path(result_dir).iterdir()
+        if path.is_file() and path.name not in SYSTEM_FILES
+    }
+
+
+def inventory(result_dir):
+    """Hash of every result file; an absent directory has none."""
+    result_dir = Path(result_dir)
+    if not result_dir.is_dir():
+        return {}
+    return {
+        name: file_sha256(result_dir / name)
+        for name in sorted(result_file_names(result_dir))
+    }
+
+
+def _analytical(files):
+    return {name: files[name] for name in files if name != EXECUTION_METADATA_FILE}
+
+
+def _unchanged(files, result_dir):
+    """Whether the directory holds exactly the recorded files; differences are logged."""
+    actual = inventory(result_dir)
+    different = sorted(
+        name for name in {*files, *actual} if files.get(name) != actual.get(name)
+    )
+    if different:
+        LOG.warning(
+            "Výpočet se provede znovu a složka %s se nahradí. Změněné, chybějící nebo "
+            "přebývající soubory: %s",
+            result_dir,
+            ", ".join(different),
+        )
+    return not different
 
 
 def verified_objects(records, specs):
@@ -76,26 +156,39 @@ def verified_objects(records, specs):
     }
 
 
-def verify_existing(out, fingerprint):
-    """Return the checkpoint in ``out`` when it matches and no file was changed."""
-    checkpoint_path = out / "checkpoint.json"
-    if not checkpoint_path.is_file():
-        return None
+def _recorded_state(checkpoint, result_dir):
+    """State of a checkpoint, or ``None`` when its records contradict each other."""
+    state = checkpoint["state"]
+    if "validation_status" not in checkpoint:
+        return state
+    validation = json.loads((result_dir / "validation.json").read_text(encoding="utf-8"))
+    return state if checkpoint["validation_status"] == state == validation["status"] else None
+
+
+def verify_existing(out, fingerprint, *, states=None, required=()):
+    """Return the checkpoint in ``out`` when it matches and no file was changed.
+
+    A changed, missing or unlisted file, an unreadable record, a state outside ``states``
+    and an absent ``required`` file all mean that the run has to be calculated again.
+    """
+    out = Path(out)
+    result_dir = out / "results" / fingerprint
     try:
-        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        if checkpoint.get("analytical_fingerprint") != fingerprint:
-            return None
-        result_dir = out / checkpoint["result_directory"]
+        checkpoint = json.loads((out / "checkpoint.json").read_text(encoding="utf-8"))
         files = checkpoint["files"]
-        actual = {path.name for path in result_dir.iterdir() if path.is_file()}
-        if actual != set(files):
+        if (
+            checkpoint["fingerprint"] != fingerprint
+            or checkpoint["result_directory"] != f"results/{fingerprint}"
+            or not files
+            or not set(required) <= set(files)
+            or checkpoint.get("analytical_files", _analytical(files)) != _analytical(files)
+            or not _unchanged(files, result_dir)
+        ):
             return None
-        for name, digest in files.items():
-            if file_sha256(result_dir / name) != digest:
-                return None
-        return checkpoint
-    except (OSError, ValueError, KeyError):
+        state = _recorded_state(checkpoint, result_dir)
+    except (OSError, ValueError, KeyError, TypeError):
         return None
+    return None if state is None or (states is not None and state not in states) else checkpoint
 
 
 def _summary(checkpoint, fingerprint):
@@ -114,43 +207,133 @@ def reuse(out, fingerprint):
 
 def start(out, fingerprint):
     """Create an empty result directory, replacing one that did not pass verification."""
-    result_dir = out / "results" / fingerprint
+    result_dir = Path(out) / "results" / fingerprint
     if result_dir.exists():
         shutil.rmtree(result_dir)
     result_dir.mkdir(parents=True)
     return result_dir
 
 
-def finish(
-    out, fingerprint, *, state, contract_version, analytical_files, invocation, source_acquisition
-):
+def record(out, fingerprint, *, state, execution, analytical_files, **fields):
     """Write the execution record and the checkpoint over the finished analytical files."""
+    out = Path(out)
     result_dir = out / "results" / fingerprint
-    analytical = {name: file_sha256(result_dir / name) for name in analytical_files}
-    write_json(
-        result_dir / EXECUTION_METADATA_FILE,
-        {
-            "invocation": invocation,
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "source_acquisition": source_acquisition,
-            "runtime": {"python": platform.python_version()},
-        },
-    )
-    files = {
-        **analytical,
-        EXECUTION_METADATA_FILE: file_sha256(result_dir / EXECUTION_METADATA_FILE),
-    }
+    write_json(result_dir / EXECUTION_METADATA_FILE, execution)
+    files = inventory(result_dir)
+    analytical = _analytical(files)
+    if set(analytical) != set(analytical_files):
+        raise ValueError(
+            "Output inventory mismatch: "
+            f"missing={sorted(set(analytical_files) - set(analytical))}; "
+            f"unexpected={sorted(set(analytical) - set(analytical_files))}"
+        )
     checkpoint = {
         "state": state,
         "validation_status": state,
-        "contract_version": contract_version,
         "fingerprint": fingerprint,
         "analytical_fingerprint": fingerprint,
-        "artifact_fingerprint": dependencies.artifact_fingerprint(files),
+        "artifact_fingerprint": artifact_fingerprint(files),
         "result_directory": f"results/{fingerprint}",
         "analytical_files": analytical,
         "execution_metadata_file": EXECUTION_METADATA_FILE,
         "files": files,
+        **fields,
     }
     write_json(out / "checkpoint.json", checkpoint)
+    return checkpoint
+
+
+def reuse_recorded(out, fingerprint, *, states, execution, analytical_files):
+    """Return a verified earlier run with the record of this execution, or ``None``."""
+    checkpoint = verify_existing(out, fingerprint, states=states, required=analytical_files)
+    if checkpoint is None or "analytical_files" not in checkpoint:
+        return None
+    write_json(Path(out) / checkpoint["result_directory"] / EXECUTION_METADATA_FILE, execution)
+    files = inventory(Path(out) / checkpoint["result_directory"])
+    checkpoint["files"] = files
+    checkpoint["artifact_fingerprint"] = artifact_fingerprint(files)
+    write_json(Path(out) / "checkpoint.json", checkpoint)
+    return checkpoint
+
+
+def finish(
+    out, fingerprint, *, state, contract_version, analytical_files, invocation, source_acquisition
+):
+    """Record a finished run and return its summary."""
+    execution = {
+        "invocation": invocation,
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "source_acquisition": source_acquisition,
+        "runtime": runtime_versions(),
+    }
+    checkpoint = record(
+        out,
+        fingerprint,
+        state=state,
+        execution=execution,
+        analytical_files=analytical_files,
+        contract_version=contract_version,
+    )
     return _summary(checkpoint, fingerprint)
+
+
+def verify_checkpoint(run_dir):
+    """Checkpoint and verified files of a run that another workflow is about to read."""
+    run_dir = Path(run_dir)
+    checkpoint_path = run_dir / "checkpoint.json"
+    if not checkpoint_path.is_file():
+        raise ValueError(f"Run directory lacks checkpoint.json: {run_dir}")
+    checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    if not checkpoint.get("result_directory"):
+        raise ValueError(f"Checkpoint lacks result_directory: {run_dir}")
+    result_dir = run_dir / checkpoint["result_directory"]
+    if not result_dir.is_dir():
+        raise ValueError(f"Checkpoint result directory is missing: {result_dir}")
+    files = checkpoint.get("files") or {}
+    if not isinstance(files, dict) or not files:
+        raise ValueError(f"Checkpoint has no verified output inventory: {run_dir}")
+    actual_files = result_file_names(result_dir)
+    if actual_files != set(files):
+        raise ValueError(
+            "Run checkpoint inventory differs from result directory "
+            f"(unlisted={sorted(actual_files - set(files))}, "
+            f"missing={sorted(set(files) - actual_files)}): {run_dir}"
+        )
+    for name, expected in sorted(files.items()):
+        path = result_dir / name
+        if not path.is_file():
+            raise ValueError(f"Checkpoint output is missing: {path}")
+        if file_sha256(path) != expected:
+            raise ValueError(f"Checkpoint output hash differs: {path}")
+    if checkpoint.get("artifact_fingerprint"):
+        compact = artifact_fingerprint(files)
+        spaced = hashlib.sha256(json.dumps(files, sort_keys=True).encode("utf-8")).hexdigest()
+        if checkpoint["artifact_fingerprint"] not in {compact, spaced}:
+            raise ValueError(
+                f"Checkpoint artifact fingerprint differs from file inventory: {run_dir}"
+            )
+    execution_name = checkpoint.get("execution_metadata_file") or EXECUTION_METADATA_FILE
+    if checkpoint.get("execution_metadata_file") and execution_name not in files:
+        raise ValueError(f"Checkpoint declares missing execution metadata file: {run_dir}")
+    expected_analytical = {
+        name: digest for name, digest in files.items() if name != execution_name
+    }
+    analytical_files = checkpoint.get("analytical_files")
+    if analytical_files is not None:
+        if not isinstance(analytical_files, dict) or analytical_files != expected_analytical:
+            raise ValueError(
+                "Checkpoint analytical_files differs from verified files excluding "
+                f"execution metadata: {run_dir}"
+            )
+    else:
+        analytical_files = expected_analytical
+    if not analytical_files:
+        raise ValueError(f"Checkpoint has no analytical output files: {run_dir}")
+    analytical_fingerprint = checkpoint.get("analytical_fingerprint")
+    if analytical_fingerprint and checkpoint.get("fingerprint") and (
+        analytical_fingerprint != checkpoint.get("fingerprint")
+    ):
+        raise ValueError(
+            f"Checkpoint analytical fingerprint conflicts with run fingerprint: {run_dir}"
+        )
+    return checkpoint, result_dir, files, analytical_files, execution_name

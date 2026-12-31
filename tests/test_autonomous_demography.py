@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from municipal_framework import run_store
 from municipal_framework.cz.demography_model import flow_profiles
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
 from municipal_framework.demography import run, summary
@@ -69,7 +70,7 @@ def test_missing_projection_keeps_history_and_checkpoint(tmp_path, monkeypatch):
     def acquire_local(inputs, *_args, **_kwargs):
         available = {registry: territories, history_year: annual, "mos_indicators": indicators}
         paths = {key: available[key] for key in inputs if key in available}
-        manifest = {key: {"sha256": demography.sha256(value)} for key, value in paths.items()}
+        manifest = {key: {"sha256": run_store.file_sha256(value)} for key, value in paths.items()}
         return paths, manifest, {key: "Unavailable" for key in inputs if key not in available}
 
     monkeypatch.setattr(demography, "acquire", acquire_local)
