@@ -53,9 +53,11 @@ def _opening_change(value):
     if value == 0:
         return "výchozí počet bytů se jinak nemění"
     count = abs(value)
-    noun = "byt" if count == 1 else "byty" if 2 <= count <= 4 else "bytů"
+    whole = float(count).is_integer()
+    noun = "bytu" if not whole else "byt" if count == 1 else "byty" if 2 <= count <= 4 else "bytů"
     direction = "zvýší" if value > 0 else "sníží"
-    return f"výchozí počet bytů se z jiných důvodů ročně {direction} o {cz_number(count, 0)} {noun}"
+    amount = f"{cz_number(count, 0 if whole else 1 if count >= 1 else 2)} {noun}"
+    return f"výchozí počet bytů se z jiných důvodů ročně {direction} o {amount}"
 
 
 def _household_size(value):

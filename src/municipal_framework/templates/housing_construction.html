@@ -1,0 +1,23 @@
+{# How many dwellings to build, as a range by the yearly loss of dwellings. #}
+{% from "parts.html" import in_section %}
+{% macro lost(share) %}{% if share == 0 %}žádný byt nezanikne{% else %}každý rok zanikne {{ share | percent }} bytů{% endif %}{% endmacro %}
+{% macro body() %}
+{% set least, most = rows | first, rows | last %}
+<p>Nové byty jsou potřeba i jako náhrada za byty, které zaniknou nebo přestanou sloužit k bydlení.
+Kolik jich bude, spolehlivě nevíme, proto ukazujeme rozpětí.
+{{ "Za " ~ period if period else "Za celé období" }}
+{% if least.dwellings | about == most.dwellings | about %}
+vychází potřeba postavit asi {{ least.dwellings | about }} bytů ve všech případech od {{ least.loss | percent }}
+do {{ most.loss | percent }} zaniklých bytů ročně.
+{% else %}
+by bylo potřeba postavit <strong>asi {{ least.dwellings | about }}</strong>, když {{ lost(least.loss) }},
+a <strong>asi {{ most.dwellings | about }}</strong>, když {{ lost(most.loss) }}.
+{% endif %}</p>
+{% set cells = [] %}
+{% for row in rows %}{% set _ = cells.append([row.loss | percent, row.dwellings | about]) %}{% endfor %}
+{{ table("Potřeba nových bytů podle toho, kolik bytů zanikne", [("Zanikne bytů ročně", "text"), ("Je potřeba postavit bytů", "num")], cells) }}
+<p>Procenta jsou příklady, ne odhad pro tuto obec. Vývoj obyvatel a velikost domácností jsou ve všech
+řádcích stejné jako v hlavní variantě.</p>
+{{ evidence_note(evidence_ids) }}
+{% endmacro %}
+{% if section %}{% call in_section(section, anchor) %}{{ body() }}{% endcall %}{% else %}{{ body() }}{% endif %}

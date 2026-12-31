@@ -22,8 +22,13 @@ from municipal_framework.publication_common import (
     census_household_dwelling_data,
     scenario_label,
 )
+from municipal_framework.publication_pages.housing_construction import (
+    assumes_no_loss,
+    build_construction_range,
+    construction_range,
+)
 from municipal_framework.publication_parts import render_body
-from municipal_framework.publication_render import about, cz_period, half_up
+from municipal_framework.publication_render import about
 from municipal_framework.publication_values import defer_derived, matches_findings
 
 SECTION = "Kolik bytů může být potřeba a proč"
@@ -35,8 +40,6 @@ STOCK_SHORT = {
     "replacement_maintenance": "+ úbytek fondu",
     "replacement_and_partial_activation": "+ úbytek a využití neobydlených",
     "partial_vacancy_activation": "+ využití neobydlených",
-    "released_units_reuse_0_5": "+ poloviční znovuvyužití",
-    "conversion_additions_0_001": "+ konverze 0,1 %",
 }
 # Title of the annual chart, title of the values at the horizon, unit and decimal places.
 CHARTS = {
@@ -123,45 +126,6 @@ def _difference(claim, unchanged, main):
     return {"direction": direction, "dwellings": about(change, tens_from=10)}
 
 
-def _construction_period(context, scenarios):
-    horizon = _year_from_value(context.effective_horizon)
-    years = {
-        row["year"]
-        for row in outlook.scenario_rows(context, "housing-demand", GROSS)
-        if row["scenario"] in scenarios and row["year"] <= horizon
-    }
-    return cz_period(min(years), max(years))
-
-
-def _construction(context, claim, main, replacement):
-    """New dwellings in the main variant, without and with an annual loss of dwellings."""
-    gross = outlook.endpoints(context, "housing-demand", GROSS)
-    rows = [gross.get(name) or {} for name in (main, replacement)]
-    if any(row.get("value") is None for row in rows):
-        return None
-    loss = _housing_stock_loss_rate(context, replacement.split("|")[2])
-    if loss is not None:
-        claim(
-            "Modelový roční úbytek fondu v hypotetickém scénáři", round(loss * 100, 3),
-            "% ročně",
-            "upstream:housing-demand:parameters.json:stock_scenarios:"
-            "replacement_maintenance:annual_stock_loss_rate",
-        )
-    dwellings = [half_up(row["value"]) for row in rows]
-    for row, value, what in zip(rows, dwellings, (
-        "bez ztrát fondu", "s ročním úbytkem fondu"
-    ), strict=True):
-        claim(
-            f"Nové byty v hlavní variantě {what}", value, "bytů", row["source_reference"]
-        )
-    return {
-        "period": _construction_period(context, (main, replacement)),
-        "loss": None if loss is None else loss * 100,
-        "main": dwellings[0],
-        "replacement": dwellings[1],
-    }
-
-
 def _comparison(context, static):
     """Pace of construction and requirement in the remaining years, when both are proven."""
     if not static.get("comparison_available"):
@@ -202,6 +166,8 @@ def build_outlook_capacity(context, demographic_scenario):
         section=CAPACITY_SECTION,
         capacity=capacity,
         comparison=_comparison(context, static),
+        no_loss=assumes_no_loss(context),
+        has_range=construction_range(context) is not None,
         scenario=scenario_label(str(static.get("reference_scenario") or demographic_scenario)),
         horizon=_year_from_value(context.effective_horizon),
         coverage_anchor=CAPACITY_COVERAGE_ANCHOR if coverage else None,
@@ -254,7 +220,10 @@ def build_outlook_housing(context):
             claim, occupied.get(unchanged), occupied[base] if unchanged != base else None
         ),
         variants=list(variants.values()),
-        construction=_construction(context, claim, base, replacement),
+        construction=Markup(
+            build_construction_range(context, "index", SECTION, heading=False)
+            if demographic == (construction_range(context) or {}).get("scenario") else ""
+        ),
         census_anchor=CENSUS_ANCHOR if census_data["status"] == "available" else None,
         capacity=Markup(build_outlook_capacity(context, demographic)),
     )

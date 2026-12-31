@@ -1,6 +1,44 @@
-"""What each assumption of the housing need means, for the list of assumptions of a run."""
+"""What each assumption of the housing need means and which defaults come from data."""
 
-from municipal_framework.household_pace import OPTION
+from datetime import date
+
+from municipal_framework.household_pace import OPTION, with_profiles
+
+CENSUS_DATE = date(2021, 3, 26)
+# Dwellings completed in 2021 are spread evenly over the year; this part follows the census.
+SHARE_OF_2021_AFTER_CENSUS = (date(2021, 12, 31) - CENSUS_DATE).days / 365
+OPENING_STOCK = "baseline_housing_stock_uncertainty"
+# Illustrative yearly change of the stock between the census and the opening year.
+OPENING_CHANGE = 0.0005
+
+
+def _opening_changes(census_stock):
+    """Unexplained yearly change of the opening stock, in proportion to the municipality."""
+    dwellings = census_stock * OPENING_CHANGE
+    return (
+        [
+            {
+                "label": f"opening_other_net_{name}",
+                "overrides": {"opening_net_other_per_year": value},
+            }
+            for name, value in (("minus", -dwellings), ("plus", dwellings))
+        ]
+        if dwellings
+        else []
+    )
+
+
+def for_municipality(defaults, baseline=None):
+    """Default assumptions completed with what the baseline says about this municipality."""
+    baseline = baseline or {}
+    census_stock = (baseline.get("opening") or {}).get("census_stock") or 0
+    sensitivities = defaults["sensitivities"]
+    changes = [*sensitivities[OPENING_STOCK], *_opening_changes(census_stock)]
+    return {
+        **with_profiles(defaults, baseline.get("household_pace")),
+        "sensitivities": {**sensitivities, OPENING_STOCK: changes},
+    }
+
 
 DEFINITIONS = {
     "opening_2021_completions_fraction": (

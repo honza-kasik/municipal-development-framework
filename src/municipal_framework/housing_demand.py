@@ -88,7 +88,7 @@ DEFAULT_LIMITATIONS = [
     "construction_scenarios_fixed_demography_no_induced_population",
 ]
 DEFAULT_ASSUMPTIONS = {
-    "opening_2021_completions_fraction": 0.75,
+    "opening_2021_completions_fraction": housing_assumptions.SHARE_OF_2021_AFTER_CENSUS,
     "opening_net_other_per_year": 0.0,
     "census_vacancy_activation_share": 0.0,
     "annual_stock_loss_rate": 0.0,
@@ -111,8 +111,6 @@ DEFAULT_ASSUMPTIONS = {
             "annual_stock_loss_rate": 0.005,
             "census_vacancy_activation_share": 0.25,
         },
-        "conversion_additions_0_001": {"annual_conversion_rate": 0.001},
-        "released_units_reuse_0_5": {"released_units_reusable_share": 0.5},
     },
     "sensitivities": {
         "dwelling_stock_replacement_rates": [
@@ -151,14 +149,6 @@ DEFAULT_ASSUMPTIONS = {
             {
                 "label": "opening_2021_fraction_1_0",
                 "overrides": {"opening_2021_completions_fraction": 1.0},
-            },
-            {
-                "label": "opening_other_net_minus_2",
-                "overrides": {"opening_net_other_per_year": -2.0},
-            },
-            {
-                "label": "opening_other_net_plus_2",
-                "overrides": {"opening_net_other_per_year": 2.0},
             },
         ],
     },
@@ -1091,14 +1081,15 @@ def _validate_model_options(options, *, anchor=None, label="options"):
         raise ValueError(f"{label}: effective households per occupied dwelling must be positive")
 
 
-def _normalize_assumptions(user_assumptions, anchor=None, pace=None):
-    merged = _deep_merge(household_pace.with_profiles(DEFAULT_ASSUMPTIONS, pace), user_assumptions)
+def _normalize_assumptions(user_assumptions, anchor=None, baseline=None):
+    merged = housing_assumptions.for_municipality(DEFAULT_ASSUMPTIONS, baseline)
+    merged = _deep_merge(merged, user_assumptions)
     base_options = {key: merged.get(key) for key in MODEL_OPTION_KEYS}
     _validate_model_options(base_options, anchor=anchor, label="base assumptions")
     profiles = merged.get("profiles")
     if not isinstance(profiles, dict) or not profiles:
         raise ValueError("profiles must be a non-empty object")
-    normalized_profiles = {}
+    normalized_profiles, normalized_stock = {}, {}
     for name, overrides in sorted(profiles.items()):
         if not isinstance(overrides, dict):
             raise ValueError(f"Profile {name!r} must be an object")
@@ -1111,7 +1102,6 @@ def _normalize_assumptions(user_assumptions, anchor=None, pace=None):
     stock_scenarios = merged.get("stock_scenarios")
     if not isinstance(stock_scenarios, dict) or not stock_scenarios:
         raise ValueError("stock_scenarios must be a non-empty object")
-    normalized_stock = {}
     for name, overrides in sorted(stock_scenarios.items()):
         if not isinstance(overrides, dict):
             raise ValueError(f"Stock scenario {name!r} must be an object")
@@ -4554,7 +4544,7 @@ def run(
     else:
         core_failure = True
     if anchor is not None:
-        config = _normalize_assumptions(user_assumptions, anchor, baseline["household_pace"])
+        config = _normalize_assumptions(user_assumptions, anchor, baseline)
         household_pace.require_possible(anchor, config, user_assumptions, horizon)
     else:
         config = pre_config
