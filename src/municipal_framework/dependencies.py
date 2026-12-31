@@ -14,15 +14,13 @@ import re
 from pathlib import Path
 
 from municipal_framework import run_store
-from municipal_framework.domains import DOMAINS, find_domain
+from municipal_framework.domains import DOMAINS, find_domain, spatial_runs
 from municipal_framework.run_candidates import (
-    EXECUTION_METADATA_FILE,
     fallback_dependencies,
     municipality_identity,
     normalized,
     read_csv,
     read_json,
-    same_municipality,
 )
 
 ANALYTICAL_CONTRACT_VERSION = "1.0.0"
@@ -49,13 +47,7 @@ DOMAIN_CONTRACTS = {
     "housing": find_domain("housing").contract,
     "fiscal": find_domain("fiscal").contract,
     "housing-demand": find_domain("housing-demand").contract,
-    "spatial": {
-        "analytical_contract_version": "1.2.0",
-        "dependencies": (),
-        "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Existing municipal territory, cadastral parcels, registered land categories, settlement and building structure with validated geospatial outputs.",
-    },
+    "spatial": find_domain("spatial").contract,
     "spatial-planning": {
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial",),
@@ -264,13 +256,6 @@ def _domain_from_distinct_files(names, result_dir):
         "planning_summary.csv",
     } <= names:
         return "spatial-planning"
-    if {
-        "territorial_structure.csv",
-        "land_categories.csv",
-        "residential_density.csv",
-        "spatial_layer_validation.csv",
-    } <= names:
-        return "spatial"
     return None
 
 
@@ -355,20 +340,6 @@ def discover_run_directories(runs_root, explicit=()):
     return independent, nested
 
 
-SPATIAL_DOMAIN_CONTRACTS = {
-    "spatial": {
-        "analytical_contract_version": "1.2.0",
-        "output_contract_version": "1.2.0",
-    },
-    "spatial-planning": {
-        "analytical_contract_version": "1.1.0",
-        "output_contract_version": "1.1.0",
-    },
-    "spatial-capacity": {
-        "analytical_contract_version": "1.1.0",
-        "output_contract_version": "1.1.0",
-    },
-}
 DEPENDENCY_KEY_ALIASES = {
     "spatial": "spatial",
     "spatial_8a": "spatial",
@@ -406,221 +377,20 @@ def _normalize_spatial_local_inputs(value):
     )
 
 
-def _spatial_expected_analytical_files(kind, contract):
-    metadata = {
-        "evidence.json",
-        "validation.json",
-        "parameters.json",
-        "sources.json",
-        "run_identity.json",
-        "geospatial_contract.json",
-        "report.md",
-    }
-    datasets = contract.get("datasets")
-    layers = contract.get("layers")
-    if not isinstance(datasets, dict) or not datasets:
-        raise ValueError(f"{kind} geospatial_contract lacks datasets")
-    if not isinstance(layers, dict) or not layers:
-        raise ValueError(f"{kind} geospatial_contract lacks layers")
-    expected = set(metadata)
-    for name, spec in sorted(datasets.items()):
-        if not isinstance(name, str) or not name.endswith(".csv") or not isinstance(spec, dict):
-            raise ValueError(f"{kind} geospatial_contract dataset entry is invalid: {name!r}")
-        expected.add(name)
-    for name, spec in sorted(layers.items()):
-        if not isinstance(spec, dict):
-            raise ValueError(f"{kind} geospatial_contract layer is invalid: {name!r}")
-        files = spec.get("files") if isinstance(spec.get("files"), dict) else spec
-        metric = files.get("metric") if isinstance(files, dict) else None
-        web = files.get("web") if isinstance(files, dict) else None
-        if not metric or not web:
-            raise ValueError(f"{kind} geospatial layer {name!r} lacks metric/web files")
-        metric_name = Path(str(metric)).name
-        web_name = Path(str(web)).name
-        if metric_name != str(metric) or web_name != str(web):
-            raise ValueError(f"{kind} geospatial layer {name!r} uses unsafe artifact path")
-        if not metric_name.endswith(".parquet") or not web_name.endswith(".geojson"):
-            raise ValueError(f"{kind} geospatial layer {name!r} has unsupported artifact formats")
-        expected.add(metric_name)
-        expected.add(web_name)
-    return expected
+REVIEW_KEYS = {
+    "spatial-planning": "regulation_citation_review",
+    "spatial-capacity": "regulation_review",
+}
 
 
 def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
-    expected = SPATIAL_DOMAIN_CONTRACTS[kind]
-    contract_path = result_dir / "geospatial_contract.json"
-    if not contract_path.is_file():
-        raise ValueError(f"{kind} run lacks geospatial_contract.json: {run_dir}")
-    contract = read_json(contract_path)
-    if not isinstance(contract, dict):
-        raise ValueError(f"{kind} geospatial_contract must be an object: {run_dir}")
-    contract_version = str(contract.get("contract_version") or "")
-    analytical_version = str(contract.get("analytical_contract_version") or "")
-    if contract_version != expected["output_contract_version"]:
-        raise ValueError(
-            f"{kind} geospatial contract version {contract_version!r} is unsupported; "
-            f"expected {expected['output_contract_version']!r}"
-        )
-    if analytical_version != expected["analytical_contract_version"]:
-        raise ValueError(
-            f"{kind} geospatial analytical contract version {analytical_version!r} is unsupported; "
-            f"expected {expected['analytical_contract_version']!r}"
-        )
-    crs = contract.get("crs") if isinstance(contract.get("crs"), dict) else {}
-    if crs.get("analysis") != "EPSG:5514":
-        raise ValueError(f"{kind} geospatial contract lacks EPSG:5514 analytical CRS")
-    web_crs = str(crs.get("web_geojson") or "").upper()
-    if "EPSG:4326" not in web_crs and "CRS84" not in web_crs:
-        raise ValueError(f"{kind} geospatial contract lacks EPSG:4326/CRS84 web CRS")
-    expected_analytical = _spatial_expected_analytical_files(kind, contract)
-    execution_name = checkpoint.get("execution_metadata_file") or EXECUTION_METADATA_FILE
-    analytical_files = {
-        name: digest for name, digest in files.items() if name != execution_name
-    }
-    if set(analytical_files) != expected_analytical:
-        raise ValueError(
-            f"{kind} analytical inventory differs from geospatial contract: "
-            f"missing={sorted(expected_analytical - set(analytical_files))}; "
-            f"unexpected={sorted(set(analytical_files) - expected_analytical)}"
-        )
-    state = checkpoint.get("state")
-    accepted = DOMAIN_CONTRACTS[kind]["accepted_states"]
-    if state not in accepted:
-        raise ValueError(f"{kind} run state {state!r} is not reusable: {run_dir}")
-    validation = read_json(result_dir / "validation.json")
-    if not isinstance(validation, dict):
-        raise ValueError(f"{kind} validation.json must be an object: {run_dir}")
-    if validation.get("status") != state or validation.get("status") not in accepted:
-        raise ValueError(
-            f"{kind} checkpoint state {state!r} conflicts with validation status "
-            f"{validation.get('status')!r}: {run_dir}"
-        )
-    if kind in {"spatial-planning", "spatial-capacity"}:
-        from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
-
-        review_key = "regulation_citation_review" if kind == "spatial-planning" else "regulation_review"
-        review = validation.get(review_key)
-        if review is not None and (
-            not isinstance(review, dict) or review.get("contract_version") != REVIEW_CONTRACT_VERSION
-        ):
-            raise ValueError(f"{kind} regulation citation review contract requires a rerun")
-        hard_failures = validation.get("hard_failure_checks")
-        if hard_failures:
-            raise ValueError(f"{kind} run records hard validation failures: {run_dir}")
-        consumption = validation.get("consumption_contract")
-        if not isinstance(consumption, dict):
-            raise ValueError(
-                f"{kind} validation lacks authoritative consumption contract: {run_dir}"
-            )
-        authoritative = {
-            str(item)
-            for item in (consumption.get("authoritative_statuses") or [])
-            if str(item).strip()
-        }
-        if not {"validated", "validated_with_limitations"} <= authoritative:
-            raise ValueError(
-                f"{kind} consumption contract is not authoritative: {run_dir}"
-            )
-        declared_consumption = contract.get("consumption_contract")
-        if not isinstance(declared_consumption, dict):
-            raise ValueError(
-                f"{kind} geospatial contract lacks authoritative consumption contract: {run_dir}"
-            )
-        declared_authoritative = {
-            str(item)
-            for item in (declared_consumption.get("authoritative_statuses") or [])
-            if str(item).strip()
-        }
-        if not {"validated", "validated_with_limitations"} <= declared_authoritative:
-            raise ValueError(
-                f"{kind} geospatial contract consumption contract is not authoritative: {run_dir}"
-            )
-        for marker in (
-            "validation_passed",
-            "success",
-            "consumer_usable",
-        ):
-            if marker in validation and not validation.get(marker):
-                raise ValueError(
-                    f"{kind} validation {marker} conflicts with success state: {run_dir}"
-                )
-    evidence = read_json(result_dir / "evidence.json")
-    if evidence.get("status") not in (None, state):
-        raise ValueError(f"{kind} evidence status conflicts with checkpoint state: {run_dir}")
-    if not isinstance(evidence.get("findings"), list):
-        raise ValueError(f"{kind} evidence lacks findings list: {run_dir}")
-    parameters = read_json(result_dir / "parameters.json")
-    identity = read_json(result_dir / "run_identity.json")
-    sources = read_json(result_dir / "sources.json")
-    if not isinstance(parameters, dict) or not isinstance(identity, dict):
-        raise ValueError(f"{kind} parameters/run_identity must be objects: {run_dir}")
-    if str(parameters.get("output_contract_version") or "") != expected["output_contract_version"]:
-        raise ValueError(f"{kind} parameters output contract version is unsupported")
-    if str(parameters.get("analytical_contract_version") or "") != expected["analytical_contract_version"]:
-        raise ValueError(f"{kind} parameters analytical contract version is unsupported")
-    identity_contract = identity.get("contract") if isinstance(identity.get("contract"), dict) else {}
-    supported_identity_versions = {
-        "analytical_contract_version": expected["analytical_contract_version"],
-        "spatial_output_contract_version": expected["output_contract_version"],
-        "planning_output_contract_version": expected["output_contract_version"],
-        "capacity_output_contract_version": expected["output_contract_version"],
-    }
-    for key, supported in supported_identity_versions.items():
-        if identity_contract.get(key) is not None and str(identity_contract[key]) != supported:
-            raise ValueError(f"{kind} identity contract {key} is unsupported: {identity_contract[key]!r}")
-    municipality = municipality_identity(kind, result_dir)
-    for name, payload in (
-        ("parameters.json", parameters),
-        ("validation.json", validation),
-        ("evidence.json", evidence),
-    ):
-        other = payload.get("municipality") if isinstance(payload, dict) else None
-        if not isinstance(other, dict) or not same_municipality(other, municipality):
-            raise ValueError(f"{kind} run {name} municipality identity mismatch")
-    contract_municipality = contract.get("municipality")
-    if isinstance(contract_municipality, dict) and contract_municipality.get("code"):
-        if not same_municipality(contract_municipality, municipality):
-            raise ValueError(f"{kind} geospatial contract municipality identity mismatch")
-    fingerprint = checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint")
-    if identity.get("analytical_fingerprint") not in (None, fingerprint):
-        raise ValueError(f"{kind} identity analytical fingerprint differs from checkpoint: {run_dir}")
-    candidate = {
-        "kind": kind,
-        "path": Path(run_dir),
-        "result_dir": result_dir,
-        "checkpoint": checkpoint,
-        "validation": validation,
-        "evidence": evidence,
-        "parameters": parameters,
-        "identity": identity,
-        "sources": sources if isinstance(sources, dict) else {},
-        "municipality": municipality,
-        "fingerprint": fingerprint,
-        "analytical_fingerprint": fingerprint,
-        "state": state,
-        "validation_status": validation.get("status"),
-        "contract_version": expected["analytical_contract_version"],
-        "analytical_contract_version": expected["analytical_contract_version"],
-        "output_contract_version": expected["output_contract_version"],
-        "geospatial_contract": contract,
-        "analytical_files": analytical_files,
-        "analytical_files_contract": "checkpoint_analytical_files_excluding_execution_metadata",
-        "execution_metadata_file": execution_name,
-        "file_count": len(files),
-    }
-    if kind == "spatial":
-        spatial_dates = (
-            parameters.get("spatial_reference_dates")
-            or validation.get("spatial_reference_dates")
-            or {}
-        )
-        candidate["snapshot"] = parameters.get("requested_snapshot")
-        candidate["spatial_reference_dates"] = spatial_dates if isinstance(spatial_dates, dict) else {}
-        candidate["resolved_source_dates"] = (
-            parameters.get("resolved_source_dates") if isinstance(parameters.get("resolved_source_dates"), dict) else {}
-        )
-        candidate["vintage_compatibility"] = validation.get("vintage_compatibility")
-    elif kind == "spatial-planning":
+    contract, review_key = DOMAIN_CONTRACTS[kind], REVIEW_KEYS.get(kind)
+    candidate = spatial_runs.checked_run(
+        kind, contract, run_dir, checkpoint, result_dir, files, review_key
+    )
+    parameters, identity = candidate["parameters"], candidate["identity"]
+    validation, sources = candidate["validation"], candidate["sources"]
+    if kind == "spatial-planning":
         as_of = (
             parameters.get("as_of")
             or validation.get("as_of")
@@ -701,32 +471,6 @@ def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
         candidate["demand_comparison_statuses"] = sorted(
             {str(row.get("comparison_status") or "") for row in comparison_rows}
         )
-    candidate["geospatial_artifact_metadata"] = {
-        "contract_version": contract_version,
-        "analytical_contract_version": analytical_version,
-        "crs": crs,
-        "layers": {
-            name: {
-                key: Path(str(value)).name if key in {"metric", "web"} else value
-                for key, value in (
-                    (spec.get("files") if isinstance(spec.get("files"), dict) else spec).items()
-                    if isinstance((spec.get("files") if isinstance(spec.get("files"), dict) else spec), dict)
-                    else []
-                )
-            }
-            for name, spec in sorted((contract.get("layers") or {}).items())
-            if isinstance(spec, dict)
-        },
-        "datasets": sorted((contract.get("datasets") or {}).keys()),
-        "usability": contract.get("layer_usability_contract")
-        or contract.get("consumption_contract")
-        or {},
-        "forbidden_interpretations": (
-            contract.get("consumption_contract") or {}
-        ).get("forbidden_interpretations")
-        if isinstance(contract.get("consumption_contract"), dict)
-        else None,
-    }
     return candidate
 
 
@@ -801,14 +545,7 @@ def _scope_for(kind, candidate, parameters, validation, identity):
     if domain is not None:
         return domain.summary(candidate)
     scope = {}
-    if kind == "spatial":
-        scope.update(
-            requested_snapshot=candidate.get("snapshot"),
-            spatial_reference_dates=candidate.get("spatial_reference_dates") or {},
-            resolved_source_dates=candidate.get("resolved_source_dates") or {},
-            vintage_compatibility=candidate.get("vintage_compatibility"),
-        )
-    elif kind == "spatial-planning":
+    if kind == "spatial-planning":
         summary = candidate.get("planning_summary") or {}
         scope.update(
             as_of=candidate.get("as_of"),

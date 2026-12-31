@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from municipal_framework import dependencies
+from municipal_framework import dependencies, run_store
 from municipal_framework.domains import DOMAINS, find_domain
 from municipal_framework.domains.base import Domain, Request
 from municipal_framework.domains.demand_assumptions import assumptions_match
@@ -169,3 +169,49 @@ def test_run_fits_only_the_requested_assumptions():
     assert not assumptions_match(parameters, {"assumptions": {**asked, "loss": {"rate": 2}}})
     # Targets that nobody asked for make another run.
     assert not assumptions_match(parameters, {})
+
+
+def test_territory_says_how_the_run_differs_from_the_request(tmp_path):
+    spatial = find_domain("spatial")
+    asked = {"snapshot": "2026-01-01", "grid_size_m": 200}
+    options = {**asked, "requested_spatial_settings": {"grid_size_m": 200}}
+    request = Request(options, {})
+    run = {
+        "result_dir": tmp_path,
+        "validation_status": "complete",
+        "snapshot": "2025-01-01",
+        "parameters": {
+            "settings": {"grid_size_m": 100},
+            "source_state": {"parcels": {"status": "rejected"}},
+        },
+    }
+    assert spatial.scope(run, request).every_issue() == [
+        "requested_spatial_setting_differs:grid_size_m",
+        "requested_spatial_snapshot_differs",
+        "spatial_sources_unavailable_or_rejected",
+    ]
+    assert len(spatial.mismatches(run, request)) == 2
+    same = {**run, "snapshot": "2026-01-01", "parameters": {"settings": {"grid_size_m": 200}}}
+    assert spatial.scope(same, request).every_issue() == spatial.mismatches(same, request) == []
+
+
+def _loaded_files(name):
+    """Package files that the module loads directly."""
+    for node in ast.parse((PACKAGE / name).read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.ImportFrom) and node.module.startswith("municipal_framework"):
+            base = PACKAGE.joinpath(*node.module.split(".")[1:])
+            modules = [base, *(base / alias.name for alias in node.names)]
+            files = [path.with_suffix(".py") for path in modules]
+            if base != PACKAGE:
+                files.append(base / "__init__.py")
+            yield from (path.relative_to(PACKAGE).as_posix() for path in files if path.is_file())
+
+
+def test_run_identity_covers_the_code_that_checks_its_input_runs():
+    seen, waiting = set(), {"dependencies.py"}
+    while waiting:
+        name = waiting.pop()
+        seen.add(name)
+        waiting |= set(_loaded_files(name)) - seen
+    assert {"domains/__init__.py", "domains/spatial_runs.py"} <= seen
+    assert seen <= set(run_store.code_hashes("dependencies.py"))

@@ -28,6 +28,8 @@ from municipal_framework.domains.demand_assumptions import normalize_population_
 from municipal_framework.domains.demand_highlights import rows_at_horizon as demand_rows_at_horizon
 from municipal_framework.domains.finance_peers import requested_peers
 from municipal_framework.domains.fiscal import rows_at_horizon as fiscal_rows_at_horizon
+from municipal_framework.domains.spatial_highlights import slug
+from municipal_framework.domains.spatial_runs import map_outputs
 from municipal_framework.evidence_policy import (
     build_policy,
     gate_value,
@@ -412,89 +414,6 @@ def _normalize_requested_local_inputs(plan_data, regulations, constraint_data):
     )
 
 
-def _requested_spatial_settings(options):
-    keys = (
-        "grid_size_m",
-        "grid_min_buildings",
-        "grid_min_dwelling_coverage",
-        "grid_family_threshold",
-        "core_density_threshold",
-        "dominant_settlement_share",
-    )
-    return {key: options.get(key) for key in keys if options.get(key) is not None}
-
-
-def _geospatial_artifacts(candidate):
-    metadata = candidate.get("geospatial_artifact_metadata")
-    contract = candidate.get("geospatial_contract") or {}
-    if not metadata:
-        return None
-    analytical_files = candidate.get("analytical_files") or {}
-    layers = {}
-    for name, spec in sorted((contract.get("layers") or {}).items()):
-        if not isinstance(spec, dict):
-            continue
-        files = spec.get("files") if isinstance(spec.get("files"), dict) else spec
-        layer_entry = {}
-        for key, value in sorted(files.items()):
-            if key not in {"metric", "web"}:
-                continue
-            file_name = Path(str(value)).name
-            layer_entry[key] = {
-                "file": file_name,
-                "sha256": analytical_files.get(file_name),
-            }
-        layers[name] = layer_entry
-    datasets = {}
-    for name in sorted((contract.get("datasets") or {}).keys()):
-        datasets[name] = {"file": name, "sha256": analytical_files.get(name)}
-    parameters = candidate.get("parameters") or {}
-    source_dates = (
-        parameters.get("spatial_reference_dates")
-        or (candidate.get("validation") or {}).get("spatial_reference_dates")
-        or {}
-    )
-    if not source_dates:
-        derived_dates = {}
-        if candidate.get("kind") == "spatial-planning" and candidate.get("as_of"):
-            derived_dates["planning_as_of"] = candidate.get("as_of")
-            if candidate.get("local_inputs"):
-                derived_dates["local_adapter_inputs"] = "sha256_verified_per_adapter"
-        if candidate.get("kind") == "spatial-capacity" and candidate.get("planning_as_of"):
-            derived_dates["planning_as_of"] = candidate.get("planning_as_of")
-            metadata_dependencies = candidate.get("upstream_dependency_metadata") or {}
-            planning_meta = metadata_dependencies.get("spatial-planning") or {}
-            if planning_meta.get("as_of"):
-                derived_dates["planning_dependency_as_of"] = planning_meta.get("as_of")
-            if candidate.get("local_inputs"):
-                derived_dates["capacity_assumptions_inputs"] = "sha256_verified_per_adapter"
-        source_dates = derived_dates
-    return {
-        "contract_file": "geospatial_contract.json",
-        "contract_sha256": analytical_files.get("geospatial_contract.json"),
-        "contract_version": metadata.get("contract_version"),
-        "analytical_contract_version": metadata.get("analytical_contract_version"),
-        "crs": metadata.get("crs"),
-        "layers": layers,
-        "datasets": datasets,
-        "source_reference_dates": source_dates,
-        "snapshot_or_as_of": (
-            candidate.get("snapshot")
-            or candidate.get("as_of")
-            or candidate.get("planning_as_of")
-        ),
-        "field_level_source_dates_preserved_in": "upstream datasets and sources.json",
-        "upstream_geospatial_validity_status": candidate.get("validation_status")
-        or candidate.get("state"),
-        "composition_usability_status": "provenance_only_not_analytical_consumer_value",
-        "consumable_as_metric": False,
-        "provenance_only": True,
-        "usability_status": candidate.get("validation_status") or candidate.get("state"),
-        "usability_metadata": metadata.get("usability") or {},
-        "forbidden_interpretations": metadata.get("forbidden_interpretations") or [],
-    }
-
-
 def _validate_explicit(kind, path):
     path = Path(path)
     if not path.is_dir():
@@ -564,20 +483,6 @@ def _scan_catalog(runs_root, query, district, explicit_candidates, rejected):
             f"Municipality {query!r} matches multiple places: {details}; specify district or code"
         )
     return candidates, nested
-
-
-def _rank_spatial(candidate):
-    dates = [
-        str(value)
-        for value in (candidate.get("spatial_reference_dates") or {}).values()
-        if value
-    ]
-    return (
-        1 if candidate["state"] == "complete" else 0,
-        1 if dates else 0,
-        max(dates) if dates else "",
-        str(candidate.get("analytical_fingerprint")),
-    )
 
 
 def _rank_spatial_planning(candidate):
@@ -767,75 +672,6 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         "dependency_minimum_scope": {},
         "coverage": {},
     }
-    if kind == "spatial":
-        requested_snapshot = options.get("snapshot")
-        requested_settings = _requested_spatial_settings(options)
-        scope["requested_scope"]["snapshot"] = requested_snapshot
-        scope["requested_scope"]["density_settings"] = requested_settings
-        parameters = candidate.get("parameters") or {}
-        actual_settings = parameters.get("settings") or {}
-        relevant_settings = {
-            key: actual_settings.get(key) for key in requested_settings
-        }
-        reference_dates = candidate.get("spatial_reference_dates") or {}
-        resolved_dates = candidate.get("resolved_source_dates") or {}
-        known_dates = sorted(
-            {
-                str(value)
-                for value in [
-                    *reference_dates.values(),
-                    *resolved_dates.values(),
-                ]
-                if value
-            }
-        )
-        territory_rows = read_csv_optional(candidate["result_dir"] / "territorial_structure.csv")
-        territory = territory_rows[0] if territory_rows else {}
-        source_state = parameters.get("source_state") or {}
-        status_counts = {}
-        for entry in source_state.values():
-            if isinstance(entry, dict):
-                status = str(entry.get("status") or entry.get("coverage_status") or "unknown")
-                status_counts[status] = status_counts.get(status, 0) + 1
-        scope["actual_scope"].update(
-            {
-                "snapshot": candidate.get("snapshot"),
-                "spatial_reference_dates": reference_dates,
-                "resolved_source_dates": resolved_dates,
-                "source_date_min": known_dates[0] if known_dates else None,
-                "source_date_max": known_dates[-1] if known_dates else None,
-                "density_settings": relevant_settings,
-                "effective_density_settings": {
-                    key: actual_settings.get(key)
-                    for key in (
-                        "grid_size_m",
-                        "grid_min_buildings",
-                        "grid_min_dwelling_coverage",
-                        "grid_family_threshold",
-                        "core_density_threshold",
-                        "dominant_settlement_share",
-                    )
-                },
-                "source_status_counts": status_counts,
-                "temporal_compatibility": territory.get("temporal_compatibility"),
-                "registration_category_boundary": "registered cadastral categories are not physical land cover or actual land use",
-            }
-        )
-        if requested_snapshot is not None and str(requested_snapshot) != str(candidate.get("snapshot") or ""):
-            scope["coverage"].setdefault("issues", []).append("requested_spatial_snapshot_differs")
-        for key, expected in requested_settings.items():
-            if actual_settings.get(key) != expected:
-                scope["coverage"].setdefault("issues", []).append(
-                    f"requested_spatial_setting_differs:{key}"
-                )
-        if candidate.get("validation_status") != "complete":
-            scope["coverage"].setdefault("issues", []).append("spatial_domain_partial_or_limited")
-        if any(key in {"unavailable", "rejected"} for key in status_counts):
-            scope["coverage"].setdefault("issues", []).append("spatial_sources_unavailable_or_rejected")
-        if "mixed" in str(territory.get("temporal_compatibility") or "") or "unknown" in str(
-            territory.get("temporal_compatibility") or ""
-        ):
-            scope["coverage"].setdefault("issues", []).append("mixed_or_unknown_spatial_source_dates")
     if kind == "spatial-planning":
         requested_as_of = options.get("planning_as_of")
         requested_local_inputs = options.get("requested_local_inputs") or []
@@ -1098,12 +934,7 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
         if candidate.get("validation_status") != "complete":
             issues.append("capacity_domain_partial_or_limited")
     # Dependency minimum usable scope (recorded separately from requested scope).
-    if kind == "spatial":
-        dependency_min = {
-            "purpose": "independent_spatial_base_domain",
-            "status": "not_applicable",
-        }
-    elif kind == "spatial-planning":
+    if kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
             "required_upstream_spatial_fingerprint": spatial.get("fingerprint")
@@ -1170,9 +1001,6 @@ def _build_scope_summary(selected, requested, failures, options, requested_to):
             domain = find_domain(kind)
             request = Request(options, selected, requested_to)
             requested_scope = domain.requested_scope(request) if domain is not None else {}
-            if kind == "spatial":
-                requested_scope["snapshot"] = options.get("snapshot")
-                requested_scope["density_settings"] = _requested_spatial_settings(options)
             if kind == "spatial-planning":
                 requested_scope["as_of"] = options.get("planning_as_of")
                 requested_scope["local_inputs"] = copy.deepcopy(
@@ -1224,22 +1052,7 @@ def _compatibility(kind, candidate, selected, options, requested_to):
     domain = find_domain(kind)
     if domain is not None:
         return domain.mismatches(candidate, Request(options, selected, requested_to))
-    if kind == "spatial":
-        requested_snapshot = options.get("snapshot")
-        if requested_snapshot is not None and str(requested_snapshot) != str(
-            candidate.get("snapshot") or ""
-        ):
-            reasons.append(
-                f"spatial requested snapshot {requested_snapshot!r} differs from selected run "
-                f"requested_snapshot {candidate.get('snapshot')!r}"
-            )
-        settings = (candidate.get("parameters") or {}).get("settings") or {}
-        for key, expected in sorted((options.get("requested_spatial_settings") or {}).items()):
-            if settings.get(key) != expected:
-                reasons.append(
-                    f"spatial setting {key}={settings.get(key)!r} differs from requested {expected!r}"
-                )
-    elif kind == "spatial-planning":
+    if kind == "spatial-planning":
         spatial = selected.get("spatial")
         if spatial is None:
             reasons.append("spatial-planning requires a selected spatial run")
@@ -1351,45 +1164,6 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
     if domain is not None:
         request = Request(options, selected, requested_to)
         out, invocation = domain.calculate(query, district, request, runs_root)
-    elif kind == "spatial":
-        from municipal_framework import spatial
-
-        spatial_cache = Path(options["spatial_cache"])
-        requested_snapshot = options.get("snapshot")
-        grid_options = {
-            key: options.get(key)
-            for key in (
-                "grid_size_m",
-                "grid_min_buildings",
-                "grid_min_dwelling_coverage",
-                "grid_family_threshold",
-                "core_density_threshold",
-                "dominant_settlement_share",
-            )
-            if options.get(key) is not None
-        }
-        suffix_basis = json.dumps(
-            {"snapshot": requested_snapshot, "settings": grid_options},
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        suffix = hashlib.sha256(suffix_basis.encode("utf-8")).hexdigest()[:12]
-        out = run_directory(runs_root, kind, suffix)
-        invocation = {
-            "snapshot": requested_snapshot,
-            "settings": grid_options,
-            "cache": display_path(spatial_cache),
-        }
-        spatial.run(
-            query,
-            district=district,
-            snapshot=requested_snapshot,
-            out=out,
-            cache=spatial_cache,
-            offline=False,
-            refresh=refresh,
-            **grid_options,
-        )
     elif kind == "spatial-planning":
         from municipal_framework import spatial_planning
 
@@ -1639,8 +1413,6 @@ def _resolve_domains(
                 item_kind, item_candidate = kind, entry[1]
                 if (domain := find_domain(item_kind)) is not None:
                     return domain.rank(item_candidate, Request(options, selected, requested_to))
-                if item_kind == "spatial":
-                    return _rank_spatial(item_candidate)
                 if item_kind == "spatial-planning":
                     return _rank_spatial_planning(item_candidate)
                 if item_kind == "spatial-capacity":
@@ -1827,22 +1599,6 @@ def _check(
     }
 
 
-def _load_spatial_data(candidate):
-    result_dir = candidate["result_dir"]
-    territorial_rows = read_csv_optional(result_dir / "territorial_structure.csv")
-    return {
-        "territorial_structure": territorial_rows[0] if territorial_rows else {},
-        "land_categories": read_csv_optional(result_dir / "land_categories.csv"),
-        "residential_density": read_csv_optional(result_dir / "residential_density.csv"),
-        "registered_building_statistics": read_csv_optional(
-            result_dir / "registered_building_statistics.csv"
-        ),
-        "parcel_statistics": read_csv_optional(result_dir / "parcel_statistics.csv"),
-        "source_dates": candidate.get("spatial_reference_dates") or {},
-        "resolved_source_dates": candidate.get("resolved_source_dates") or {},
-    }
-
-
 def _load_spatial_planning_data(candidate):
     result_dir = candidate["result_dir"]
     summary_rows = read_csv_optional(result_dir / "planning_summary.csv")
@@ -1877,8 +1633,6 @@ def _load_domain_data(selected, code):
         for kind, domain in DOMAINS.items()
         if kind in selected
     }
-    if "spatial" in selected:
-        loaded["spatial"] = _load_spatial_data(selected["spatial"])
     if "spatial-planning" in selected:
         loaded["spatial-planning"] = _load_spatial_planning_data(selected["spatial-planning"])
     if "spatial-capacity" in selected:
@@ -3695,7 +3449,7 @@ def _build_consistency(
         artifact_detail = {}
         for kind in spatial_present:
             candidate = selected[kind]
-            artifacts = _geospatial_artifacts(candidate)
+            artifacts = map_outputs(candidate)
             artifact_detail[kind] = artifacts
             if not artifacts:
                 artifact_violations.append(f"{kind}: missing geospatial artifact metadata")
@@ -4329,376 +4083,6 @@ def _domain_highlights(
     domain = find_domain(kind)
     if domain is not None:
         return domain.highlights(policy, candidate, data[kind], effective_horizon, scope_plan)
-    if kind == "spatial":
-        spatial_data = data["spatial"]
-        territory = spatial_data.get("territorial_structure") or {}
-        territory_status = str(territory.get("status") or "").strip() or "unavailable"
-        territory_row_key = (
-            f"municipality:{territory.get('municipality_code') or (candidate.get('municipality') or {}).get('code') or ''}"
-        )
-        metric_status = {}
-        highlight = {}
-        metric_specs = (
-            ("municipality_area_m2", "SPATIAL-TERRITORY-MUNICIPALITY_AREA_M2"),
-            ("cadastral_district_count", "SPATIAL-TERRITORY-CADASTRAL_DISTRICT_COUNT"),
-            ("municipality_part_count", "SPATIAL-TERRITORY-MUNICIPALITY_PART_COUNT"),
-            ("basic_settlement_unit_count", "SPATIAL-TERRITORY-BASIC_SETTLEMENT_UNIT_COUNT"),
-            ("address_point_count", "SPATIAL-TERRITORY-ADDRESS_POINT_COUNT"),
-            ("registered_building_object_records", "SPATIAL-TERRITORY-REGISTERED_BUILDING_OBJECT_RECORDS"),
-            ("vfr_residential_building_count", "SPATIAL-TERRITORY-VFR_RESIDENTIAL_BUILDING_COUNT"),
-            ("vfr_registered_dwelling_count", "SPATIAL-TERRITORY-VFR_REGISTERED_DWELLING_COUNT"),
-            ("parcel_geometry_count", "SPATIAL-TERRITORY-PARCEL_GEOMETRY_COUNT"),
-            ("parcel_declared_area_m2", "SPATIAL-TERRITORY-PARCEL_DECLARED_AREA_M2"),
-            ("parcel_geometry_area_m2", "SPATIAL-TERRITORY-PARCEL_GEOMETRY_AREA_M2"),
-            (
-                "mapped_residential_footprint_coverage_pct",
-                "SPATIAL-TERRITORY-MAPPED_RESIDENTIAL_FOOTPRINT_COVERAGE_PCT",
-            ),
-            (
-                "net_residential_density_recorded_dwellings_per_ha",
-                "SPATIAL-TERRITORY-NET_RESIDENTIAL_DENSITY_RECORDED_DWELLINGS_PER_HA",
-            ),
-        )
-        for metric, evidence_key in metric_specs:
-            value = as_float(territory.get(metric))
-            gate = gate_value(
-                policy,
-                "spatial",
-                value,
-                original_id=evidence_key,
-                raw_status=territory_status,
-                default_consumption="limited",
-                default_status=territory_status,
-                dataset="territorial_structure.csv",
-                field=metric,
-                row_key=territory_row_key,
-            )
-            highlight[metric] = gate["value"]
-            metric_status[metric] = status_entry(gate)
-        density_rows = spatial_data.get("residential_density") or []
-        density_all = next(
-            (
-                row
-                for row in density_rows
-                if row.get("metric") == "gross_grid_recorded_dwellings_per_gross_ha"
-                and row.get("geographic_group") == "all_eligible_cells"
-                and row.get("composition") == "all"
-            ),
-            None,
-        )
-        if density_all is not None:
-            density_metric = str(density_all.get("metric") or "")
-            density_group = str(density_all.get("geographic_group") or "")
-            density_composition = str(density_all.get("composition") or "")
-            density_raw = density_all.get("median")
-            if density_raw in (None, ""):
-                density_raw = density_all.get("value")
-            density_gate = gate_value(
-                policy,
-                "spatial",
-                as_float(density_raw),
-                original_id=(
-                    f"SPATIAL-DENSITY-{_spatial_metric_slug(density_group)}-"
-                    f"{_spatial_metric_slug(density_composition)}-{_spatial_metric_slug(density_metric)}"
-                ),
-                raw_status=str(density_all.get("status") or "").strip() or "unavailable",
-                default_consumption="contextual",
-                default_status=str(density_all.get("status") or "").strip() or "unavailable",
-                dataset="residential_density.csv",
-                field=density_metric,
-                row_key=f"{density_group}:{density_composition}:{density_metric}",
-            )
-            highlight["gross_grid_density_median_recorded_dwellings_per_ha"] = density_gate["value"]
-            metric_status["gross_grid_density_median_recorded_dwellings_per_ha"] = status_entry(density_gate)
-
-        def gate_spatial_row(row, *, dataset, row_key, numeric_fields, original_prefix=None):
-            row_status = str(row.get("status") or "").strip() or "unavailable"
-            gated = {}
-            row_metric_status = {}
-            metadata = {}
-            for key, raw in row.items():
-                if key == "metric_status":
-                    continue
-                if key in numeric_fields:
-                    continue
-                metadata[key] = raw
-            gated.update(metadata)
-            for field in numeric_fields:
-                if field not in row:
-                    continue
-                raw = row.get(field)
-                value = as_float(raw) if raw not in (None, "") else None
-                evidence_field = field
-                original_id = None
-                if original_prefix is not None:
-                    if original_prefix == "land":
-                        original_id = (
-                            f"SPATIAL-LAND-{_spatial_metric_slug(row.get('geography_level'))}-"
-                            f"{_spatial_metric_slug(row.get('cadastral_code') or 'municipality')}-"
-                            f"{_spatial_metric_slug(row.get('_category_key') or row.get('category_code') or 'missing')}-"
-                            f"{field.upper()}"
-                        )
-                    elif original_prefix == "building":
-                        original_id = (
-                            f"SPATIAL-BUILDING-{_spatial_metric_slug(row.get('geography_level'))}-"
-                            f"{_spatial_metric_slug(row.get('geography_code') or 'municipality')}-"
-                            f"{_spatial_metric_slug(row.get('residential_type'))}-{field.upper()}"
-                        )
-                    elif original_prefix == "density":
-                        evidence_field = str(row.get("metric") or field)
-                        original_id = (
-                            f"SPATIAL-DENSITY-{_spatial_metric_slug(row.get('geographic_group'))}-"
-                            f"{_spatial_metric_slug(row.get('composition'))}-"
-                            f"{_spatial_metric_slug(row.get('metric'))}"
-                        )
-                gate = gate_value(
-                    policy,
-                    "spatial",
-                    value,
-                    original_id=original_id,
-                    raw_status=row_status,
-                    default_consumption="limited",
-                    default_status=row_status,
-                    dataset=dataset,
-                    field=evidence_field,
-                    row_key=row_key,
-                )
-                gated[field] = gate["value"]
-                row_metric_status[field] = status_entry(gate)
-            gated["metric_status"] = row_metric_status
-            gated["upstream_row_status"] = row.get("status")
-            gated["row_consumable"] = any(
-                entry.get("usable") for entry in row_metric_status.values()
-            )
-            return gated
-
-        land_municipality_rows = [
-            row
-            for row in (spatial_data.get("land_categories") or [])
-            if row.get("geography_level") == "municipality"
-        ]
-        land_numeric_fields = (
-            "registered_parcel_count",
-            "registered_area_observed_count",
-            "registered_area_m2",
-            "registered_area_missing_count",
-            "mapped_parcel_count",
-            "geometry_area_m2",
-            "denominator_registered_area_m2",
-            "share_registered_area_pct",
-            "denominator_geometry_area_m2",
-            "share_geometry_area_pct",
-            "uhdp_parcel_count",
-            "uhdp_area_m2",
-            "parcel_count_delta",
-            "area_m2_delta",
-            "required_cadastral_district_count",
-            "registered_count_observed_district_count",
-            "registered_area_observed_district_count",
-            "geometry_count_observed_district_count",
-            "geometry_area_observed_district_count",
-            "registered_count_coverage_pct",
-            "registered_area_coverage_pct",
-            "geometry_count_coverage_pct",
-            "geometry_area_coverage_pct",
-            "inventory_complete_district_count",
-            "raw_geometry_record_count",
-            "accepted_geometry_record_count",
-            "raw_attribute_record_count",
-            "accepted_attribute_record_count",
-        )
-        gated_land_categories = []
-        for row in land_municipality_rows:
-            level = row.get("geography_level")
-            district = row.get("cadastral_code") or "municipality"
-            category = _spatial_metric_slug(
-                row.get("_category_key") or row.get("category_code") or "missing"
-            )
-            row_key = f"{level}:{district}:{category}"
-            gated_land_categories.append(
-                gate_spatial_row(
-                    row,
-                    dataset="land_categories.csv",
-                    row_key=row_key,
-                    numeric_fields=land_numeric_fields,
-                    original_prefix="land",
-                )
-            )
-        density_numeric_fields = (
-            "value",
-            "q25",
-            "median",
-            "q75",
-            "cell_count",
-            "denominator_m2",
-            "edge_cell_count",
-            "edge_cell_share_pct",
-            "mean_cell_boundary_area_share_pct",
-        )
-        gated_density_rows = []
-        for row in density_rows:
-            row_key = f"{row.get('geographic_group')}:{row.get('composition')}:{row.get('metric')}"
-            gated_density_rows.append(
-                gate_spatial_row(
-                    row,
-                    dataset="residential_density.csv",
-                    row_key=row_key,
-                    numeric_fields=density_numeric_fields,
-                    original_prefix="density",
-                )
-            )
-        building_numeric_fields = (
-            "building_count",
-            "completion_year_observed_count",
-            "completion_year_missing_count",
-            "completion_year_median",
-            "completion_year_min",
-            "completion_year_max",
-            "dwelling_count_observed_count",
-            "dwelling_count_missing_count",
-            "dwelling_count_sum",
-            "dwelling_count_median",
-            "dwelling_count_max",
-            "dwelling_count_0_buildings",
-            "dwelling_count_1_buildings",
-            "dwelling_count_2_4_buildings",
-            "dwelling_count_5_9_buildings",
-            "dwelling_count_10_plus_buildings",
-            "floor_count_observed_count",
-            "floor_count_missing_count",
-            "floor_count_sum",
-            "floor_count_median",
-            "registered_footprint_area_observed_count",
-            "registered_footprint_area_missing_count",
-            "registered_footprint_area_sum_m2",
-            "registered_footprint_area_median_m2",
-            "mapped_footprint_count",
-            "mapped_footprint_missing_count",
-            "mapped_footprint_sum_m2",
-            "mapped_footprint_dissolved_area_m2",
-            "mapped_footprint_object_sum_m2",
-            "mapped_footprint_original_object_sum_m2",
-            "mapped_footprint_overlap_area_m2",
-            "mapped_footprint_outside_boundary_area_m2",
-            "boundary_clipped_footprint_count",
-            "footprint_coverage_pct",
-            "geometry_status_verified_polygon_count",
-            "geometry_status_repaired_footprint_count",
-            "geometry_status_footprint_missing_count",
-            "geometry_status_curved_footprint_excluded_count",
-            "geometry_status_invalid_footprint_excluded_count",
-            "geometry_status_unsupported_footprint_excluded_count",
-            "geometry_status_outside_boundary_excluded_count",
-        )
-        building_rows = [
-            row
-            for row in (spatial_data.get("registered_building_statistics") or [])
-            if row.get("geography_level") == "municipality"
-        ]
-        gated_building_rows = []
-        for row in building_rows:
-            level = row.get("geography_level")
-            geocode = row.get("geography_code") or "municipality"
-            group = row.get("residential_type")
-            row_key = f"{level}:{geocode}:{group}"
-            gated_building_rows.append(
-                gate_spatial_row(
-                    row,
-                    dataset="registered_building_statistics.csv",
-                    row_key=row_key,
-                    numeric_fields=building_numeric_fields,
-                    original_prefix="building",
-                )
-            )
-        # Municipality-part rows (issue #34): same gate as the municipal rows, so names,
-        # official codes and every count stay traceable to the upstream spatial evidence.
-        gated_part_building_rows = []
-        for row in spatial_data.get("registered_building_statistics") or []:
-            if row.get("geography_level") != "municipality_part":
-                continue
-            geocode = row.get("geography_code") or "municipality"
-            group = row.get("residential_type")
-            gated_part_building_rows.append(
-                gate_spatial_row(
-                    row,
-                    dataset="registered_building_statistics.csv",
-                    row_key=f"municipality_part:{geocode}:{group}",
-                    numeric_fields=building_numeric_fields,
-                    original_prefix="building",
-                )
-            )
-        gated_territory = dict(territory)
-        for metric, _evidence_key in metric_specs:
-            gated_territory[metric] = highlight.get(metric)
-        extra_territory_metrics = (
-            "parcel_attribute_count",
-            "parcel_geometry_area_dissolved_m2",
-            "territory_component_count",
-        )
-        for metric in extra_territory_metrics:
-            if metric not in territory:
-                continue
-            raw = territory.get(metric)
-            gate = gate_value(
-                policy,
-                "spatial",
-                as_float(raw) if raw not in (None, "") else None,
-                original_id=f"SPATIAL-TERRITORY-{metric.upper()}",
-                raw_status=territory_status,
-                default_consumption="limited",
-                default_status=territory_status,
-                dataset="territorial_structure.csv",
-                field=metric,
-                row_key=territory_row_key,
-            )
-            gated_territory[metric] = gate["value"]
-            metric_status[metric] = status_entry(gate)
-        gated_territory["metric_status"] = {
-            metric: metric_status[metric]
-            for metric, _evidence_key in metric_specs
-            if metric in metric_status
-        }
-        for metric in extra_territory_metrics:
-            if metric in metric_status:
-                gated_territory["metric_status"][metric] = metric_status[metric]
-        gated_territory["upstream_row_status"] = territory.get("status")
-        territory_status_gate = gate_value(
-            policy,
-            "spatial",
-            territory.get("status") if territory.get("status") not in (None, "") else None,
-            raw_status=territory_status,
-            default_consumption="limited",
-            default_status=territory_status,
-            dataset="territorial_structure.csv",
-            field="status",
-            row_key=territory_row_key,
-        )
-        gated_territory["status"] = territory_status_gate["value"]
-        gated_territory["row_consumable"] = any(
-            entry.get("usable") for entry in metric_status.values()
-        )
-        highlight.update(
-            {
-                "requested_snapshot": candidate.get("snapshot"),
-                "spatial_reference_dates": spatial_data.get("source_dates") or {},
-                "resolved_source_dates": spatial_data.get("resolved_source_dates") or {},
-                "source_reference_dates": territory.get("source_reference_dates"),
-                "temporal_compatibility": territory.get("temporal_compatibility"),
-                "territorial_structure": gated_territory,
-                "land_categories": gated_land_categories,
-                "residential_density_context": gated_density_rows,
-                "registered_building_statistics": gated_building_rows,
-                "registered_building_statistics_by_part": gated_part_building_rows,
-                "geospatial_artifacts": _geospatial_artifacts(candidate),
-                "metric_status": metric_status,
-                "interpretation_boundary": (
-                    "registered cadastral land categories are not physical land cover or actual land "
-                    "use; registered building/dwelling counts are not occupied dwellings or population; "
-                    "mapped building occupation is not available development land"
-                ),
-            }
-        )
-        return highlight
     if kind == "spatial-planning":
         planning_data = data["spatial-planning"]
         summary = planning_data.get("summary") or {}
@@ -4823,7 +4207,7 @@ def _domain_highlights(
                 "local_inputs": candidate.get("local_inputs") or [],
                 "planning_summary": gated_planning_summary,
                 "effective_plan_geometry_status": geometry_status,
-                "geospatial_artifacts": _geospatial_artifacts(candidate),
+                "geospatial_artifacts": map_outputs(candidate),
                 "metric_status": metric_status,
                 "interpretation_boundary": (
                     "only effective plan areas contribute capacity; draft, superseded, rejected and "
@@ -5027,7 +4411,7 @@ def _domain_highlights(
                 None if withheld_reason is not None and not comparison_counts else withheld_count + len(comparison_rows) - sum(1 for row in comparison_rows if isinstance(row, dict) and str(row.get("capacity_scenario_id") or "") == "central")
             ),
             "opportunity_coverage_summary": opportunity_summary,
-            "geospatial_artifacts": _geospatial_artifacts(candidate),
+            "geospatial_artifacts": map_outputs(candidate),
             "diagnostic_provenance": {
                 "consumable": False,
                 "provenance_only": True,
@@ -5210,11 +4594,6 @@ def _usage_scope(status):
     if status == "limited":
         return "validated_with_documented_limitations"
     return "observed_or_calculated_evidence"
-
-
-def _spatial_metric_slug(value):
-    text = re.sub(r"[^0-9A-Za-z_.-]+", "_", str(value if value is not None else "unknown"))
-    return text.strip("_") or "unknown"
 
 
 CAPACITY_SUMMARY_EVIDENCE_SUFFIXES = {
@@ -6131,7 +5510,7 @@ def _assemble_evidence(
             for row in read_csv_optional(result_dir / "land_categories.csv"):
                 level = row.get("geography_level")
                 district = row.get("cadastral_code") or "municipality"
-                category = _spatial_metric_slug(
+                category = slug(
                     row.get("_category_key") or row.get("category_code") or "missing"
                 )
                 row_key = f"{level}:{district}:{category}"
@@ -6865,63 +6244,6 @@ def _integrated_indicators(selected, highlights, findings_by_original):
     for kind, domain in DOMAINS.items():
         for indicator in domain.indicators(highlights[kind]) if kind in highlights else ():
             add(kind, **indicator)
-    if "spatial" in highlights:
-        h = highlights["spatial"]
-        status_entries = h.get("metric_status") or {}
-        spatial_metrics = (
-            ("municipality_area_m2", "m2", "territorial_structure.csv"),
-            ("cadastral_district_count", "cadastral districts", "territorial_structure.csv"),
-            ("municipality_part_count", "municipality parts", "territorial_structure.csv"),
-            ("basic_settlement_unit_count", "settlement units", "territorial_structure.csv"),
-            ("address_point_count", "address points", "territorial_structure.csv"),
-            ("registered_building_object_records", "registered buildings", "territorial_structure.csv"),
-            ("vfr_residential_building_count", "residential buildings", "territorial_structure.csv"),
-            ("vfr_registered_dwelling_count", "registered dwellings", "territorial_structure.csv"),
-            ("parcel_geometry_count", "parcels", "territorial_structure.csv"),
-            ("parcel_declared_area_m2", "m2", "territorial_structure.csv"),
-            ("parcel_geometry_area_m2", "m2", "territorial_structure.csv"),
-            ("mapped_residential_footprint_coverage_pct", "percent", "territorial_structure.csv"),
-            (
-                "net_residential_density_recorded_dwellings_per_ha",
-                "recorded_dwellings_per_ha",
-                "territorial_structure.csv",
-            ),
-            (
-                "gross_grid_density_median_recorded_dwellings_per_ha",
-                "recorded_dwellings_per_gross_grid_ha",
-                "residential_density.csv",
-            ),
-        )
-        for metric, unit, reference_file in spatial_metrics:
-            entry = status_entries.get(metric) or {}
-            add(
-                "spatial",
-                metric,
-                h.get(metric),
-                unit,
-                reference_file=reference_file,
-                status=entry.get("status"),
-                consumption_status=entry.get("consumption_status"),
-                usable=entry.get("usable"),
-                metric_status_key=metric,
-            )
-        for category in h.get("land_categories") or []:
-            metric_entries = category.get("metric_status") or {}
-            entry = metric_entries.get("registered_area_m2") or {}
-            value = as_float(category.get("registered_area_m2"))
-            row_usable = bool(entry.get("usable")) and value is not None
-            add(
-                "spatial",
-                "registered_land_category_area_m2",
-                value if row_usable else None,
-                "m2",
-                scenario=f"{category.get('category_code')}:{category.get('category_name')}",
-                reference_file="land_categories.csv",
-                status=entry.get("status") or "unavailable",
-                consumption_status=entry.get("consumption_status") or "unavailable",
-                usable=row_usable,
-                evidence_id=entry.get("evidence_id"),
-            )
     if "spatial-planning" in highlights:
         h = highlights["spatial-planning"]
         status_entries = h.get("metric_status") or {}
@@ -8500,17 +7822,6 @@ def run(
         scope = candidate.get("domain_scope") or {}
         if (domain := find_domain(kind)) is not None:
             start, end = domain.period(scope)
-        elif kind == "spatial":
-            spatial_dates = sorted(
-                {
-                    str(value)
-                    for value in (scope.get("spatial_reference_dates") or {}).values()
-                    if value
-                }
-            )
-            start, end = (
-                (spatial_dates[0], spatial_dates[-1]) if spatial_dates else (None, None)
-            )
         elif kind == "spatial-planning":
             start = end = scope.get("as_of")
         elif kind == "spatial-capacity":
@@ -8518,7 +7829,7 @@ def run(
         else:
             start, end = scope.get("request_first"), scope.get("request_last")
         scope_plan = scope_plans.get(kind, {})
-        artifacts = _geospatial_artifacts(candidate)
+        artifacts = map_outputs(candidate)
         capacity_summary_row = (
             (candidate.get("capacity_summary") or {}) if kind == "spatial-capacity" else {}
         )
@@ -8795,7 +8106,7 @@ def run(
             )
 
     geospatial_artifacts_by_domain = {
-        kind: _geospatial_artifacts(selected[kind])
+        kind: map_outputs(selected[kind])
         for kind in SPATIAL_DOMAINS
         if kind in selected
     }
