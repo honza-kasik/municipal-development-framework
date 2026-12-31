@@ -8,6 +8,7 @@ import pytest
 
 from municipal_framework import housing, housing_history, housing_quality
 from municipal_framework.cz import housing_sources
+from tests.files import write_csv
 
 
 def test_single_dimensional_reconciles_totals_unknown_and_missing(tmp_path):
@@ -95,14 +96,6 @@ def test_housing_source_catalogue_has_reference_dates_and_limitations():
         assert "limitations" in spec
         if source_id.startswith("sldb21_"):
             assert spec["reference_period"] == ["2021-03-26", "2021-03-26"]
-
-
-def _write_census_csv(path, header, rows):
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(header)
-        writer.writerows(rows)
-    return path
 
 
 def _manifest_for(paths):
@@ -221,7 +214,7 @@ def _synthetic_env(
     census_dir.mkdir(parents=True)
     paths = {}
     if True:  # always build baseline synthetic census families; tests may override subsets
-        paths["sldb21_byty_obydlenost"] = _write_census_csv(
+        paths["sldb21_byty_obydlenost"] = write_csv(
             census_dir / "byty_obydlenost.csv",
             [
                 "idhod",
@@ -263,7 +256,7 @@ def _synthetic_env(
                 ],
             ],
         )
-        paths["sldb21_domy_obydlen_druh"] = _write_census_csv(
+        paths["sldb21_domy_obydlen_druh"] = write_csv(
             census_dir / "domy.csv",
             [
                 "idhod",
@@ -335,7 +328,7 @@ def _synthetic_env(
                 ],
             ],
         )
-        paths["sldb21_obydomy_stari"] = _write_census_csv(
+        paths["sldb21_obydomy_stari"] = write_csv(
             census_dir / "stari.csv",
             ["idhod", "hodnota", "ukaz_kod", "uzemi_cis", "uzemi_kod", "sldb_datum", "ukaz_txt"],
             [
@@ -343,7 +336,7 @@ def _synthetic_env(
                 ["21", "52", "2411", "43", peer, "2021-03-26", "Průměrné stáří domů"],
             ],
         )
-        paths["sldb21_domacnosti_clenu_typ"] = _write_census_csv(
+        paths["sldb21_domacnosti_clenu_typ"] = write_csv(
             census_dir / "domacnosti.csv",
             [
                 "idhod",
@@ -363,7 +356,7 @@ def _synthetic_env(
                 ["31", "5", "2423", "43", peer, "2021-03-26", "Počet domácností", "", "", "", ""],
             ],
         )
-        paths["sldb21_pocty_clenu_typ"] = _write_census_csv(
+        paths["sldb21_pocty_clenu_typ"] = write_csv(
             census_dir / "clenove.csv",
             [
                 "idhod",
@@ -411,7 +404,7 @@ def _synthetic_env(
         for name, content in census_files.items():
             path = census_dir / f"{name}.csv"
             if isinstance(content, tuple):
-                path = _write_census_csv(path, content[0], content[1])
+                path = write_csv(path, content[0], content[1])
             else:
                 path.write_text(content, encoding="utf-8")
             paths[name] = path
@@ -1446,7 +1439,7 @@ def _write_sldb2021_age(path, values_by_code):
                 ]
             )
             serial += 1
-    return _write_census_csv(path, header, rows)
+    return write_csv(path, header, rows)
 
 
 def test_housing_age_missing_and_rejected_categories_do_not_crash(tmp_path, monkeypatch):

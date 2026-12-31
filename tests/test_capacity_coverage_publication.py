@@ -1,17 +1,13 @@
 # ruff: noqa: E501
 import re
 
-from municipal_framework import publication_composition as pc
 from municipal_framework.capacity_coverage_publication import (
     capacity_coverage_data,
     csv_rows,
 )
 from municipal_framework.publication_pages import capacity_coverage as page_capacity_coverage
 from municipal_framework.publication_pages import spatial_capacity as page_spatial_capacity
-from municipal_framework.publication_readability import (
-    internal_identifier_problems,
-    page_readability_problems,
-)
+from tests.page_checks import assert_claims_match_findings, assert_readable
 
 CATEGORY_COUNTS = {
     "existing_stabilized_residential": (3, 30_000.0),
@@ -210,13 +206,8 @@ def test_section_tables_links_claims_and_readability():
     assert section.count(f'href="#{anchor}"') == 2
     assert "HU.M1 (mimo model)" in section
     assert getattr(context, "capacity_area_script", False) is True
-    for label, kwargs in context.claims:
-        values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
-        assert values == [kwargs["value"]], label
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(section)))
-    page = f"<html><body><main><h1>Kapacita</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("kapacita.html", page) == []
-    assert page_readability_problems("kapacita.html", page) == []
+    assert_claims_match_findings(context)
+    assert_readable("kapacita.html", "Kapacita", section)
 
 
 def test_section_without_map_or_findings():

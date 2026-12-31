@@ -2,17 +2,13 @@
 import math
 import re
 
-from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import spatial as page_spatial
-from municipal_framework.publication_readability import (
-    internal_identifier_problems,
-    page_readability_problems,
-)
 from municipal_framework.territorial_stock_publication import (
     csv_rows,
     territorial_stock_data,
 )
+from tests.page_checks import assert_claims_match_findings, assert_readable
 
 TYPES = ("family", "apartment", "residential_other", "non_residential", "unknown_use")
 # code, name, building counts by type, dwellings, missing dwelling count
@@ -117,6 +113,11 @@ def fixture(*, missing_evidence=True, municipal_buildings=None):
     return municipal_rows, part_rows, findings
 
 
+def _is_share(values, claimed):
+    part, whole = sorted(values)
+    return math.isclose(100 * part / whole, claimed, abs_tol=1e-3)
+
+
 class FakeContext:
     domains = ["spatial"]
     map_data = {"available": True}
@@ -212,19 +213,8 @@ def test_section_text_claims_and_readability():
     assert "Budovy bez údaje o počtu bytů" not in section
     unassigned = re.search(r"Bez uvedené části obce</span></th>.*?</tr>", section, re.S).group(0)
     assert "0\u00a0%" in unassigned
-    for label, kwargs in context.claims:
-        values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
-        if kwargs.get("kind") == "spatial_aggregate":
-            assert math.isclose(sum(values), kwargs["value"]), label
-        elif kwargs.get("kind") == "spatial_share":
-            part, whole = sorted(values)
-            assert math.isclose(100 * part / whole, kwargs["value"], abs_tol=1e-3), label
-        else:
-            assert values == [kwargs["value"]], label
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(section)))
-    page = f"<html><body><main><h1>Území</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("uzemi.html", page) == []
-    assert page_readability_problems("uzemi.html", page) == []
+    assert_claims_match_findings(context, share=_is_share)
+    assert_readable("uzemi.html", "Území", section)
     assert overview_cards.build_territorial_stock_overview_card(context).count('href="uzemi.html#budovy-podle-casti-obce"') == 1
 
 

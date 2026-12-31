@@ -169,9 +169,7 @@ def test_unavailable_breakdown_is_stated_not_zero():
 def test_section_passes_editorial_checks_and_hidden_years_do_not_count():
     context = FakeContext(litovel_like())
     section = page_finance.build_functional_expenditure_section(context, "finance")
-    section = pc._dedupe_keyed_blocks(section)
-    section = pc._dedupe_identical_paragraphs(section)
-    section = pc._dedupe_table_hints(section)
+    section = pc.without_repetition(section)
     page = f"<html><body><main><h1>Finance</h1>{section}</main></body></html>"
     assert page_readability_problems("finance.html", page) == []
     shown_all_years = page.replace('data-year="2024" hidden>', 'data-year="2024">')

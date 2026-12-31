@@ -14,6 +14,7 @@ from municipal_framework.cli import main as cli_main
 from municipal_framework.cz import rud_observed, rud_rules, rud_sources
 from municipal_framework.cz.rud_rules import AnnexRow, components, national_denominators
 from municipal_framework.profile import sha256
+from tests.files import csv_text, write_zip, xml_rows
 
 CODE = "111111"
 OTHER = "222222"
@@ -69,27 +70,6 @@ FAKE_LEGACY_TAX = {
     }
     for year, categories in FAKE_TAX_CATEGORIES_MILLION.items()
 }
-
-
-def csv_text(header, rows):
-    return "\n".join([";".join(header), *(";".join(map(str, row)) for row in rows)]) + "\n"
-
-
-def write_zip(path, members):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, content in members.items():
-            archive.writestr(name, content)
-    return path
-
-
-def xml_rows(root, rows):
-    lines = ['<?xml version="1.0" encoding="UTF-8"?>', f"<{root}>"]
-    for row in rows:
-        lines.append("<row>")
-        lines.extend(f"<{key}>{value}</{key}>" for key, value in row.items())
-        lines.append("</row>")
-    lines.append(f"</{root}>")
-    return "\n".join(lines) + "\n"
 
 
 def _annex_record(regime_id, code):

@@ -191,7 +191,7 @@ def test_reader_text_has_no_profile_codes_and_passes_editorial_checks():
     context = FakeContext(all_findings())
     section = build_housing_profile_section(context, "potreba-bydleni")
     section += build_housing_sensitivity_section(context, "potreba-bydleni")
-    section = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(section)))
+    section = pc.without_repetition(section)
     for code in PROFILE_OPTIONS:
         assert code not in re.sub(r'data-[a-z-]+="[^"]*"', "", section)
     assert internal_identifier_problems("potreba-bydleni.html", page(section)) == []

@@ -90,7 +90,7 @@ def test_a_failed_domain_makes_the_whole_scope_unavailable():
 # What the composition states about its domains
 
 
-def test_a_refused_finding_takes_its_value_out_of_the_table():
+def test_a_refused_finding_takes_its_value_out_of_the_table(monkeypatch):
     finding = {
         "id": "waste:A",
         "domain": "waste",
@@ -98,12 +98,13 @@ def test_a_refused_finding_takes_its_value_out_of_the_table():
         "usable": False,
         "consumption_status": "rejected",
     }
-    row = {"metric": "m", "value": 5, "unit": "t", "original_id": "A"}
-    result = composition_summary._indicator("waste", row, {}, {("waste", "A"): finding}, "f")
-    assert result["value"] is None and result["usable"] is False
-    assert result["status"] == "rejected" and result["evidence_id"] == "waste:A"
-    without_reason = {"metric": "m", "value": None, "unit": "t"}
-    assert composition_summary._indicator("waste", without_reason, {}, {}, "f") is None
+    refused = {"metric": "m", "value": 5, "unit": "t", "original_id": "A"}
+    without_reason = {"metric": "n", "value": None, "unit": "t"}
+    monkeypatch.setattr(DOMAINS["waste"], "indicators", lambda _: [refused, without_reason])
+    runs = {"waste": {"fingerprint": "f"}}
+    (row,) = composition_summary.integrated_indicators(runs, {"waste": {}}, [finding])
+    assert row["value"] is None and row["usable"] is False
+    assert row["status"] == "rejected" and row["evidence_id"] == "waste:A"
 
 
 def test_only_the_spatial_domains_list_refused_sources():

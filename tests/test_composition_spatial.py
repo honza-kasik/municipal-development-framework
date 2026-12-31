@@ -21,6 +21,7 @@ from municipal_framework.domains import DOMAINS, local_inputs, peer_comparison
 from municipal_framework.domains.base import Request
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
+from tests.files import read_csv
 
 CODE = ct.CODE
 NAME = ct.NAME
@@ -1816,7 +1817,7 @@ def test_population_peers_composition_gates_values_without_findings(tmp_path):
     assert row["metric_status"]["peer_p25"]["usable"] is False
     series = {item["municipality_code"]: item["value"] for item in highlight["peer_series"]}
     assert series == {"111111": 88.0, "222222": None}
-    summary = {r["domain"]: r for r in _read_csv(result / "domain_summary.csv")}
+    summary = {r["domain"]: r for r in read_csv(result / "domain_summary.csv")}
     assert summary["population-peers"]["horizon_start"] == "2000"
     assert summary["population-peers"]["horizon_end"] == "2025"
 
@@ -1871,7 +1872,7 @@ def test_transport_composition_gates_every_metric(tmp_path):
     # Values without their own finding are never consumable, even when the CSV has them.
     assert row["with_transfer"] is None and row["last_departure"] is None
     assert row["metric_status"]["last_departure"]["usable"] is False
-    summary = {r["domain"]: r for r in _read_csv(result / "domain_summary.csv")}
+    summary = {r["domain"]: r for r in read_csv(result / "domain_summary.csv")}
     assert summary["transport"]["horizon_start"] == "2026-12-18"
     assert summary["transport"]["horizon_end"] == "2027-01-10"
 
@@ -1925,11 +1926,6 @@ def make_nine_domain_workspace(
 
 def _result(out, checkpoint):
     return Path(out) / "results" / checkpoint["fingerprint"]
-
-
-def _read_csv(path):
-    with Path(path).open(encoding="utf-8", newline="") as stream:
-        return list(csv.DictReader(stream))
 
 
 # ---------------------------------------------------------------------------
@@ -2178,7 +2174,7 @@ def test_nine_domain_composition_preserves_bounds_statuses_and_geospatial_artifa
     assert sources["geospatial_artifacts"] == artifacts
 
     # Capacity bounds and conditional statuses.
-    indicators = _read_csv(result / "integrated_indicators.csv")
+    indicators = read_csv(result / "integrated_indicators.csv")
     central_indicators = {
         row["metric"]: row
         for row in indicators
@@ -2208,7 +2204,7 @@ def test_nine_domain_composition_preserves_bounds_statuses_and_geospatial_artifa
     assert highlights["central"]["stock_flow_accounting_status"] == "partial_existing_stock_bounds_only"
 
     # Scenario linkage carries capacity bounds and comparison status.
-    linkage = _read_csv(result / "scenario_linkage.csv")
+    linkage = read_csv(result / "scenario_linkage.csv")
     assert linkage
     recent = next(row for row in linkage if row["scenario"] == "recent")
     assert recent["spatial_capacity_gross_new_stock_dwellings"] == "538.0"
@@ -2562,7 +2558,7 @@ def test_spatial_unavailable_effective_plan_geometry_preserves_other_domains(tmp
     assert ("spatial-planning", "effective_plan_geometry") in unavailable
     assert ("spatial-capacity", "effective_plan_geometry") in unavailable
     assert all(not check["is_contradiction"] for check in validation["consistency_checks"])
-    indicators = _read_csv(result / "integrated_indicators.csv")
+    indicators = read_csv(result / "integrated_indicators.csv")
     domains = {row["domain"] for row in indicators}
     assert {"demography", "finance", "rud", "fiscal", "housing", "housing-demand", "spatial", "spatial-planning", "spatial-capacity"} <= domains
     central = {
@@ -2595,7 +2591,7 @@ def test_spatial_partial_failure_and_recovery(tmp_path):
     assert manifest["failed_domains"]["spatial-capacity"]["code"] == "no_compatible_run"
     assert {"spatial", "spatial-planning"} <= set(manifest["domains"])
     assert "demography" in manifest["domains"]
-    indicators = _read_csv(result / "integrated_indicators.csv")
+    indicators = read_csv(result / "integrated_indicators.csv")
     assert any(row["domain"] == "spatial" for row in indicators)
     assert not any(row["domain"] == "spatial-capacity" for row in indicators)
 
@@ -2665,7 +2661,7 @@ def test_spatial_rejected_evidence_and_tampered_geospatial_artifacts(tmp_path):
     assert rejected[0]["value"] is None
     manifest = json.loads((result / "manifest.json").read_text())
     assert manifest["domains"]["spatial"]["highlights"]["municipality_area_m2"] is None
-    indicators = _read_csv(result / "integrated_indicators.csv")
+    indicators = read_csv(result / "integrated_indicators.csv")
     area = next(row for row in indicators if row["domain"] == "spatial" and row["metric"] == "municipality_area_m2")
     assert area["value"] == ""
     assert area["usable"] == "False"
@@ -3280,11 +3276,11 @@ def test_l1_terminal_contradiction_clears_capacity_across_outputs(tmp_path):
     assert capacity["central"]["additional_capacity_upper_bound"] is None
     assert capacity["central"]["gross_new_stock_capacity_dwellings"] is None
     assert capacity["comparison_row_count"] == 0
-    linkage = _read_csv(result / "scenario_linkage.csv")
+    linkage = read_csv(result / "scenario_linkage.csv")
     for row in linkage:
         assert row["spatial_capacity_additional_lower_bound"] == ""
         assert row["spatial_capacity_gross_new_stock_dwellings"] == ""
-    indicators = _read_csv(result / "integrated_indicators.csv")
+    indicators = read_csv(result / "integrated_indicators.csv")
     capacity_indicators = [
         row for row in indicators if row["domain"] == "spatial-capacity"
     ]
@@ -3382,7 +3378,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
         offline=True,
     )
     result_2040 = _result(out_2040, cp_2040)
-    linkage_2040 = _read_csv(result_2040 / "scenario_linkage.csv")
+    linkage_2040 = read_csv(result_2040 / "scenario_linkage.csv")
     row_2040 = next(row for row in linkage_2040 if row["scenario"] == "recent")
     assert row_2040["spatial_capacity_demand_comparison_status"] == "conditional_demand_comparison"
     assert row_2040["spatial_capacity_remaining_overlap_years"] == "5.0"
@@ -3419,7 +3415,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
     assert capacity_2030["comparison_row_count"] == 0
     assert capacity_2030["comparison_status_counts"] == {}
     assert capacity_2030["comparison_withheld_reason"]
-    linkage_2030 = _read_csv(result_2030 / "scenario_linkage.csv")
+    linkage_2030 = read_csv(result_2030 / "scenario_linkage.csv")
     row_2030 = next(row for row in linkage_2030 if row["scenario"] == "recent")
     assert row_2030["spatial_capacity_gross_new_stock_dwellings"] == "538.0"
     assert row_2030["spatial_capacity_remaining_overlap_years"] == ""
@@ -3956,7 +3952,7 @@ def test_services_composition_selects_run_and_namespaces_evidence(tmp_path):
     assert distance["consumption_status"] == "limited" and distance["usable"] is True
     count = findings[f"SERVICES-COUNT-MUNICIPALITY-{CODE}-PHARMACY"]
     assert count["consumption_status"] == "validated"
-    summary = {row["domain"]: row for row in _read_csv(result / "domain_summary.csv")}
+    summary = {row["domain"]: row for row in read_csv(result / "domain_summary.csv")}
     assert summary["services"]["horizon_start"] == "2026-11-30"
     assert summary["services"]["horizon_end"] == "2026-12-20"
     assert json.loads(summary["services"]["dependency_fingerprints"]) == {"spatial": "a" * 64}

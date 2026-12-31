@@ -16,6 +16,8 @@ from municipal_framework import (
 )
 from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import transport as page_transport
+from tests.files import result_rows
+from tests.page_checks import assert_claims_match_findings, assert_readable
 
 CODE = "500001"
 REGISTER = {
@@ -444,17 +446,12 @@ def make_run(tmp_path, monkeypatch, *, out=None, destinations=("500002",), **opt
     )
 
 
-def _rows(out, result, name):
-    with open(Path(out) / result["result_directory"] / name, encoding="utf-8") as stream:
-        return list(csv.DictReader(stream))
-
-
 def test_full_run_counts_connections_and_reports_coverage(tmp_path, monkeypatch):
     out, result, reused = make_run(tmp_path, monkeypatch)
     assert not reused
     rows = {
         (r["day_type"], r["direction"], r["origin_type"], r["origin_code"]): r
-        for r in _rows(out, result, "transport_connections.csv")
+        for r in result_rows(out, result, "transport_connections.csv")
     }
     to_city = rows[("working", "to", "municipality", CODE)]
     assert to_city["day"] == "2027-01-07"
@@ -482,7 +479,7 @@ def test_full_run_counts_connections_and_reports_coverage(tmp_path, monkeypatch)
     assert len(ids) == len(set(ids))
     assert f"TRANSPORT-WORKING-TO-M{CODE}-500002-CONNECTIONS" in ids
     # A part without any mapped stop is unavailable, not zero.
-    stops = _rows(out, result, "transport_stops.csv")
+    stops = result_rows(out, result, "transport_stops.csv")
     assert [s["stop"] for s in stops if s["mapping"] == "unmapped"] == ["Olomouc,,Nová [XX]"]
 
 
@@ -563,12 +560,7 @@ class FakeContext:
 
 
 def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
-    from municipal_framework import publication_composition as pc
     from municipal_framework import transport_publication
-    from municipal_framework.publication_readability import (
-        internal_identifier_problems,
-        page_readability_problems,
-    )
 
     checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     assert not manifest.get("failed_domains")
@@ -584,13 +576,8 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     for column in ("Bez přestupu", "Nejrychleji", "O víc než 30 min déle", "bar-near"):
         assert column in body
     assert "Horní Ves" in body
-    for label, kwargs in context.claims:
-        values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
-        assert values == [kwargs["value"]], label
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(body)))
-    page = f"<html><body><main><h1>Spojení</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("spojeni.html", page) == []
-    assert page_readability_problems("spojeni.html", page) == []
+    assert_claims_match_findings(context)
+    assert_readable("spojeni.html", "Spojení", body)
     card = overview_cards.build_transport_overview_card(context)
     assert card.count(f'href="spojeni.html#{transport_publication.SECTION_ANCHOR}"') == 1
     fields, rows = publication_exports.domain_export(context, transport_publication)
@@ -794,7 +781,7 @@ def _rail_run(
     )
     rows = {
         (r["day_type"], r["direction"], r["origin_code"]): r
-        for r in _rows(out, result, "transport_connections.csv")
+        for r in result_rows(out, result, "transport_connections.csv")
     }
     folder = Path(out) / result["result_directory"]
     return rows, json.loads((folder / "validation.json").read_text()), folder

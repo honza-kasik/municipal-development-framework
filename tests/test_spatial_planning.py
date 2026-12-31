@@ -13,6 +13,7 @@ from shapely.geometry import Point, box
 from municipal_framework import spatial_planning
 from municipal_framework.cz import spatial_planning_sources as planning_sources
 from municipal_framework.run_store import artifact_fingerprint
+from tests.files import read_csv
 
 OFFSET_X = -570000.0
 OFFSET_Y = -1110000.0
@@ -535,11 +536,6 @@ def _mock_sources(monkeypatch, *, failure_kind="flood_active_zone"):
     monkeypatch.setattr(planning_sources, "acquire_arcgis_layer", fake_arcgis)
 
 
-def _read_csv(path):
-    with Path(path).open(encoding="utf-8", newline="") as stream:
-        return list(csv.DictReader(stream))
-
-
 def _run_planning(tmp_path, monkeypatch, *, variant="clean", **upstream_options):
     spatial_run = _build_spatial_run(tmp_path, **upstream_options)
     plan_path, regulations_path, constraints_path = _write_plan_files(tmp_path)
@@ -584,12 +580,12 @@ def test_local_plan_constraints_intersections_and_dissolved_coverage(tmp_path, m
     assert reused is False
     assert checkpoint["state"] == "complete_with_limitations"
     destination = tmp_path / "planning" / checkpoint["result_directory"]
-    plans = _read_csv(destination / "plan_documents.csv")
+    plans = read_csv(destination / "plan_documents.csv")
     statuses = {row["plan_id"]: row["plan_status"] for row in plans}
     assert statuses["P1"] == "effective"
     assert statuses["P0"] == "superseded"
     assert statuses["P2"] == "draft"
-    inventory = _read_csv(destination / "development_area_inventory.csv")
+    inventory = read_csv(destination / "development_area_inventory.csv")
     by_area = {row["area_id"]: row for row in inventory}
     assert by_area["A1"]["analysis_included"] == "True"
     assert by_area["A2"]["analysis_included"] == "True"
@@ -619,18 +615,18 @@ def test_local_plan_constraints_intersections_and_dissolved_coverage(tmp_path, m
     assert float(by_area["A1"]["overlap_with_other_effective_plan_areas_m2"]) == pytest.approx(
         100_000.0
     )
-    parcel_rows = _read_csv(destination / "plan_parcel_intersections.csv")
+    parcel_rows = read_csv(destination / "plan_parcel_intersections.csv")
     assert {(row["area_id"], row["parcel_id"]) for row in parcel_rows} == {
         ("A1", "P1"),
         ("A1", "P2"),
         ("A2", "P2"),
     }
-    building_rows = _read_csv(destination / "plan_building_intersections.csv")
+    building_rows = read_csv(destination / "plan_building_intersections.csv")
     assert {(row["area_id"], row["building_id"]) for row in building_rows} == {
         ("A1", "B1"),
         ("A2", "B2"),
     }
-    intersections = _read_csv(destination / "constraint_intersections.csv")
+    intersections = read_csv(destination / "constraint_intersections.csv")
     flood_a1 = next(
         row
         for row in intersections
@@ -660,7 +656,7 @@ def test_local_plan_constraints_intersections_and_dissolved_coverage(tmp_path, m
     )
     assert float(absent["intersection_area_m2"]) == 0.0
     assert absent["comparison_status"] == "verified_absent_in_source"
-    coverage = _read_csv(destination / "constraint_coverage.csv")
+    coverage = read_csv(destination / "constraint_coverage.csv")
     by_layer = {(row["constraint_source_id"], row["constraint_layer_id"]): row for row in coverage}
     local_cover = [row for row in coverage if row["constraint_layer_id"] == "local_flood_q100"]
     assert local_cover and local_cover[0]["coverage_status"] == "available_with_overlap"
@@ -685,11 +681,11 @@ def test_local_plan_constraints_intersections_and_dissolved_coverage(tmp_path, m
         return value if isinstance(value[0], (int, float)) else first_coord(value[0])
     lon, lat = first_coord(coord)
     assert 12 < lon < 19 and 47 < lat < 52
-    summary = _read_csv(destination / "planning_summary.csv")[0]
+    summary = read_csv(destination / "planning_summary.csv")[0]
     assert int(summary["effective_plan_area_count"]) == 2
     assert float(summary["effective_plan_overlap_area_m2"]) == pytest.approx(100_000.0)
     assert float(summary["effective_plan_dissolved_area_m2"]) == pytest.approx(700_000.0)
-    checks = _read_csv(destination / "planning_validation.csv")
+    checks = read_csv(destination / "planning_validation.csv")
     assert any(
         row["check"] == "constraint_overlap_dissolution" and row["status"] == "passed"
         for row in checks
@@ -744,12 +740,12 @@ def test_local_plan_constraints_intersections_and_dissolved_coverage(tmp_path, m
 def test_duplicate_ids_partial_coverage_and_source_isolation(tmp_path, monkeypatch):
     checkpoint, _ = _run_planning(tmp_path, monkeypatch, variant="duplicates")
     destination = tmp_path / "planning" / checkpoint["result_directory"]
-    checks = _read_csv(destination / "planning_validation.csv")
+    checks = read_csv(destination / "planning_validation.csv")
     assert any(
         row["check"] == "duplicate_key_quarantined"
         for row in checks
     )
-    coverage = _read_csv(destination / "constraint_coverage.csv")
+    coverage = read_csv(destination / "constraint_coverage.csv")
     dup_layers = [
         row
         for row in coverage
@@ -761,7 +757,7 @@ def test_duplicate_ids_partial_coverage_and_source_isolation(tmp_path, monkeypat
         and row["coverage_status"] in {"partial_source_inventory", "source_features_rejected"}
         for row in dup_layers
     )
-    inventory = _read_csv(destination / "development_area_inventory.csv")
+    inventory = read_csv(destination / "development_area_inventory.csv")
     # Duplicate plan area A1 is quarantined in both copies; unique plan areas remain.
     assert "A1" not in {row["area_id"] for row in inventory if row["analysis_included"] == "True"}
     assert {"A2"}.issubset({row["area_id"] for row in inventory if row["analysis_included"] == "True"})
@@ -782,13 +778,13 @@ def test_duplicate_ids_partial_coverage_and_source_isolation(tmp_path, monkeypat
         offline=True,
     )
     dest2 = tmp_path / "planning-bad" / checkpoint2["result_directory"]
-    cov2 = _read_csv(dest2 / "constraint_coverage.csv")
+    cov2 = read_csv(dest2 / "constraint_coverage.csv")
     assert any(
         row["constraint_source_id"].startswith("local_constraint_")
         and row["coverage_status"] == "unavailable"
         for row in cov2
     )
-    inv2 = _read_csv(dest2 / "development_area_inventory.csv")
+    inv2 = read_csv(dest2 / "development_area_inventory.csv")
     assert {row["area_id"] for row in inv2 if row["analysis_included"] == "True"} == {"A1", "A2"}
 
 
@@ -1033,15 +1029,15 @@ def test_j1_official_superseded_conflict_and_amendment_resolution(tmp_path, monk
         ],
     )
     destination = tmp_path / "conflict" / "custom-planning" / checkpoint["result_directory"]
-    docs = _read_csv(destination / "plan_documents.csv")
+    docs = read_csv(destination / "plan_documents.csv")
     doc = next(row for row in docs if row["plan_document_id"] == "doc-1")
     assert doc["plan_status"] == "superseded"
     assert doc["applicable_as_of"] == "False"
     assert doc["resolution_status"] == "conflict_unresolved_excluded"
     assert "ngup_document_search" in doc["source_ids"]
-    inventory = _read_csv(destination / "development_area_inventory.csv")
+    inventory = read_csv(destination / "development_area_inventory.csv")
     assert all(row["analysis_included"] == "False" for row in inventory)
-    checks = _read_csv(destination / "planning_validation.csv")
+    checks = read_csv(destination / "planning_validation.csv")
     assert any(row["check"] == "plan_document_conflict" for row in checks)
 
     amendments = gpd.GeoDataFrame(
@@ -1081,13 +1077,13 @@ def test_j1_official_superseded_conflict_and_amendment_resolution(tmp_path, monk
         plan_frame=amendments,
     )
     dest2 = tmp_path / "amend" / "custom-planning" / checkpoint2["result_directory"]
-    docs2 = {row["plan_document_id"]: row for row in _read_csv(dest2 / "plan_documents.csv")}
+    docs2 = {row["plan_document_id"]: row for row in read_csv(dest2 / "plan_documents.csv")}
     assert docs2["base-doc"]["plan_status"] == "effective"
     assert docs2["amend1"]["plan_status"] == "superseded"
     assert docs2["amend2"]["plan_status"] == "effective"
     assert docs2["amend2"]["document_completeness"] == "amendment_fragment"
     assert docs2["amend2"]["consolidated_plan_complete"] == "False"
-    inv2 = {row["area_id"]: row for row in _read_csv(dest2 / "development_area_inventory.csv")}
+    inv2 = {row["area_id"]: row for row in read_csv(dest2 / "development_area_inventory.csv")}
     assert inv2["B1"]["analysis_included"] == "True"
     assert inv2["A1"]["analysis_included"] == "False"
     assert inv2["A2"]["analysis_included"] == "True"
@@ -1173,7 +1169,7 @@ def test_j1_invalid_documents_cannot_supersede_effective_plan(tmp_path, monkeypa
     destination = (
         tmp_path / "invalid-supersede" / "custom-planning" / checkpoint["result_directory"]
     )
-    docs = {row["plan_document_id"]: row for row in _read_csv(destination / "plan_documents.csv")}
+    docs = {row["plan_document_id"]: row for row in read_csv(destination / "plan_documents.csv")}
     assert docs["base-doc"]["plan_status"] == "effective"
     assert docs["base-doc"]["applicable_as_of"] == "True"
     assert docs["base-doc"]["resolution_status"] == "resolved_effective_full_plan"
@@ -1187,12 +1183,12 @@ def test_j1_invalid_documents_cannot_supersede_effective_plan(tmp_path, monkeypa
     assert docs["conflict-doc"]["resolution_status"] == "conflict_unresolved_excluded"
     assert docs["conflict-doc"]["applicable_as_of"] == "False"
 
-    inventory = {row["area_id"]: row for row in _read_csv(destination / "development_area_inventory.csv")}
+    inventory = {row["area_id"]: row for row in read_csv(destination / "development_area_inventory.csv")}
     assert inventory["B1"]["analysis_included"] == "True"
     assert inventory["B1"]["plan_status"] == "effective"
     for area_id in ("D1", "F1", "E1", "R1", "X1", "C1", "C2"):
         assert inventory[area_id]["analysis_included"] == "False"
-    checks = _read_csv(destination / "planning_validation.csv")
+    checks = read_csv(destination / "planning_validation.csv")
     assert sum(
         row["check"] == "plan_supersedes_source_not_effective"
         for row in checks
@@ -1249,7 +1245,7 @@ def test_j1_document_feature_metadata_conflict_quarantined_and_limitations_propa
     destination = (
         tmp_path / "metadata-conflict" / "custom-planning" / checkpoint["result_directory"]
     )
-    docs = {row["plan_document_id"]: row for row in _read_csv(destination / "plan_documents.csv")}
+    docs = {row["plan_document_id"]: row for row in read_csv(destination / "plan_documents.csv")}
     assert docs["good-doc"]["plan_status"] == "effective"
     assert docs["good-doc"]["local_inventory_status"] == "complete"
     mixed = docs["mixed-doc"]
@@ -1262,7 +1258,7 @@ def test_j1_document_feature_metadata_conflict_quarantined_and_limitations_propa
     assert mixed["accepted_feature_count"] == "0"
     assert "disagree on document metadata" in mixed["limitations"]
 
-    inventory = {row["area_id"]: row for row in _read_csv(destination / "development_area_inventory.csv")}
+    inventory = {row["area_id"]: row for row in read_csv(destination / "development_area_inventory.csv")}
     assert inventory["G1"]["analysis_included"] == "True"
     for area_id in ("A1", "A2", "A3"):
         row = inventory[area_id]
@@ -1272,7 +1268,7 @@ def test_j1_document_feature_metadata_conflict_quarantined_and_limitations_propa
         assert "document_metadata_conflict" in row["limitations"]
         assert "document_metadata_conflict" in row["geometry_status"]
 
-    checks = _read_csv(destination / "planning_validation.csv")
+    checks = read_csv(destination / "planning_validation.csv")
     conflict_checks = [
         row for row in checks if row["check"] == "plan_document_feature_metadata_conflict"
     ]
@@ -1281,7 +1277,7 @@ def test_j1_document_feature_metadata_conflict_quarantined_and_limitations_propa
     assert any("claimed_plan_status" in row["detail"] for row in conflict_checks)
     assert any("effective_date" in row["detail"] for row in conflict_checks)
 
-    summary = _read_csv(destination / "planning_summary.csv")[0]
+    summary = read_csv(destination / "planning_summary.csv")[0]
     assert "plan_feature_document_metadata_conflict_quarantined" in summary["limitations"]
     sources = json.loads((destination / "sources.json").read_text(encoding="utf-8"))
     local_sources = [
@@ -1371,7 +1367,7 @@ def test_j1_territorial_clipping_wrong_municipality_and_cross_layer_duplicates(
         offline=True,
     )
     destination = tmp_path / "multi-out" / checkpoint["result_directory"]
-    inventory = _read_csv(destination / "development_area_inventory.csv")
+    inventory = read_csv(destination / "development_area_inventory.csv")
     by_area = {}
     for row in inventory:
         by_area.setdefault(row["area_id"], []).append(row)
@@ -1384,7 +1380,7 @@ def test_j1_territorial_clipping_wrong_municipality_and_cross_layer_duplicates(
     assert all(row["status"] == "rejected" for row in by_area["OUTSIDE"])
     assert all(row["status"] == "rejected" for row in by_area["WRONG_MUNI"])
     assert all(row["analysis_included"] == "False" and row["status"] == "rejected" for row in by_area["DUP"])
-    checks = _read_csv(destination / "planning_validation.csv")
+    checks = read_csv(destination / "planning_validation.csv")
     check_names = {row["check"] for row in checks}
     assert {
         "plan_area_clipped_to_municipal_boundary",
@@ -1392,7 +1388,7 @@ def test_j1_territorial_clipping_wrong_municipality_and_cross_layer_duplicates(
         "plan_area_municipality_identifier_mismatch",
         "duplicate_key_quarantined",
     } <= check_names
-    docs = _read_csv(destination / "plan_documents.csv")
+    docs = read_csv(destination / "plan_documents.csv")
     assert docs and docs[0]["local_inventory_status"] == "partial"
     assert docs[0]["geometry_availability"] == "available_local_adapter_partial"
     sources = json.loads((destination / "sources.json").read_text(encoding="utf-8"))
@@ -1450,13 +1446,13 @@ def test_j2_regulation_scope_dates_conflicts_and_missing(tmp_path, monkeypatch):
         regulations=regulations,
     )
     dest = tmp_path / "reg-scope" / "custom-planning" / checkpoint["result_directory"]
-    inv = {row["plan_id"]: row for row in _read_csv(dest / "development_area_inventory.csv") if row["analysis_included"] == "True"}
+    inv = {row["plan_id"]: row for row in read_csv(dest / "development_area_inventory.csv") if row["analysis_included"] == "True"}
     new_row = inv["NEW"]
     assert new_row["regulation_status"] == "linked_not_applicable"
     assert new_row["residential_eligible"] == "unknown"
     assert new_row["residential_eligibility_status"] == "unverified_no_applicable_regulation"
     assert new_row["declared_residential_eligible"] == "no"
-    regs = {row["regulation_id"]: row for row in _read_csv(dest / "plan_regulations.csv")}
+    regs = {row["regulation_id"]: row for row in read_csv(dest / "plan_regulations.csv")}
     assert regs["R-OLD"]["applicable_as_of"] == "False"
     assert "plan_not_effective" in regs["R-OLD"]["applicability_status"]
     assert regs["R-FUTURE"]["applicable_as_of"] == "False"
@@ -1495,12 +1491,12 @@ def test_j2_regulation_scope_dates_conflicts_and_missing(tmp_path, monkeypatch):
         regulations=regulations2,
     )
     dest2 = tmp_path / "reg-conflict" / "custom-planning" / checkpoint2["result_directory"]
-    inv2 = {row["area_id"]: row for row in _read_csv(dest2 / "development_area_inventory.csv")}
+    inv2 = {row["area_id"]: row for row in read_csv(dest2 / "development_area_inventory.csv")}
     assert inv2["Z1"]["residential_eligible"] == "unknown"
     assert inv2["Z1"]["residential_eligibility_status"] == "conflicting_area_and_regulation"
     assert inv2["Z2"]["regulation_status"] == "missing"
     assert inv2["Z2"]["residential_eligible"] == "unknown"
-    checks2 = _read_csv(dest2 / "planning_validation.csv")
+    checks2 = read_csv(dest2 / "planning_validation.csv")
     assert any(row["check"] == "plan_regulation_area_eligibility_conflict" for row in checks2)
     assert any(row["check"] == "plan_regulation_missing" for row in checks2)
     # Missing, malformed and inverted regulation date intervals are not unbounded validity.
@@ -1818,10 +1814,10 @@ def test_j4_hard_validation_failure_gates_and_is_not_reused(tmp_path, monkeypatc
         finding["status"] == "rejected" and finding["value"] is None
         for finding in evidence["findings"]
     )
-    inventory = _read_csv(destination / "development_area_inventory.csv")
+    inventory = read_csv(destination / "development_area_inventory.csv")
     assert inventory and all(row["status"] == "rejected" for row in inventory)
     assert all(row["combined_constraint_area_m2"] == "" for row in inventory)
-    intersections = _read_csv(destination / "constraint_intersections.csv")
+    intersections = read_csv(destination / "constraint_intersections.csv")
     assert all(row["status"] == "rejected" and row["intersection_area_m2"] == "" for row in intersections)
     assert json.loads((destination / "evidence.json").read_text(encoding="utf-8"))["consumption_contract"] == validation["consumption_contract"]
 
@@ -1957,19 +1953,19 @@ def test_j6_upstream_contract_building_points_merged_sources_and_partial_adapter
         include_footprints=False,
     )
     dest = tmp_path / "no-footprints" / "planning" / checkpoint["result_directory"]
-    inventory = {row["area_id"]: row for row in _read_csv(dest / "development_area_inventory.csv")}
+    inventory = {row["area_id"]: row for row in read_csv(dest / "development_area_inventory.csv")}
     a2 = inventory["A2"]
     assert int(a2["registered_building_point_count"]) == 1
     assert a2["occupied_footprint_area_m2"] == ""
     assert a2["occupied_footprint_building_count"] == ""
     assert a2["point_data_status"] == "available"
     assert a2["footprint_data_status"] == "unavailable"
-    building_rows = _read_csv(dest / "plan_building_intersections.csv")
+    building_rows = read_csv(dest / "plan_building_intersections.csv")
     b2 = next(row for row in building_rows if row["building_id"] == "B2" and row["area_id"] == "A2")
     assert b2["building_point_inside"] == "True"
     assert b2["footprint_intersection_area_m2"] == ""
     assert b2["occupancy_status"] == "point_inside_footprint_unavailable"
-    checks = {row["check"]: row for row in _read_csv(dest / "planning_validation.csv")}
+    checks = {row["check"]: row for row in read_csv(dest / "planning_validation.csv")}
     assert checks["building_intersection_coverage"]["status"] == "limited"
 
     # Merged official/local documents preserve exact split source references.
@@ -1985,7 +1981,7 @@ def test_j6_upstream_contract_building_points_merged_sources_and_partial_adapter
         ngup_documents=[_ngup_doc(plan_document_id="doc-match")],
     )
     dest2 = tmp_path / "merged-sources" / "custom-planning" / checkpoint2["result_directory"]
-    docs = {row["plan_document_id"]: row for row in _read_csv(dest2 / "plan_documents.csv")}
+    docs = {row["plan_document_id"]: row for row in read_csv(dest2 / "plan_documents.csv")}
     matched = docs["doc-match"]
     assert matched["plan_status"] == "effective"
     assert matched["source_id"] == "ngup_document_search"
@@ -2004,5 +2000,5 @@ def test_j6_upstream_contract_building_points_merged_sources_and_partial_adapter
     assert all_source_ids <= set(sources["verified_objects"]) | set(sources["rejected_or_unavailable"])
     assert any(
         row["check"] == "evidence_source_reference_integrity" and row["status"] == "passed"
-        for row in _read_csv(dest2 / "planning_validation.csv")
+        for row in read_csv(dest2 / "planning_validation.csv")
     )

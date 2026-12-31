@@ -1,10 +1,6 @@
 from municipal_framework import population_peers_publication as pp
-from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import population_peers as page_population_peers
-from municipal_framework.publication_readability import (
-    internal_identifier_problems,
-    page_readability_problems,
-)
+from tests.page_checks import assert_readable
 
 CODE = "500001"
 PEERS = (("111111", "Alfa", 12.5), ("222222", "Beta", 30.0))
@@ -168,10 +164,7 @@ def test_section_claims_text_and_readability():
             continue
         values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
         assert values == [kwargs["value"]], label
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(body)))
-    page = f"<html><body><main><h1>Obyvatelstvo</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("obyvatelstvo.html", page) == []
-    assert page_readability_problems("obyvatelstvo.html", page) == []
+    assert_readable("obyvatelstvo.html", "Obyvatelstvo", body)
 
 
 def test_section_shows_named_peer_lines_without_a_distribution():

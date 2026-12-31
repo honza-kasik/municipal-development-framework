@@ -1,14 +1,9 @@
-import math
 
 from municipal_framework import publication_common, publication_exports, publication_maps
-from municipal_framework import publication_composition as pc
 from municipal_framework import services_publication as sp
 from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import services as page_services
-from municipal_framework.publication_readability import (
-    internal_identifier_problems,
-    page_readability_problems,
-)
+from tests.page_checks import assert_claims_match_findings, assert_readable
 
 CODE = "500001"
 PARTS = (("1001", "Testov"), ("1002", "Bezdomí"))
@@ -198,19 +193,11 @@ def test_page_text_claims_and_readability(monkeypatch):
         "příspěvková organizace"
         not in body.split("Registrovaná kapacita škol")[1].split("Kapacita patří")[0]
     )
-    for label, kwargs in context.claims:
-        values = [context.all_findings[item]["value"] for item in kwargs["evidence_ids"]]
-        if kwargs.get("kind") == "services_aggregate":
-            assert math.isclose(sum(values), kwargs["value"]), label
-        else:
-            assert values == [kwargs["value"]], label
+    assert_claims_match_findings(context)
     labels = [label for label, _kwargs in context.claims]
     assert "Bezdomí – vzdálenost: praktický lékař pro dospělé" not in labels
     assert "Obec – kapacita: mateřská škola" in labels
-    reader = pc._dedupe_keyed_blocks(pc._dedupe_identical_paragraphs(pc._dedupe_table_hints(body)))
-    page = f"<html><body><main><h1>Služby</h1>{reader}</main></body></html>"
-    assert internal_identifier_problems("sluzby.html", page) == []
-    assert page_readability_problems("sluzby.html", page) == []
+    assert_readable("sluzby.html", "Služby", body)
     card = overview_cards.build_services_overview_card(context)
     assert card.count(f'href="sluzby.html#{sp.SECTION_ANCHOR}"') == 1
 
