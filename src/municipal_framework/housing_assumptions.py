@@ -3,6 +3,7 @@
 from datetime import date
 
 from municipal_framework.household_pace import OPTION, with_profiles
+from municipal_framework.household_pace import check_user_options as check_household_options
 
 CENSUS_DATE = date(2021, 3, 26)
 # Dwellings completed in 2021 are spread evenly over the year; this part follows the census.
@@ -10,6 +11,16 @@ SHARE_OF_2021_AFTER_CENSUS = (date(2021, 12, 31) - CENSUS_DATE).days / 365
 OPENING_STOCK = "baseline_housing_stock_uncertainty"
 # Illustrative yearly change of the stock between the census and the opening year.
 OPENING_CHANGE = 0.0005
+
+
+def check_user_options(assumptions):
+    """Stop on assumptions that would not reach any result."""
+    check_household_options(assumptions)
+    if "turnover_assumptions" in (assumptions or {}):
+        raise ValueError(
+            "turnover_assumptions no longer exist: they did not change the housing need; "
+            "remove them from the assumptions"
+        )
 
 
 def _opening_changes(census_stock):

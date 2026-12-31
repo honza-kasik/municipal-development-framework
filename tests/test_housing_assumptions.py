@@ -24,3 +24,9 @@ def test_unexplained_change_of_the_stock_is_in_proportion_to_the_municipality():
     assert opening_changes(80) == pytest.approx([-0.04, 0.04])
     assert opening_changes(40_000) == pytest.approx([-20.0, 20.0])
     assert opening_changes(None) == []
+
+
+def test_removed_assumptions_about_moving_groups_stop_with_a_message():
+    housing_assumptions.check_user_options({"population_targets": []})
+    with pytest.raises(ValueError, match="turnover_assumptions no longer exist"):
+        housing_assumptions.check_user_options({"turnover_assumptions": {}})

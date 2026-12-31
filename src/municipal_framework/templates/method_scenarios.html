@@ -45,10 +45,6 @@ kde vstup v běhu není k dispozici, je to výslovně uvedeno.
 <h3>Srovnání dodávky nové výstavby</h3>
 {{ table("Scénáře srovnání nové výstavby", [("Scénář výstavby", "text"), ("Předpis", "text")], housing.construction_table) }}
 {% endif %}
-{% if housing.get("turnover_table") %}
-<h3>Obměna obyvatel a bytů</h3>
-{{ table("Předpoklady obměny", [("Předpoklad", "text"), ("Hodnota", "text")], housing.turnover_table) }}
-{% endif %}
 {% call caveat() %}
 Bytové scénáře nejsou tržní poptávkou, finančně proveditelnou výstavbou ani právně
 dostupnou kapacitou; domácnost není byt a byt není obyvatel. Předpoklady jsou

@@ -213,8 +213,6 @@ HOUSING_PROFILE_LABELS_CS = {
 
 HOUSING_STOCK_LABELS_CS = {
     "reference": "Referenční zásoba a obnova",
-    "conversion_additions_0_001": "Dodatečné konverze 0,1 % ročně",  # older runs
-    "released_units_reuse_0_5": "Polovina uvolněných bytů znovu využitelná",  # older runs
     "partial_vacancy_activation": "Částečné využití 25 % neobydlených bytů",
     "replacement_and_partial_activation": "Náhrada a částečné využití neobydlených bytů",
     "replacement_maintenance": "Náhradní údržba zásoby",
@@ -253,10 +251,6 @@ HOUSING_OPTION_LABELS_CS = {
     "opening_net_other_per_year": "Roční čistá změna ostatní zásoby před výchozím rokem",
     "released_units_reusable_share": "Podíl uvolněných bytů znovu využitelných pro bydlení",
     "flat_singleton_rate": "Jednotná míra jednočlenných domácností podle věku",
-    "arrival_independent_share": "Podíl příchodů nezávislých na uvolněných bytech",
-    "departure_release_share": "Podíl odchodů uvolňujících byt",
-    "persons_per_arrival_group": "Osoby na skupinu příchozích",
-    "persons_per_departure_group": "Osoby na skupinu odchozích",
 }
 
 SCOPE_ISSUE_CS = {
@@ -1379,14 +1373,6 @@ def housing_scenario_catalogue(context):
         if spec.get("annual_units") is not None:
             bits.append("pevný roční počet bytů " + _format_param_value(spec.get("annual_units")))
         construction_rows.append([scenario_label(sid, "construction"), "; ".join(bits) or "podrobný předpis není k dispozici"])
-    turnover = params.get("turnover_assumptions") if isinstance(params.get("turnover_assumptions"), dict) else {}
-    turnover_rows = []
-    for group, values in sorted(turnover.items()):
-        if isinstance(values, dict):
-            for key, value in sorted(values.items()):
-                turnover_rows.append(
-                    [f"{group}: {HOUSING_OPTION_LABELS_CS.get(key, key)}", _format_param_value(value)]
-                )
     return {
         "family": "předpoklad vývoje domácností a zásoby bytů",
         "profile_id": profile,
@@ -1399,7 +1385,6 @@ def housing_scenario_catalogue(context):
         "profiles_table": scenario_option_table(profiles, HOUSING_PROFILE_LABELS_CS),
         "stocks_table": scenario_option_table(stocks, HOUSING_STOCK_LABELS_CS),
         "construction_table": construction_rows,
-        "turnover_table": turnover_rows,
         "baseline_observed": h.get("baseline_observed") or {},
         "baseline_observed_status": h.get("baseline_observed_status") or {},
         "opening_stock_bridge": h.get("opening_stock_bridge") or {},

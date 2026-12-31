@@ -930,35 +930,10 @@ def test_unavailable_and_malformed_demographic_scenarios_are_isolated(tmp_path):
     assert available["status"] == "conditional_scenario"
 
 
-def test_migration_turnover_is_aggregate_non_additive_and_no_double_counting(tmp_path):
+def test_comparison_of_demographic_scenarios_does_not_count_migration_twice(tmp_path):
     env = _setup(tmp_path)
     cp, _ = _run(env, "migration")
     result = env["workspace"] / "migration" / cp["result_directory"]
-    turnover = list(csv.DictReader((result / "migration_turnover.csv").open()))
-    assert turnover
-    for row in turnover:
-        assert row["scope"] == "aggregate_combined"
-        assert row["additive_to_stock_requirement"] == "False"
-        assert row["already_included_in_demographic_scenario"] == "True"
-        assert row["domestic_international_split_available"] == "False"
-        assert row["double_counting_prevented"] == "True"
-        assert row["status"] in {"illustrative_conditional_turnover_not_additive", "unavailable"}
-    fields = set(turnover[0])
-    assert not any(
-        "domestic" in field and field != "domestic_international_split_available"
-        for field in fields
-    )
-    assert not any(
-        "international" in field and field != "domestic_international_split_available"
-        for field in fields
-    )
-    reference = next(
-        row
-        for row in turnover
-        if row["demographic_scenario"] == "reference" and row["year"] == "2026"
-    )
-    assert float(reference["arrivals"]) == pytest.approx(6.0)
-    assert float(reference["departures"]) == pytest.approx(3.0)
     comparison = list(csv.DictReader((result / "migration_scenario_comparison.csv").open()))
     assert comparison
     assert all(row["additive_to_other_scenarios"] == "False" for row in comparison)
@@ -971,8 +946,6 @@ def test_migration_turnover_is_aggregate_non_additive_and_no_double_counting(tmp
     assert float(
         reference_comparison["additional_occupied_dwellings_vs_reference"]
     ) == pytest.approx(0.0)
-    annual_fields = set(csv.DictReader((result / "demand_scenarios_annual.csv").open()).fieldnames)
-    assert not any("turnover" in field for field in annual_fields)
 
 
 def test_population_target_scenarios_are_conditional_scaled_requirements(tmp_path):

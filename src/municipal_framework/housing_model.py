@@ -166,15 +166,3 @@ def dwelling_year(opening, occupancies, loss_rate, conversion_cap, return_share,
         reusable_unoccupied_at_close=closing.reusable,
         other_unoccupied_at_close=other,
     )
-
-
-def turnover_equivalents(arrivals, departures, options):
-    """Directional market turnover sensitivity, independent of occupied demand accounting."""
-    nonnegative((arrivals, departures))
-    a, d = options["persons_per_arrival_group"], options["persons_per_departure_group"]
-    if a < 1 or d < 1:
-        raise ValueError("A moving group must contain at least one person-equivalent")
-    return (
-        arrivals / a * fraction(options["arrival_independent_share"]),
-        departures / d * fraction(options["departure_release_share"]),
-    )
