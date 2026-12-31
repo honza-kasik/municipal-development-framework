@@ -1,3 +1,3 @@
 """Reusable municipal development analysis components."""
 
-__version__ = "2.1.0"
+__version__ = "3.0.0"
