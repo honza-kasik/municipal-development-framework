@@ -9,16 +9,25 @@ results.
 """
 # ruff: noqa: E501
 
-import csv
 import json
 import re
-import unicodedata
 from pathlib import Path
 
 from municipal_framework import run_store
+from municipal_framework.domains import DOMAINS, find_domain, peer_comparison
+from municipal_framework.run_candidates import (
+    EXECUTION_METADATA_FILE,
+    checked_run,
+    fallback_dependencies,
+    municipality_identity,
+    normalized,
+    read_csv,
+    read_json,
+    same_municipality,
+    validate_standalone,
+)
 
 ANALYTICAL_CONTRACT_VERSION = "1.0.0"
-EXECUTION_METADATA_FILE = "execution.json"
 DOMAIN_ORDER = (
     "demography",
     "finance",
@@ -64,12 +73,7 @@ DOMAIN_CONTRACTS = {
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Historical housing construction, Census stock and residential development.",
     },
-    "fiscal": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": ("demography", "finance", "rud"),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Conditional RUD revenue implications of demographic scenarios.",
-    },
+    "fiscal": find_domain("fiscal").contract,
     "housing-demand": {
         "analytical_contract_version": "1.0.0",
         "dependencies": ("demography", "housing"),
@@ -125,13 +129,7 @@ DOMAIN_CONTRACTS = {
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Population development compared with similar-sized municipalities nearby.",
     },
-    "waste": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": (),
-        "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Municipal waste per resident, sorting and net costs compared with similar-sized municipalities.",
-    },
+    "waste": find_domain("waste").contract,
 }
 DOMAIN_ALIASES = {
     "housing_demand": "housing-demand",
@@ -146,23 +144,6 @@ DOMAIN_ALIASES = {
     "populationpeers": "population-peers",
     "cross-domain": "composition",
 }
-
-
-def read_json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
-def read_csv(path):
-    with Path(path).open(encoding="utf-8", newline="") as stream:
-        return list(csv.DictReader(stream))
-
-
-def normalized(text):
-    return "".join(
-        char
-        for char in unicodedata.normalize("NFKD", str(text or "").casefold())
-        if not unicodedata.combining(char)
-    ).strip()
 
 
 def normalize_domain_name(value):
@@ -304,34 +285,6 @@ def topological_order(domains, *, contracts=None):
     return ordered
 
 
-def _same_municipality(left, right):
-    if not isinstance(left, dict) or not isinstance(right, dict):
-        return False
-    if not left.get("code") or not right.get("code"):
-        return False
-    if str(left.get("code")) != str(right.get("code")):
-        return False
-    for field in ("name", "district"):
-        if (
-            left.get(field)
-            and right.get(field)
-            and normalized(left[field]) != normalized(right[field])
-        ):
-            return False
-    return True
-
-
-def _municipality_from_identity(identity):
-    if not isinstance(identity, dict):
-        return None
-    for container in (identity.get("parameters"), identity.get("request"), identity):
-        if isinstance(container, dict):
-            municipality = container.get("municipality")
-            if isinstance(municipality, dict) and municipality.get("code"):
-                return municipality
-    return None
-
-
 def municipality_matches(municipality, query, district=None):
     if not isinstance(municipality, dict) or not municipality.get("code"):
         return False
@@ -382,8 +335,9 @@ def _domain_from_distinct_files(names):
         return "transport"
     if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
         return "population-peers"
-    if {"waste_quantities.csv", "waste_finance.csv", "waste_comparison.csv"} <= names:
-        return "waste"
+    for kind, domain in DOMAINS.items():
+        if domain.distinct_files <= names:
+            return kind
     if {
         "residential_area_inventory.csv",
         "area_capacity.csv",
@@ -427,13 +381,6 @@ def detect_domain(result_dir, files=None):
     domain = _domain_from_distinct_files(names)
     if domain is not None:
         return domain
-    if {
-        "effects_summary.csv",
-        "sensitivity.csv",
-        "tax_base_comparison.csv",
-        "constant_population_baseline.csv",
-    } <= names:
-        return "fiscal"
     if {"annual_construction.csv", "census_dwellings.csv"} <= names:
         return "housing"
     if {"periods.csv", "model_basis.csv"} <= names:
@@ -474,8 +421,6 @@ def preview_kind(run_dir):
     domain = _domain_from_distinct_files(names)
     if domain is not None:
         return domain
-    if {"effects_summary.csv", "sensitivity.csv", "tax_base_comparison.csv"} <= names:
-        return "fiscal"
     if "annual_construction.csv" in names:
         return "housing"
     if "periods.csv" in names:
@@ -543,41 +488,6 @@ def discover_run_directories(runs_root, explicit=()):
     return independent, nested
 
 
-def _municipality_identity(kind, result_dir):
-    candidates = []
-    for name in ("parameters.json", "scenario_parameters.json", "validation.json", "evidence.json"):
-        path = result_dir / name
-        if path.is_file():
-            try:
-                payload = read_json(path)
-            except (OSError, ValueError, json.JSONDecodeError):
-                continue
-            if isinstance(payload, dict) and isinstance(payload.get("municipality"), dict):
-                candidates.append((name, payload["municipality"]))
-    identity_path = result_dir / "run_identity.json"
-    if identity_path.is_file():
-        try:
-            identity = read_json(identity_path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            identity = None
-        municipality = _municipality_from_identity(identity)
-        if municipality:
-            candidates.append(("run_identity.json", municipality))
-    if not candidates:
-        raise ValueError(f"{kind} run lacks municipality identity")
-    primary_name, primary = candidates[0]
-    if not primary.get("code"):
-        raise ValueError(f"{kind} run {primary_name} lacks municipality code")
-    for name, other in candidates[1:]:
-        if not other.get("code"):
-            raise ValueError(f"{kind} run {name} lacks municipality code")
-        if not _same_municipality(primary, other):
-            raise ValueError(
-                f"{kind} run municipality in {name} differs from {primary_name}"
-            )
-    return primary
-
-
 def _validate_history_demography_candidate(run_dir, runs_root=None):
     run_dir = Path(run_dir)
     checkpoint, result_dir, files, analytical_files, execution_name = run_store.verify_checkpoint(run_dir)
@@ -625,12 +535,12 @@ def _validate_history_demography_candidate(run_dir, runs_root=None):
         ) from error
     if request_first > request_last:
         raise ValueError(f"History-only demography request first exceeds last: {run_dir}")
-    municipality = _municipality_identity("demography", result_dir)
-    if not _same_municipality(request["municipality"], municipality):
+    municipality = municipality_identity("demography", result_dir)
+    if not same_municipality(request["municipality"], municipality):
         raise ValueError(f"History-only demography municipality identity differs: {run_dir}")
     evidence = read_json(result_dir / "evidence.json")
     evidence_municipality = evidence.get("municipality") if isinstance(evidence, dict) else None
-    if not _same_municipality(evidence_municipality, municipality):
+    if not same_municipality(evidence_municipality, municipality):
         raise ValueError(f"History-only demography evidence municipality differs: {run_dir}")
     sources = read_json(result_dir / "sources.json")
     if not isinstance(sources.get("verified_objects"), dict):
@@ -696,108 +606,40 @@ def _validate_history_demography_candidate(run_dir, runs_root=None):
     return candidate
 
 
-def _validate_composite(kind, run_dir, checkpoint, result_dir, files):
-    if kind == "fiscal":
-        from municipal_framework import fiscal_scenarios as contract
+def _validate_housing_demand_candidate(run_dir, checkpoint, result_dir, files):
+    from municipal_framework import housing_demand
 
-        required = set(contract.ANALYTICAL_OUTPUT_FILES)
-        dependency_kinds = ("demography", "finance", "rud")
-        expected_deps = set(dependency_kinds)
-    else:
-        from municipal_framework import housing_demand as contract
-
-        required = set(contract.ANALYTICAL_OUTPUT_FILES)
-        dependency_kinds = ("demography", "housing")
-        expected_deps = set(dependency_kinds)
-    missing = required - set(files)
+    kind = "housing-demand"
+    contract = DOMAIN_CONTRACTS[kind]
+    candidate = checked_run(
+        kind,
+        housing_demand.ANALYTICAL_OUTPUT_FILES,
+        contract,
+        run_dir,
+        checkpoint,
+        result_dir,
+        files,
+    )
+    parameters = candidate["parameters"]
+    recorded = _recorded_dependencies(kind, parameters, result_dir)
+    missing = set(contract["dependencies"]) - set(recorded)
     if missing:
-        raise ValueError(f"{kind} run lacks required analytical outputs {sorted(missing)}")
-    allowed = required | {EXECUTION_METADATA_FILE}
-    extras = set(files) - allowed
-    if extras:
-        raise ValueError(f"{kind} run has unsupported output files {sorted(extras)}")
-    state = checkpoint.get("state")
-    accepted = DOMAIN_CONTRACTS[kind]["accepted_states"]
-    if state not in accepted:
-        raise ValueError(f"{kind} run state {state!r} is not reusable")
-    validation = read_json(result_dir / "validation.json")
-    if validation.get("status") not in accepted:
+        raise ValueError(f"{kind} run lacks dependency identity for {sorted(missing)}")
+    try:
+        opening_year, horizon_year = int(parameters["opening_year"]), int(parameters["horizon_year"])
+    except (KeyError, TypeError, ValueError) as error:
         raise ValueError(
-            f"{kind} run validation status {validation.get('status')!r} is not accepted"
-        )
-    if validation.get("status") != state:
-        raise ValueError(
-            f"{kind} checkpoint state {state!r} conflicts with validation status "
-            f"{validation.get('status')!r}"
-        )
-    evidence = read_json(result_dir / "evidence.json")
-    if evidence.get("status") not in (None, state):
-        raise ValueError(
-            f"{kind} evidence status {evidence.get('status')!r} conflicts with checkpoint state"
-        )
-    parameters = read_json(result_dir / "parameters.json")
-    municipality = _municipality_identity(kind, result_dir)
-    for name, payload in (
-        ("parameters.json", parameters),
-        ("validation.json", validation),
-        ("evidence.json", evidence),
-    ):
-        other = payload.get("municipality") if isinstance(payload, dict) else None
-        if not isinstance(other, dict) or not _same_municipality(other, municipality):
-            raise ValueError(f"{kind} run {name} municipality identity mismatch")
-    dependencies = _recorded_dependencies(kind, parameters, result_dir)
-    if not expected_deps <= set(dependencies):
-        raise ValueError(
-            f"{kind} run lacks dependency identity for {sorted(expected_deps - set(dependencies))}"
-        )
-    scope = {}
-    if kind == "fiscal":
-        try:
-            scope["first_fiscal_year"] = int(parameters["first_fiscal_year"])
-            scope["last_fiscal_year"] = int(parameters["last_fiscal_year"])
-            scope["tax_base_year"] = int(parameters["tax_base_year"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"Fiscal run lacks supported horizon/contract fields: {run_dir}") from error
-        if scope["first_fiscal_year"] > scope["last_fiscal_year"]:
-            raise ValueError(f"Fiscal run has invalid fiscal years: {run_dir}")
-        scope["requested_to"] = parameters.get("requested_to")
-        scope["horizon_clipped"] = bool(parameters.get("horizon_clipped_to_requested_to"))
-        validation_years = validation.get("years")
-        if isinstance(validation_years, dict):
-            for key in ("first_fiscal_year", "last_fiscal_year", "tax_base_year"):
-                if validation_years.get(key) is not None and int(validation_years[key]) != scope[key]:
-                    raise ValueError(f"Fiscal validation {key} differs from parameters: {run_dir}")
-    else:
-        try:
-            scope["opening_year"] = int(parameters["opening_year"])
-            scope["horizon_year"] = int(parameters["horizon_year"])
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(
-                f"Housing-demand run lacks supported horizon/contract fields: {run_dir}"
-            ) from error
-        if scope["opening_year"] >= scope["horizon_year"]:
-            raise ValueError(f"Housing-demand run has invalid opening/horizon years: {run_dir}")
-        scope["requested_to"] = parameters.get("requested_to")
-        scope["horizon_clipped"] = bool(parameters.get("horizon_clipped"))
-    sources = read_json(result_dir / "sources.json") if (result_dir / "sources.json").is_file() else {}
-    candidate = {
-        "kind": kind,
-        "path": Path(run_dir),
-        "result_dir": result_dir,
-        "checkpoint": checkpoint,
-        "validation": validation,
-        "evidence": evidence,
-        "parameters": parameters,
-        "identity": read_json(result_dir / "run_identity.json"),
-        "sources": sources,
-        "municipality": municipality,
-        "fingerprint": checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint"),
-        "state": state,
-        "validation_status": validation.get("status"),
-        "dependencies_recorded": dependencies,
-        "contract_version": DOMAIN_CONTRACTS[kind]["analytical_contract_version"],
-    }
-    candidate.update(scope)
+            f"Housing-demand run lacks supported horizon/contract fields: {run_dir}"
+        ) from error
+    if opening_year >= horizon_year:
+        raise ValueError(f"Housing-demand run has invalid opening/horizon years: {run_dir}")
+    candidate.update(
+        opening_year=opening_year,
+        horizon_year=horizon_year,
+        requested_to=parameters.get("requested_to"),
+        horizon_clipped=bool(parameters.get("horizon_clipped")),
+        dependencies_recorded=recorded,
+    )
     return candidate
 
 
@@ -1014,18 +856,18 @@ def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
     for key, supported in supported_identity_versions.items():
         if identity_contract.get(key) is not None and str(identity_contract[key]) != supported:
             raise ValueError(f"{kind} identity contract {key} is unsupported: {identity_contract[key]!r}")
-    municipality = _municipality_identity(kind, result_dir)
+    municipality = municipality_identity(kind, result_dir)
     for name, payload in (
         ("parameters.json", parameters),
         ("validation.json", validation),
         ("evidence.json", evidence),
     ):
         other = payload.get("municipality") if isinstance(payload, dict) else None
-        if not isinstance(other, dict) or not _same_municipality(other, municipality):
+        if not isinstance(other, dict) or not same_municipality(other, municipality):
             raise ValueError(f"{kind} run {name} municipality identity mismatch")
     contract_municipality = contract.get("municipality")
     if isinstance(contract_municipality, dict) and contract_municipality.get("code"):
-        if not _same_municipality(contract_municipality, municipality):
+        if not same_municipality(contract_municipality, municipality):
             raise ValueError(f"{kind} geospatial contract municipality identity mismatch")
     fingerprint = checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint")
     if identity.get("analytical_fingerprint") not in (None, fingerprint):
@@ -1176,76 +1018,16 @@ def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
     return candidate
 
 
-def _validate_standalone_candidate(kind, contract, run_dir, checkpoint, result_dir, files):
-    """Shared checks for single-family domain runs (services, commuting)."""
-    required = set(contract.ANALYTICAL_OUTPUT_FILES)
-    missing = required - set(files)
-    if missing:
-        raise ValueError(f"{kind} run lacks required analytical outputs {sorted(missing)}")
-    extras = set(files) - required - {EXECUTION_METADATA_FILE}
-    if extras:
-        raise ValueError(f"{kind} run has unsupported output files {sorted(extras)}")
-    state = checkpoint.get("state")
-    accepted = DOMAIN_CONTRACTS[kind]["accepted_states"]
-    if state not in accepted:
-        raise ValueError(f"{kind} run state {state!r} is not reusable")
-    validation = read_json(result_dir / "validation.json")
-    if validation.get("status") != state:
-        raise ValueError(
-            f"{kind} checkpoint state {state!r} conflicts with validation status "
-            f"{validation.get('status')!r}"
-        )
-    evidence = read_json(result_dir / "evidence.json")
-    if evidence.get("status") not in (None, state):
-        raise ValueError(f"{kind} evidence status conflicts with checkpoint state")
-    parameters = read_json(result_dir / "parameters.json")
-    identity = read_json(result_dir / "run_identity.json")
-    municipality = _municipality_identity(kind, result_dir)
-    for name, payload in (
-        ("parameters.json", parameters),
-        ("validation.json", validation),
-        ("evidence.json", evidence),
-        ("run_identity.json", identity),
-    ):
-        other = payload.get("municipality") if isinstance(payload, dict) else None
-        if not isinstance(other, dict) or not _same_municipality(other, municipality):
-            raise ValueError(f"{kind} run {name} municipality identity mismatch")
-    if identity.get("analytical_fingerprint") != (
-        checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint")
-    ):
-        raise ValueError(f"{kind} run identity differs from checkpoint: {run_dir}")
-    supported = DOMAIN_CONTRACTS[kind]["analytical_contract_version"]
-    for name, payload in (("checkpoint.json", checkpoint), ("run_identity.json", identity)):
-        if payload.get("contract_version") != supported:
-            raise ValueError(
-                f"{kind} run {name} contract version {payload.get('contract_version')!r} "
-                f"is not supported (expected {supported})"
-            )
-    return {
-        "kind": kind,
-        "path": Path(run_dir),
-        "result_dir": result_dir,
-        "checkpoint": checkpoint,
-        "validation": validation,
-        "evidence": evidence,
-        "parameters": parameters,
-        "identity": identity,
-        "sources": read_json(result_dir / "sources.json"),
-        "municipality": municipality,
-        "fingerprint": checkpoint.get("analytical_fingerprint") or checkpoint.get("fingerprint"),
-        "state": state,
-        "validation_status": validation.get("status"),
-        "dependencies_recorded": {},
-        "reference_dates": validation.get("reference_dates") or {},
-        "unavailable_sources": validation.get("unavailable_sources") or [],
-        "contract_version": supported,
-    }
+def _validate_standalone(kind, workflow, *run):
+    return validate_standalone(
+        kind, workflow.ANALYTICAL_OUTPUT_FILES, DOMAIN_CONTRACTS[kind], *run
+    )
 
 
 def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
     from municipal_framework import services as contract
 
-    candidate = _validate_standalone_candidate(
+    candidate = _validate_standalone(
         "services", contract, run_dir, checkpoint, result_dir, files
     )
     upstream = (candidate["identity"].get("dependencies") or {}).get("spatial") or {}
@@ -1262,7 +1044,7 @@ def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
 def _validate_commuting_candidate(run_dir, checkpoint, result_dir, files):
     from municipal_framework import commuting as contract
 
-    candidate = _validate_standalone_candidate(
+    candidate = _validate_standalone(
         "commuting", contract, run_dir, checkpoint, result_dir, files
     )
     validation = candidate["validation"]
@@ -1273,7 +1055,7 @@ def _validate_commuting_candidate(run_dir, checkpoint, result_dir, files):
 def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
     from municipal_framework import transport as contract
 
-    candidate = _validate_standalone_candidate(
+    candidate = _validate_standalone(
         "transport", contract, run_dir, checkpoint, result_dir, files
     )
     validation = candidate["validation"]
@@ -1289,40 +1071,13 @@ def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
     return candidate
 
 
-def _validate_peer_comparison_candidate(kind, run_dir, checkpoint, result_dir, files):
-    """Validate a run that compares the municipality with automatically selected peers."""
-    from municipal_framework import population_peers, waste
+def _validate_population_peers_candidate(*run):
+    from municipal_framework import population_peers
 
-    contract = {"population-peers": population_peers, "waste": waste}[kind]
-    candidate = _validate_standalone_candidate(
-        kind, contract, run_dir, checkpoint, result_dir, files
+    kind = "population-peers"
+    return peer_comparison.validate(
+        kind, population_peers.ANALYTICAL_OUTPUT_FILES, DOMAIN_CONTRACTS[kind], *run
     )
-    validation = candidate["validation"]
-    window = validation.get("window") or {}
-    selection = validation.get("peer_selection") or {}
-    candidate.update(
-        first_year=window.get("first"),
-        last_year=window.get("last"),
-        peer_selection={
-            key: selection.get(key)
-            for key in (
-                "status",
-                "peer_count",
-                "peer_codes",
-                "effective_radius_km",
-                "population_band",
-                "focus_baseline_population",
-                "baseline_year",
-            )
-        },
-        reference_dates={
-            "definition_points": str(
-                (validation.get("definition_points") or {}).get("valid_from") or ""
-            )[:10]
-            or None
-        },
-    )
-    return candidate
 
 
 def _recorded_dependencies(kind, parameters, result_dir):
@@ -1385,41 +1140,22 @@ def _recorded_dependencies(kind, parameters, result_dir):
                     if canonical and isinstance(item, dict) and item.get("fingerprint"):
                         recorded[canonical] = item["fingerprint"]
         return recorded
-    if kind == "fiscal":
-        dependencies_payload = parameters.get("dependencies") or {}
-        for name, item in dependencies_payload.items():
-            if not isinstance(item, dict):
-                continue
-            selected = item.get("selected") if isinstance(item.get("selected"), dict) else item
-            if selected.get("fingerprint"):
-                recorded[name] = selected["fingerprint"]
+    domain = find_domain(kind)
+    if domain is not None:
+        recorded = domain.recorded_dependencies(parameters)
     elif kind == "housing-demand":
         for name, item in (parameters.get("dependencies") or {}).items():
             if isinstance(item, dict) and item.get("fingerprint"):
                 recorded[name] = item["fingerprint"]
             elif isinstance(item, str):
                 recorded[name] = item
-    if not recorded:
-        identity_path = result_dir / "run_identity.json"
-        if identity_path.is_file():
-            identity = read_json(identity_path)
-            dependencies = identity.get("dependencies") or identity.get("dependency") or {}
-            for name, item in dependencies.items():
-                if isinstance(item, dict) and item.get("fingerprint"):
-                    recorded[name] = item["fingerprint"]
-    if not recorded:
-        sources_path = result_dir / "sources.json"
-        if sources_path.is_file():
-            sources = read_json(sources_path)
-            for name, item in (sources.get("dependency_fingerprints") or {}).items():
-                if isinstance(item, dict) and item.get("fingerprint"):
-                    recorded[name] = item["fingerprint"]
-                elif isinstance(item, str):
-                    recorded[name] = item
-    return recorded
+    return recorded or fallback_dependencies(result_dir)
 
 
 def _scope_for(kind, candidate, parameters, validation, identity):
+    domain = find_domain(kind)
+    if domain is not None:
+        return domain.summary(candidate)
     scope = {}
     if kind == "demography":
         scope.update(
@@ -1452,14 +1188,6 @@ def _scope_for(kind, candidate, parameters, validation, identity):
         scope.update(
             first_year=candidate.get("first_year"),
             last_year=candidate.get("last_year"),
-        )
-    elif kind == "fiscal":
-        scope.update(
-            first_fiscal_year=candidate.get("first_fiscal_year"),
-            last_fiscal_year=candidate.get("last_fiscal_year"),
-            tax_base_year=candidate.get("tax_base_year"),
-            requested_to=candidate.get("requested_to"),
-            horizon_clipped=candidate.get("horizon_clipped"),
         )
     elif kind == "housing-demand":
         scope.update(
@@ -1505,14 +1233,8 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             unavailable_sources=candidate.get("unavailable_sources") or [],
             representative_days=candidate.get("representative_days") or {},
         )
-    elif kind in {"population-peers", "waste"}:
-        scope.update(
-            first_year=candidate.get("first_year"),
-            last_year=candidate.get("last_year"),
-            reference_dates=candidate.get("reference_dates") or {},
-            unavailable_sources=candidate.get("unavailable_sources") or [],
-            peer_selection=candidate.get("peer_selection") or {},
-        )
+    elif kind == "population-peers":
+        scope.update(peer_comparison.summary(candidate))
     elif kind == "spatial-capacity":
         summary = candidate.get("capacity_summary") or {}
         scope.update(
@@ -1550,7 +1272,10 @@ def validate_candidate(run_dir, runs_root=None):
         raise ValueError(f"Composition output is not an independent analytical dependency: {run_dir}")
     if kind not in DOMAIN_CONTRACTS:
         raise ValueError(f"Run is not a supported analytical dependency: {run_dir}")
-    if kind == "housing":
+    domain = find_domain(kind)
+    if domain is not None:
+        candidate = domain.validate(run_dir, checkpoint, result_dir, files)
+    elif kind == "housing":
         from municipal_framework import housing_demand
 
         candidate = housing_demand._validate_housing_candidate(run_dir, runs_root)
@@ -1593,18 +1318,12 @@ def validate_candidate(run_dir, runs_root=None):
         candidate = _validate_commuting_candidate(run_dir, checkpoint, result_dir, files)
     elif kind == "transport":
         candidate = _validate_transport_candidate(run_dir, checkpoint, result_dir, files)
-    elif kind in {"population-peers", "waste"}:
-        candidate = _validate_peer_comparison_candidate(
-            kind, run_dir, checkpoint, result_dir, files
+    elif kind == "population-peers":
+        candidate = _validate_population_peers_candidate(
+            run_dir, checkpoint, result_dir, files
         )
     else:
-        candidate = _validate_composite(kind, run_dir, checkpoint, result_dir, files)
-        candidate["analytical_fingerprint"] = checkpoint.get("analytical_fingerprint") or candidate[
-            "fingerprint"
-        ]
-        candidate["artifact_fingerprint"] = checkpoint.get("artifact_fingerprint") or run_store.artifact_fingerprint(
-            files
-        )
+        candidate = _validate_housing_demand_candidate(run_dir, checkpoint, result_dir, files)
     # Verify common analytical identity / inventory fields irrespective of domain validator.
     if candidate.get("analytical_files") is not None and candidate["analytical_files"] != analytical_files:
         raise ValueError(
@@ -1666,7 +1385,7 @@ def validate_candidate(run_dir, runs_root=None):
     if "validation" not in candidate:
         candidate["validation"] = read_json(result_dir / "validation.json")
     if not isinstance(candidate.get("municipality"), dict) or not candidate["municipality"].get("code"):
-        candidate["municipality"] = _municipality_identity(kind, result_dir)
+        candidate["municipality"] = municipality_identity(kind, result_dir)
     candidate["domain_scope"] = _scope_for(
         kind,
         candidate,

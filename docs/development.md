@@ -14,6 +14,9 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Calculate from parsed data | the domain's calculation modules, free of file and network access |
 | Order the steps of a run | the domain's `run`, which calls the steps and holds no calculation |
 | Write, verify and reuse result files | `run_store.py` |
+| Read and check the files of a finished run | `run_candidates.py`, `run_values.py` |
+| Say what a domain means for the composition | `domains/<domain>.py`, see [domains](#domains) |
+| Let a value through only with a usable status and evidence | `evidence_policy.py` |
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
 | Read a gated value, add up, register or export it | `publication_values.py`; number, share and unit formats are in `publication_render.py` |
@@ -46,6 +49,20 @@ data must stay consistent between calls. `PublicationContext` is an example. Nam
 after the thing it represents and give it one responsibility. Use a frozen dataclass for
 a record that is only read. Keep a calculation that depends only on its arguments as a
 plain function.
+
+## Domains
+
+A domain answers the questions in `domains/base.py`: what it depends on, whether a run is
+valid, what it covers, whether it fits the request, how to calculate it and what its main
+values are. `composition.py` and `dependencies.py` ask the registry in `domains/__init__.py`.
+
+- Add a domain as a class in `domains/` and a line in the registry. Do not add a branch that
+  asks which domain it is.
+- A check between two domains belongs to the composition.
+- `waste` and `fiscal` answer for themselves. The other domains still have branches in
+  `composition.py` and `dependencies.py`; move them when you change them.
+- Modules in `domains/` do not import `composition.py`, `dependencies.py` or, when loaded, the
+  calculation of a domain. A test checks it.
 
 ## Reuse
 

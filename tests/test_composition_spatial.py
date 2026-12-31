@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from municipal_framework import cli, composition, dependencies, run_store
+from municipal_framework import cli, composition, dependencies, domains, evidence_policy, run_store
+from municipal_framework.domains import peer_comparison
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
 
@@ -1910,9 +1911,11 @@ def make_nine_domain_workspace(
     make_commuting_run(runs / "commuting")
     make_transport_run(runs / "transport")
     demography = dependencies.validate_candidate(runs / "demography", runs_root=runs)
-    first, last = composition._population_peers_window({}, {"demography": demography})
+    first, last = peer_comparison.requested_window({}, {"demography": demography})
     make_population_peers_run(runs / "population-peers", first=first, last=last)
-    first, last = composition._waste_window({}, {"demography": demography})
+    first, last = domains.find_domain("waste").covered_window(
+        domains.base.Request({}, {"demography": demography})
+    )
     make_waste_run(runs / "waste", first=first, last=last)
     return runs
 
@@ -3051,8 +3054,8 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "spatial-capacity": {"summary_rows": [summary]},
     }
     for policy in (
-        composition._build_evidence_policy([], terminal=True),
-        composition._build_evidence_policy([]),
+        evidence_policy.build_policy([], terminal=True),
+        evidence_policy.build_policy([]),
     ):
         row = composition._scenario_linkage(
             selected, data, 2030, policy, {}, 2030
@@ -3069,7 +3072,7 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "result_dir": tmp_path,
         "analytical_files": {},
     }
-    nonterminal = composition._build_evidence_policy([])
+    nonterminal = evidence_policy.build_policy([])
     highlight = composition._domain_highlights(
         "spatial-capacity",
         candidate,
@@ -3162,7 +3165,7 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "result_dir": tmp_path,
         "analytical_files": {},
     }
-    terminal_policy = composition._build_evidence_policy([], terminal=True)
+    terminal_policy = evidence_policy.build_policy([], terminal=True)
     spatial_highlight = composition._domain_highlights(
         "spatial",
         spatial_candidate,
@@ -3230,7 +3233,7 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "usable": False,
         "value": None,
     }
-    land_policy = composition._build_evidence_policy([land_finding])
+    land_policy = evidence_policy.build_policy([land_finding])
     land_highlight = composition._domain_highlights(
         "spatial",
         spatial_candidate,
@@ -3326,7 +3329,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
         "demography": {},
         "spatial-capacity": selected["spatial-capacity"],
     }
-    policy = composition._build_evidence_policy([])
+    policy = evidence_policy.build_policy([])
     row = composition._scenario_linkage(
         selected_no_hd, data, 2030, policy, {}, 2030
     )[0]
@@ -3338,7 +3341,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
 
     # Valid same-horizon comparison with exact scenario identity.
     selected_valid, data_valid = _capacity_selection_context(tmp_path / "valid", [_valid_comparison_row()])
-    policy = composition._build_evidence_policy([])
+    policy = evidence_policy.build_policy([])
     row = composition._scenario_linkage(
         selected_valid, data_valid, 2030, policy, {}, 2030
     )[0]
@@ -3389,7 +3392,7 @@ def test_l2_horizon_dependency_units_and_evidence_gating(tmp_path):
         "usable": False,
         "value": None,
     }
-    rejected_policy = composition._build_evidence_policy([rejected_finding])
+    rejected_policy = evidence_policy.build_policy([rejected_finding])
     row = composition._scenario_linkage(
         selected_rejected, data_rejected, 2030, rejected_policy, {}, 2030
     )[0]
@@ -4093,7 +4096,7 @@ def test_services_terminal_gate_clears_dependent_fields():
         }
     ]
     dependent = ("nearest_in_municipality", "nearest_service_id", "services_within_part")
-    gated = composition._gate_services_rows(
+    gated = evidence_policy.gate_rows(
         {"terminal": True, "findings": {}},
         rows,
         dataset="service_accessibility.csv",

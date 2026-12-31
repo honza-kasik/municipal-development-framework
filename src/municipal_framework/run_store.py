@@ -77,9 +77,10 @@ def runtime_versions(*names):
 
 
 def code_hashes(*names):
-    """Hashes of the package modules that decide the result, including this one."""
+    """Hashes of the modules that decide the result, with those that write and check any run."""
     root = Path(__file__).resolve().parent
-    return {name: file_sha256(root / name) for name in (*names, "run_store.py")}
+    shared = ("run_store.py", "run_candidates.py")
+    return {name: file_sha256(root / name) for name in (*names, *shared)}
 
 
 def package_code(*data_files):

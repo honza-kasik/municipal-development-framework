@@ -1,0 +1,49 @@
+"""Read numbers from run files and describe where a run belongs."""
+
+import re
+from pathlib import Path
+
+
+def as_int(value):
+    if value in (None, ""):
+        return None
+    try:
+        return int(float(str(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def as_float(value):
+    if value in (None, ""):
+        return None
+    try:
+        number = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def years_between(first, through):
+    if first is None or through is None or first > through:
+        return []
+    return list(range(int(first), int(through) + 1))
+
+
+def display_path(path):
+    if path is None:
+        return None
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
+def run_directory(runs_root, kind, suffix):
+    base = Path(runs_root) / kind
+    if not (base / "checkpoint.json").exists():
+        return base
+    safe_suffix = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(suffix)).strip("-") or "default"
+    return Path(runs_root) / f"{kind}-composition-{safe_suffix}"
