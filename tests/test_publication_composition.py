@@ -49,6 +49,25 @@ def _result(out, checkpoint):
     return Path(out) / "results" / checkpoint["fingerprint"]
 
 
+def test_publication_finds_input_runs_moved_since_the_first_composition(tmp_path):
+    out, runs, first = _compose(tmp_path, ["demography", "finance"])
+    publish_composition(out, tmp_path / "before")
+    moved = runs.rename(tmp_path / "moved-runs")
+    again, reused = composition.run(
+        ct.NAME,
+        district=ct.DISTRICT,
+        domains=["demography", "finance"],
+        runs_root=moved,
+        out=out,
+        to=2030,
+        offline=True,
+    )
+    assert reused and again["fingerprint"] == first["fingerprint"]
+    publish_composition(out, tmp_path / "after")
+    for page in ("obyvatelstvo.html", "finance.html"):
+        assert (tmp_path / "after" / page).read_bytes() == (tmp_path / "before" / page).read_bytes()
+
+
 def test_owner_release_record_is_bound_to_the_reviewed_build(tmp_path, monkeypatch):
     from municipal_framework import publication_composition as publisher
 
@@ -273,6 +292,10 @@ def test_publication_composition_cli_interpretation_and_tamper_rejection(tmp_pat
     with pytest.raises(ValueError, match="separately"):
         publish_composition(out, tmp_path / "site-inside", inside, ["Test agent"])
     inside.unlink()
+
+    # A file added by the file manager does not block the publication.
+    (_result(out, checkpoint) / ".DS_Store").write_bytes(b"finder")
+    publish_composition(out, tmp_path / "site-after-finder")
 
     # Tampered composition analytical output is rejected before writing a site.
     composed = _result(out, checkpoint)

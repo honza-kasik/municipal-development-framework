@@ -8399,7 +8399,6 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
     # Build final analytical JSON payloads.
     checks_summary = Counter(row.get("status") for row in checks)
     validation = {
@@ -8447,7 +8446,7 @@ def run(
         "local_inputs": parameters_identity["local_inputs"],
         "retrieval_timestamp_location": "execution.json",
     }
-    destination.mkdir(parents=True, exist_ok=True)
+    destination = run_store.start(out)
     for name, rows in tables.items():
         _write_csv(destination / name, rows, CSV_FIELDS[name])
     _write_json(destination / "validation.json", validation)
@@ -8484,7 +8483,7 @@ def run(
         regulation_review=regulation_review if validation_status != "validation_failed" else None,
     )
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=validation_status,
         execution=execution,
