@@ -86,6 +86,17 @@ def test_line_chart_labels_do_not_overlap_and_gaps_stay_open():
     assert first.count("M") == 2 and first.count("L") == 1
 
 
+def test_static_lines_differ_without_colour():
+    css = (PACKAGE / "assets/styles.css").read_text().splitlines()
+    patterns = set()
+    for name in ("line-series-2", "line-series-3", "line-series-4"):
+        rules = [line for line in css if re.search(rf"\.{name}\b", line)]
+        (curve,) = (line for line in rules if ".line-curve" in line)
+        patterns.add(curve.split("stroke-dasharray:")[1])
+        assert any(".line-legend" in line for line in rules), name
+    assert len(patterns) == 3
+
+
 def test_line_chart_separates_history_from_scenarios():
     chart = cc.line_chart("T", [("H", {2024: 5, 2025: 6}), ("S", {2026: 7, 2027: 8})], split=2026)
     assert "line-series-observed" in chart and "scénáře od 2026" in chart

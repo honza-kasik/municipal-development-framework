@@ -158,6 +158,11 @@ cards (`scenario_cards.html`) and charts (`charts.html`, `explorer.html`).
 - A line break in a template only formats its source. Write a space that separates two tags,
   or that follows `{% endif %}` or `{% endfor %}` inside a sentence, on the same line.
 - Dates, years and counts come from the page data, not from the text of the template.
+- Where values exist for each year, show their course in a chart and all of them in a table below
+  it. The first and the last year alone hide when a change happens. A summary of the last year can
+  be added, but not as the only view.
+- Do not show an outlook by one scenario alone. Check which assumption causes a visible turn, and
+  show a scenario with another assumption next to it.
 - The template may name a source only when the calculation always uses that one. Its edition,
   year and date, and every source that depends on the municipality, come from the page data.
 - A name that the data do not define fails the build.
