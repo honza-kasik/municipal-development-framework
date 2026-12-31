@@ -19,6 +19,7 @@ from municipal_framework.publication_common import (
     scenario_label,
     verified_period_text,
 )
+from municipal_framework.publication_pages.fiscal_yearly import build_fiscal_course
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_values import defer_derived, usable_number
 
@@ -147,6 +148,7 @@ def build_fiscal_page(context: PublicationContext):
         "fiscal",
         "fiscal.html",
         "Podmíněné fiskální důsledky demografických scénářů a jejich legislativní omezení.",
+        course=Markup(build_fiscal_course(context)),
         sensitivity=Markup(sensitivity),
         catalogue={
             "family": catalogue["family"],

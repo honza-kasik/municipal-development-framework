@@ -19,6 +19,11 @@ from municipal_framework.publication_common import (
     _year_from_value,
     scenario_label,
 )
+from municipal_framework.publication_pages import (
+    demography_scenarios,
+    fiscal_yearly,
+    housing_demand,
+)
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_values import usable_number
 
@@ -194,6 +199,27 @@ def _housing_requirements(context, scoped_rows, evidence_ids):
         "rows": rows,
         "profile": scenario_label(highlight.get("baseline_profile") or "reference", "profile"),
         "stock": scenario_label(highlight.get("baseline_stock_scenario") or "reference", "stock"),
+    }
+
+
+def _courses(context):
+    """Links from each table to the course by year; only to charts that the pages built before really have."""
+    explorers = (
+        ("demography", "počet obyvatel", demography_scenarios.DATASET),
+        ("housing-demand", "potřeba bytů", housing_demand.DATASET),
+    )
+    links = {}
+    for domain, label, dataset in explorers:
+        slug = DOMAIN_PAGES[domain][0]
+        if dataset in context.page_datasets.get(slug, {}):
+            links[domain] = (label, f"{slug}.html#explorer-{dataset}")
+    if "fiscal" in context.domains and fiscal_yearly.has_course(context):
+        slug = DOMAIN_PAGES["fiscal"][0]
+        links["fiscal"] = ("rozdíl příjmů", f"{slug}.html#{fiscal_yearly.ANCHOR}")
+    tables = {"scenarios": ("demography", "fiscal"), "housing": ("housing-demand",)}
+    return {
+        table: [links[domain] for domain in domains if domain in links]
+        for table, domains in tables.items()
     }
 
 
@@ -374,6 +400,7 @@ def cross_domain_page(context: PublicationContext) -> dict:
         "title": "Souvislosti a scénáře",
         "capacity_page": DOMAIN_PAGES["spatial-capacity"][0],
         "linkage": _linkage(context),
+        "courses": _courses(context),
         "checks": _consistency_checks(context.consistency_checks),
         "boundaries": _interpretation_boundaries(context),
         "unavailable_areas": Markup(_unavailable_table_html(context, limit=80)),

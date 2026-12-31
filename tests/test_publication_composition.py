@@ -700,7 +700,8 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert claim["evidence_ids"] or claim["source_reference"], claim
 
 
-def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds():
+@pytest.mark.parametrize("bounded", ["bounded", "bounded_uncertain_raw_area"])
+def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds(bounded):
     from types import SimpleNamespace
 
     from municipal_framework.publication_composition import _scenario_series
@@ -723,7 +724,7 @@ def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds():
         "year": "2030",
         "population_reference_date": "2030-01-01",
         "tax_base_year": "2025",
-        "status": "bounded",
+        "status": bounded,
         "annual_difference_vs_constant_population_lower_czk": "-500",
         "annual_difference_vs_constant_population_upper_czk": "-300",
         "cumulative_status": "unavailable",
@@ -759,7 +760,7 @@ def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds():
             }
             for metric in ("horizon_occupied_dwellings", "cumulative_gross_new_construction")
         ] + [{
-            **clipped, "domain": "fiscal", "scenario": "recent", "original_status": "bounded",
+            **clipped, "domain": "fiscal", "scenario": "recent", "original_status": bounded,
             "field": "cumulative_difference_vs_constant_population_czk",
         }],
     )

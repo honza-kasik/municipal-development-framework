@@ -129,6 +129,12 @@ def is_usable(consumption):
     return consumption in USABLE_CONSUMPTION
 
 
+def has_only_bounds(status):
+    """Tell whether a value with this status is known only by its bounds."""
+    known = VALUE_STATUSES.get(_key(status))
+    return known is not None and known.consumption == "bounded"
+
+
 def forbids_use(consumption):
     """Tell whether a recorded consumption status hides a value not classified so far."""
     return bool(consumption) and not is_usable(consumption)

@@ -29,6 +29,7 @@ from municipal_framework.publication_common import (
     cz_number_or_dash,
     services_publication_data,
 )
+from municipal_framework.publication_outlook import CONTRASTING_SCENARIOS
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import claim_cell
@@ -69,11 +70,8 @@ SERVICES_CHILD_GROUPS = {
     "basic_school": ("school_6_14", 6, "dětí ve věku 6–14 let", "Děti ve věku 6–14 let"),
 }
 # One scenario would look like a forecast. Births and migration both decide about the children.
-CHILD_SCENARIOS = {
-    "recent": SCENARIOS_CS["recent"],
+CHILD_SCENARIOS = {name: SCENARIOS_CS[name] for name in CONTRASTING_SCENARIOS} | {
     "recent_fertility3": "Nedávná migrace a porodnost posledních 3 let",
-    "zero": SCENARIOS_CS["zero"],
-    "stress": SCENARIOS_CS["stress"],
 }
 
 
