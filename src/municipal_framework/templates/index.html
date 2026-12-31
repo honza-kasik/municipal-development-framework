@@ -1,0 +1,40 @@
+{% from "parts.html" import in_section, note %}
+<section class="hero" aria-labelledby="vyhled">
+<p class="eyebrow">Přehled obce a podmíněný výhled</p>
+<h1 id="vyhled">{% if outlook %}{{ town }} do roku {{ horizon }}{% else %}{{ town }} v datech{% endif %}</h1>
+<p class="lead">
+{% if lead %}
+Na konci roku {{ lead.year }} tu žilo <strong>{{ lead.observed | number }} lidí</strong>.
+Podle referenčního scénáře „{{ lead.scenario }}“ model na konec roku {{ horizon }}
+ukazuje asi <strong>{{ lead.projected | number }} obyvatel</strong>.
+{% else %}
+Přehled ověřených údajů o obci a dostupných scénářů dalšího vývoje.
+{% endif %}
+</p>
+</section>
+{% for part in outlook %}
+{{ part }}
+{% endfor %}
+{% if outlook %}
+<p><a href="data/scenario-series.csv">Stáhnout roční data scénářů (CSV)</a>
+{%- if peer_export %} · <a href="{{ peer_export }}">Stáhnout srovnání stěhování mezi obcemi (CSV)</a>{% endif %}</p>
+{% endif %}
+{% if cards %}
+{% call in_section("Hlavní čísla podle témat") %}
+<div class="overview-grid">
+{% for card in cards %}
+{{ card }}
+{% endfor %}
+</div>
+{% endcall %}
+{% endif %}
+{% call in_section("Rozsah publikace", "rozsah-publikace") %}
+<p>Výhled vychází z podmíněných scénářů a mění se podle zadaných předpokladů.</p>
+{{ table("Rozsah publikace", [("Doména", "text"), ("Stav", "text"), ("Úloha", "text")], domains) }}
+{{ scope }}
+{% call note() %}
+Jednotný efektivní horizont: {{ "— (bez projekce)" if effective_horizon is none else effective_horizon }}.
+Historické roky, cenové báze, census versus roční stav a metodické zlomy
+zůstávají oddělené a jsou popsány u příslušných domén.
+{% endcall %}
+{% endcall %}

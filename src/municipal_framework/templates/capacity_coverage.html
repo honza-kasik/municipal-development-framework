@@ -1,0 +1,101 @@
+{# Plan areas that count towards the capacity and the rules of single areas. #}
+{% from "parts.html" import caveat, exact_values, in_section, note %}
+{% macro names(entries) %}{% for entry in entries %}{{ entry.label | lower }}{% if not loop.last %}, {% endif %}{% endfor %}{% endmacro %}
+{% call in_section(section, anchor) %}
+<p>Kapacitu nepočítáme pro celé území obce, jen pro plochy, kde územní plán dovoluje novou obytnou výstavbu.
+{% if total is not none %}
+Z <strong>{{ total | number }} ploch</strong> účinného územního plánu se do kapacity počítá
+<strong>{{ counted.count | number }}</strong>
+{%- if counted.area is not none %} o celkové výměře {% if counted.partial %}nejméně {% endif %}<strong>{{ counted.area }}</strong>{% endif -%}
+. Ostatní plochy buď už jsou zastavěné a plán je nemění, nebo v nich bydlení není přípustné,
+nebo je přípustné jen za podmínek, které nejde převést na počet bytů.
+{% else %}
+Počty ploch v některé kategorii nejsou k dispozici, proto celkový počet neuvádíme.
+{% endif %}
+</p>
+{% if plan_total_differs %}
+{% call note() %}
+Součet ploch v kategoriích ({{ total | number }}) se liší od počtu ploch účinného plánu
+({{ plan_total | number }}); kategorie proto nemusí pokrývat celé území plánu.
+{% endcall %}
+{% endif %}
+{% if bars %}
+{{ amount_chart("Plochy územního plánu podle toho, zda se počítají do kapacity (počet ploch)", bars,
+                legend=(("main", "počítá se"), ("unknown", "nepočítá se"))) }}
+{% endif %}
+{{ table("Plochy územního plánu podle kategorie",
+         [("Kategorie", "text"), ("Co to znamená", "text"), ("Počet ploch", "num"),
+          ("Hrubá výměra (ha)", "num"), ("Výměra bez překryvů (ha)", "num"),
+          ("Počítá se do kapacity", "text")], categories) }}
+{% call note() %}
+Hrubá výměra sčítá plochy tak, jak jsou v plánu vymezené. Výměra bez překryvů je
+uvedena jen u ploch, které se počítají do kapacity: tam model rozděluje překrývající
+se plochy tak, aby se žádné místo nezapočítalo dvakrát.
+{% if empty %}
+Žádná plocha nespadá do kategorií: {{ names(empty) }}.
+{% endif %}
+{% if excluded %}
+Dalších {{ excluded | number }} ploch pochází z neúčinných, navržených nebo nahrazených
+dokumentů; do celku ani do kapacity se nezapočítávají.
+{% endif %}
+{% if unavailable %}
+Počet ploch není k dispozici pro: {{ names(unavailable) }}; neuvádíme ho jako nulu.
+{% endif %}
+{% endcall %}
+{% if breakdown %}
+{% call exact_values("Zobrazit, z jakých funkčních ploch se kategorie skládají (" ~ breakdown | length ~ " řádků)") %}
+{{ table("Plochy v kategoriích podle funkčního využití",
+         [("Kategorie", "text"), ("Funkční využití (kód)", "text"), ("Počet ploch", "num")], breakdown) }}
+{% endcall %}
+{% if not breakdown_complete %}
+{% call note() %}
+Rozpad podle funkčního využití není úplný: u některých skupin chybí ověřený
+počet, proto se součty nemusí shodovat s počty v kategoriích.
+{% endcall %}
+{% endif %}
+{% endif %}
+{% if areas %}
+<h3>Seznam {{ areas.count | number }} ploch, pro které model počítá kapacitu</h3>
+<p>U každé plochy uvádíme hrubou novou kapacitu ve středním scénáři a rozsah mezi
+nízkým a vysokým scénářem. „Dodatečné byty“ odečítají byty, které už na ploše stojí;
+protože stávající byty neznáme u všech budov úplně, uvádíme je jako rozpětí.
+{% if areas.on_map %}
+Odkaz u názvu plochy ji ukáže na mapě.
+{% endif %}
+</p>
+<p>Sloupec „Pravidla plochy“ říká, co víme o podmínkách, které územní plán
+stanoví právě pro tuto plochu (například výšku zástavby nebo pořadí výstavby)
+{%- for label, explanation in areas.explained %}{{ ": " if loop.first else "; " }}<strong>{{ label }}</strong> znamená, že {{ explanation }}{% endfor -%}
+. Ověřená podmínka neznamená, že je splněná.</p>
+{% if areas.single_use %}
+<p>Všechny tyto plochy mají v územním plánu stejné funkční využití: {{ areas.single_use[0] }} ({{ areas.single_use[1] }}).</p>
+{% endif %}
+{% call exact_values("Zobrazit všech " ~ areas.count | number ~ " ploch s kapacitou") %}
+{{ table("Plochy, pro které model počítá kapacitu (byty; střední scénář a rozsah nízký–vysoký)",
+         [("Plocha", "text"), ("Typ", "text")]
+         + ([] if areas.single_use else [("Funkční využití", "text")])
+         + [("Výměra (ha)", "num"), ("Hrubá nová kapacita", "num"), ("Rozsah nízký–vysoký", "text"),
+            ("Dodatečné byty", "text"), ("Pravidla plochy", "text"),
+            ("Podmínky ke konkrétní ploše", "text")], areas.rows, ident=areas.table_id) }}
+{% endcall %}
+{% endif %}
+{% if rules %}
+<details class="exact-values" id="{{ rules_anchor }}"><summary>Zobrazit ověřené podmínky ke konkrétním plochám ({{ rules | length | number }} pravidel)</summary>
+<p>Text podmínek je převzatý z územního plánu. Model je do počtu bytů nepřevádí
+a jejich splnění neověřuje. Plochy označené „mimo model“ se do kapacity nepočítají.</p>
+<ol class="ca-conditions">
+{% for rule in rules %}
+<li id="{{ rule.anchor }}"><strong>{{ rule.name }}</strong> – {{ rule.types | join(", ") }}. <span class="ca-areas">Plochy: {% for area_id, modelled in rule.areas %}{{ area_id }}{% if not modelled %} (mimo model){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.</span>
+<p>{{ rule.text }}</p></li>
+{% endfor %}
+</ol></details>
+{% endif %}
+{% call caveat() %}
+Kapacita je podmíněný odhad, ne volný pozemek ani jistá výstavba. Model neví, komu
+pozemky patří, zda jsou zasíťované, zda se na nich vyplatí stavět ani zda o ně má
+někdo zájem. Obrysy budov a omezení (například záplavová území) jsou k dispozici jen
+zčásti a zdroje mají různá data, proto jsou odhady u jednotlivých ploch orientační.
+{% endcall %}
+<p class="method-note"><a href="{{ export }}">Data (CSV)</a></p>
+{{ evidence_note(evidence_ids) }}
+{% endcall %}

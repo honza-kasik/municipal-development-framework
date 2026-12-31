@@ -1,0 +1,88 @@
+{% from "parts.html" import caveat, in_section, note, peer_list, unavailable %}
+<h1>{{ title }}</h1>
+<p class="lead">Historické hospodaření obce, jeho struktura, dluhová pozice a
+popisné srovnání s podobně velkými obcemi.</p>
+{{ scope }}
+{{ key_figures }}
+{% if not has_years %}
+{% call unavailable() %}
+Podrobná roční finanční řada není v ověřeném běhu k dispozici;
+zobrazujeme pouze dostupné souhrnné ukazatele.
+{% endcall %}
+{% endif %}
+{% if series %}
+{% call in_section("Vývoj příjmů, výdajů a dluhu") %}{{ series.explorer }}{% endcall %}
+<section class="metric-overview" id="financni-ukazatele">
+<h2>Co jednotlivé finanční ukazatele znamenají</h2>
+<p>Graf výše nabízí všechny tyto ukazatele; pod přehledem jsou jejich přesné roční
+hodnoty po tématech.</p>
+{% for group in series.guide %}
+<h3>{{ group.question }}</h3>
+<dl class="metric-guide">
+{% for label, meaning in group.metrics %}
+<dt>{{ label }}</dt><dd>{{ meaning }}</dd>
+{% endfor %}
+</dl>
+<p><a href="#{{ group.anchor }}">Přesné roční hodnoty: {{ group.table | lower }}</a></p>
+{% endfor %}
+</section>
+{{ series.tables }}
+{{ evidence_note(series.evidence_ids) }}
+{% call caveat() %}
+Částky jsou nominální v běžných cenách, není-li u ukazatele uveden cenový
+základ. Hodnoty jsou za skutečné rozpočtové roky; schválené a upravené
+rozpočty nejsou směšovány se skutečností. Pětileté ukazatele existují
+jen pro roky, kdy je k dispozici všech pět předchozích let. Vybraný dluh
+je nestatutárně ohraničený ukazatel vybraných účtů, nikoli celkový dluh
+obce. Pomlčka znamená nedostupnou hodnotu, ne nulu.
+{% endcall %}
+{% endif %}
+{% if structure %}
+{% call in_section("Z čeho se skládal rozpočet v roce " ~ latest_year ~ "?") %}
+{% if structure.flows %}
+{{ value_bars("Hrubé příjmy a výdaje v roce " ~ latest_year ~ " v běžných cenách (Kč).", "Kč", structure.flows) }}
+{% endif %}
+{% if structure.balances %}
+<p>{% for label, amount in structure.balances %}{{ label }}: {{ amount }}{% if not loop.last %}; {% endif %}{% endfor %}.
+Saldo je rozdíl příjmů a výdajů, proto není v grafu vedle nich.</p>
+{% endif %}
+{{ table("Vybrané rozpočtové ukazatele (" ~ latest_year ~ ")", [("Ukazatel", "text"), ("Hodnota (Kč)", "num"), ("Stav", "text")], structure.rows) }}
+{{ evidence_note(structure.evidence_ids) }}
+{% endcall %}
+{% endif %}
+{{ functional_expenditure }}
+{% if peers == "unavailable" %}
+{% call unavailable() %}
+Srovnání s podobně velkými obcemi není v tomto ověřeném běhu dostupné nebo není použitelné.
+{% endcall %}
+{% elif peers %}
+{% call in_section("Srovnání s podobně velkými obcemi") %}
+<p class="peer-context">
+{% if peers.band %}
+Podobně velké obce jsou obce v Česku s počtem obyvatel mezi
+<strong>{{ peers.band.low }} a {{ peers.band.high }} obyvateli</strong>{% if peers.band.date %} k {{ peers.band.date }}{% endif %}{{ peers.band.rule }}.
+{% endif %}
+{% if peers.count is not none %}
+Jde o <strong>{{ peers.count }} obcí</strong>; jejich složení je pevně dané
+po celé srovnávané období, takže se v čase nemění.
+{% endif %}
+{{ town }} není součástí srovnávací skupiny. Nejde jen o sousední nebo
+okresní obce a nejde o kauzální kontrolní skupinu – srovnání je popisný kontext.
+<a class="term" href="zdroje-metodika-a-omezeni.html#pojem-vrstevnici">Co znamenají podobně velké obce?</a></p>
+{{ peer_list("Seznam podobně velkých obcí pro finance", peers.members) }}
+{{ peers.chart }}
+{{ table("Vybrané ukazatele a medián podobně velkých obcí", [("Ukazatel", "text"), ("Obec", "num"), ("Medián podobně velkých obcí", "num"), ("Jednotka", "text"), ("Pozorovaní / způsobilí", "text"), ("Rok", "num")], peers.rows) }}
+{{ evidence_note(peers.evidence_ids) }}
+{% call caveat() %}
+Pravidlo výběru podobně velkých obcí: {{ peers.selection | join("; ") }}.
+Srovnání je popisné, nikoli kauzální. Hodnoty jsou popisným kontextem v odpovídajících
+roce a jednotkách; nejde o kauzální kontrolní skupinu.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if price_index %}
+{% call note() %}
+Cenový index pro reálné hodnoty: {{ price_index.name }}; základní rok {{ price_index.base_year }}.
+Reálné a nominální hodnoty nejsou zaměňovány.
+{% endcall %}
+{% endif %}

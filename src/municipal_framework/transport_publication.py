@@ -7,8 +7,9 @@ without evidence is unavailable, never zero.
 
 from __future__ import annotations
 
-import math
 import re
+
+from municipal_framework.publication_values import gated_cell
 
 PAGE_SLUG = "spojeni"
 SECTION_ANCHOR = "spojeni-verejnou-dopravou"
@@ -47,27 +48,6 @@ CSV_FIELDS = (
 )
 
 
-def _number(value):
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _cell(row, field):
-    entry = (row.get("metric_status") or {}).get(field) or {}
-    value = _number(row.get(field))
-    evidence_id = entry.get("evidence_id")
-    if value is None or entry.get("usable") is False or not evidence_id:
-        return {"value": None, "ids": [], "status": entry.get("consumption_status")}
-    return {
-        "value": value,
-        "ids": [evidence_id],
-        "status": entry.get("consumption_status") or entry.get("status"),
-    }
-
-
 def hhmm(minutes):
     if minutes is None:
         return None
@@ -103,7 +83,7 @@ def transport_data(highlight):
                 "limitations": [
                     item for item in str(row.get("limitations") or "").split(";") if item
                 ],
-                "cells": {metric: _cell(row, metric) for metric in METRICS},
+                "cells": {metric: gated_cell(row, metric) for metric in METRICS},
             }
         )
     available = any(

@@ -1,0 +1,91 @@
+{# Shared parts of a page. Python reaches them through page_templates.part. #}
+
+{% macro in_section(title, anchor="") -%}
+<section class="finding"{% if anchor %} id="{{ anchor }}"{% endif %}><h2>{{ title }}</h2>{{ caller() }}</section>
+{%- endmacro %}
+
+{# A limitation that changes how the numbers of a section are read. ``key`` marks a general
+   statement that a page shows at most once. #}
+{% macro caveat(title="Důležité omezení", key=none) -%}
+<aside class="caveat" role="note"{{ _key(key) }}><p><strong>{{ title }}</strong> {{ caller() | trim }}</p></aside>
+{%- endmacro %}
+
+{# A quiet factual note: price index, reference dates, checks, coverage. #}
+{% macro note(title=none, key=none) -%}
+<p class="method-note"{{ _key(key) }}>{% if title %}<strong>{{ title }}:</strong> {% endif %}{{ caller() | trim }}</p>
+{%- endmacro %}
+
+{# States in the place of a result that this run does not have it. #}
+{% macro unavailable(title="Nedostupné") -%}
+<p class="unavailable-note" role="note"><strong>{{ title }}:</strong> {{ caller() | trim }}</p>
+{%- endmacro %}
+
+{# Long exact tables stay complete without scripts but start collapsed. #}
+{% macro exact_values(summary="Zobrazit přesné roční hodnoty", anchor="") -%}
+<details class="exact-values"{% if anchor %} id="{{ anchor }}"{% endif %}><summary>{{ summary }}</summary>{{ caller() }}</details>
+{%- endmacro %}
+
+{% macro scope_note(text) -%}
+<p class="scope-note">{{ text }} <a href="zdroje-metodika-a-omezeni.html#rozsah">Jaká data a omezení platí</a>.</p>
+{%- endmacro %}
+
+{# Columns are ``(name, kind)`` and cells are ``Markup``. Numbers stay on one line, and the
+   wrapper scrolls and takes keyboard focus, so a wide table works without JavaScript. #}
+{% macro data_table(caption, columns, rows, ident="") -%}
+<p class="table-hint">Širší tabulku lze posouvat vodorovně (klávesy ← →).</p>
+{#- -#}
+<div class="table-wrap{% if columns | length >= 6 %} wide-wrap{% endif %}" tabindex="0" role="region" aria-label="{{ caption }} – posuvná tabulka">
+{#- -#}
+<table{% if ident %} id="{{ ident }}"{% endif %}><caption>{{ caption }}</caption><thead><tr>
+{%- for name, kind in columns -%}
+<th scope="col"{% if kind == "num" %} class="num-head"{% endif %}>{{ name }}</th>
+{%- endfor -%}
+</tr></thead><tbody>
+{%- for row in rows -%}
+<tr>
+{%- for cell in row -%}
+{{ _cell(cell, columns[loop.index0][1], loop.first) }}
+{%- endfor -%}
+</tr>
+{%- endfor -%}
+</tbody></table></div>
+{%- endmacro %}
+
+{% macro _cell(cell, kind, heading) -%}
+{% set tag = "th" if heading else "td" %}
+<{{ tag }}{% if heading %} scope="row"{% endif %}
+{%- if kind == "num" %} class="num">{{ cell }}{% else %} class="text-cell"><span class="cell-text">{{ cell }}</span>{% endif -%}
+</{{ tag }}>
+{%- endmacro %}
+
+{% macro _key(key) %}{% if key %} data-text-key="{{ key }}"{% endif %}{% endmacro %}
+
+{# A chart of the outlook with its exact table, which starts collapsed. #}
+{% macro chart_values(chart, summary) -%}
+{{ chart }}<details class="outlook-annual-values"><summary>{{ summary }}</summary>{{ caller() }}</details>
+{%- endmacro %}
+
+{% macro figure() -%}
+<div class="outlook-figure">{{ caller() }}</div>
+{%- endmacro %}
+
+{# Quiet source line. ``evidence`` stays machine-readable; the names of the providers replace
+   ``providers`` when the whole page is known. #}
+{% macro source_line(evidence, providers) -%}
+<p class="source-line" data-evidence="{{ evidence }}">Zdroj: {{ providers }}<a href="zdroje-metodika-a-omezeni.html#overeni">jak jsme počítali a ověřovali</a></p>
+{%- endmacro %}
+
+{% macro glossary_link(anchor) -%}
+<p class="scenario-family">Podmíněné varianty podle ověřených vstupů; nejsou předpovědí, pravděpodobností ani doporučením. <a href="zdroje-metodika-a-omezeni.html#{{ anchor }}">Úplný katalog scénářů, předpokladů a slovník pojmů</a>.</p>
+{%- endmacro %}
+
+{# ``peers`` are ``(name, district)`` of the compared municipalities. #}
+{% macro peer_list(title, peers) -%}
+{% if peers %}
+<details class="peer-list-details"><summary>{{ title }} ({{ peers | length }} obcí)</summary><ul class="peer-municipalities">
+{%- for name, district in peers -%}
+<li>{{ name }}{% if district %} <span>(okres {{ district }})</span>{% endif %}</li>
+{%- endfor -%}
+</ul></details>
+{%- endif %}
+{%- endmacro %}

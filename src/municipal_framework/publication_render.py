@@ -12,10 +12,21 @@ An unknown placeholder fails the build, so no number can silently go stale.
 from __future__ import annotations
 
 import html
+import math
 import re
+from datetime import date
 
 PLACEHOLDER = re.compile(r"\{\{\s*([^{}|]+?)\s*(?:\|\s*([^{}]*?)\s*)?\}\}")
 NBSP = " "
+
+
+def cz_day(value):
+    """ISO date as readers write it; a missing or other value stays as it is."""
+    try:
+        day = date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return "" if value is None else str(value)
+    return f"{day.day}. {day.month}. {day.year}"
 
 
 def cz_number(value, digits=0, signed=False):
@@ -28,6 +39,53 @@ def cz_number(value, digits=0, signed=False):
     if signed and round(number, digits) > 0:
         return "+" + text
     return text
+
+
+def cz_share(value):
+    """Percentage for a sentence or a chart: whole from 10 %, one decimal place below.
+
+    A share that is not zero is never written as 0 %, nor a partial one as 100 %.
+    """
+    if value is None:
+        return "—"
+    if value in (0, 100):
+        return f"{cz_number(value)}{NBSP}%"
+    if value < 0.05:
+        return f"méně než 0,1{NBSP}%"
+    if value >= 99.95:
+        return f"více než 99,9{NBSP}%"
+    return f"{cz_number(value, 1 if value < 9.95 or value >= 99.5 else 0)}{NBSP}%"
+
+
+def half_up(value):
+    """Whole number nearest to the value; a half goes away from zero."""
+    return int(math.copysign(math.floor(abs(value) + 0.5), value))
+
+
+def cz_change(value):
+    """Whole number of units with its sign; less than half a unit is ``0``."""
+    return cz_number(half_up(value), signed=True)
+
+
+def about(value, tens_from=100):
+    """Rounded magnitude for prose: tens from ``tens_from`` up, whole units below."""
+    magnitude = abs(value)
+    return int(round(magnitude, -1)) if magnitude >= tens_from else half_up(magnitude)
+
+
+def cz_about(value):
+    return cz_number(about(value))
+
+
+def cz_period(first, last):
+    return f"roky {first}–{last}" if first != last else f"rok {first}"
+
+
+def cz_percent(share):
+    """A share of one as a percentage with as few of two decimal places as it needs."""
+    percent = share * 100
+    digits = next((n for n in (0, 1) if abs(percent - round(percent, n)) < 1e-9), 2)
+    return f"{cz_number(percent, digits)} %"
 
 
 COMPACT_SCALES = ((1e9, "mld."), (1e6, "mil."), (1e3, "tis."))
@@ -198,3 +256,10 @@ def markdown_body(markdown: str, inline_renderer=_inline) -> str:
         i += 1
     flush()
     return "\n".join(out)
+
+
+def wrap_tables(rendered: str) -> str:
+    """Let the tables of rendered Markdown scroll on their own on a narrow screen."""
+    return rendered.replace("<table>", '<div class="table-wrap"><table>').replace(
+        "</table>", "</table></div>"
+    )

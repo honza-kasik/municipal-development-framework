@@ -1,0 +1,4 @@
+{% macro population_tables(observed, scenarios) -%}
+{% if observed %}<p class="outlook-table-title">Skutečný vývoj (pozorováno)</p>{{ observed }}{% endif -%}
+<p class="outlook-table-title">Podmíněné scénáře</p>{{ scenarios }}
+{%- endmacro %}

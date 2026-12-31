@@ -1,0 +1,82 @@
+{% from "parts.html" import caveat, glossary_link, in_section, note, unavailable %}
+<h1>{{ title }}</h1>
+<p class="lead">Podmíněné fiskální důsledky demografických scénářů podle
+ověřeného modelu sdílených daňových příjmů. Nejde o rozpočet obce ani o prognózu
+jejích celkových příjmů.</p>
+{{ scope }}
+{{ glossary_link("scenare-fiskalni") }}
+{% if scenarios %}
+{% call in_section("O kolik by se změnily sdílené daňové příjmy podle scénářů?", "hlavni-vysledek") %}
+{{ value_bars("Kumulativní podmíněný rozdíl příjmů RUD vůči konstantní populaci (Kč)", "Kč", effects) }}
+{{ table("Podmíněné fiskální scénáře na efektivním horizontu",
+         [("Scénář", "text"), ("První rok", "num"), ("Poslední rok", "num"),
+          ("Vstupní populace", "num"), ("Kumulativní příjmy (Kč)", "num"),
+          ("Kumulativní demografický rozdíl (Kč)", "num"), ("Konstantní populace (Kč)", "num"),
+          ("Stav", "text")], scenarios) }}
+{{ evidence_note(evidence_ids) }}
+{% call caveat() %}
+Kumulativní demografický rozdíl je rozdíl podmíněných příjmů z rozpočtového
+určení daní vůči scénáři s konstantní populací za celý horizont. Není to celkový
+rozpočet obce, čistý fiskální přínos ani právní nárok; zahrnuje jen sdílené
+daňové příjmy podle použitého modelu. Prázdná hodnota znamená nedostupné, ne nulu.
+{% endcall %}
+{% endcall %}
+{% else %}
+{% call unavailable() %}Podmíněné fiskální scénáře nejsou v tomto ověřeném běhu dostupné.{% endcall %}
+{% endif %}
+{{ sensitivity }}
+{% call in_section("Fiskální scénáře a předpoklady") %}
+<p class="scenario-family">Rodina scénářů: <strong>{{ catalogue.family }}</strong>.
+Scénáře kombinují demografické varianty s právním a daňovým rámcem; nejde o
+zákonné nároky ani zaručenou budoucí právní úpravu.</p>
+{{ table("Fiskální předpoklady a jejich charakter",
+         [("Předpoklad", "text"), ("Hodnota", "text"), ("Charakter", "text")], catalogue.rows) }}
+<h3>Společné předpoklady fiskálního modelu</h3>
+{% if catalogue.assumptions %}
+<ul>
+{% for item in catalogue.assumptions %}
+<li>{{ item }}</li>
+{% endfor %}
+</ul>
+{% else %}
+{% call unavailable() %}
+Podrobný seznam předpokladů fiskálního modelu není v ověřeném souboru parametrů
+k dispozici; předpoklady nejsou dopočítávány ani nahrazovány obecným tvrzením.
+{% endcall %}
+{% endif %}
+{% if catalogue.technical_rows %}
+<details class="verification-details"><summary>Technické identifikátory právního režimu</summary>
+{{ table("Technické identifikátory právního rámce", [("Údaj", "text"), ("Hodnota", "text")],
+         catalogue.technical_rows) }}
+</details>
+{% endif %}
+{% call caveat() %}
+Zvolené sazby a koeficienty posledního ověřeného právního režimu jsou pro budoucí roky
+drženy konstantní pouze jako podmíněný předpoklad, nikoli jako zaručená budoucí právní
+úprava. Daňový základ je v základním scénáři držen v reálných cenách rozhodného roku;
+citlivostní varianty přidávají pouze výslovně zvolený hypotetický růst. Ostatní příjmy
+obce, výdaje, investice a daň z nemovitých věcí nejsou součástí tohoto modelu.
+{% endcall %}
+{% endcall %}
+{% if legislation %}
+{% call in_section("Legislativní předpoklad a citlivost") %}
+<p>Zvolený ověřený právní rámec: vyhláška č. <strong>{{ legislation.decree }}</strong>
+(ověřené období {{ legislation.period }}).</p>
+<p>Koeficienty a zákonné sazby tohoto ověřeného režimu jsou pro budoucí roky
+použity jako podmíněný předpoklad, nikoli jako garantovaný budoucí právní stav.
+Citlivost na předchozí ověřený režim je hypotetická ukázka vlivu legislativy.</p>
+{% call caveat() %}
+Budoucí právní úprava je podmíněný předpoklad, nikoli zaručený právní stav.
+Výsledky nejsou čistým přínosem rozpočtu obce a nezahrnují všechny příjmy,
+výdaje ani investiční rozhodnutí.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if baseline %}
+{% call note() %}
+Fiskální model vychází z ověřené finanční báze: poslední skutečný rok
+{{ baseline.latest_year }}, daňový základ {{ baseline.tax_year }},
+horizont {{ baseline.first_year }}–{{ baseline.last_year }}.
+Scénáře jsou podmíněné, nikoli prognózou nebo právním nárokem.
+{% endcall %}
+{% endif %}

@@ -1,0 +1,121 @@
+{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% macro on_day(item) %}
+{% if item.day_type == "working" %}Ve všední den ({{ item.day }}){% else %}V neděli {{ item.day }}{% endif %}
+{% endmacro %}
+<h1>{{ title }}</h1>
+{{ scope }}
+{% if not available %}
+{% call unavailable() %}Ověřená data o spojích veřejné dopravy nejsou v této edici k dispozici.{% endcall %}
+{% else %}
+{% set from_here = "z části " ~ main_part if main_part else "z obce" %}
+{% set from_heading = "Z části " ~ main_part if main_part else "Z obce" %}
+{% set to_here = "části " ~ main_part if main_part else "obce" %}
+{% call in_section(section, anchor) %}
+{% if opening %}
+<p>
+{% for item in opening %}
+{% if item.total is none %}
+{{ on_day(item) }}: počet cest {{ from_here }} do obce {{ destination }} neuvádíme ({{ item.reason }}).
+{% else %}
+{{ on_day(item) }}{% if item.repeated %} je to{% else %} můžete vyrazit autobusem nebo vlakem {{ from_here }} do obce {{ destination }}{% endif %} <strong>{{ item.total }}krát</strong>.
+{% if item.fastest is not none %}
+Nejrychlejší cesta trvá {{ item.fastest }}, podobně rychlých (nejvýš o 10 minut
+delších) je včetně ní {{ item.near }}.
+{% endif %}
+{{ item.incomplete }}
+{% endif %}
+{% endfor %}
+</p>
+{% endif %}
+{% if main_part and opening | rejectattr("total", "none") | list %}
+<p>Tato čísla platí pro největší část obce ({{ main_part }}).
+Srovnání všech částí je níže na stránce.</p>
+{% endif %}
+<p>Počítáme, kolikrát za den můžete vyrazit a dojet do cíle přímo nebo s jedním
+přestupem. Ne každá cesta je ale stejně dobrá. Čím delší je pruh, tím víckrát se dá
+vyrazit. Barvy ukazují, o kolik déle cesta trvá než ta nejrychlejší toho dne, i s
+čekáním na přestup.</p>
+{% for block in towns %}
+{% if block.direction == "to" %}
+{% set heading = from_heading ~ " do okolních měst" %}
+<h3>{{ heading }} ({{ block.label }})</h3>
+{{ block.bars }}
+{% call exact_values("Zobrazit přesné údaje a odjezdy") %}{{ table(heading ~ " – " ~ block.day, [("Cíl", "text")] + columns, block.rows) }}{% endcall %}
+{% else %}
+{% set heading = "Z okolních měst zpět do " ~ to_here %}
+{% call exact_values(heading ~ " (" ~ block.label ~ ")") %}{{ table(heading ~ " – " ~ block.day, [("Odkud", "text")] + columns, block.rows) }}{% endcall %}
+{% endif %}
+{% endfor %}
+{% if parts %}
+<h3>Z jednotlivých částí obce do obce {{ destination }}</h3>
+<p>Počítáme jen zastávky a stanice, které leží přímo v dané části obce.
+Poznámku „neúplné údaje“ má část, u které některou stanici nebo zastávku nejde
+přiřadit a počet by se s ní změnil.</p>
+{% if explain_part_counts %}
+<p>Část obce může mít víc cest než celá obec. Není to chyba: když z jedné
+zastávky jede autobus v 8:00 a z jiné v 8:10 a oba dojedou ve stejnou dobu, za
+celou obec počítáme jen ten pozdější.</p>
+{% endif %}
+{% for block in parts %}
+{% set heading = "Z částí obce do obce " ~ block.destination %}
+{% set values = table(heading ~ " – " ~ block.day, [("Část obce", "text")] + columns, block.rows) %}
+{% if block.bars is not none %}
+<h4>{{ block.day }}</h4>
+{{ block.bars }}
+{% call exact_values("Zobrazit přesné údaje a odjezdy") %}{{ values }}{% endcall %}
+{% else %}
+{% call exact_values(heading ~ " (" ~ block.label ~ ")") %}{{ values }}{% endcall %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% call caveat() %}
+Čísla ukazují, co jede podle jízdního řádu v jeden vybraný všední den a jednu
+neděli. Neříkají nic o zpoždění, obsazenosti, ceně jízdenky ani o tom, jak daleko
+je to na zastávku. Přestup počítáme nejméně 3 minuty na stejné zastávce a 10 minut
+mezi zastávkami a stanicemi jedné obce, bez ohledu na skutečnou docházkovou
+vzdálenost. Omezení nástupu a výstupu u dálkových autobusů nejsou zohledněna.
+{% if gaps.invalid_lines %}
+{{ gaps.invalid_lines }} autobusových linek, které obcí nebo cíli projíždějí, v daný den
+nemá platný jízdní řád. Jejich spoje nejsou započítané, počty jsou proto nejmenší
+možné.
+{% endif %}
+{% if gaps.excluded_journeys %}
+{{ gaps.excluded_journeys }} spojů má v jízdním řádu nesouvislé časy a nejsou
+započítané.
+{% endif %}
+{% if gaps.rail_missing %}
+Jízdní řád železnice nebo seznam stanic nebyl k dispozici, vlaky chybí.
+{% endif %}
+{% if gaps.unmatched_names %}
+Některá zastavení vlaků chybí, protože se název stanice v jízdním řádu neshoduje
+s úředním seznamem stanic.
+{% endif %}
+{% if gaps.stations %}
+Tyto stanice s vlaky leží na hranici obcí nebo jejich částí a nejde je
+jednoznačně přiřadit: {{ gaps.stations | join(", ") }}. Údaje, které by se s nimi změnily, označujeme jako neúplné.
+{% endif %}
+{% if gaps.stops_without_part %}
+{{ gaps.stops_without_part }} zastávek v obci nejde přiřadit k části obce.
+{% if main_part %}
+Do spojení z jednotlivých částí se nepočítají.
+{% else %}
+Do spojení z obce se počítají, do spojení z jednotlivých částí ne.
+{% endif %}
+{% endif %}
+{% endcall %}
+{% call note() %}
+Zdroj: Ministerstvo dopravy, Celostátní informační systém o jízdních řádech (CIS
+JŘ), export ze dne {{ export_date }}: autobusové linky (JDF a NeTEx) a
+celostátní jízdní řád železnice (NeTEx) včetně změn. Polohy železničních stanic
+z číselníku SR70 Správy železnic. Obec stanice určujeme podle katastrálního
+území, části obce podle katastrálních území a adresních míst RÚIAN. Cestu
+nepočítáme, když se dá vyrazit později a dojet stejně brzy nebo dřív. Zastávky,
+které nejde jednoznačně přiřadit k obci, se nepoužívají.
+{% if main_part %}
+Data ke stažení obsahují i počty za celou obec. Ty vybírají nejvýhodnější
+odjezd z kterékoli zastávky v obci, takže nemusí platit pro žádnou z jejích
+částí.
+{% endif %}
+{% endcall %}
+{% endcall %}
+{% endif %}

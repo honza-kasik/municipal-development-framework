@@ -1,0 +1,39 @@
+{# How many dwellings could be built, next to the modelled requirement. #}
+{% from "parts.html" import caveat %}
+{% if not available %}
+<p><a href="kapacita.html">Co víme o možnostech výstavby</a></p>
+{% else %}
+<h3>{{ section }}</h3>
+<p>Ve střední variantě je hrubý potenciál posuzovaných ploch
+<strong>{{ capacity | number }} bytů</strong> (statická kapacita za celé plánovací období).
+{% if comparison %}
+Ve zbývajícím období do roku {{ horizon }} odpovídá uvažovanému tempu výstavby
+přibližně <strong>{{ comparison.deliverable | number }} bytů</strong> a modelová potřeba
+nové výstavby v referenční variantě bydlení za totéž zbývající období je
+<strong>{{ comparison.requirement | number }} bytů</strong>.
+{% else %}
+Ověřené srovnání s podmíněnou potřebou bydlení pro tento horizont není
+k dispozici; statická kapacita zůstává podmíněně použitelná.
+{% endif %}
+</p>
+{% if comparison %}
+<dl class="outlook-totals">
+<div><dt>Hrubý potenciál ploch – statická kapacita, střední scénář</dt>
+<dd>{{ capacity | number }} bytů</dd></div>
+<div><dt>Uvažované tempo ve zbývajícím období do roku {{ horizon }} (scénář „{{ scenario }}“)</dt>
+<dd>přibližně {{ comparison.deliverable | number }} bytů</dd></div>
+<div><dt>Modelová potřeba nové výstavby v referenční variantě bydlení za totéž zbývající období</dt>
+<dd>{{ comparison.requirement | number }} bytů</dd></div>
+</dl>
+{% call caveat() %}
+Tyto tři údaje je potřeba číst společně. Statická kapacita (hrubý potenciál
+posuzovaných ploch) platí pro celé plánovací období, kdežto údaje o uvažovaném
+tempu a modelové potřebě se vztahují ke zbývajícímu období do roku
+{{ horizon }}. Čísla proto nesrovnáváme jako stejné období. Nulový modelový
+požadavek neznamená nulovou poptávku po bytech.
+{% endcall %}
+{% endif %}
+<p><a href="kapacita.html">Předpoklady kapacity a další varianty</a>
+{%- if coverage_anchor %} · <a href="kapacita.html#{{ coverage_anchor }}">Které plochy se do kapacity počítají</a>{% endif %}
+{%- if has_map %} · <a href="mapy.html#geo-map">Mapa územního plánu a posuzovaných ploch</a>{% endif %}</p>
+{% endif %}

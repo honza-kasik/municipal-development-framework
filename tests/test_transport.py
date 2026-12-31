@@ -7,8 +7,14 @@ from zipfile import ZipFile
 
 import pytest
 
-from municipal_framework import dependencies, run_store, transport
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework import (
+    dependencies,
+    publication_common,
+    publication_exports,
+    run_store,
+    transport,
+)
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import transport as page_transport
 
 CODE = "500001"
@@ -561,7 +567,7 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     assert not manifest.get("failed_domains")
     highlight = manifest["domains"]["transport"]["highlights"]
     context = FakeContext(highlight, evidence["findings"])
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_transport.build_transport_page(context)["body"]
     assert f'id="{transport_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
@@ -578,13 +584,24 @@ def test_composed_page_claims_and_readability(tmp_path, monkeypatch):
     page = f"<html><body><main><h1>Spojení</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("spojeni.html", page) == []
     assert page_readability_problems("spojeni.html", page) == []
-    card = page_index.build_transport_overview_card(context)
+    card = overview_cards.build_transport_overview_card(context)
     assert card.count(f'href="spojeni.html#{transport_publication.SECTION_ANCHOR}"') == 1
-    fields, rows = pc.transport_csv_export(context)
+    fields, rows = publication_exports.domain_export(context, transport_publication)
     assert fields == list(transport_publication.CSV_FIELDS) and rows
+    # Missing dates of the timetable leave out the date, not the page.
+    highlight["representative_days"], context._transport_cache = {}, None
+    body = page_transport.build_transport_page(context)["body"]
+    assert "7. 1. 2027" not in body and "6:10" in body
     context.domains = []
     context._transport_cache = None
     assert "nejsou v této edici k dispozici" in page_transport.build_transport_page(context)["body"]
+
+
+@pytest.mark.parametrize("day", [None, "", "neznámé datum"])
+def test_page_is_built_without_a_valid_date(day):
+    assert page_transport._weekday(day) == page_transport.cz_day(day) == (day or "")
+    assert page_transport.cz_day("2026-03-08") == "8. 3. 2026"
+    assert page_transport._weekday("2026-03-08") == "neděle 8. 3. 2026"
 
 
 def test_timetable_year_follows_the_december_change():
@@ -836,12 +853,12 @@ def test_page_marks_rows_an_unassigned_station_would_change(tmp_path, monkeypatc
     highlight = manifest["domains"]["transport"]["highlights"]
     highlight["main_part"] = None  # the whole municipality leads the page
     context = FakeContext(highlight, evidence["findings"])
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_transport.build_transport_page(context)["body"]
     assert "Horní Ves – neúplné údaje" in body
     assert "nejde je jednoznačně přiřadit: Horní Ves." in body
     assert "SR70 34152" not in body
-    assert "Údaj není úplný" in page_index.build_transport_overview_card(context)
+    assert "Údaj není úplný" in overview_cards.build_transport_overview_card(context)
 
 
 def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path, monkeypatch):
@@ -849,7 +866,7 @@ def test_page_explains_a_part_with_more_journeys_than_the_municipality(tmp_path,
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
     highlight["main_part"] = None
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     explanation = "Část obce může mít víc cest než celá obec."
 
     def page():
@@ -965,7 +982,7 @@ def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
     _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
     highlight = manifest["domains"]["transport"]["highlights"]
     assert highlight["main_part"]["name"] == "Testov"
-    monkeypatch.setattr(page_transport, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     for item in highlight["connections"]:
         if item["origin_type"] == "municipality" and item["connections"] not in (None, ""):
             item["connections"] = "777"
@@ -980,7 +997,7 @@ def test_page_and_card_lead_with_the_main_part(tmp_path, monkeypatch):
         context = FakeContext(highlight, evidence["findings"])
         return (
             page_transport.build_transport_page(context)["body"],
-            page_index.build_transport_overview_card(context),
+            overview_cards.build_transport_overview_card(context),
         )
 
     body, card = render()
@@ -1042,3 +1059,18 @@ def test_travel_time_bands_are_relative_to_the_fastest_journey():
     assert [summary[m] for m in ("near_fastest", "slower", "much_slower")] == [2, 2, 1]
     empty = transport.summarise([])
     assert [empty[m] for m in ("near_fastest", "slower", "much_slower")] == [0, 0, 0]
+
+
+def test_page_escapes_the_name_of_the_main_part_once(tmp_path, monkeypatch):
+    _checkpoint, manifest, evidence = _compose(tmp_path, monkeypatch)
+    highlight = manifest["domains"]["transport"]["highlights"]
+    part = next(row for row in highlight["connections"] if row["origin_type"] == "part")
+    highlight["main_part"] = {"code": part["origin_code"], "name": "Horní & <i>"}
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
+    context = FakeContext(highlight, evidence["findings"])
+    data = page_transport.transport_page(context)
+    assert data["main_part"] == "Horní & <i>" and data["opening"][0]["total"]
+    assert not data["explain_part_counts"]
+    body = page_transport.build_transport_page(context)["body"]
+    assert "zpět do části Horní &amp; &lt;i&gt; (" in body
+    assert "<i>" not in body and "&amp;lt;" not in body

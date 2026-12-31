@@ -5,12 +5,15 @@ Claim records are returned as plain dictionaries so each publisher can bind them
 own register and provenance schema.
 """
 
-import html
 import re
+from functools import partial
 from urllib.parse import urlsplit
+
+from markupsafe import Markup
 
 from municipal_framework import chart_components
 from municipal_framework.migration_evidence import coverage_finding_id, flow_finding_id
+from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_render import cz_number
 
@@ -39,6 +42,8 @@ COVERAGE_STATUS_LABELS = {
     "suppressed": "potlačené",
 }
 MIGRATION_UNIT = "počet evidovaných stěhování"
+
+_migration = partial(part, source="migration.html")
 
 
 def _parse_year(value):
@@ -207,6 +212,7 @@ def http_url(url):
 
 
 def migration_source_links(coverage_rows, years, sources, code):
+    """Verified yearly answers as ``(year, url)`` and the addresses of year availability."""
     mapping = {}
     for row in coverage_rows:
         source_id = row.get("source_id", "")
@@ -238,26 +244,14 @@ def migration_source_links(coverage_rows, years, sources, code):
             if candidate in verified:
                 source_id = candidate
         url = http_url(mapping.get(source_id, "")) if source_id else None
-        if source_id and url:
-            annual.append(f'<a href="{html.escape(url)}">{year}</a>')
-        elif source_id:
-            annual.append(str(year))
+        if source_id:
+            annual.append((year, url))
     timeinfo = []
     for source_id in sorted(set(mapping) | verified):
         if not source_id.startswith("mobility_timeinfo_") or source_id not in verified:
             continue
-        url = http_url(mapping.get(source_id, ""))
-        if url:
-            timeinfo.append(f'<a href="{html.escape(url)}">/TimeInfo</a>')
-        else:
-            timeinfo.append("/TimeInfo")
-    text = "ČSÚ – API Mobilita (DojizdkovyProud, matice migrace, ukazatel POCET)"
-    text += "; připnuté roční odpovědi: " + (
-        ", ".join(annual) if annual else "žádná potvrzená roční odpověď"
-    )
-    if timeinfo:
-        text += "; dostupnost let podle " + ", ".join(dict.fromkeys(timeinfo))
-    return text
+        timeinfo.append(http_url(mapping.get(source_id, "")))
+    return {"annual": annual, "timeinfo": list(dict.fromkeys(timeinfo))}
 
 
 def chart_excluded_years(statuses_in, statuses_out, period_years, chart_years):
@@ -610,29 +604,13 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
             kind="migration_coverage",
         )
         claims.append(unavailable_claim)
-        note = ""
-        if excluded_text:
-            note = (
-                f'<p class="migration-chart-meta">Mimo společné potvrzené pokrytí: '
-                f"{html.escape(excluded_text)}.</p>"
-            )
-        html_text = (
-            '<figure class="static-figure migration-chart" id="migracni-graf">'
-            "<figcaption>Příchody a odchody podle obcí</figcaption>"
-            '<div class="bar-chart" role="group" '
-            'aria-label="Příchody a odchody podle obcí">'
-            f'<p class="migration-chart-meta">{html.escape(message)}</p>'
-            + note
-            + '<p class="migration-chart-source">Zdroj: '
-            + migration_source_links(
-                coverage_rows,
-                sorted(set(chart_years) | set(observed_in) | set(observed_out)),
-                sources,
-                code,
-            )
-            + ".</p></div></figure>"
+        links = migration_source_links(
+            coverage_rows,
+            sorted(set(chart_years) | set(observed_in) | set(observed_out)),
+            sources,
+            code,
         )
-        return html_text, claims
+        return _migration("empty_chart", message, excluded_text, links), claims
     maximum = max(1, *(max(item["arrivals"], item["departures"]) for item in shown))
     years_text = ",".join(map(str, chart_years))
     chart_claim_status = (
@@ -718,33 +696,18 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
             kind="migration_coverage",
         )
     )
-    meta = (
-        f"Období: <strong>{html.escape(years_label(chart_years))}</strong>. "
-        "Jednotka: počet evidovaných stěhování."
-    )
-    if excluded_text:
-        meta += f" Mimo společné potvrzené pokrytí: {html.escape(excluded_text)}."
-    if len(items) > len(shown):
-        meta += (
-            f" Zobrazeno {len(shown)} z {len(items)} vyhovujících obcí seřazených podle "
-            "součtu příchodů a odchodů sestupně."
-        )
     legend = chart_components.bar_legend(
         (("main", f"Příchody do obce {town}"), ("second", f"Odchody z obce {town}"))
     )
-    html_text = (
-        '<figure class="static-figure migration-chart" id="migracni-graf">'
-        "<figcaption>Příchody a odchody podle obcí</figcaption>"
-        '<div class="bar-chart" role="group" '
-        'aria-label="Příchody a odchody podle obcí">'
-        f'<p class="migration-chart-meta">{meta}</p>'
-        + legend
-        + chart_components.bar_list(rows_html, len(cz_number(maximum)) + 1)
-        + '<p class="migration-chart-source">Zdroj: '
-        + migration_source_links(coverage_rows, chart_years, sources, code)
-        + ".</p></div></figure>"
-    )
-    return html_text, claims
+    return _migration(
+        "peer_chart",
+        years_label(chart_years),
+        excluded_text,
+        len(shown),
+        len(items),
+        Markup(legend + chart_components.bar_list(rows_html, len(cz_number(maximum)) + 1)),
+        migration_source_links(coverage_rows, chart_years, sources, code),
+    ), claims
 
 
 def migration_table(flows, coverage_rows, direction, other_direction, code, town,
@@ -895,12 +858,6 @@ def migration_table(flows, coverage_rows, direction, other_direction, code, town
             empty.append("—")
         rows.append(empty)
     displayed_years = table_years or period_years
-    meta = (
-        f"Období zobrazených čísel: "
-        f"{html.escape(years_label(displayed_years))}. "
-        f"Pokrytí: {html.escape(coverage_text(table_years, statuses))}. "
-        f"Zdroj: {migration_source_links(coverage_rows, table_years, sources, code)}."
-    )
     table_sources = [coverage_sources.get(year, "") for year in table_years]
     if any(not source or source not in verified_sources for source in table_sources):
         raise ValueError(
@@ -932,36 +889,24 @@ def migration_table(flows, coverage_rows, direction, other_direction, code, town
         kind="migration_coverage",
     )
     claims.append(coverage_claim)
-    extra = (
-        '<p data-text-key="migration-flow-subtotal-note">'
-        "Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. "
-        "Chybějící roky zůstávají neznámé a nejsou považovány za nulu; pokrytí každé obce "
-        "je uvedeno přímo v tabulce. Pomlčka v opačném směru znamená, že zdroj pro daný "
-        "směr nebo rok řádek neuvedl.</p>"
-    )
-    if len(ranked) > 10:
-        extra += (
-            f"<p>Zobrazeno prvních 10 z {len(ranked)} obcí podle doloženého mezisoučtu; "
-            f"úplný seznam v rozsahu publikace je v souboru "
-            f'<a href="{html.escape(flow_href)}">{html.escape(flow_href)}</a>.</p>'
-        )
     coverage_values = {row[2] for row in rows}
-    if len(rows) > 1 and len(coverage_values) == 1:
+    shared_coverage = len(rows) > 1 and len(coverage_values) == 1
+    if shared_coverage:
         # The same coverage for every listed municipality is stated once, not per row.
         shared = next(iter(coverage_values))
         caption = f"{caption}; pokrytí všech uvedených obcí: {shared}"
         columns = [column for index, column in enumerate(columns) if index != 2]
         rows = [[cell for index, cell in enumerate(row) if index != 2] for row in rows]
-        extra = extra.replace(
-            "pokrytí každé obce je uvedeno přímo v tabulce",
-            "pokrytí je pro všechny uvedené obce stejné a je uvedeno v popisku tabulky",
-        )
-    return (
-        f'<p class="migration-meta">{meta}</p>'
-        + table_html(caption, columns, rows)
-        + extra,
-        claims,
-    )
+    return _migration(
+        "flow_table",
+        years_label(displayed_years),
+        coverage_text(table_years, statuses),
+        migration_source_links(coverage_rows, table_years, sources, code),
+        Markup(table_html(caption, columns, rows)),
+        shared_coverage,
+        len(ranked),
+        flow_href,
+    ), claims
 
 
 def migration_section(flows, coverage_rows, code, town, verified_sources, sources, *,
@@ -983,21 +928,13 @@ def migration_section(flows, coverage_rows, code, town, verified_sources, source
         page=page, section=section, source_prefix=source_prefix, flow_href=flow_href,
     )
     claims = chart_claims + arrival_claims + departure_claims
-    html_text = (
-        '<section class="domestic-migration" id="stehovani">'
-        f"<h2>{html.escape(section)}</h2>"
-        "<p>Přehled vnitrostátního stěhování mezi českými obcemi podle ČSÚ. "
-        "Jednotkou je počet evidovaných stěhování mezi českými obcemi. "
-        "Jedna osoba může být započtena vícekrát.</p>"
-        f'<p><a href="{html.escape(flow_href)}">{html.escape(flow_link_label)}</a> · '
-        f'<a href="{html.escape(coverage_href)}">{html.escape(coverage_link_label)}</a>'
-        "</p>"
-        f"{chart_html}"
-        f"<h3>Odkud se lidé přistěhovali</h3>{arrivals}"
-        f"<h3>Kam se lidé odstěhovali</h3>{departures}"
-        f'<p>Zdrojová data a podmínky užití jsou uvedeny v oddílu '
-        f'<a href="{html.escape(method_href)}">Zdroje a metodika</a>.</p>'
-        "</section>"
-    )
     validate_claim_sources(claims, verified_sources)
-    return html_text, claims
+    return _migration(
+        "section",
+        section,
+        Markup(chart_html),
+        Markup(arrivals),
+        Markup(departures),
+        [(flow_href, flow_link_label), (coverage_href, coverage_link_label)],
+        method_href,
+    ), claims

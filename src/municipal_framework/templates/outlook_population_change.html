@@ -1,0 +1,46 @@
+{# Why the population changes: births, deaths and migration of the reference scenario. #}
+{% if not total %}
+<p class="outlook-cause">Úplný rozklad změny počtu obyvatel není k dispozici
+kvůli chybějícím vstupním hodnotám.</p>
+{% else %}
+<p class="outlook-cause"><strong>Proč se počet obyvatel mění:</strong>
+V referenčním scénáři „{{ scenario }}“ model pro {{ period }} ukazuje
+{% if total.direction %}
+{{ "nárůst" if total.direction > 0 else "úbytek" }} asi <strong>{{ total.people | number }} obyvatel</strong>.
+{% else %}
+beze změny počtu obyvatel.
+{% endif %}
+</p>
+{% if natural %}
+<p>
+{% if natural.direction %}
+přibližně <strong>{{ natural.people | number }}</strong> připadá na
+{{ "převahu narození nad úmrtími" if natural.direction > 0 else "převahu úmrtí nad narozeními" }}
+{% else %}
+narození a úmrtí jsou přibližně vyrovnané
+{% endif %}
+a
+{% if migration.direction %}
+<strong>{{ migration.people | number }}</strong> na rozdíl mezi příchody a odchody
+{{ "ve prospěch příchozích" if migration.direction > 0 else "(více lidí se odstěhovalo, než přistěhovalo)" -}}
+{% else %}
+stěhování bylo přibližně vyrovnané
+{%- endif %}
+.</p>
+{% if residual %}
+<p>Další složka bilance (reziduum) činí přibližně <strong>{{ residual | number }}</strong> osob;
+nepřiřazujeme ji automaticky stěhování.</p>
+{% endif %}
+{% if missing_years %}
+<p class="outlook-gap">Bilance není pro celé období do roku {{ horizon }} úplná (chybí roky
+{{ missing_years | join(", ") }}); chybějící hodnoty nedosazujeme.</p>
+{% endif %}
+{% else %}
+<p class="outlook-gap">Úplný rozklad na narození, úmrtí a stěhování není
+k dispozici kvůli chybějícím ročním hodnotám; chybějící složky nedosazujeme
+a nepřiřazujeme je stěhování.</p>
+{% if missing_years %}
+<p class="outlook-gap">Chybí roky {{ missing_years | join(", ") }}.</p>
+{% endif %}
+{% endif %}
+{% endif %}

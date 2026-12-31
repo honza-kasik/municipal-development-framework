@@ -16,8 +16,10 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Write, verify and reuse result files | `run_store.py` |
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
-| Build one page | `publication_pages/<page>.py` |
-| Draw a chart | `chart_components.py` and `lvd.js`, see [charts](charts.md) |
+| Read a gated value, add up, register or export it | `publication_values.py`; number, share and unit formats are in `publication_render.py` |
+| Export the domains' data as public CSV files | `publication_exports.py` |
+| Build one page | `publication_pages/<page>.py` selects the values, `templates/<page>.html` holds the text and HTML, see [templates](#page-templates) |
+| Draw a chart | `chart_components.py` computes positions, `templates/charts.html` and `lvd.js` hold the markup, see [charts](charts.md) |
 
 Imports go one way: pages and publication modules import calculation modules, which
 import source modules. Code that two modules need moves to a third module that both
@@ -47,9 +49,37 @@ plain function.
 
 ## Reuse
 
-Search for an existing function before writing a helper, a chart or a table. Extend the
-shared one when it nearly fits. Two copies of the same rule drift apart and can end as
-two different numbers on the website.
+Build from the bottom up. First find or write the general building block, such as a gated
+value, its claim, a share or a table row, and then compose the page or the step of a run
+from it. Cutting a long function into steps that only it calls meets the size limit, but
+leaves nothing to reuse.
+
+- Search for an existing function before writing a helper, a chart or a table. Extend the
+  shared one when it nearly fits. Two copies of the same rule drift apart and can end as
+  two different numbers on the website.
+- A building block takes the values it needs as arguments and names no page or domain.
+- A function that states something about one page stays in the module of that page.
+
+## Page templates
+
+Jinja2 templates in `templates/` hold the text and the HTML of the composed website. A page has
+a template with the name of its module. Shared are the page frame (`base.html`, `frame.html`,
+`page_intro.html`), notes and tables (`parts.html`), key figures (`key_figures.html`), scenario
+cards (`scenario_cards.html`) and charts (`charts.html`, `explorer.html`).
+
+- The page module returns values, table rows and the names of statement variants, and
+  registers claims. It contains no HTML, which `tests/test_page_templates.py` checks. The
+  template contains the text and the HTML.
+- A template escapes every value, so pass plain text and do not escape it yourself. Use
+  `Markup` only for HTML that another helper of the framework made, never for text from data.
+- Import notes, sections and collapsed tables from `templates/parts.html`, and call `table` and
+  `amount_chart`; do not repeat their HTML. Build the page with `domain_page`.
+- A line break in a template only formats its source. Write a space that separates two tags,
+  or that follows `{% endif %}` or `{% endfor %}` inside a sentence, on the same line.
+- Dates, years and counts come from the page data, not from the text of the template.
+- The template may name a source only when the calculation always uses that one. Its edition,
+  year and date, and every source that depends on the municipality, come from the page data.
+- A name that the data do not define fails the build.
 
 ## Moving code
 

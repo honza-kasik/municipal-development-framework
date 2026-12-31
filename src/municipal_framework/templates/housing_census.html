@@ -1,0 +1,112 @@
+{% from "parts.html" import exact_values, in_section, note, unavailable %}
+{# Chart and exact table of one complete partition of households or dwellings. #}
+{% macro partition(block, caption, counted, head, summary, extra=[]) %}
+{{ amount_chart(caption ~ ", " ~ census.day ~ " (podíl ze všech " ~ block.total ~ " " ~ counted ~ ")", block.bars) }}
+{% call exact_values(summary) %}
+{{ table(block.title ~ " k " ~ census.day, [(head, "text"), ("Počet (" ~ block.unit ~ ")", "num"), ("Podíl (%)", "num")] + extra, block.rows) }}
+{% if block.mean %}
+{% call note() %}Průměrně {{ block.mean }} obytné místnosti na obydlený byt.{% endcall %}
+{% endif %}
+{% endcall %}
+{% endmacro %}
+{% macro comparison_table(block) %}
+{{ table(block.title ~ ": sčítání " ~ old_year ~ " a " ~ census.year, [("Kategorie", "text"), (old_year ~ " (" ~ block.unit ~ ")", "num"), (old_year ~ " podíl (%)", "num"), (census.year ~ " (" ~ block.unit ~ ")", "num"), (census.year ~ " podíl (%)", "num")], block.rows) }}
+{% if block.split %}
+{{ table(block.title ~ " podle druhu domu, sčítání " ~ old_year, [("Kategorie", "text")] + block.split.columns, block.split.rows) }}
+{% endif %}
+{% if block.new_missing %}
+{% call note() %}
+{{ block.title }}: kategorie z roku {{ census.year }} bez obdoby v roce {{ old_year }}
+({{ block.new_missing | join(", ") }}) v tabulce nejsou, proto ani řádky za rok {{ census.year }}
+nedávají dohromady celkový počet.
+{% endcall %}
+{% endif %}
+{% if not block.complete %}
+{% call note() %}
+{{ block.title }}: tabulka z roku {{ old_year }} neuvádí
+{% if block.key == "tenure" %}
+byty s jiným nebo nezjištěným důvodem užívání
+{% elif block.key == "rooms" %}
+byty s nezjištěným počtem obytných místností
+{% else %}
+zbývající kategorie
+{% endif %}
+zvlášť, proto součet řádků za rok {{ old_year }} nedává celkový počet obydlených bytů;
+podíly jsou ze všech obydlených bytů.
+{% endcall %}
+{% endif %}
+{% endmacro %}
+{% call in_section("Jaké domácnosti tu žijí a v jakých bytech?", anchor) %}
+<p>Údaje pocházejí ze sčítání lidu, domů a bytů k <strong>{{ census.day }}</strong>.
+Domácnost a byt nejsou totéž: v jednom bytě může žít i více domácností a část
+bytů je neobydlená. Podíly počítáme vždy ze všech domácností, nebo ze všech
+obydlených bytů, včetně těch, u kterých údaj nebyl zjištěn.</p>
+{% if households or sizes %}
+<h3>Jaké domácnosti tu žijí?</h3>
+{% endif %}
+{% if households %}
+<p>Při sčítání tu bylo <strong>{{ households.total }} domácností</strong>.
+Nejčastější skupinou byli {{ largest[0].label }} ({{ largest[0].share }}),
+následovaly {{ largest[1].label }} ({{ largest[1].share }}). Závislé děti jsou děti, které ještě
+nejsou ekonomicky samostatné (podle definice sčítání).</p>
+{{ partition(households, "Domácnosti podle složení", "domácností", "Skupina domácností", "Zobrazit přesné hodnoty o složení domácností", [("Co zahrnuje", "text")]) }}
+{% endif %}
+{% if sizes %}
+{{ partition(sizes, "Domácnosti podle počtu členů", "domácností", "Počet členů", "Zobrazit přesné hodnoty o velikosti domácností", [("Osob v těchto domácnostech", "num")]) }}
+{% endif %}
+{% if hierarchy %}
+{% call exact_values("Zobrazit podrobné členění domácností podle sčítání") %}
+{{ table("Domácnosti podle typu v členění sčítání, " ~ census.day, [("Typ domácnosti", "text"), ("Domácností", "num"), ("Osob", "num"), ("Průměrně osob na domácnost", "num")], hierarchy) }}
+{% call note() %}
+Řádky jsou vnořené: odsazený řádek je částí řádku nad ním, proto se jednotlivé
+řádky nesčítají. Pomlčka znamená, že sčítání údaj nezveřejnilo; nejde o nulu.
+{% endcall %}
+{% if children %}
+{{ table("Domácnosti tvořené jednou rodinou podle počtu závislých dětí, " ~ census.day, [("Rodina", "text"), ("Bez závislých dětí", "num"), ("1 dítě", "num"), ("2 děti", "num"), ("3 a více dětí", "num")], children) }}
+{% endif %}
+{% endcall %}
+{% endif %}
+{% if dwellings %}
+<h3>V jakých bytech bydlí?</h3>
+{% if tenure %}
+<p>Z <strong>{{ tenure.total }} obydlených bytů</strong> bylo
+{% for item in tenure.shares %}
+{{ item.share }} {% if item.code == "1" %}ve vlastním domě{% elif item.code == "2" %}v osobním vlastnictví{% else %}nájemních{% endif %}
+{%- if loop.revindex == 2 %} a {% elif not loop.last %}, {% endif -%}
+{% endfor -%}
+. Třídění vychází z toho, na základě čeho domácnost v bytě bydlí
+(vlastní dům, vlastní byt, družstvo, nájem), ne z toho, komu patří celá budova.
+{% if tenure.houses %}
+V rodinných domech je {{ tenure.houses.family }} z nich, v bytových domech {{ tenure.houses.flats }}.
+{% endif %}
+</p>
+{% endif %}
+{% for block in dwellings %}
+{% if block.key == "building_type" %}
+{{ partition(block, "Obydlené byty podle druhu domu", "obydlených bytů", "Druh domu", "Zobrazit přesné hodnoty: druh domu", [("Všechny byty včetně neobydlených", "num")]) }}
+{% elif block.key == "tenure" %}
+{{ partition(block, "Obydlené byty podle právního důvodu užívání", "obydlených bytů", "Důvod užívání", "Zobrazit přesné hodnoty: důvod užívání") }}
+{% elif block.key == "floor" %}
+{{ partition(block, "Obydlené byty podle plochy bytu", "obydlených bytů", "Plocha bytu", "Zobrazit přesné hodnoty: plocha bytu") }}
+{% else %}
+{{ partition(block, "Obydlené byty podle počtu obytných místností", "obydlených bytů", "Počet obytných místností", "Zobrazit přesné hodnoty: počet obytných místností") }}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if comparison %}
+{% call exact_values("Srovnání se sčítáním " ~ old_year ~ " (jen orientační)") %}
+<p>Sčítání {{ old_year }} se od roku {{ census.year }} liší definicemi a podrobné tabulky z roku {{ old_year }}
+používají tehdejší hranice obce. Rozdíly proto mohou být skutečnou změnou
+(například převody družstevních bytů do osobního vlastnictví) i jen jiným
+způsobem sčítání; tato data je nerozliší. Změnu proto nevyčíslujeme.</p>
+{% for block in comparison %}
+{{ comparison_table(block) }}
+{% endfor %}
+{% endcall %}
+{% endif %}
+{% for block in withheld %}
+{% call unavailable() %}{{ block.title }}: údaj nezobrazujeme, protože {{ block.reason }}.{% endcall %}
+{% endfor %}
+{% call note() %}<a href="{{ export }}">Data (CSV)</a>{% endcall %}
+{{ evidence_note(evidence_ids) }}
+{% endcall %}

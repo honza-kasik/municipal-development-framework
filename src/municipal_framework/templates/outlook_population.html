@@ -1,0 +1,19 @@
+{% from "parts.html" import in_section %}
+{% call in_section("Jak se může změnit počet obyvatel", "vyhled-obyvatele") %}
+{{ chart }}
+{{ change }}
+<p>Graf ukazuje zvlášť skutečný vývoj obyvatel obce a zvlášť podmíněné
+scénáře od roku {{ first_scenario_year }}. Výsledky scénářů závisejí na stěhování a na tom, jak se budou vyvíjet
+počty narozených a zemřelých. <a href="obyvatelstvo.html">Historický vývoj a předpoklady všech scénářů</a></p>
+{% endcall %}
+<details class="reader-guide reader-guide-details">
+<summary>Jak číst tuto stránku</summary>
+<ul>
+<li><strong>Nejdřív shrnutí.</strong> Nahoře najdete hlavní čísla o obci
+a to, co z nich vyplývá pro výhled.</li>
+<li><strong>Scénář není předpověď.</strong> Ukazuje, co by nastalo za určitých
+předpokladů. Skutečný vývoj může být jiný.</li>
+<li><strong>Nejistota je vidět.</strong> Kde jsou data nejistá, najdete meze nebo
+poznámku. Pomlčka znamená chybějící údaj, ne nulu.</li>
+</ul>
+</details>

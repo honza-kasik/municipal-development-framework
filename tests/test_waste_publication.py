@@ -9,7 +9,7 @@ import pytest
 
 from municipal_framework import publication_composition as pc
 from municipal_framework import waste, waste_publication
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import waste as page_waste
 from tests.test_waste import FOCUS
 from tests.test_waste_composition import _compose, waste_run  # noqa: F401
@@ -126,7 +126,7 @@ def test_negative_contribution_is_described_not_shown_as_a_payment():
     text, context = _page(_highlight(rows, limitations=waste.REVENUE_HIGHER))
     assert "byly v roce 2022 vyšší než výdaje, obec tedy nedoplácela" in text
     assert "doplatila" not in text
-    assert "vyšší než výdaje" in page_index.build_waste_overview_card(context)
+    assert "vyšší než výdaje" in overview_cards.build_waste_overview_card(context)
 
 
 def test_unusable_value_is_a_dash_and_does_not_reach_the_csv():
@@ -175,7 +175,7 @@ def test_large_change_of_a_material_is_not_read_as_behaviour():
 def test_no_usable_value_leaves_no_numbers_and_no_card():
     context = Context(_highlight([_row("mixed_waste_kg", 2022, None)]))
     assert "nejsou v této edici k dispozici" in page_waste.build_waste_page(context)["body"]
-    assert page_index.build_waste_overview_card(context) == ""
+    assert overview_cards.build_waste_overview_card(context) == ""
 
 
 def test_published_site_has_the_page_card_notes_and_csv(tmp_path, waste_run):  # noqa: F811

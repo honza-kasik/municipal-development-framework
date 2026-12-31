@@ -1,0 +1,159 @@
+{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% from "map_legend.html" import legend, static_map %}
+{% macro shared_notes() %}
+<aside class="map-layers-shared" role="note" data-text-key="map-shared-notes"><p><strong>Platí pro všechny vrstvy</strong></p><ul>
+<li>Vizuální překryv v mapě je orientační: ukazuje jen vzájemnou polohu vrstev,
+není právním závěrem ani rozhodnutím o povolení stavby. Právní závěry a způsobilost
+k výstavbě vycházejí z příslušných ověřených podkladů; u záplavových území ověřte
+konkrétní rozhodnutí vodoprávního úřadu.</li>
+<li>Chybějící nebo neúplná vrstva neznamená, že omezení v území neexistuje.</li>
+<li>Datum sestavení webu ani datum územního plánu nejsou datem platnosti vrstvy;
+platnost je u každé vrstvy uvedena zvlášť.</li>
+</ul></aside>
+{% endmacro %}
+{% macro constraint_cards(entries) %}
+<div class="map-catalog-grid">
+{% for entry in entries %}
+<article class="map-catalog-card"><p class="map-catalog-meta">
+{% if entry.category == "flood" %}
+Záplavové území
+{% elif entry.category == "soil" %}
+Ochrana zemědělské půdy
+{% else %}
+Další omezení
+{% endif %}
+·
+{% if entry.offered %}
+Ano – samostatný přepínač v interaktivní mapě
+{% else %}
+Ne – v této edici bez přepínače vrstvy
+{% endif %}
+</p><h3>{{ entry.title }}</h3>
+<p><strong>Stav ověřeného pokrytí:</strong> {{ entry.status }}</p>
+{% if entry.legal %}
+<p><strong>Právní stav:</strong> {{ entry.legal }}</p>
+{% endif %}
+<details class="layer-details"><summary>Pokrytí a platnost</summary>
+<p><strong>Pokrytí a omezení:</strong> {{ entry.coverage or "—" }}</p>
+<p><strong>Datum a platnost:</strong> {{ entry.validity or "—" }}</p>
+</details></article>
+{% endfor %}
+</div>
+{% endmacro %}
+<h1>{{ title }}</h1>
+<p class="lead geo-page-lead">Najděte místo nebo plochu, zapněte vrstvy a přečtěte
+si, co o něm říkají ověřené podklady.</p>
+{% if not available %}
+{% call unavailable() %}
+Žádná ověřená geoprostorová vrstva není pro tuto publikaci k dispozici;
+mapy se nevytvářejí z neověřených ani dopočtených geometrií.
+{% endcall %}
+{% else %}
+<div class="geo-container"><div class="geo-static-fallback">
+<figure class="geo-static"><figcaption>Statický přehled výchozích ověřených vrstev
+(bez JavaScriptu). Interaktivní mapa s přepínáním vrstev je níže.</figcaption>
+{{ static_map(static) }}
+<ul class="map-legend" aria-label="Legenda statického přehledu">
+{% for layer in static.layers %}
+<li><strong>{{ layer.title }}</strong> ({{ layer.feature_count }} prvků; {{ layer.domain }})<div class="map-legend-sublist">{{ legend(layer.legend) }}</div></li>
+{% endfor %}
+</ul>
+<p class="geo-note">Statický přehled bez JavaScriptu zobrazuje pouze výchozí
+ověřené vrstvy a tato legenda odpovídá jim. Přepínání jednotlivých vrstev, jejich
+vizuální překryv a legendu aktuálně zapnutých vrstev nabízí interaktivní mapa.
+Přehled dostupnosti, popis každé vrstvy, její platnost a omezení pokrytí jsou
+uvedeny pod mapou.</p></figure></div>
+<section class="geo-map" id="geo-map" data-config="{{ config }}" aria-labelledby="geo-map-h">
+<h2 id="geo-map-h" class="geo-sr">Interaktivní mapa ověřených vrstev</h2>
+<p class="geo-nojs">Interaktivní mapa potřebuje JavaScript. Statická mapa s legendou
+a přehled dostupnosti vrstev pod mapou zůstávají dostupné i bez něj.</p>
+</section></div>
+<!--geo-map-after-->
+{% endif %}
+{% if availability or limitations %}
+{% call in_section("Dostupnost vrstev a omezení", "dostupnost-vrstev") %}
+{% if availability %}
+<ul class="geo-availability-list">
+{% for item in availability %}
+<li class="geo-availability-item {% if item.available %}is-available{% else %}is-unavailable{% endif %}"><strong>{{ item.title }}</strong>: {{ item.status }}</li>
+{% endfor %}
+</ul>
+<p class="geo-note">Chybějící nebo neúplné pokrytí není ověřenou nepřítomností
+jevu. Statický přehled bez JavaScriptu zobrazuje výchozí ověřené vrstvy a jeho
+legenda odpovídá jim; úplný katalog omezení je níže.</p>
+{% endif %}
+{% if limitations %}
+{% call caveat() %}{{ limitations | join(" ") }}{% endcall %}
+{% endif %}
+{% endcall %}
+{% endif %}
+{% if cards %}
+{% call in_section("Co která vrstva znamená", "popis-mapovych-vrstev") %}
+{{ shared_notes() }}
+<div class="map-layer-cards">
+{% for card in cards %}
+<article class="map-layer-card" id="map-layer-{{ card.id }}"><h3>{{ card.title }}</h3>
+<p class="map-layer-meta">{{ card.feature_count }} prvků · {{ card.domain }}</p>
+<div class="map-layer-card-legend">{{ legend(card.legend) }}</div>
+<p class="map-layer-meaning">{{ card.description or "—" }}</p>
+<details class="layer-details"><summary>Pokrytí, platnost a stav ověření</summary><dl>
+<dt>Pokrytí a omezení</dt><dd>{{ card.coverage or "—" }}</dd>
+{% if card.legal %}
+<dt>Právní stav</dt><dd>{{ card.legal }}</dd>
+{% endif %}
+<dt>Datum a platnost</dt><dd>{{ card.validity or "—" }}</dd>
+<dt>Stav ověření</dt><dd>{{ card.status or "—" }}</dd></dl></details></article>
+{% endfor %}
+</div>
+{% call note() %}
+Legenda u každé vrstvy odpovídá jejímu skutečnému zobrazení v interaktivní mapě;
+vzory výplní a typy obrysů rozlišují vrstvy i bez spoléhání na barvu.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if constraints %}
+{% call in_section("Záplavová území, ochrana zemědělské půdy a další omezení", "omezeni-a-puda") %}
+{% if not constraints.included %}
+{% call caveat() %}{{ constraints.note or "Vrstvy omezení nejsou součástí této publikované sestavy." }}{% endcall %}
+{% else %}
+{% call note() %}{{ constraints.note or "Nabídka vrstev odpovídá ověřeným datům této edice." }}{% endcall %}
+{{ shared_notes() }}
+{% if constraints.primary %}
+{{ constraint_cards(constraints.primary) }}
+{% endif %}
+{% if constraints.other %}
+<details class="verification-details"><summary>Další ověřená omezení, chybějící a ověřeně nepřítomné vrstvy ({{ constraints.other | length }})</summary>
+{{ constraint_cards(constraints.other) }}
+</details>
+{% endif %}
+{% endif %}
+{% endcall %}
+{% endif %}
+{% if available %}
+<section id="zdroje-mapovych-vrstev"><h2>Zdroje, licence a referenční data mapových vrstev</h2>
+{% call exact_values("Zobrazit tabulku všech vrstev se zdroji, licencemi a daty") %}
+{{ table("Přehled mapových vrstev", [("Vrstva", "text"), ("Doména", "text"), ("Prvků", "num"), ("Stav", "text"), ("Zdroj a licence", "text"), ("Platnost / referenční data", "text")], layer_rows) }}
+{% endcall %}
+{% call note() %}
+Mapa je pouze prezentační. Autoritativní analytická geometrie zůstává
+v ověřených upstream bězích v EPSG:5514; webové vrstvy jsou EPSG:4326/CRS84.
+Geometrie v mapě je deterministicky zjednodušená pouze pro zobrazení
+(Douglas-Peucker v zobrazovacích souřadnicích, tolerance 0,6 jednotky SVG);
+analytické plochy se z ní nepřepočítávají. Mapa nepoužívá externí podkladové
+dlaždice, CDN ani síťové služby.
+{% endcall %}
+{% if skipped %}
+{% call caveat() %}
+Některé vrstvy nebyly do mapy zařazeny: {{ skipped | join("; ") }}. Prázdná nebo nedostupná vrstva není považována za nulový výskyt ani
+za ověřenou nepřítomnost jevu.
+{% endcall %}
+{% endif %}
+<p><a href="assets/data/geoMap.json">Stáhnout data mapových vrstev (JSON,
+prezentační výřezy se zjednodušenou geometrií)</a></p>
+{% call note() %}
+Sídelní hustota je v ověřených výstupech agregovaná tabulková metrika bez
+geometrických buněk v exportovaných mapových vrstvách; proto se v mapě
+nezobrazuje jako plošná vrstva a je popsána v sekci Území a parcely.
+{% endcall %}
+</section>
+{% endif %}

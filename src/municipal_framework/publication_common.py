@@ -12,9 +12,12 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from markupsafe import Markup
+
 from municipal_framework import (
     chart_components,
     commuting_publication,
+    population_peers_publication,
     services_publication,
     status_rules,
     transport_publication,
@@ -32,10 +35,12 @@ from municipal_framework.migration_publication import (
     MIGRATION_FILES,
     validate_migration_inputs,
 )
+from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
-from municipal_framework.publication_render import cz_compact, cz_number
+from municipal_framework.publication_render import cz_compact, cz_day, cz_number
+from municipal_framework.publication_values import defer_derived, number, whole_number
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
 )
@@ -359,13 +364,8 @@ def _read_csv(path):
 
 
 def _number(value):
-    if value in (None, ""):
-        return None
-    try:
-        result = float(str(value).replace(",", "."))
-    except (TypeError, ValueError):
-        return None
-    return result if math.isfinite(result) else None
+    """Number from an upstream table, which may write a decimal comma."""
+    return number(value, decimal_comma=True)
 
 
 def _upstream_csv(upstream: dict, domain: str, name: str):
@@ -798,21 +798,6 @@ class PublicationContext:
         }
 
 
-def _claim_value_matches(context, evidence_ids, value):
-    if value is None or not evidence_ids:
-        return True
-    for evidence_id in evidence_ids:
-        finding = context.all_findings.get(evidence_id)
-        if (
-            finding
-            and isinstance(finding.get("value"), (int, float))
-            and isinstance(value, (int, float))
-        ):
-            if not math.isclose(float(value), float(finding["value"]), rel_tol=1e-9, abs_tol=1e-6):
-                return False
-    return True
-
-
 SOURCE_LINE_PLACEHOLDER = "<!--source-providers-->"
 
 
@@ -824,14 +809,7 @@ def _evidence_note(evidence_ids):
     per page by :func:`_fill_source_lines`, and a link to the method page.
     """
     ids = sorted({str(item) for item in evidence_ids if item})
-    if not ids:
-        return ""
-    return (
-        f'<p class="source-line" data-evidence="{html.escape(" ".join(ids))}">'
-        f"Zdroj: {SOURCE_LINE_PLACEHOLDER}"
-        '<a href="zdroje-metodika-a-omezeni.html#overeni">jak jsme počítali a ověřovali</a>'
-        "</p>"
-    )
+    return part("source_line", " ".join(ids), Markup(SOURCE_LINE_PLACEHOLDER)) if ids else ""
 
 
 # Upstream assumption texts are validated analytical outputs and stay unchanged there;
@@ -875,40 +853,7 @@ def _area_cs(value_m2):
 
 
 def _caveat_box(text, title="Důležité omezení", *, key=None):
-    """Prominent box for a limitation that changes how a section's numbers are read.
-
-    ``key`` marks a general statement from ``publication_texts``; such boxes render at
-    most once per page (see :func:`_reader_cleanup`).
-    """
-    key_attr = f' data-text-key="{html.escape(key)}"' if key else ""
-    return (
-        f'<aside class="caveat" role="note"{key_attr}><p><strong>{html.escape(title)}</strong> '
-        f"{text}</p></aside>"
-    )
-
-
-def _unavailable_note(text, title="Nedostupné"):
-    """Visible statement that a result is unavailable in this verified run.
-
-    Availability is stated plainly where the result would be, without the alarm styling
-    reserved for limitations that change how displayed numbers are read.
-    """
-    return (
-        f'<p class="unavailable-note" role="note"><strong>{html.escape(title)}:</strong> '
-        f"{text}</p>"
-    )
-
-
-def _method_note(text, title=None, *, key=None):
-    """Quiet factual note (price index, reference dates, checks, coverage counts)."""
-    key_attr = f' data-text-key="{html.escape(key)}"' if key else ""
-    title_html = f"<strong>{html.escape(title)}:</strong> " if title else ""
-    return f'<p class="method-note"{key_attr}>{title_html}{text}</p>'
-
-
-def _section(title, body, anchor=""):
-    attr = f' id="{html.escape(anchor)}"' if anchor else ""
-    return f'<section class="finding"{attr}><h2>{html.escape(title)}</h2>{body}</section>'
+    return part("caveat", title, key, content=text)
 
 
 # ---------------------------------------------------------------------- static SVG charts
@@ -990,7 +935,7 @@ def _value_bars(caption, unit, values):
         if row[1] is not None or (row[2] is not None and row[3] is not None)
     ]
     if not rows:
-        return "<p>Graf nelze zobrazit: nejsou dostupné použitelné hodnoty.</p>"
+        return part("no_values", source="charts.html")
     domain = chart_components.bar_domain(
         [
             float(number)
@@ -1031,7 +976,7 @@ def _peer_member_table(caption, members, baseline_year):
          (f"Obyvatel {baseline_year or ''}".strip(), "num")],
         [
             [
-                html.escape(member["name"]), html.escape(member["district"]),
+                member["name"], member["district"],
                 _format_cell(member["distance_km"], 1),
                 _format_cell(member["baseline_population"], 0),
             ]
@@ -1040,12 +985,8 @@ def _peer_member_table(caption, members, baseline_year):
     )
 
 
-def _exact_values(table, summary="Zobrazit přesné roční hodnoty"):
-    """Long exact-value tables stay complete and script-free but start collapsed."""
-    return (
-        f'<details class="exact-values"><summary>{html.escape(summary)}</summary>'
-        f"{table}</details>"
-    )
+def _exact_values(table, summary="Zobrazit přesné roční hodnoty", anchor=""):
+    return part("exact_values", summary, anchor, content=table)
 
 
 def _range_cs(lower, upper):
@@ -1090,12 +1031,7 @@ def _explorer_scope_note(data, indicators, title, entity_forms=None):
             shown.append(f"{every} {_cz_count(len(entities), *entity_forms)}")
         else:
             shown.append(f"{featured_count} z {_cz_count(len(entities), *entity_forms)}")
-    return (
-        '<p class="explorer-scope">'
-        f"Graf „{html.escape(title)}“ nabízí {' a '.join(offered)}; zobrazen je nejprve "
-        f"{' a '.join(shown)}. Ukazatele: {html.escape(', '.join(labels))}. Přesné "
-        f"hodnoty grafu „{html.escape(title)}“ jsou v tabulkách pod ním.</p>"
-    )
+    return part("explorer_scope", title, offered, shown, labels, source="explorer.html")
 
 
 def _dataset_exact_tables(data, groups, summary):
@@ -1140,14 +1076,7 @@ def _dataset_exact_tables(data, groups, summary):
         count = _cz_count(len(keys), "ukazatel", "ukazatele", "ukazatelů")
         lowered = title[:1].lower() + title[1:]
         label = f"{summary}: {lowered} ({count})" if len(groups) > 1 else f"{summary} ({count})"
-        block = _exact_values(table_html(title, columns, rows), label)
-        if anchor:
-            block = block.replace(
-                '<details class="exact-values">',
-                f'<details class="exact-values" id="{html.escape(anchor)}">',
-                1,
-            )
-        blocks.append(block)
+        blocks.append(_exact_values(table_html(title, columns, rows), label, anchor))
     return "".join(blocks)
 
 
@@ -1156,8 +1085,8 @@ def _format_cell(value, digits=0):
         return "—"
     number = _number(value)
     if number is None:
-        return html.escape(str(value))
-    return html.escape(cz_number(number, digits))
+        return str(value)
+    return cz_number(number, digits)
 
 
 # ---------------------------------------------------------------------- scenario catalogues
@@ -1213,8 +1142,8 @@ def _format_param_value(value):
     return str(value)
 
 
-def projection_opening_population(context, opening_year):
-    """Opening stock of the projection at 31 December of ``opening_year``.
+def projection_opening_population(context, opening_year, scenario=None):
+    """Opening stock of the projection, or of its ``scenario``, at the end of ``opening_year``.
 
     Read from the first projection year of the validated demography run, so a narrower
     historical observation window never substitutes its own last observed value. The observed
@@ -1229,13 +1158,13 @@ def projection_opening_population(context, opening_year):
             continue
         if _year_from_value(str(row.get("reference_date") or "")) != opening_year + 1:
             continue
+        if scenario not in (None, row.get("scenario")):
+            continue
         value = _number(row.get("opening_population"))
         if value is not None and math.isfinite(value):
             values.add(value)
-    if len(values) == 1:
-        return values.pop()
     if values:
-        return None
+        return values.pop() if len(values) == 1 else None
     h = context.highlights.get("demography") or {}
     if _year_from_value(h.get("observed_end_year")) == opening_year:
         observed = context.highlight_gate("demography", "observed_end_population")
@@ -1549,14 +1478,7 @@ def fiscal_scenario_catalogue(context):
                 [
                     "Vyhláška / ověřené období",
                     f"Vyhláška č. {legislation.get('decree_number') or '—'}; ověřené období "
-                    + " až ".join(
-                        str(item)
-                        for item in (
-                            legislation.get("verified_period")
-                            if isinstance(legislation.get("verified_period"), list)
-                            else [legislation.get("verified_period") or "—"]
-                        )
-                    ),
+                    + verified_period_text(legislation),
                     "ověřený právní rámec",
                 ],
                 [
@@ -1689,78 +1611,52 @@ def _scenario_field_text(entry, keys):
     return " ".join(str(entry.get(key) or "").strip() for key in keys).strip()
 
 
-def _scenario_cards(entries):
-    """Scenario catalogue cards; assumptions shared by every scenario are stated once
-    above the list, so each card shows only what distinguishes the scenario."""
+def _shared_card_fields(entries):
+    """``{field: text}`` that most scenarios share, so a card repeats only its difference."""
+    shared = {}
+    if len(entries) < 2:
+        return shared
+    for label, keys in SCENARIO_CARD_FIELDS:
+        counts = Counter(_scenario_field_text(entry, keys) for entry in entries)
+        value, count = counts.most_common(1)[0]
+        if value and count >= 2 and count * 2 >= len(entries):
+            shared[label] = value
+    return shared
+
+
+def scenario_cards(entries):
+    """Values of the scenario catalogue; shared assumptions are stated once above the cards."""
     entries = list(entries)
-    # label -> value shared by most scenarios; cards repeat a field only where they differ.
-    shared_values = {}
-    shared_rows = []
-    if len(entries) > 1:
-        for label, keys in SCENARIO_CARD_FIELDS:
-            counts = Counter(_scenario_field_text(entry, keys) for entry in entries)
-            value, count = counts.most_common(1)[0]
-            if not value or count < 2 or count * 2 < len(entries):
-                continue
-            shared_values[label] = value
-            exceptions = [
-                entry["label"]
-                for entry in entries
-                if _scenario_field_text(entry, keys) != value
-            ]
-            exception_text = (
-                " Neplatí pro: " + ", ".join(f"„{item}“" for item in exceptions)
-                + " (uvedeno u scénáře)."
-                if exceptions
-                else ""
+    shared = _shared_card_fields(entries)
+    fields = dict(SCENARIO_CARD_FIELDS)
+    return {
+        "shared": [
+            (
+                label,
+                value if value[-1] in ".!?" else f"{value}.",
+                [
+                    entry["label"] for entry in entries
+                    if _scenario_field_text(entry, fields[label]) != value
+                ],
             )
-            value_text = value if value[-1] in ".!?" else f"{value}."
-            shared_rows.append(
-                f"<li><strong>{html.escape(label)}:</strong> {html.escape(value_text)}"
-                f"{html.escape(exception_text)}</li>"
-            )
-    cards = []
-    for entry in entries:
-        fields = "".join(
-            f"<p><strong>{html.escape(label)}:</strong> "
-            f"{html.escape(_scenario_field_text(entry, keys))}</p>"
-            for label, keys in SCENARIO_CARD_FIELDS
-            if shared_values.get(label) != _scenario_field_text(entry, keys)
-        )
-        cards.append(
-            '<article class="scenario-card">'
-            f'<h3>{html.escape(entry["label"])}</h3>'
-            f'<p class="scenario-family">{html.escape(entry.get("family") or "scénář")}</p>'
-            f'<p><strong>Význam:</strong> {html.escape(entry["purpose_cs"])}</p>'
-            + fields
-            + f'<p><strong>Výsledek na efektivním horizontu:</strong> {html.escape(entry["result_cs"])}</p>'
-            '<details class="technical-details"><summary>Technické údaje scénáře</summary>'
-            f'<p class="ids">Identifikátor scénáře v datech: <code>{html.escape(entry["id"])}</code></p>'
-            "</details></article>"
-        )
-    shared = (
-        '<div class="scenario-shared"><p><strong>Společné pro scénáře</strong> '
-        "(liší-li se scénář, je to uvedeno u něj)</p>"
-        f"<ul>{''.join(shared_rows)}</ul></div>"
-        if shared_rows
-        else ""
-    )
-    return (
-        shared
-        + '<div class="scenario-list">'
-        + "".join(cards)
-        + "</div>"
-        + '<p class="method-note">Identifikátory scénářů v technických údajích slouží '
-        "k ověření a strojovému zpracování; v textu používáme český název.</p>"
-    )
-
-
-def _scenario_glossary_link(anchor="scenare"):
-    return (
-        f'<p class="scenario-family">Podmíněné varianty podle ověřených vstupů; nejsou předpovědí, '
-        f'pravděpodobností ani doporučením. <a href="zdroje-metodika-a-omezeni.html#{anchor}">'
-        "Úplný katalog scénářů, předpokladů a slovník pojmů</a>.</p>"
-    )
+            for label, value in shared.items()
+        ],
+        "cards": [
+            {
+                "id": entry["id"],
+                "label": entry["label"],
+                "family": entry.get("family") or "scénář",
+                "purpose": entry["purpose_cs"],
+                "result": entry["result_cs"],
+                "fields": [
+                    (label, _scenario_field_text(entry, keys))
+                    for label, keys in SCENARIO_CARD_FIELDS
+                    if shared.get(label) != _scenario_field_text(entry, keys)
+                ],
+            }
+            for entry in entries
+        ],
+    }
 
 
 # Domains published as a section of another domain's page, not as a page of their own.
@@ -1854,146 +1750,16 @@ def _unique_peer_names(rows, *, cohort_key=None, cohort_value=None, code_key="mu
     return sorted(best.values(), key=lambda item: (item[0].casefold(), item[1].casefold()))
 
 
-def _peer_list_details(title, peers):
-    if not peers:
-        return ""
-    items = "".join(
-        f"<li>{html.escape(name)}"
-        + (f" <span>(okres {html.escape(district)})</span>" if district else "")
-        + "</li>"
-        for name, district in peers
-    )
-    return (
-        '<details class="peer-list-details"><summary>'
-        + html.escape(title)
-        + f" ({len(peers)} obcí)</summary>"
-        + '<ul class="peer-municipalities">'
-        + items
-        + "</ul></details>"
-    )
-
-
 def _peer_claim(context, page, label, value, unit, source_reference):
     if value is None or not isinstance(value, (int, float)) or isinstance(value, bool):
         return
-    context.defer_claim(
-        page, "Kdo jsou podobně velké obce", label,
-        value=value, unit=unit, status="validated",
-        kind="derived_scenario_linkage", source_reference=source_reference,
-        numeric_check=False,
+    defer_derived(
+        context, page, "Kdo jsou podobně velké obce", label, value, unit, source_reference,
+        status="validated",
     )
 
 
 # ---------------------------------------------------------------------- page helpers
-
-
-def _kpis(context, page_slug, domain, metrics, title="Klíčové ukazatele"):
-    cards = []
-    all_evidence = []
-    for item in metrics:
-        if isinstance(item, tuple):
-            metric, label, unit, digits = item[:4]
-        else:
-            metric, label, unit, digits = (
-                item["metric"],
-                item["label"],
-                item["unit"],
-                item.get("digits", 0),
-            )
-        gate = context.highlight_gate(domain, metric, digits=digits, unit=unit)
-        value = gate["value"]
-        evidence = [gate["evidence_id"]] if gate.get("evidence_id") else []
-        if gate.get("usable") and value is not None:
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                numeric_check = True
-                claim_kind = "finding_value"
-                finding = context.all_findings.get(evidence[0]) if evidence else None
-                if (
-                    finding
-                    and isinstance(finding.get("value"), (int, float))
-                    and not math.isclose(
-                        float(value), float(finding["value"]), rel_tol=1e-9, abs_tol=1e-6
-                    )
-                ):
-                    # A highlight can be window-specific while its composition status
-                    # links a broader aggregate finding; retain the highlight source.
-                    numeric_check = False
-                    claim_kind = "manifest_highlight"
-                context.add_claim(
-                    page_slug,
-                    title,
-                    label,
-                    evidence_ids=evidence,
-                    value=float(value),
-                    unit=unit,
-                    status=gate.get("consumption_status") or gate.get("status"),
-                    kind=claim_kind,
-                    source_reference=(
-                        "" if evidence else f"composition:manifest.highlights:{domain}:{metric}"
-                    ),
-                    numeric_check=numeric_check,
-                )
-        status = _status_label(gate.get("status"), gate.get("consumption_status"))
-        if gate.get("usable"):
-            number = _number(value)
-            money = unit_cs(unit) == "Kč"
-            if number is not None and unit_cs(unit) == "m²" and abs(number) >= 10_000:
-                area = _area_cs(number)
-                display, area_unit = area.rsplit("\u00a0", 1)
-            elif number is not None and (money or abs(number) >= 1e6):
-                compact = cz_compact(number, money=money)
-                display = compact if compact != cz_number(number, 0) else gate["display"]
-            else:
-                display = gate["display"]
-            exact = gate["display"] + " " + unit_cs(unit)
-            title_attr = (
-                f' title="Přesně: {html.escape(exact)}"' if display != gate["display"] else ""
-            )
-            shown_unit = area_unit if number is not None and unit_cs(unit) == "m²" and abs(
-                number
-            ) >= 10_000 else unit_cs(unit)
-            shown = (
-                f'<span class="kpi-number"{title_attr}>{display}</span> '
-                f'<span class="unit">{html.escape(shown_unit)}</span>'
-            )
-            # Validated values carry no badge; only statuses that change the reading do.
-            consumption = str(gate.get("consumption_status") or gate.get("status") or "")
-            shown_note = (
-                ""
-                if consumption in {"validated", "observed", "calculated", ""}
-                else f'<p class="kpi-status">{html.escape(status)}</p>'
-            )
-        else:
-            shown = '<span class="kpi-unavailable">—</span>'
-            shown_note = (
-                '<p class="kpi-status">Hodnota není použitelná nebo není v ověřeném běhu '
-                f"dostupná ({html.escape(status)}).</p>"
-            )
-        all_evidence.extend(evidence)
-        cards.append(
-            '<div class="kpi">'
-            f'<span class="kpi-label">{html.escape(label)}</span>'
-            f'<span class="kpi-value">{shown}</span>{shown_note}'
-            "</div>"
-        )
-    # A status shared by every card is stated once below the grid, not on each card.
-    notes = [re.search(r'<p class="kpi-status">.*?</p>', card) for card in cards]
-    shared_note = ""
-    if len(cards) > 1 and all(notes) and len({note.group(0) for note in notes}) == 1:
-        status_html = notes[0].group(0)
-        cards = [card.replace(status_html, "") for card in cards]
-        shared_note = (
-            '<p class="method-note">Stav všech hodnot: '
-            + re.sub(r"</?p[^>]*>", "", status_html)
-            + "</p>"
-        )
-    return (
-        '<div class="kpi-grid">'
-        + "".join(cards)
-        + "</div>"
-        + shared_note
-        + _evidence_note(all_evidence)
-    )
 
 
 SCOPE_FIELD_CS = {
@@ -2039,7 +1805,7 @@ def _scope_box(context, domain):
     for key in ("first", "through", "to", "horizon", "as_of", "snapshot", "planning_as_of"):
         value = requested.get(key)
         if value is not None and not isinstance(value, (dict, list)):
-            req_bits.append(f"{SCOPE_FIELD_CS[key]} {value}")
+            req_bits.append(f"{SCOPE_FIELD_CS[key]} {cz_day(value)}")
     if req_bits:
         parts.append("Rozsah stránky: " + ", ".join(req_bits) + ".")
     actual_bits = []
@@ -2058,7 +1824,7 @@ def _scope_box(context, domain):
                 actual_bits.append(f"data do roku {context.effective_horizon}")
                 clipped_note = True
             else:
-                actual_bits.append(f"{SCOPE_FIELD_CS[key]} {value}")
+                actual_bits.append(f"{SCOPE_FIELD_CS[key]} {cz_day(value)}")
     if clipped_note:
         actual_bits.append("zdrojová data jsou omezena na stejný horizont")
     if actual.get("capacity_status") is not None:
@@ -2091,11 +1857,8 @@ def _scope_box(context, domain):
             parts.append("Nedostupné nebo částečně pokryté oblasti: " + "; ".join(areas) + ".")
     if not parts:
         return ""
-    return (
-        '<p class="scope-note">'
-        + html.escape(" ".join(parts))
-        + ' <a href="zdroje-metodika-a-omezeni.html#rozsah">Jaká data a omezení platí</a>.</p>'
-    )
+    return part("scope_note", " ".join(parts))
+
 
 def _explorer_block(
     context,
@@ -2287,22 +2050,29 @@ def census_household_dwelling_data(context):
     return data
 
 
+def verified_period_text(legislation):
+    """Period for which the tax-sharing rules of a scenario are verified."""
+    period = legislation.get("verified_period") or "—"
+    return " až ".join(map(cz_day, period if isinstance(period, list) else [period]))
+
+
 def _spatial_dates_text(dates):
     cadastre_dates = sorted(
         str(value) for key, value in dates.items() if str(key).startswith("cadastre_")
     )
     bits = []
     if "ruian" in dates:
-        bits.append(f"RÚIAN {dates['ruian']}")
+        bits.append(f"RÚIAN {cz_day(dates['ruian'])}")
     if "vfr" in dates:
-        bits.append(f"VFR {dates['vfr']}")
+        bits.append(f"VFR {cz_day(dates['vfr'])}")
     if "uhdp" in dates:
-        bits.append(f"ÚHDP {dates['uhdp']}")
+        bits.append(f"ÚHDP {cz_day(dates['uhdp'])}")
     if cadastre_dates:
         if cadastre_dates[0] == cadastre_dates[-1]:
-            bits.append(f"katastrální data {cadastre_dates[0]}")
+            bits.append(f"katastrální data {cz_day(cadastre_dates[0])}")
         else:
-            bits.append(f"katastrální data {cadastre_dates[0]} až {cadastre_dates[-1]}")
+            first, last = cz_day(cadastre_dates[0]), cz_day(cadastre_dates[-1])
+            bits.append(f"katastrální data {first} až {last}")
     date_key_labels = {
         "planning_as_of": "rozhodné datum plánování",
         "planning_dependency_as_of": "rozhodné datum plánovací závislosti",
@@ -2314,28 +2084,32 @@ def _spatial_dates_text(dates):
         if key_text == "local_adapter_inputs":
             bits.append("místní plánovací adaptéry ověřeny kontrolním součtem")
         elif key_text in date_key_labels:
-            bits.append(f"{date_key_labels[key_text]} {value}")
+            bits.append(f"{date_key_labels[key_text]} {cz_day(value)}")
         else:
             bits.append("další referenční datum podle metodiky")
     return "; ".join(bits)
 
 
+def domain_data(context, domain, cache, arrange):
+    """Data of one domain for the website, arranged once and kept on the context."""
+    data = getattr(context, cache, None)
+    if data is None:
+        data = arrange() if domain in context.domains else {"status": "unavailable"}
+        setattr(context, cache, data)
+    return data
+
+
 def territorial_stock_publication_data(context):
-    """Registered buildings and dwellings by municipality part (issue #34), cached."""
-    cached = getattr(context, "_territorial_stock_cache", None)
-    if cached is not None:
-        return cached
-    if "spatial" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        h = context.highlights.get("spatial") or {}
-        data = territorial_stock_data(
-            h.get("registered_building_statistics"),
-            h.get("registered_building_statistics_by_part"),
+    """Registered buildings and dwellings by municipality part (issue #34)."""
+    def arrange():
+        highlight = context.highlights.get("spatial") or {}
+        return territorial_stock_data(
+            highlight.get("registered_building_statistics"),
+            highlight.get("registered_building_statistics_by_part"),
             territorial_attribute_coverage_cells(context.findings_for("spatial")),
         )
-    context._territorial_stock_cache = data
-    return data
+
+    return domain_data(context, "spatial", "_territorial_stock_cache", arrange)
 _CZ_ORDER = "aábcčdďeéěfghchiíjklmnňoópqrřsštťuúůvwxyýzž"
 
 
@@ -2356,56 +2130,43 @@ def _cz_sort_key(text):
 
 
 def services_publication_data(context):
-    """Registered schools, doctors and pharmacies by municipality part (#47), cached."""
-    cached = getattr(context, "_services_cache", None)
-    if cached is not None:
-        return cached
-    if "services" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
+    """Registered schools, doctors and pharmacies by municipality part (#47)."""
+    def arrange():
         data = services_publication.services_data(context.highlights.get("services"))
         if data.get("status") == "available":
             town = str(context.town or "").casefold()
             data["parts"].sort(
                 key=lambda unit: (unit["name"].casefold() != town, _cz_sort_key(unit["name"]))
             )
-    context._services_cache = data
-    return data
+        return data
+
+    return domain_data(context, "services", "_services_cache", arrange)
 
 
 def commuting_publication_data(context):
-    """Census 2021 commuting (#46), cached on the context."""
-    cached = getattr(context, "_commuting_cache", None)
-    if cached is not None:
-        return cached
-    if "commuting" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        data = commuting_publication.commuting_data(context.highlights.get("commuting"))
-    context._commuting_cache = data
-    return data
+    """Census 2021 commuting (#46)."""
+    return domain_data(
+        context, "commuting", "_commuting_cache",
+        lambda: commuting_publication.commuting_data(context.highlights.get("commuting")),
+    )
 
 
-def _peers_claim(context, slug, section, label, cell, unit):
-    if cell["value"] is None or not cell["ids"]:
-        return
-    context.add_claim(
-        slug, section, label, evidence_ids=cell["ids"], value=cell["value"], unit=unit,
-        status=cell["status"],
+def population_peers_publication_data(context):
+    """Population comparison with similar-sized municipalities (#41)."""
+    return domain_data(
+        context, "population-peers", "_population_peers_cache",
+        lambda: population_peers_publication.peers_data(
+            context.highlights.get("population-peers")
+        ),
     )
 
 
 def transport_publication_data(context):
-    """Scheduled public-transport connections (#55), cached on the context."""
-    cached = getattr(context, "_transport_cache", None)
-    if cached is not None:
-        return cached
-    if "transport" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
-        data = transport_publication.transport_data(context.highlights.get("transport"))
-    context._transport_cache = data
-    return data
+    """Scheduled public-transport connections (#55)."""
+    return domain_data(
+        context, "transport", "_transport_cache",
+        lambda: transport_publication.transport_data(context.highlights.get("transport")),
+    )
 
 
 def _territory_text(data, year):
@@ -2416,16 +2177,11 @@ def _territory_text(data, year):
 
 
 def waste_publication_data(context):
-    """Municipal waste (#74), cached on the context."""
-    cached = getattr(context, "_waste_cache", None)
-    if cached is None:
-        cached = (
-            waste_publication.waste_data(context.highlights.get("waste"))
-            if "waste" in context.domains
-            else {"status": "unavailable"}
-        )
-        context._waste_cache = cached
-    return cached
+    """Municipal waste (#74)."""
+    return domain_data(
+        context, "waste", "_waste_cache",
+        lambda: waste_publication.waste_data(context.highlights.get("waste")),
+    )
 
 
 def _functional_use_names(context):
@@ -2445,25 +2201,19 @@ def _functional_use_names(context):
 
 
 def capacity_coverage_publication_data(context):
-    cached = getattr(context, "_capacity_coverage_cache", None)
-    if cached is not None:
-        return cached
-    if "spatial-capacity" not in context.domains:
-        data = {"status": "unavailable"}
-    else:
+    def arrange():
         total = None
         if "spatial-planning" in context.domains:
             for finding in context.findings_for("spatial-planning", kind="development_area_inventory"):
                 if str(finding.get("original_id")) == "PLAN-EFFECTIVE-GEOMETRY-COUNT":
-                    total = _number(finding.get("value"))
-                    total = int(total) if total is not None else None
-        data = capacity_coverage_data(
+                    total = whole_number(finding.get("value"))
+        return capacity_coverage_data(
             context.findings_for("spatial-capacity", usable=False),
             _functional_use_names(context),
             total,
         )
-    context._capacity_coverage_cache = data
-    return data
+
+    return domain_data(context, "spatial-capacity", "_capacity_coverage_cache", arrange)
 
 
 def _reference_scenario_name(context):
@@ -2504,64 +2254,6 @@ def peer_band_rule_text(selection, options=None, adaptive_text=""):
     if str(selection.get("band_source") or "") == "user" or options.get("peer_min") is not None:
         return " (pásmo velikosti zadané při analýze)"
     return ""
-
-
-def _outlook_line_chart(
-    context, scenarios, domain, metric, title, *, unit, divisor=1, digits=2,
-    labels=None, tick_digits=0, page="index",
-):
-    """Draw exact annual scenario values, leaving gaps where a value is unavailable."""
-    series = defaultdict(dict)
-    for row in context.scenario_series:
-        if (
-            row["domain"] == domain and row["metric"] == metric
-            and row["scenario"] in scenarios and row["value"] is not None
-        ):
-            series[row["scenario"]][row["year"]] = row
-    if not series:
-        return ""
-    years = list(range(
-        min(min(points) for points in series.values()),
-        max(max(points) for points in series.values()) + 1,
-    ))
-    if len(years) < 2:
-        return ""
-
-    lines = []
-    for scenario in (name for name in scenarios if name in series):
-        label = (labels or {}).get(scenario) or scenario_label(scenario)
-        points = sorted(series[scenario].items())
-        lines.append((label, {year: item["value"] for year, item in points}))
-        for year, item in points:
-            context.add_claim(
-                page, title, f"{label} ({year})", value=item["value"], unit=item["unit"],
-                status=item["status"], source_reference=item["source_reference"],
-            )
-    table_unit = next(iter(next(iter(series.values())).values()))["unit"]
-    return (
-        chart_components.line_chart(
-            f"{title} ({unit})",
-            [(label, {year: value / divisor for year, value in values.items()})
-             for label, values in lines],
-            digits=tick_digits,
-        )
-        + '<details class="outlook-annual-values"><summary>Přesné roční hodnoty</summary>'
-        + _annual_values_table(f"{title} ({table_unit})", lines, years, digits)
-        + "</details>"
-    )
-
-
-def _annual_values_table(caption, lines, years, digits=0):
-    """Exact values of a line chart, one column per line; a dash marks a missing year."""
-    return table_html(
-        caption,
-        [("Rok", "num"), *((label, "num") for label, _values in lines)],
-        [
-            [year, *(cz_number(values[year], digits) if year in values else "—"
-                     for _label, values in lines)]
-            for year in years
-        ],
-    )
 
 
 def _capacity_static_requirement(context):

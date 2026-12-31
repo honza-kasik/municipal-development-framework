@@ -1,0 +1,18 @@
+{# Cards with the main numbers of a page. A status that all cards share is stated once. #}
+{% macro key_figures(cards, shared_status) -%}
+<div class="kpi-grid">
+{%- for card in cards -%}
+<div class="kpi"><span class="kpi-label">{{ card.label }}</span><span class="kpi-value">
+{%- if card.number is none -%}
+<span class="kpi-unavailable">—</span>
+{%- else -%}
+<span class="kpi-number"{% if card.exact %} title="Přesně: {{ card.exact }}"{% endif %}>{{ card.number }}</span> <span class="unit">{{ card.unit }}</span>
+{%- endif -%}
+</span>
+{%- if card.status and not shared_status %}<p class="kpi-status">{{ card.status }}</p>{% endif -%}
+</div>
+{%- endfor -%}
+</div>
+{%- if shared_status %}<p class="method-note">Stav všech hodnot: {{ shared_status }}</p>{% endif -%}
+{{ caller() }}
+{%- endmacro %}

@@ -1,0 +1,98 @@
+{% from "parts.html" import caveat %}
+{% macro controls(options) %}
+<div class="age-controls">
+<div class="age-controls-main">
+<div class="age-field"><label for="age-scenario">Scénář</label>
+<select id="age-scenario" class="age-scenario">
+{% for item in options.scenarios %}
+<option value="{{ item.id }}"{% if item.id == options.reference %} selected{% endif %}>{{ item.label }} ({{ item.id }})</option>
+{% endfor %}
+</select></div>
+<fieldset class="age-field age-period"><legend>Období</legend>
+{% for name, label in [("from", "od"), ("to", "do")] %}
+<label for="age-{{ name }}">{{ label }}</label>
+<select id="age-{{ name }}" class="age-{{ name }}">
+{% for year in options.years %}
+<option value="{{ year }}">{{ year }}</option>
+{% endfor %}
+</select>
+{% endfor %}
+</fieldset>
+<button type="button" class="age-groups-button" aria-expanded="false" aria-controls="age-groups-panel">Vybrat věkové skupiny</button>
+</div>
+<div id="age-groups-panel" class="age-groups-panel" hidden>
+<p class="age-panel-note">Zaškrtněte skupiny, které chcete zobrazit.
+Překrývající se skupiny se zobrazují odděleně a nikdy se nesčítají do celku.</p>
+{% for legend, groups in options.sections %}
+<fieldset class="age-group-fieldset"><legend>{{ legend }}</legend>
+{% for group in groups %}
+<label class="age-group-option"><input type="checkbox" name="age-group" value="{{ group.id }}"{% if group.checked %} checked{% endif %}{% if not group.available %} disabled{% endif %}> <span>{{ group.label }} ({{ group.age_range }}){% if group.derived %} (odvozeno){% endif %}{% if group.women_only %} – pouze ženy{% endif %}</span></label>
+{% endfor %}
+</fieldset>
+{% endfor %}
+</div>
+{% set shown = options.selected_count %}
+{% set scenario_count = options.scenarios | length %}
+<p class="age-selection-status" aria-label="Zobrazeno {{ shown }} z {{ options.group_count }} dostupných věkových skupin; scénář 1 z {{ scenario_count }} dostupných scénářů"><strong class="age-selected-count">{{ shown }}</strong> z <strong>{{ options.group_count }}</strong> dostupných
+věkových skupin; scénář <strong class="age-scenario-count">1</strong> z <strong>{{ scenario_count }}</strong> dostupných scénářů. <span class="age-selected-labels">{{ options.selected_labels | join(", ") }}</span></p>
+</div>
+{% endmacro %}
+{% if not available %}
+<section class="finding" id="{{ anchor }}"><h2>{{ title }}</h2>
+{% call caveat() %}
+Věkové složení podmíněných scénářů není v tomto ověřeném běhu k dispozici
+v dostupném horizontu. Chybějící údaje nejsou nahrazeny nulou.
+{% endcall %}
+</section>
+{% else %}
+<section class="finding age-composition" id="{{ anchor }}"><h2>{{ title }}</h2>
+<p class="age-intro">Podmíněné scénáře ukazují, jak by se mohlo měnit
+věkové složení obyvatel obce podle zadaných předpokladů. Podkladová data
+pocházejí z ověřeného demografického běhu (projection_groups.csv). Hodnoty
+jsou v {{ units }} ke stavu k 31. 12. příslušného roku; referenční datum
+udává počet obyvatel ke konci kalendářního roku, nikoli během roku.
+Zobrazené období je {{ first_year }}–{{ last_year }} a končí efektivním horizontem {{ horizon }}.</p>
+{{ controls(options) }}
+<p class="age-summary" aria-live="polite">
+{%- if summary -%}
+V posledním zobrazeném roce {{ last_year }} podle scénáře „{{ scenario }}“: {{ summary | join("; ") }} osob.
+{%- endif -%}
+</p>
+<p class="age-overlap-warning" role="status" hidden>Vybrané skupiny se věkově překrývají; zobrazují se odděleně a nelze je
+sčítat do společného celku.</p>
+<div class="age-chart-layout">
+<div class="age-static-figure">{% if chart %}{{ chart }}{% else %}<p>Graf nelze zobrazit: nejsou dostupné žádné hodnoty.</p>{% endif %}</div>
+<div class="age-interactive-chart" hidden></div>
+</div>
+<details class="age-exact" open><summary>Zobrazit přesné hodnoty</summary>
+<p class="age-table-note">Tabulka obsahuje plné přesné hodnoty pro zvolený
+scénář, věkové skupiny a období. Pomlčka znamená nedostupnou hodnotu, nikoli nulu.
+Skupiny se překrývají pouze tehdy, pokud to ukazuje upozornění; nikdy se
+nesčítají do společného celku.</p>
+<div class="age-static-default">{{ default_table }}</div>
+<div class="age-dynamic-values" hidden></div>
+</details>
+<p class="age-downloads"><a href="{{ csv_path }}" download="vekove-slozeni.csv">Stáhnout CSV všech dostupných hodnot</a> <span class="age-csv-selection-wrap" hidden><a href="#" class="age-csv-selection" download="vekove-slozeni-vyber.csv">Stáhnout CSV zvoleného výběru</a></span></p>
+<details class="age-all-values"><summary>Všechny dostupné věkové skupiny a scénáře (přesné hodnoty bez JavaScriptu)</summary>
+{{ all_table }}
+</details>
+{% if sentences %}
+<div class="age-explanation"><h3>Co z výsledků vyplývá</h3>
+<p>{{ sentences | join(" ") }}</p>
+<p class="age-explanation-note">Jde o podmíněný scénář podle zadaných předpokladů,
+nikoli o předpověď. Čísla popisují obyvatele podle věku; školní věk 6–14 let
+není počtem žáků a věková struktura sama o sobě nevyjadřuje skutečnou poptávku
+po školách, zdravotních nebo sociálních službách.</p>
+</div>
+{% endif %}
+{% call caveat() %}
+Věkové skupiny popisují podmíněný budoucí počet obyvatel podle věku;
+nejde o předpověď ani o podmíněnou pravděpodobnost. Školní věk 6–14 let
+označuje obyvatele podle věku, nikoli skutečný počet žáků nebo školních míst,
+a věková struktura sama nevyjadřuje skutečnou poptávku po službách.
+Pokud vyberete překrývající se skupiny (například 0–14 a 5–9), zobrazí se
+odděleně s upozorněním a jejich hodnoty se nikdy nesčítají do celku.
+Hodnoty za efektivním horizontem nejsou součástí publikace.
+{% endcall %}
+</section>
+{% endif %}

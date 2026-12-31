@@ -7,7 +7,7 @@ from one usable finding; a value without evidence is unavailable, never zero.
 
 from __future__ import annotations
 
-import math
+from municipal_framework.publication_values import gated_cell, sum_cells
 
 PAGE_SLUG = "dojizdka"
 SECTION_ANCHOR = "dojizdka-do-prace-a-skol"
@@ -37,47 +37,6 @@ CSV_FIELDS = (
 )
 
 
-def _number(value):
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _cell(row, field):
-    """One gated value with its evidence; unusable or unevidenced values are unavailable."""
-    if row is None:
-        return {"value": None, "ids": [], "status": None}
-    entry = (row.get("metric_status") or {}).get(field) or {}
-    value = _number(row.get(field))
-    evidence_id = entry.get("evidence_id")
-    if value is None or entry.get("usable") is False or not evidence_id:
-        return {"value": None, "ids": [], "status": entry.get("consumption_status")}
-    return {
-        "value": value,
-        "ids": [evidence_id],
-        "status": entry.get("consumption_status") or entry.get("status"),
-    }
-
-
-def _empty():
-    return {"value": None, "ids": [], "status": None}
-
-
-def _sum(cells):
-    """Sum of cells, only when every one is available (never a partial total)."""
-    if not cells or any(cell["value"] is None for cell in cells):
-        return _empty()
-    return {
-        "value": sum(cell["value"] for cell in cells),
-        "ids": [evidence for cell in cells for evidence in cell["ids"]],
-        "status": "validated"
-        if all(cell["status"] == "validated" for cell in cells)
-        else "limited",
-    }
-
-
 def commuting_data(highlight):
     """Arrange gated commuting rows for the page, the overview card and the CSV."""
     highlight = highlight or {}
@@ -86,20 +45,24 @@ def commuting_data(highlight):
         for row in highlight.get("summary") or []
     }
     outbound = {
-        key: {purpose: _cell(rows.get(("outbound", key)), purpose) for purpose in PURPOSES}
+        key: {purpose: gated_cell(rows.get(("outbound", key)), purpose) for purpose in PURPOSES}
         for key, _label in CATEGORIES
     }
     inbound = {
-        purpose: _cell(rows.get(("inbound", "other_municipality")), purpose) for purpose in PURPOSES
+        purpose: gated_cell(rows.get(("inbound", "other_municipality")), purpose)
+        for purpose in PURPOSES
     }
-    net = {purpose: _cell(rows.get(("net", "other_municipality")), purpose) for purpose in PURPOSES}
+    net = {
+        purpose: gated_cell(rows.get(("net", "other_municipality")), purpose)
+        for purpose in PURPOSES
+    }
 
     flows = {"outbound": [], "inbound": []}
     for row in highlight.get("flows") or []:
         direction = row.get("direction")
         if direction not in flows:
             continue
-        cells = {purpose: _cell(row, purpose) for purpose in PURPOSES}
+        cells = {purpose: gated_cell(row, purpose) for purpose in PURPOSES}
         flows[direction].append(
             {
                 "code": str(row.get("municipality_code") or ""),
@@ -119,7 +82,7 @@ def commuting_data(highlight):
         rest[direction] = {
             "count": len(remaining),
             "cells": {
-                purpose: _sum([item["cells"][purpose] for item in remaining])
+                purpose: sum_cells([item["cells"][purpose] for item in remaining])
                 for purpose in PURPOSES
             },
         }

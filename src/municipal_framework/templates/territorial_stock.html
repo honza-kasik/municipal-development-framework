@@ -1,0 +1,60 @@
+{% from "parts.html" import caveat, exact_values, in_section, note %}
+{% call in_section(section, anchor) %}
+<p>Obec má <strong>{{ part_count }} {% if part_count == "1" %}část{% elif part_count in ["2", "3", "4"] %}části{% else %}částí{% endif %} obce</strong>. Tabulka ukazuje,
+kolik budov a bytů v nich eviduje registr budov (RÚIAN, stav k {{ dates | join(" a ") if dates else "neuvedenému datu" }}).
+{% if biggest %}
+Nejvíc bytů je v části <strong>{{ biggest.name }}</strong>: {{ biggest.dwellings }}, tedy {{ biggest.share }} všech registrovaných bytů v obci.
+{% endif %}
+Jde o byty zapsané v registru, ne o obydlené byty, domácnosti ani počet
+obyvatel.</p>
+{% if bars %}
+{{ amount_chart("Registrované byty podle částí obce " ~ ("(počet bytů; podíl na všech registrovaných bytech v obci)" if shares else "(počet bytů)"), bars) }}
+{% endif %}
+{{ table("Registrované budovy a byty podle částí obce", columns, rows) }}
+{% call note() %}
+{% if checks.consistent %}
+Součet všech částí obce včetně budov bez uvedené části přesně odpovídá celku obce
+({{ checks.buildings }} budov, {{ checks.dwellings }} bytů).
+{% endif %}
+{% for item in checks.problems %}
+{% if item.parts_sum %}
+Součet částí obce ({{ item.parts_sum }} {{ item.what }}) se liší od celku obce ({{ item.total }} {{ item.what }}); části proto
+nepokrývají celou obec přesně.
+{% else %}
+Součet {{ item.what }} za části obce nelze ověřit proti celku obce, protože
+některý údaj chybí.
+{% endif %}
+{% endfor %}
+{% if unassigned %}
+Řádek „Bez uvedené části obce“ tvoří {{ unassigned.buildings }}
+budov, které registr nepřiřazuje k žádné části obce{% if unassigned.known_types %}; {{ unassigned.non_residential }} z nich jsou nebytové budovy a {{ unassigned.residential }} obytné{% endif %}. Mezi části je nerozpočítáváme.
+{% endif %}
+{% if unofficial_count %}
+{{ unofficial_count }} {% if unofficial_count == 1 %}řádek{% elif unofficial_count <= 4 %}řádky{% else %}řádků{% endif %} „mimo seznam částí obce“ patří budovám, u kterých registr budov uvádí kód části
+obce, jenž v aktuálním seznamu částí obce chybí (registry mají různé datum). Mezi
+části obce je nepočítáme.
+{% endif %}
+{% if not shares %}
+Podíly částí na bytech obce neuvádíme, protože součet částí nelze ověřit proti
+celku obce.
+{% endif %}
+{% if not show_missing %}
+Počet bytů je součet za budovy, které ho mají v registru uvedený. Kolik budov
+údaj nemá, evidence po částech obce neuvádí{% if coverage %}; za celou obec ho má uvedený {{ coverage.all }} všech budov a {{ coverage.residential }} obytných budov{% endif %}.
+{% endif %}
+{% endcall %}
+{% call exact_values("Zobrazit budovy podle druhu") %}{{ table("Registrované budovy podle druhu a části obce", type_columns, type_rows) }}{% endcall %}
+{% if incomplete %}
+{% call note() %}
+U částí {{ incomplete | join(", ") }} nedávají druhy budov dohromady celkový počet, protože některý údaj chybí.
+{% endcall %}
+{% endif %}
+{% call caveat() %}
+Registr budov eviduje budovy a byty podle správních údajů. Registrovaný byt není
+obydlený byt, domácnost ani počet obyvatel a počty obyvatel podle částí obce zde
+neodvozujeme. Části obce nejsou totéž co katastrální území ani základní sídelní
+jednotky; pro ty registr budov v ověřených datech počty nečlení.
+{% endcall %}
+{{ evidence_note(evidence_ids) }}
+<p class="method-note"><a href="{{ export }}">Data (CSV)</a>{% if map_page %} · <a href="{{ map_page }}.html">Budovy a sídelní jednotky na mapě</a>{% endif %}</p>
+{% endcall %}

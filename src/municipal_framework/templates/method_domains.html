@@ -1,0 +1,55 @@
+{# How the results of one domain were made; a domain without a text here shows its name. #}
+{% macro domain_method(domain, label, domestic_migration=false) %}
+{% if domain == "demography" %}
+Historická bilance a podmíněné kohortní projekce jsou převzaty z ověřeného demografického běhu.
+{% if domestic_migration %}
+Vnitrostátní stěhování mezi českými obcemi pochází z API Mobilita ČSÚ (připnuté roční odpovědi a
+/TimeInfo jako doklad dostupnosti let).
+{% endif %}
+Census a roční stav mají odlišná data a nejsou zaměňovány.
+{% elif domain == "finance" %}
+Finanční ukazatele jsou převzaty z ověřeného finančního běhu; schválené a upravené rozpočty
+nejsou směšovány se skutečností. Vybraný dluh je nestatutárně ohraničený ukazatel vybraných
+účtů.
+{% elif domain == "rud" %}
+Zákonné podíly a modelové výnosy jsou převzaty z ověřeného RUD běhu s připnutými právními
+obdobími; budoucí právní úprava je podmíněný předpoklad, nikoli garance. Kumulativní rozdíl RUD
+není celkovým rozpočtem obce.
+{% elif domain == "fiscal" %}
+Fiskální scénáře jsou podmíněné důsledky demografických scénářů podle ověřeného modelu RUD;
+nejde o rozpočtovou prognózu ani čistý přínos obce.
+{% elif domain == "housing" %}
+Bytová výstavba, Census 2021 a stáří domovního fondu jsou převzaty z ověřeného bytového běhu;
+neobydlené byty nejsou automaticky volné a stáří domu nevypovídá o technickém stavu.
+{% elif domain == "housing-demand" %}
+Podmíněné požadavky na bydlení vycházejí z rekonstruované výchozí zásoby a explicitních
+předpokladů; nejsou tržní poptávkou, finančně proveditelnou výstavbou ani právně dostupnou
+kapacitou.
+{% elif domain == "spatial" %}
+Prostorové ukazatele jsou převzaty z ověřeného prostorového běhu. Registrované kategorie pozemků
+nejsou fyzickým pokryvem ani využitím; registrované byty nejsou obydlené byty ani počet
+obyvatel.
+{% elif domain == "spatial-planning" %}
+Do kapacity vstupují pouze účinné a ověřené plánovací plochy; návrhy a překonané dokumenty jsou
+vyloučeny. Ověřená omezení nejsou sama o sobě právním zákazem ani automatickou srážkou.
+{% elif domain == "population-peers" %}
+Srovnávací obce mají podobný počet obyvatel v prvním roce období (50–150 % obce) a leží v
+okruhu, který se zvětšuje, dokud jich není dost; výběr je po celé období stejný a obce se změnou
+území jsou vyřazeny. Míry jsou na 1 000 obyvatel ke středu roku, medián a kvartily se zveřejňují
+jen při dostatečném počtu obcí. Srovnání je popisné, nevysvětluje příčiny a srovnávací obce
+nejsou cílem ani kontrolní skupinou.
+{% elif domain == "waste" %}
+Množství odpadu vychází z hlášení obcí ministerstvu životního prostředí v úpravě vydavatele
+Odpady v datech; hlášené a započtené množství držíme odděleně. Výdaje a příjmy jsou skutečné
+částky z rozpočtu obce na paragrafech 3721–3729, investice v nich nejsou. Kilogramy i koruny
+dělíme stejným počtem obyvatel k 1. lednu. Srovnávací obce mají podobný počet obyvatel v prvním
+roce období a hledáme je v okruhu, který se zvětšuje, dokud jich není dost; medián zveřejňujeme
+jen při dostatečném počtu obcí.
+{% elif domain == "spatial-capacity" %}
+Kapacita je podmíněný plánovací výpočet s oddělenými hrubými, přesnými, nahrazovacími,
+ztrátovými a intervalovými pojmy. Meze nejsou přesné hodnoty a nedostupné hodnoty nejsou nulou;
+kapacita není stavební připraveností ani právně dostupným pozemkem.
+{% else %}
+{{ label }}
+{% endif %}
+{% endmacro %}

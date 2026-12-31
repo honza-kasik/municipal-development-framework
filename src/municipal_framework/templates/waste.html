@@ -1,0 +1,155 @@
+{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% macro value_tables(tables) %}
+{% for item in tables %}
+{{ table(item.caption, year_columns, item.rows) }}
+{% endfor %}
+{% endmacro %}
+<h1>{{ title }}</h1>
+{{ scope }}
+{% if not available %}
+{% call unavailable() %}Ověřená data o odpadech nejsou v této edici k dispozici.{% endcall %}
+{% else %}
+{% call in_section("Množství odpadu", anchors.amounts) %}
+<p>
+{% with item = amounts.latest %}
+{% if item %}
+V roce {{ item.year }} připadlo na jednoho obyvatele
+{% if item.total and item.mixed %}
+<strong>{{ item.total }} kg</strong> komunálního odpadu, z toho <strong>{{ item.mixed }} kg</strong> směsného.
+{% elif item.mixed %}
+<strong>{{ item.mixed }} kg</strong> směsného odpadu.
+{% else %}
+<strong>{{ item.total }} kg</strong> komunálního odpadu.
+{% endif %}
+{% if item.usual %}
+V podobně velkých obcích je to obvykle {{ item.usual | join(" a ") }} kg.
+{% endif %}
+{% endif %}
+{% endwith %}
+{% with item = amounts.contribution %}
+{% if not item %}
+Kolik obec na odpady doplatila, z dostupných údajů nejde určit.
+{% elif item.value is none %}
+Příjmy z odpadů byly v roce {{ item.year }} vyšší než výdaje, obec tedy nedoplácela.
+{% else %}
+Obec na odpady v roce {{ item.year }} doplatila <strong>{{ item.value }} Kč</strong> na obyvatele.
+{% if item.usual %}
+Obvyklý doplatek je {{ item.usual }} Kč.
+{% endif %}
+{% endif %}
+{% endwith %}
+</p>
+<p>Údaje o odpadech jsou za roky {{ years[0] }} až {{ years[-1] }}.
+{% set within = "do " ~ peers.radius ~ " km" if peers.radius else "v dosahu výběru" %}
+{% if peers.state == "unavailable" %}
+Srovnání s podobně velkými obcemi není k dispozici.
+{% elif peers.state == "none" %}
+Srovnání chybí, protože {{ within }} není žádná podobně velká obec.
+{% elif peers.state == "few_values" %}
+Srovnání chybí: podobně velkých obcí je {{ within }} {{ peers.count }}, ale
+použitelné údaje má nejvýš {{ peers.known }} z nich a to je na obvyklou hodnotu málo.
+{% elif peers.state == "few" %}
+Srovnání chybí: podobně velkých obcí je {{ within }} jen {{ peers.count }} a to je
+na obvyklou hodnotu málo.
+{% else %}
+Srovnáváme s podobně velkými obcemi{% if peers.band %} ({{ peers.band[0] }} až {{ peers.band[1] }} obyvatel v roce {{ peers.baseline_year }}){% endif %} {{ within }}, je jich {{ peers.count }}.
+Obvyklá hodnota je medián: polovina z nich má víc a polovina míň.
+{% endif %}
+</p>
+{% if amounts.charts %}
+<div class="line-chart-pair">{{ amounts.charts | join }}</div>
+{% endif %}
+{% if amounts.tables %}
+{% call exact_values("Zobrazit přesná množství") %}{{ value_tables(amounts.tables) }}{% endcall %}
+{% endif %}
+{% endcall %}
+{% if sorted.rate or sorted.chart is not none or sorted.tables %}
+{% call in_section("Co se vytřídí", anchors.sorted) %}
+{% if sorted.rate %}
+<p>V roce {{ sorted.rate.year }} byla oficiální míra třídění <strong>{{ sorted.rate.value }} %</strong>{% if sorted.rate.usual %}, obvykle je to {{ sorted.rate.usual }} %{% endif %}.</p>
+{% endif %}
+{% if sorted.chart is not none %}
+{{ sorted.chart }}
+{% endif %}
+{% if sorted.tables %}
+{% call exact_values("Zobrazit přesné hodnoty třídění") %}{{ value_tables(sorted.tables) }}{% endcall %}
+{% endif %}
+{% endcall %}
+{% endif %}
+{% call in_section("Kolik to stojí", anchors.cost) %}
+<p>Doplatek obce je to, co zbývá z běžných výdajů na odpady po odečtení poplatků a
+ostatních příjmů. Investice v něm nejsou.</p>
+{% if cost %}
+{{ cost.chart }}
+{% if cost.purchased_share %}
+<p>Nakoupené služby tvoří {{ cost.purchased_share }} % výdajů obce na odpady. Co přesně zahrnují a
+kdo je dodal, rozpočet neuvádí.</p>
+{% endif %}
+{% call exact_values("Zobrazit přesné částky") %}
+{{ value_tables(cost.tables) }}
+{{ table("Výdaje a příjmy celkem (Kč) – " ~ town, year_columns, cost.totals) }}
+{% endcall %}
+{% else %}
+{% call unavailable() %}Výdaje a příjmy obce na odpady se nepodařilo ověřit.{% endcall %}
+{% endif %}
+{% endcall %}
+{% call in_section("Na co dát pozor", anchors.notes) %}
+<ul>
+<li>Vyšší číslo nemusí znamenat, že lidé víc vyhazují. Mohlo se změnit i to, co obec
+hlásí, a v číslech může být odpad firem nebo jednorázových událostí.</li>
+{% for item in notes.jumps %}
+<li>{{ item.label }}: {{ item.start }} kg na obyvatele v roce {{ item.first }} a {{ item.end }} kg
+v roce {{ item.last }}. Tak velký rozdíl může znamenat změnu v hlášení, důvod data neuvádějí.</li>
+{% endfor %}
+{% if notes.corrected_years %}
+<li>Vydavatel dat opravil hlášená množství ({{ notes.corrected_years | join(", ") }}). Důvod: {% for reason, names in notes.reasons %}{{ reason }}{% if names %} ({{ names | join(", ") }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.
+{% if notes.changed %}
+Komunální odpad na obyvatele, {% for item in notes.changed %}{{ item.year }}: hlášeno {{ item.reported }} kg, započteno {{ item.adjusted }} kg{% if not loop.last %}; {% endif %}{% endfor %}.
+{% endif %}
+</li>
+{% endif %}
+{% if notes.missing_years %}
+<li>Použitelné hlášení o množství odpadu chybí za roky: {{ notes.missing_years | join(", ") }}.</li>
+{% endif %}
+{% if notes.incomplete_years %}
+<li>Doplatek počítáme z výdajů, které má obec v rozpočtu vedené jako odpady. Obec
+zároveň platí příspěvek vlastní organizaci na komunální služby. Pokud z něj hradí
+i část nákladů na odpady, je skutečný doplatek vyšší ({{ notes.incomplete_years | join(", ") }}).</li>
+{% endif %}
+{% if notes.hidden_years %}
+<li>Výdaje na odpady nejsou v odpadových položkách rozpočtu vidět, doplatek proto
+neuvádíme ({{ notes.hidden_years | join(", ") }}).</li>
+{% endif %}
+{% if notes.unstated_years %}
+<li>Doplatek neuvádíme za roky {{ notes.unstated_years | join(", ") }}: použitelné údaje chybí
+nebo rozpočet žádné výdaje na odpady neobsahuje.</li>
+{% endif %}
+{% if notes.negative_years %}
+<li>Příjmy z odpadů byly vyšší než výdaje ({{ notes.negative_years | join(", ") }}), doplatek je proto
+záporný. Důvod rozpočet neuvádí, může jít i o platby za jiný rok.</li>
+{% endif %}
+{% if notes.no_fee_years %}
+<li>Rozpočet neuvádí žádný poplatek za odpady ({{ notes.no_fee_years | join(", ") }}). Neznamená to, že
+je svoz zdarma: obyvatelé mohou platit jinak, například za službu.</li>
+{% endif %}
+{% if notes.incomplete_peers %}
+<li>Také některé srovnávané obce platí příspěvek vlastní organizaci, takže jejich
+doplatek může být vyšší. Počet takových obcí v roce {{ notes.incomplete_peers.year }}: {{ notes.incomplete_peers.count }}.</li>
+{% endif %}
+{% if notes.territory %}
+<li>{{ notes.territory }}, roky před ním a po něm nemusí být plně
+srovnatelné.</li>
+{% endif %}
+</ul>
+{% if members is not none %}
+{% call exact_values("Se kterými obcemi srovnáváme") %}{{ members }}{% endcall %}
+{% endif %}
+{% call note() %}
+Zdroj množství: hlášení obcí v systému VISOH2 Ministerstva životního prostředí,
+<a href="https://odpadyvdatech.cz/metodika.html">úprava Odpady v datech (INCIEN)</a>,
+licence CC BY 4.0. Zdroj částek: MONITOR Státní pokladny, paragrafy 3721–3729,
+skutečné částky bez přepočtu na inflaci. Na obyvatele dělíme počtem obyvatel k 1.
+lednu. Cenu za tunu ani kvalitu svozu z těchto dat určit nejde.
+{% endcall %}
+{% endcall %}
+{% endif %}

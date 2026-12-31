@@ -1,0 +1,150 @@
+{% from "parts.html" import in_section %}
+{% from "method_domains.html" import domain_method %}
+{% macro limitation_block(title, items) %}
+{% if items.readable or items.technical %}
+<h3>{{ title }}</h3>
+{% if items.readable %}
+<ul>
+{% for item in items.readable %}
+<li>{{ item }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if items.technical %}
+<details class="verification-details"><summary>Technické kódy omezení ({{ items.technical | length }})</summary>
+<p class="ids">{% for item in items.technical %}<code>{{ item }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p></details>
+{% endif %}
+{% endif %}
+{% endmacro %}
+<h1>{{ title }}</h1>
+<p class="lead">Jak byla tato publikace sestavena, co je deterministický výpočet,
+co je podmíněný scénář, odkud pocházejí data a co lze ověřit.</p>
+{% call in_section("Původ a rozsah publikace", "rozsah") %}
+<p>Obec: <strong>{{ origin.town }}</strong> (kód {{ origin.code }}), okres {{ origin.district }}.</p>
+<p>Efektivní horizont publikace: <strong>{{ "— (bez projekce)" if origin.horizon is none else origin.horizon }}</strong>.
+Všechny roční scénářové řady, tabulky, grafy a datové soubory jsou omezeny na tento horizont.</p>
+<p>Zahrnuté domény: {{ origin.domains | join(", ") }}.</p>
+<p class="ids">Kontrakt publikace: <code>{{ origin.publication_contract }}</code>; kompoziční kontrakt: <code>{{ origin.composition_contract }}</code>; analytický otisk vstupu: <code>{{ origin.fingerprint }}</code>.</p>
+{{ table("Stav ověření vstupních analytických běhů", [("Doména", "text"), ("Stav ověření", "text"), ("Kontrakt", "text"), ("Podrobný upstream běh", "text")], origin.runs) }}
+<details class="verification-details"><summary>Technické otisky vstupních domén</summary>
+{{ table("Technické analytické otisky vstupních domén", [("Doména", "text"), ("Analytický otisk", "text")], origin.fingerprints) }}
+</details>
+{# An approval statement, not a caveat: it must not count toward the caveat limit. #}
+{% if release %}
+<p class="release-scope">Vydání schválil(a) {{ release.approved_by }} dne {{ release.approved_on }}; odpovědný vydavatel: {{ release.publisher }}. Schválení se týká znění a rozsahu vydání.
+Podmíněné scénáře tím nepřestávají být podmíněné a omezení uvedená na webu platí dál.
+{% if not release.by_municipality %}
+Nejde o oficiální dokument ani stanovisko obce.
+{% endif %}
+</p>
+{% endif %}
+{% endcall %}
+{% call in_section("Scénáře a předpoklady", "scenare") %}{% include "method_scenarios.html" %}{% endcall %}
+{% call in_section("Slovník pojmů", "slovnik") %}{% include "method_glossary.html" %}{% endcall %}
+{% call in_section("Metodika podle domén") %}
+{% for item in domain_notes %}
+<section class="method-subsection"><h3>{{ item.label }}</h3>
+<p>{{ domain_method(item.domain, item.label, domestic_migration) }}</p>
+{% if item.issues %}
+<p>Omezení pokrytí: {{ item.issues | join("; ") }}.</p>
+{% endif %}
+{% if item.unavailable %}
+<p>Výslovně nedostupné oblasti: {{ item.unavailable | join("; ") }}.</p>
+{% endif %}
+{{ limitation_block("Omezení běhu domény", item.limitations) }}
+</section>
+{% endfor %}
+{% endcall %}
+{% call in_section("Odvozené ukazatele", "odvozene-ukazatele") %}
+<p><strong>Srovnání stěhování s podobně velkými obcemi.</strong> Odvozený ukazatel
+vychází z ověřeného panelu <code>annual_construction.csv</code> a pevné skupiny
+podobně velkých obcí <code>peer_membership.csv</code> z analytického běhu bydlení.
+Za poslední tři společné úplné pozorované roky se u každé obce sečtou přistěhovalí,
+vystěhovalí a saldo stěhování a vydělí se součtem středních stavů obyvatel; výsledek
+se přepočte na 1 000 obyvatel. Medián se počítá z obecních měr, nikoli z podílu součtů.
+Obec sama se do srovnávací skupiny nezahrnuje. Zařazeny jsou jen obce s ověřenými,
+úplnými a územně srovnatelnými údaji za celé období; chybějící nebo odmítnuté údaje
+se nenahrazují nulou a obec se z daného výpočtu vyřadí.</p>
+{% if peer_migration.get("available") %}
+<p>V tomto vydání jsou použity roky <strong>{{ peer_migration.period_start }}–{{ peer_migration.period_end }}</strong> a zařazeno <strong>{{ peer_migration.included_municipalities }}</strong> obcí z pevné skupiny
+{{ peer_migration.fixed_cohort_municipalities }} obcí. Stejná odvozená data používají
+text, tabulka i export <a href="data/peer-migration-comparison.csv">data/peer-migration-comparison.csv</a>.</p>
+{% else %}
+<p>Pro toto vydání není srovnání stěhování s podobně velkými obcemi k dispozici
+nebo doména bydlení není zahrnuta; chybějící hodnoty nedosazujeme.</p>
+{% endif %}
+{% if "spatial-capacity" in domains %}
+<p><strong>Statická kapacita a rozdíl vůči modelovému požadavku.</strong>
+Ukazatel <code>static_gross_capacity_minus_model_requirement_dwellings</code>
+v exportu <a href="data/capacity-scenarios.csv">data/capacity-scenarios.csv</a>
+náleží ke statické kapacitě středního scénáře a modelovému požadavku za zbývající
+období; není to srovnání kapacity a požadavku za stejné období a nulový modelový
+požadavek neznamená nulovou poptávku po bytech.</p>
+{% endif %}
+{% endcall %}
+{% call in_section("Význam stavů a datových druhů") %}
+{{ table("Legenda stavů", [("Stav", "text"), ("Význam", "text")], [
+["pozorováno / ověřeno", "zaznamenaný nebo ověřený údaj z validovaného zdroje"],
+["vypočteno / odvozeno", "deterministicky vypočtený ukazatel z ověřených vstupů"],
+["podmíněný scénář", "modelový výsledek za explicitních předpokladů, nikoli předpověď či pravděpodobnost"],
+["intervalová mez", "podmíněný interval nejistoty; není přesnou hodnotou ani pravděpodobnostním intervalem"],
+["nedostupné / odmítnuté", "hodnota není v publikačním rozsahu použita a zobrazuje se pomlčka, nikdy nula"],
+["kontextové srovnání", "popisný kontext vrstevníků, nikoli kauzální kontrola"],
+["rekonstruovaný vstup", "modelově rekonstruovaný výchozí stav, nikoli přímé pozorování"],
+]) }}
+{% endcall %}
+{% if limitations.readable or limitations.technical %}
+{% call in_section("Hlavní omezení publikace") %}{{ limitation_block("Omezení publikace", limitations) }}{% endcall %}
+{% endif %}
+{% if unavailable_areas %}
+{% call in_section("Nedostupná data a části") %}{{ unavailable_areas }}{% endcall %}
+{% endif %}
+{% if source_rows %}
+{% call in_section("Zdroje, autoři a podmínky užití") %}
+{{ table("Použité zdroje a jejich podmínky", [("Poskytovatel", "text"), ("Zdroj", "text"), ("Odkaz", "text"), ("Licence / podmínky", "text")], source_rows) }}
+<p>Kompletní seznam zdrojů, jejich otisků a vazeb je v
+<a href="data/sources-public.json">registru zdrojů</a> a v
+<a href="distribution-inventory.json">inventáři distribuce</a>.
+Zdrojová data mají vlastní podmínky užití; software frameworku je
+<a href="LICENSES/AGPL-3.0-only.txt">AGPL-3.0-only</a>, původní metodika
+a dokumentace <a href="LICENSES/CC-BY-SA-4.0.txt">CC BY-SA 4.0</a>.</p>
+{% endcall %}
+{% endif %}
+{% call in_section("Ověření publikace a strukturované podklady", "overeni") %}
+<p>Automatické ověření kontroluje ověření kompozičního vstupu, použitelnost
+podkladů, soulad číselných tvrzení s důkazy, vyloučení nedostupných nebo odmítnutých
+hodnot, omezení ročních scénářových řad na efektivní horizont, platnost mapových
+výstupů, místní odkazy a offline chování, izolaci privátních metadat a nezměněnost
+analytických vstupů. Výsledky jsou ve strojovém souboru
+<a href="publication-validation.json">publication-validation.json</a>.</p>
+<ul>
+<li><a href="evidence-public.json">evidence-public.json</a> – použité použitelné důkazní položky s identifikátory a zdrojovou stopou</li>
+<li><a href="claim-register.csv">claim-register.csv</a> – registr tvrzení, obrázků a tabulek s vazbou na důkazy</li>
+<li><a href="finding-register.csv">finding-register.csv</a> – mapování všech důkazních položek na veřejné místo nebo důvod vyloučení</li>
+<li><a href="data/integrated-indicators.csv">data/integrated-indicators.csv</a> – použité integrované ukazatele</li>
+<li><a href="data/scenario-linkage.csv">data/scenario-linkage.csv</a> – podmíněné propojení scénářů</li>
+{% if peer_migration.get("available") %}
+<li><a href="data/peer-migration-comparison.csv">data/peer-migration-comparison.csv</a> – odvozené srovnání stěhování
+s podobně velkými obcemi (pravidlo, období, měrné hodnoty a mediány)</li>
+{% endif %}
+{% if scenario_series %}
+<li><a href="{{ scenario_series }}">Roční data scénářů (CSV)</a>
+– obyvatelstvo, obsazenost a výstavba, rozdíly příjmů ze sdílených daní
+podle dostupnosti ověřených vstupů</li>
+{% endif %}
+<li><a href="distribution-inventory.json">distribution-inventory.json</a> – inventář distribuovaných komponent a práv</li>
+<li><a href="ATTRIBUTION.md">ATTRIBUTION.md</a> – podmínky užití a atribuce</li>
+</ul>
+{% endcall %}
+{% call in_section("Distribuce, práva a zpřístupněná data") %}
+<p>Tato publikace obsahuje pouze souhrnné a odvozené výstupy pro vybranou obec,
+kartografické prezentační výřezy ověřených vrstev, software a licenční texty.
+Nedistribuuje se surové národní archivy ani cache, surová data jiných obcí,
+privátní metadata spuštění, cesty v souborovém systému, osobní či vlastnické údaje
+ani nevyřešené komponenty s otevřenými právy.</p>
+<p>Úplný inventář distribuovaných komponent, jejich zdrojů, licenčních povinností
+a vyloučených komponent je v <a href="distribution-inventory.json">distribution-inventory.json</a>
+a shrnutí v <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>.</p>
+{% endcall %}
+{% call in_section("Způsob vzniku, AI a ověření") %}{% include "method_ai.html" %}{% endcall %}
+{% call in_section("Měření návštěvnosti", "mereni-navstevnosti") %}{{ analytics }}{% endcall %}

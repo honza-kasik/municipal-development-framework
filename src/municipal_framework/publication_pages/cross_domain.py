@@ -1,29 +1,47 @@
-"""The cross domain page of a composed website."""
+"""The page on links between domains; its text is in ``templates/cross_domain.html``."""
 
 # ruff: noqa: E501
 
 from __future__ import annotations
 
-import html
+from markupsafe import Markup
 
 from municipal_framework.publication_common import (
     CROSS_PAGE,
     DOMAIN_PAGES,
     PublicationContext,
     _capacity_static_requirement,
-    _caveat_box,
     _domain_label,
-    _evidence_note,
     _format_cell,
-    _method_note,
     _number,
     _range_cs,
-    _section,
-    _unavailable_note,
     _unavailable_table_html,
     _year_from_value,
     scenario_label,
-    table_html,
+)
+from municipal_framework.publication_parts import render_body
+from municipal_framework.publication_values import usable_number
+
+SCENARIO_CLAIMS = "Scénáře podle domén"
+CHECK_STATUS_CS = {
+    "consistent": "v pořádku",
+    "limited": "omezeno s vysvětlením",
+    "mismatch": "rozpor",
+    "contradiction": "rozpor",
+    "skipped": "nezkoumáno",
+}
+# (column of the linkage, name in the claim register, unit, decimals)
+COMPARISON_FIELDS = (
+    ("spatial_capacity_remaining_overlap_years", "Zbývající překryv (roky)", "let", 2),
+    ("spatial_capacity_remaining_gross_new_construction_requirement",
+     "Zbývající hrubý požadavek na výstavbu", "bytů", 1),
+    ("spatial_capacity_conditional_deliverable_gross_dwellings",
+     "Podmíněně dodatelné hrubé byty", "bytů", 1),
+)
+STATIC_CAPACITY_EVIDENCE = (
+    "spatial_capacity_gross_new_stock_dwellings_evidence_id",
+    "spatial_capacity_additional_lower_bound_evidence_id",
+    "spatial_capacity_additional_upper_bound_evidence_id",
 )
 
 CONSISTENCY_CHECK_CS = {
@@ -70,551 +88,303 @@ STATEMENT_MEANING_CS = {
 }
 
 
-def _scenario_legend_html(context):
-    links = ['<a href="zdroje-metodika-a-omezeni.html#scenare">úplný katalog scénářů a předpokladů</a>']
-    return (
-        '<aside class="scenario-legend"><p><strong>Scénáře na této stránce:</strong> '
-        "podmíněné varianty podle ověřených vstupů; nejsou předpovědí, pravděpodobností ani doporučením. "
-        "Každý scénář má český název, význam a výchozí předpoklady; zdrojové identifikátory zůstávají v datech a registrech. "
-        + " · ".join(links)
-        + ".</p></aside>"
+def _rows_in_scope(context):
+    """Linkage rows up to the horizon of the publication."""
+    effective = _year_from_value(context.effective_horizon)
+    if effective is None:
+        return list(context.scenario_linkage)
+    return [
+        row
+        for row in context.scenario_linkage
+        if (horizon := _year_from_value(row.get("horizon_year"))) is not None
+        and horizon <= effective
+    ]
+
+
+def _scenario_name(row):
+    return scenario_label(str(row.get("scenario") or ""), "demography")
+
+
+def _scenario_value(context, row, column, domain, label, unit, evidence_ids):
+    """A usable value of one domain in a linkage row, registered as a claim."""
+    value = _number(row.get(column))
+    if row.get(f"{domain}_usable") is not True or value is None:
+        return None
+    ids = context.usable_evidence_ids([row.get(f"{domain}_evidence_id")])
+    evidence_ids.extend(ids)
+    context.add_claim(
+        CROSS_PAGE, SCENARIO_CLAIMS, f"{label} – scénář {_scenario_name(row)}",
+        evidence_ids=ids, value=value, unit=unit,
+        status=row.get(f"{domain}_consumption_status"),
+        kind="finding_value" if ids else "derived_scenario_linkage",
+        source_reference=(
+            "" if ids else f"composition:scenario_linkage:{row.get('scenario') or ''}:{domain}"
+        ),
+        numeric_check=bool(ids),
     )
+    return value
+
+
+def _population_and_revenue(context, scoped_rows, evidence_ids):
+    """Population and the conditional tax-sharing difference of every scenario."""
+    fields = [
+        field
+        for domain, field in (
+            ("demography", ("demography_horizon_population", "demography",
+                            "Populace na horizontu", "osob", 1)),
+            ("fiscal", ("fiscal_cumulative_demographic_effect_czk", "fiscal",
+                        "Kumulativní demografický rozdíl RUD", "CZK", 0)),
+        )
+        if domain in context.domains
+    ]
+    if not fields or not scoped_rows:
+        return None
+    rows = [
+        [_scenario_name(row), _format_cell(row.get("horizon_year"), 0)]
+        + [
+            _format_cell(
+                _scenario_value(context, row, column, domain, label, unit, evidence_ids), digits
+            )
+            for column, domain, label, unit, digits in fields
+        ]
+        for row in scoped_rows
+    ]
+    headings = {"osob": "osob", "CZK": "Kč"}
+    return {
+        "columns": [("Scénář", "text"), ("Horizont", "num")]
+        + [(f"{label} ({headings[unit]})", "num") for _c, _d, label, unit, _n in fields],
+        "rows": rows,
+    }
+
+
+def _housing_requirements(context, scoped_rows, evidence_ids):
+    """Conditional need for occupied dwellings and new construction of every scenario."""
+    if "housing-demand" not in context.domains or not scoped_rows:
+        return None
+    rows = []
+    for row in scoped_rows:
+        usable = row.get("housing_demand_usable") is True
+        needed, gross = (
+            _number(row.get(column)) if usable else None
+            for column in ("housing_demand_additional_occupied_requirement",
+                           "housing_demand_cumulative_gross_new_construction")
+        )
+        rows.append([
+            _scenario_name(row), _format_cell(row.get("horizon_year"), 0),
+            _format_cell(needed, 1), _format_cell(gross, 1),
+        ])
+        if not usable:
+            continue
+        ids = context.usable_evidence_ids([row.get("housing_demand_finding_id")])
+        evidence_ids.extend(ids)
+        if needed is not None:
+            context.add_claim(
+                CROSS_PAGE, SCENARIO_CLAIMS,
+                f"Změna počtu potřebných obydlených bytů – scénář {_scenario_name(row)}",
+                evidence_ids=ids, value=needed, unit="bytů",
+                status=row.get("housing_demand_consumption_status"),
+                kind="derived_scenario_linkage",
+                source_reference=(
+                    f"composition:scenario_linkage:{row.get('scenario') or ''}:housing_demand"
+                ),
+                numeric_check=False,
+            )
+    highlight = context.highlights.get("housing-demand") or {}
+    return {
+        "rows": rows,
+        "profile": scenario_label(highlight.get("baseline_profile") or "reference", "profile"),
+        "stock": scenario_label(highlight.get("baseline_stock_scenario") or "reference", "stock"),
+    }
+
+
+def _capacity_row(context, highlight, scenario, difference):
+    """Capacity of one scenario; ``difference`` belongs to the central one only."""
+    values = (highlight.get("scenario_summary") or {}).get(scenario) or {}
+    entries = (highlight.get("metric_status") or {}).get(scenario) or {}
+    label = scenario_label(scenario, "capacity")
+
+    def shown(field):
+        return _format_cell(usable_number(values, entries, field), 0)
+
+    field = "gross_new_stock_capacity_dwellings"
+    gross = _number(values.get(field))
+    if gross is not None:
+        context.defer_claim(
+            CROSS_PAGE, "Statická kapacita (nezávislá na demografickém scénáři)",
+            f"Hrubá nová kapacita – {label}",
+            evidence_ids=context.usable_evidence_ids(
+                [(entries.get(field) or {}).get("evidence_id")]
+            ),
+            value=gross, unit="bytů", status="conditional", kind="derived_scenario_linkage",
+            source_reference=(
+                f"composition:manifest.highlights:spatial-capacity:scenario_summary:{scenario}:{field}"
+            ),
+            numeric_check=False,
+        )
+    bounds = [
+        _format_cell(_number(values.get(f"additional_capacity_{side}_bound")), 0)
+        for side in ("lower", "upper")
+    ]
+    return [
+        label, shown(field), shown("potential_additional_dwellings"), _range_cs(*bounds),
+        _format_cell(difference if scenario == "central" else None, 0),
+    ]
+
+
+def _static_capacity(context, highlight):
+    """Capacity of the plan by scenario; it does not depend on a population scenario."""
+    summary = highlight.get("scenario_summary") or {}
+    static = _capacity_static_requirement(context)
+    difference = static.get("static_difference") if static.get("comparison_available") else None
+    rows = [
+        _capacity_row(context, highlight, scenario, difference)
+        for scenario in ("low", "central", "high")
+        if summary.get(scenario)
+    ]
+    if rows and difference is not None:
+        context.defer_claim(
+            CROSS_PAGE, "Statická rozvojová kapacita (nezávislá na demografickém scénáři)",
+            "Hrubá kapacita minus požadavek (statická kapacita, střední scénář)",
+            evidence_ids=context.usable_evidence_ids(static.get("difference_evidence_ids") or []),
+            value=difference, unit="bytů", status="conditional", kind="derived_scenario_linkage",
+            source_reference=(
+                f"composition:scenario_linkage:{static.get('reference_scenario')}:"
+                "spatial_capacity_gross_minus_remaining_gross_requirement_dwellings"
+            ),
+            numeric_check=False,
+        )
+    return rows
+
+
+def _comparison_row(context, row):
+    """Requirement and deliverable dwellings of one scenario in the remaining years."""
+    shown = []
+    for column, label, unit, digits in COMPARISON_FIELDS:
+        value = _number(row.get(column))
+        shown.append(_format_cell(value, digits))
+        if value is None:
+            continue
+        context.defer_claim(
+            CROSS_PAGE, "Srovnání kapacity s podmíněnou potřebou bydlení",
+            f"{label} – scénář {_scenario_name(row)}",
+            evidence_ids=context.usable_evidence_ids([row.get(f"{column}_evidence_id")]),
+            value=value, unit=unit, status="conditional", kind="derived_scenario_linkage",
+            source_reference=f"composition:scenario_linkage:{row.get('scenario') or ''}:{column}",
+            numeric_check=False,
+        )
+    return [_scenario_name(row), _format_cell(row.get("horizon_year"), 0), *shown]
+
+
+def _capacity_comparison(context, highlight, scoped_rows, evidence_ids):
+    """Capacity against the conditional requirement, only for the horizon of the publication."""
+    if not (highlight.get("comparison_row_count") or 0) > 0:
+        return None
+    rows, compared_ids = [], []
+    for row in scoped_rows:
+        if row.get("spatial_capacity_demand_comparison_status") != "conditional_demand_comparison":
+            continue
+        if str(row.get("horizon_year")) != str(context.effective_horizon):
+            continue
+        rows.append(_comparison_row(context, row))
+        compared_ids.extend(context.usable_evidence_ids(
+            [row.get(f"{column}_evidence_id") for column, *_rest in COMPARISON_FIELDS]
+        ))
+        evidence_ids.extend(context.usable_evidence_ids(
+            [row.get(column) for column in STATIC_CAPACITY_EVIDENCE]
+        ))
+    return {"rows": rows, "evidence_ids": compared_ids or list(evidence_ids)} if rows else None
+
+
+def _linkage(context):
+    """Scenarios that several domains share, or ``None`` when no domain has scenarios."""
+    if not context.scenario_linkage:
+        return None
+    scoped_rows, evidence_ids = _rows_in_scope(context), []
+    linkage = {
+        "scenarios": _population_and_revenue(context, scoped_rows, evidence_ids),
+        "housing": _housing_requirements(context, scoped_rows, evidence_ids),
+        "capacity": None, "comparison": None, "comparison_withheld": False,
+        "compared_capacity": scenario_label("central", "capacity"),
+        "evidence_ids": evidence_ids,
+    }
+    if "spatial-capacity" in context.domains:
+        highlight = context.highlights.get("spatial-capacity") or {}
+        linkage["capacity"] = _static_capacity(context, highlight)
+        linkage["comparison"] = _capacity_comparison(
+            context, highlight, scoped_rows, evidence_ids
+        )
+        linkage["comparison_withheld"] = bool(
+            highlight.get("comparison_withheld_reason")
+            or not highlight.get("comparison_row_count")
+        )
+    return linkage
+
+
+def _consistency_checks(checks):
+    """Result of every check for readers and its codes for a technical review."""
+    if not checks:
+        return None
+    summary, technical = [], []
+    for check in checks:
+        check_id, status = str(check.get("check_id") or ""), str(check.get("status") or "")
+        title, meaning = CONSISTENCY_CHECK_CS.get(
+            check_id, ("Mezidoménová kontrola", "Význam a podrobnosti jsou v ověření konzistence.")
+        )
+        result = CHECK_STATUS_CS.get(status, "stav uveden v ověření" if status else "nezkoumáno")
+        contradiction = check.get("is_contradiction")
+        summary.append([title, "rozpor vyžadující vyloučení" if contradiction else result, meaning])
+        technical.append([
+            check_id,
+            ", ".join(_domain_label(domain) for domain in check.get("domains") or []),
+            status or "—",
+            "ano" if contradiction else "ne",
+            str(check.get("policy") or ""),
+        ])
+    return {"summary": summary, "technical": technical}
+
+
+def _interpretation_boundaries(context):
+    """What the published results do not say."""
+    findings = sorted(
+        (
+            finding
+            for finding in context.findings_for("cross-domain", usable=True)
+            if finding.get("kind") == "cross_domain_interpretation_boundary"
+        ),
+        key=lambda item: str(item.get("statement_code")),
+    )
+    if not findings:
+        return None
+    technical = []
+    for finding in findings:
+        code = str(finding.get("statement_code") or "")
+        technical.append([code, STATEMENT_MEANING_CS.get(
+            code, "Význam tohoto vymezení je uveden ve strukturovaném důkazu."
+        )])
+    return {
+        "meanings": list(dict.fromkeys(meaning for _code, meaning in technical)),
+        "technical": technical,
+        "evidence_ids": [finding.get("id") for finding in findings],
+    }
+
+
+def cross_domain_page(context: PublicationContext) -> dict:
+    """Values for the template; every published value is registered as a claim."""
+    return {
+        "title": "Souvislosti a scénáře",
+        "capacity_page": DOMAIN_PAGES["spatial-capacity"][0],
+        "linkage": _linkage(context),
+        "checks": _consistency_checks(context.consistency_checks),
+        "boundaries": _interpretation_boundaries(context),
+        "unavailable_areas": Markup(_unavailable_table_html(context, limit=80)),
+    }
 
 
 def build_cross_domain_page(context: PublicationContext):
-    slug = CROSS_PAGE
-    title = "Souvislosti a scénáře"
-    body = [
-        f"<h1>{html.escape(title)}</h1>",
-        '<p class="lead">Jak spolu souvisejí ověřené domény, které scénáře sdílejí stejný '
-        "identifikátor a horizont a kde končí platnost jejich srovnání. Propojení scénářů "
-        "nevyjadřuje kauzalitu ani strategické doporučení.</p>",
-        _scenario_legend_html(context),
-    ]
-    linkage = context.scenario_linkage
-    if linkage:
-        has_demography = "demography" in context.domains
-        has_fiscal = "fiscal" in context.domains
-        has_housing = "housing-demand" in context.domains
-        has_capacity = "spatial-capacity" in context.domains
-        effective = _year_from_value(context.effective_horizon)
-        # Keep only in-scope rows and present Czech scenario names in the main reading flow.
-        scoped_rows = []
-        for row in linkage:
-            horizon = _year_from_value(row.get("horizon_year"))
-            if effective is not None and horizon is not None and horizon > effective:
-                continue
-            if effective is not None and horizon is None:
-                continue
-            scoped_rows.append(row)
-        ids = []
-        if (has_demography or has_fiscal) and scoped_rows:
-            columns = [("Scénář", "text"), ("Horizont", "num")]
-            if has_demography:
-                columns.append(("Populace na horizontu (osob)", "num"))
-            if has_fiscal:
-                columns.append(("Kumulativní demografický rozdíl RUD (Kč)", "num"))
-            rows = []
-            for row in scoped_rows:
-                raw_scenario = str(row.get("scenario") or "")
-                label = scenario_label(raw_scenario, "demography")
-                line = [label, _format_cell(row.get("horizon_year"), 0)]
-                if has_demography:
-                    value = _number(row.get("demography_horizon_population"))
-                    usable = row.get("demography_usable") is True and value is not None
-                    line.append(_format_cell(value if usable else None, 1))
-                    if usable and value is not None:
-                        claim_ids = context.usable_evidence_ids([row.get("demography_evidence_id")])
-                        ids.extend(claim_ids)
-                        context.add_claim(
-                            slug,
-                            "Scénáře podle domén",
-                            f"Populace na horizontu – scénář {label}",
-                            evidence_ids=claim_ids,
-                            value=value,
-                            unit="osob",
-                            status=row.get("demography_consumption_status"),
-                            kind="finding_value" if claim_ids else "derived_scenario_linkage",
-                            source_reference=(
-                                ""
-                                if claim_ids
-                                else f"composition:scenario_linkage:{raw_scenario}:demography"
-                            ),
-                            numeric_check=bool(claim_ids),
-                        )
-                if has_fiscal:
-                    value = _number(row.get("fiscal_cumulative_demographic_effect_czk"))
-                    usable = row.get("fiscal_usable") is True and value is not None
-                    line.append(_format_cell(value if usable else None, 0))
-                    if usable and value is not None:
-                        claim_ids = context.usable_evidence_ids([row.get("fiscal_evidence_id")])
-                        ids.extend(claim_ids)
-                        context.add_claim(
-                            slug,
-                            "Scénáře podle domén",
-                            f"Kumulativní demografický rozdíl RUD – scénář {label}",
-                            evidence_ids=claim_ids,
-                            value=value,
-                            unit="CZK",
-                            status=row.get("fiscal_consumption_status"),
-                            kind="finding_value" if claim_ids else "derived_scenario_linkage",
-                            source_reference=(
-                                ""
-                                if claim_ids
-                                else f"composition:scenario_linkage:{raw_scenario}:fiscal"
-                            ),
-                            numeric_check=bool(claim_ids),
-                        )
-                rows.append(line)
-            if rows:
-                body.append(
-                    _section(
-                        "Populace a podmíněný fiskální rozdíl podle scénářů",
-                        table_html(
-                            "Demografické scénáře, jejich populace na horizontu a podmíněný kumulativní "
-                            "rozdíl příjmů RUD vůči konstantní populaci",
-                            columns,
-                            rows,
-                        )
-                        + _caveat_box(
-                            "Kumulativní demografický rozdíl RUD je rozdíl podmíněných příjmů "
-                            "z rozpočtového určení daní vůči konstantní populaci za celý horizont. "
-                            "Nejde o celkový rozpočet obce, čistý fiskální přínos ani právní nárok."
-                        ),
-                    )
-                )
-        if has_housing and scoped_rows:
-            rows = []
-            for row in scoped_rows:
-                raw_scenario = str(row.get("scenario") or "")
-                label = scenario_label(raw_scenario, "demography")
-                req = _number(row.get("housing_demand_additional_occupied_requirement"))
-                gross = _number(row.get("housing_demand_cumulative_gross_new_construction"))
-                usable = row.get("housing_demand_usable") is True
-                rows.append(
-                    [
-                        label,
-                        _format_cell(row.get("horizon_year"), 0),
-                        _format_cell(req if usable else None, 1),
-                        _format_cell(gross if usable else None, 1),
-                    ]
-                )
-                if usable:
-                    claim_ids = context.usable_evidence_ids([row.get("housing_demand_finding_id")])
-                    ids.extend(claim_ids)
-                    if req is not None:
-                        context.add_claim(
-                            slug,
-                            "Scénáře podle domén",
-                            f"Změna počtu potřebných obydlených bytů – scénář {label}",
-                            evidence_ids=claim_ids,
-                            value=req,
-                            unit="bytů",
-                            status=row.get("housing_demand_consumption_status"),
-                            kind="derived_scenario_linkage",
-                            source_reference=(
-                                f"composition:scenario_linkage:{raw_scenario}:housing_demand"
-                            ),
-                            numeric_check=False,
-                        )
-            if rows:
-                hd = context.highlights.get("housing-demand") or {}
-                profile_label = scenario_label(
-                    hd.get("baseline_profile") or "reference", "profile"
-                )
-                stock_label = scenario_label(
-                    hd.get("baseline_stock_scenario") or "reference", "stock"
-                )
-                body.append(
-                    _section(
-                        "Podmíněné požadavky na bydlení podle scénářů",
-                        f'<p class="scenario-family">Vybraný profil domácností: '
-                        f"<strong>{html.escape(profile_label)}</strong>; vybraná zásoba bytů: "
-                        f"<strong>{html.escape(stock_label)}</strong>.</p>"
-                        + table_html(
-                            "Podmíněná potřeba obydlených bytů a hrubá nová výstavba podle "
-                            "demografických scénářů",
-                            [
-                                ("Scénář", "text"),
-                                ("Horizont", "num"),
-                                ("Změna počtu potřebných obydlených bytů", "num"),
-                                ("Kumulativní hrubá nová výstavba (byty)", "num"),
-                            ],
-                            rows,
-                        )
-                        + _caveat_box(
-                            "Změna počtu potřebných obydlených bytů je užší pojem než hrubá nová "
-                            "výstavba: hrubá výstavba zahrnuje i náhradu zaniklých bytů, rezervu "
-                            "a změny využití. Ani jeden z údajů není tržní poptávkou, finančně "
-                            "proveditelnou výstavbou ani právně dostupnou kapacitou."
-                        ),
-                    )
-                )
-        if has_capacity:
-            ch = context.highlights.get("spatial-capacity") or {}
-            scenario_summary = ch.get("scenario_summary") or {}
-            static_req = _capacity_static_requirement(context)
-            if scenario_summary:
-                rows = []
-                for scenario in ("low", "central", "high"):
-                    srow = scenario_summary.get(scenario) or {}
-                    if not srow:
-                        continue
-                    entries = (ch.get("metric_status") or {}).get(scenario) or {}
-
-                    def cap_cell(field, digits=0):
-                        entry = entries.get(field) or {}
-                        value = _number(srow.get(field))
-                        if entry.get("usable") is False or value is None:
-                            return "—"
-                        return _format_cell(value, digits)
-
-                    gross = _number(srow.get("gross_new_stock_capacity_dwellings"))
-                    lower = _number(srow.get("additional_capacity_lower_bound"))
-                    upper = _number(srow.get("additional_capacity_upper_bound"))
-                    static_difference_value = (
-                        static_req.get("static_difference")
-                        if scenario == "central" and static_req.get("comparison_available")
-                        else None
-                    )
-                    rows.append(
-                        [
-                            scenario_label(scenario, "capacity"),
-                            cap_cell("gross_new_stock_capacity_dwellings"),
-                            cap_cell("potential_additional_dwellings"),
-                            _range_cs(_format_cell(lower, 0), _format_cell(upper, 0)),
-                            _format_cell(static_difference_value, 0)
-                            if static_difference_value is not None else "—",
-                        ]
-                    )
-                    if gross is not None:
-                        context.defer_claim(
-                            slug,
-                            "Statická kapacita (nezávislá na demografickém scénáři)",
-                            f"Hrubá nová kapacita – {scenario_label(scenario, 'capacity')}",
-                            evidence_ids=context.usable_evidence_ids(
-                                [(entries.get("gross_new_stock_capacity_dwellings") or {}).get("evidence_id")]
-                            ),
-                            value=gross,
-                            unit="bytů",
-                            status="conditional",
-                            kind="derived_scenario_linkage",
-                            source_reference=f"composition:manifest.highlights:spatial-capacity:scenario_summary:{scenario}:gross_new_stock_capacity_dwellings",
-                            numeric_check=False,
-                        )
-                if rows:
-                    chosen = scenario_label("central", "capacity")
-                    if static_req.get("comparison_available") and static_req.get("static_difference") is not None:
-                        diff_value = static_req["static_difference"]
-                        diff_ids = context.usable_evidence_ids(
-                            static_req.get("difference_evidence_ids") or []
-                        )
-                        context.defer_claim(
-                            slug,
-                            "Statická rozvojová kapacita (nezávislá na demografickém scénáři)",
-                            "Hrubá kapacita minus požadavek (statická kapacita, střední scénář)",
-                            evidence_ids=diff_ids, value=diff_value, unit="bytů",
-                            status="conditional", kind="derived_scenario_linkage",
-                            source_reference=(
-                                "composition:scenario_linkage:"
-                                f"{static_req.get('reference_scenario')}:"
-                                "spatial_capacity_gross_minus_remaining_gross_requirement_dwellings"
-                            ),
-                            numeric_check=False,
-                        )
-                    body.append(
-                        _section(
-                            "Statická rozvojová kapacita (nezávislá na demografickém scénáři)",
-                            f'<p class="scenario-family">Statická kapacita vychází z účinných plánovacích ploch '
-                            f"a nezávisí na zvoleném demografickém scénáři. Pro srovnání s potřebou bydlení "
-                            f"je výslovně vybrán <strong>{html.escape(chosen)}</strong>; hodnoty nízkého "
-                            "a vysokého scénáře jsou uvedeny jako citlivostní meze. Sloupec "
-                            "„Hrubá kapacita minus požadavek“ náleží ke statické kapacitě středního "
-                            "scénáře a modelovému požadavku za zbývající období; nejde o srovnání "
-                            "za stejné období.</p>"
-                            + table_html(
-                                "Rozvojová kapacita podle kapacitních scénářů (byty)",
-                                [
-                                    ("Kapacitní scénář", "text"),
-                                    ("Hrubá nová kapacita (byty)", "num"),
-                                    ("Přesné dodatečné byty (pokud dostupné)", "num"),
-                                    ("Meze dodatečných bytů (byty)", "text"),
-                                    ("Hrubá kapacita minus požadavek (byty)", "num"),
-                                ],
-                                rows,
-                            )
-                            + _caveat_box(
-                                "Hrubá nová kapacita, přesné dodatečné byty a intervalové meze "
-                                "jsou odlišné pojmy. Meze nejsou přesná hodnota; kapacita není "
-                                "právně dostupným pozemkem ani zaručenou dodávkou. Podrobnosti jsou na "
-                                f'<a href="{DOMAIN_PAGES["spatial-capacity"][0]}.html">stránce '
-                                "rozvojové kapacity</a>."
-                            ),
-                        )
-                    )
-            comparison_rows = []
-            comparison_ids = []
-            if (ch.get("comparison_row_count") or 0) > 0:
-                for row in scoped_rows:
-                    status = str(row.get("spatial_capacity_demand_comparison_status") or "")
-                    if status != "conditional_demand_comparison":
-                        continue
-                    if str(row.get("horizon_year")) != str(context.effective_horizon):
-                        continue
-                    raw_scenario = str(row.get("scenario") or "")
-                    label = scenario_label(raw_scenario, "demography")
-                    values = {
-                        "remaining_overlap_years": _number(
-                            row.get("spatial_capacity_remaining_overlap_years")
-                        ),
-                        "remaining_gross": _number(
-                            row.get(
-                                "spatial_capacity_remaining_gross_new_construction_requirement"
-                            )
-                        ),
-                        "deliverable": _number(
-                            row.get("spatial_capacity_conditional_deliverable_gross_dwellings")
-                        ),
-                    }
-                    comparison_rows.append(
-                        [
-                            label,
-                            _format_cell(row.get("horizon_year"), 0),
-                            _format_cell(values["remaining_overlap_years"], 2),
-                            _format_cell(values["remaining_gross"], 1),
-                            _format_cell(values["deliverable"], 1),
-                        ]
-                    )
-                    evidence_pairs = (
-                        (
-                            "remaining_overlap_years",
-                            "spatial_capacity_remaining_overlap_years_evidence_id",
-                            "Zbývající překryv (roky)",
-                            "let",
-                            "spatial_capacity_remaining_overlap_years",
-                        ),
-                        (
-                            "remaining_gross",
-                            "spatial_capacity_remaining_gross_new_construction_requirement_evidence_id",
-                            "Zbývající hrubý požadavek na výstavbu",
-                            "bytů",
-                            "spatial_capacity_remaining_gross_new_construction_requirement",
-                        ),
-                        (
-                            "deliverable",
-                            "spatial_capacity_conditional_deliverable_gross_dwellings_evidence_id",
-                            "Podmíněně dodatelné hrubé byty",
-                            "bytů",
-                            "spatial_capacity_conditional_deliverable_gross_dwellings",
-                        ),
-                    )
-                    for key, id_column, field_label, unit, field_name in evidence_pairs:
-                        value = values[key]
-                        if value is None:
-                            continue
-                        claim_ids = context.usable_evidence_ids([row.get(id_column)])
-                        comparison_ids.extend(claim_ids)
-                        context.defer_claim(
-                            slug,
-                            "Srovnání kapacity s podmíněnou potřebou bydlení",
-                            f"{field_label} – scénář {label}",
-                            evidence_ids=claim_ids,
-                            value=value,
-                            unit=unit,
-                            status="conditional",
-                            kind="derived_scenario_linkage",
-                            source_reference=(
-                                f"composition:scenario_linkage:{raw_scenario}:{field_name}"
-                            ),
-                            numeric_check=False,
-                        )
-                    ids.extend(
-                        context.usable_evidence_ids(
-                            [
-                                row.get("spatial_capacity_gross_new_stock_dwellings_evidence_id"),
-                                row.get("spatial_capacity_additional_lower_bound_evidence_id"),
-                                row.get("spatial_capacity_additional_upper_bound_evidence_id"),
-                            ]
-                        )
-                    )
-                    comparison_ids.extend(
-                        context.usable_evidence_ids(
-                            [
-                                row.get("spatial_capacity_remaining_overlap_years_evidence_id"),
-                                row.get("spatial_capacity_remaining_gross_new_construction_requirement_evidence_id"),
-                                row.get("spatial_capacity_conditional_deliverable_gross_dwellings_evidence_id"),
-                            ]
-                        )
-                    )
-            if comparison_rows:
-                body.append(
-                    _section(
-                        "Srovnání vybraného kapacitního scénáře s podmíněnou potřebou bydlení",
-                        f'<p class="scenario-family">Vybraný kapacitní scénář pro srovnání: '
-                        f"<strong>{html.escape(scenario_label('central', 'capacity'))}</strong>. "
-                        "Srovnání se použije pouze při shodném efektivním horizontu a odpovídajícím "
-                        "validovaném scénáři potřeby bydlení.</p>"
-                        + table_html(
-                            "Srovnání podmíněného hrubého požadavku na výstavbu a podmíněně "
-                            "dodatelných hrubých bytů ve zbývajícím překryvu horizontu",
-                            [
-                                ("Demografický scénář", "text"),
-                                ("Horizont", "num"),
-                                ("Zbývající překryv (roky)", "num"),
-                                ("Zbývající hrubý požadavek (byty)", "num"),
-                                ("Podmíněně dodatelné hrubé byty", "num"),
-                            ],
-                            comparison_rows,
-                        )
-                        + _evidence_note(sorted(set(comparison_ids or ids)))
-                        + _caveat_box(
-                            "Srovnání je podmíněné a platí jen pro vybraný validovaný scénář "
-                            "potřeby bydlení, shodný horizont a platný řez po rozhodném datu "
-                            "plánování. Srovnává pouze údaje za zbývající období; statická "
-                            "kapacita a její rozdíl jsou uvedeny výše, nikoli jako srovnání za "
-                            "stejné období. Přebytek kapacity není splněnou poptávkou, realizovanou "
-                            "výstavbou ani důkazem dostatečné nabídky."
-                        ),
-                    )
-                )
-            elif ch.get("comparison_withheld_reason") or (ch.get("comparison_row_count") or 0) == 0:
-                body.append(
-                    _section(
-                        "Srovnání kapacity s podmíněnou potřebou bydlení",
-                        _unavailable_note(
-                            "Srovnání kapacity s podmíněnou potřebou bydlení není pro tento "
-                            "efektivní horizont a vybraný validovaný scénář použito; původní delší "
-                            "srovnání se nepřenáší ani nepřepočítává. Statická kapacita výše zůstává "
-                            "podmíněně použitelná."
-                        ),
-                    )
-                )
-        if ids:
-            body.append(_evidence_note(sorted(set(ids))))
-    # Reader-facing concise consistency summary; technical diagnostics stay collapsed.
-    if context.consistency_checks:
-        summary_rows = []
-        technical_rows = []
-        check_status_labels = {
-            "consistent": "v pořádku",
-            "limited": "omezeno s vysvětlením",
-            "mismatch": "rozpor",
-            "contradiction": "rozpor",
-            "skipped": "nezkoumáno",
-        }
-        for check in context.consistency_checks:
-            check_id = str(check.get("check_id") or "")
-            title_cs, meaning_cs = CONSISTENCY_CHECK_CS.get(
-                check_id, ("Mezidoménová kontrola", "Význam a podrobnosti jsou v ověření konzistence.")
-            )
-            status_raw = str(check.get("status") or "")
-            result_cs = check_status_labels.get(
-                status_raw, "stav uveden v ověření" if status_raw else "nezkoumáno"
-            )
-            if check.get("is_contradiction"):
-                result_cs = "rozpor vyžadující vyloučení"
-            summary_rows.append([title_cs, result_cs, meaning_cs])
-            technical_rows.append(
-                [
-                    check_id,
-                    ", ".join(_domain_label(domain) for domain in (check.get("domains") or [])),
-                    status_raw or "—",
-                    "ano" if check.get("is_contradiction") else "ne",
-                    str(check.get("policy") or ""),
-                ]
-            )
-        body.append(
-            _section(
-                "Kontrola konzistence mezi doménami",
-                table_html(
-                    "Souhrn kontrol konzistence",
-                    [("Kontrola", "text"), ("Výsledek", "text"), ("Význam", "text")],
-                    summary_rows,
-                )
-                + table_html(
-                    "Co kontroly rozlišují",
-                    [("Situace", "text"), ("Výklad", "text")],
-                    [
-                        [
-                            "Skutečný rozpor",
-                            "stejné datum, jednotka nebo identita si odporují; hodnoty se neslučují",
-                        ],
-                        [
-                            "Legitimní metodický rozdíl",
-                            "census k 26. 3. versus roční stav k 31. 12., územní a metodické zlomy, "
-                            "nominální versus reálné ceny, různé právní režimy nebo smíšená data zdrojů",
-                        ],
-                    ],
-                )
-                + _method_note(
-                    "Metodické rozdíly se nevynucují umělým sjednocením. Kontroly ověřují "
-                    "slučitelnost publikace, nikoli kauzalitu mezi doménami."
-                )
-                + '<details class="verification-details"><summary>Technické diagnostické údaje '
-                "kontrol (strojové kódy a pravidla)</summary>"
-                + table_html(
-                    "Technické diagnostické údaje kontrol konzistence",
-                    [
-                        ("Technický kód kontroly", "text"),
-                        ("Domény", "text"),
-                        ("Technický stav", "text"),
-                        ("Rozpor", "text"),
-                        ("Politika", "text"),
-                    ],
-                    technical_rows,
-                )
-                + '<p>Úplný strojový záznam je v '
-                '<a href="publication-validation.json">publication-validation.json</a>.</p></details>',
-            )
-        )
-    # interpretation boundaries from cross-domain findings (reader-facing meanings)
-    boundaries = [
-        finding
-        for finding in context.findings_for("cross-domain", usable=True)
-        if finding.get("kind") == "cross_domain_interpretation_boundary"
-    ]
-    if boundaries:
-        rows = []
-        ids = []
-        technical = []
-        for finding in sorted(boundaries, key=lambda item: str(item.get("statement_code"))):
-            code = str(finding.get("statement_code") or "")
-            meaning = STATEMENT_MEANING_CS.get(
-                code, "Význam tohoto vymezení je uveden ve strukturovaném důkazu."
-            )
-            if [meaning] not in rows:
-                rows.append([meaning])
-            technical.append([code, meaning])
-            ids.append(finding.get("id"))
-        body.append(
-            _section(
-                "Meze interpretace",
-                '<p>Co publikované výsledky neříkají a jak je správně číst:</p>'
-                + "<ul>"
-                + "".join(f"<li>{html.escape(row[0])}</li>" for row in rows)
-                + "</ul>"
-                + _evidence_note(ids)
-                + '<details class="verification-details"><summary>Technické kódy vymezení</summary>'
-                + table_html(
-                    "Technické kódy a významy vymezení interpretace",
-                    [("Kód vymezení", "text"), ("Význam", "text")],
-                    technical,
-                )
-                + "</details>",
-            )
-        )
-    # unavailable areas summary (human-readable)
-    unavailable_html = _unavailable_table_html(context, limit=80)
-    if unavailable_html:
-        body.append(
-            _section(
-                "Výslovně nedostupné oblasti",
-                unavailable_html,
-            )
-        )
+    data = cross_domain_page(context)
     return {
-        "slug": slug,
-        "title": title,
-        "body": "".join(body),
+        "slug": CROSS_PAGE,
+        "title": data["title"],
+        "body": render_body("cross_domain.html", **data),
         "summary": "Mezidoménové scénáře, kontroly konzistence a meze interpretace.",
     }

@@ -25,37 +25,17 @@ from pathlib import Path
 from shutil import copyfile
 from unicodedata import normalize
 
+from markupsafe import Markup, escape
+
 from municipal_framework import (
-    commuting_publication,
     dependencies,
-    population_peers_publication,
+    peer_migration,
     publication_analytics,
     publication_release,
-    services_publication,
     status_rules,
-    transport_publication,
-    waste_publication,
 )
 from municipal_framework.age_composition_publication import (
     age_csv_export,
-)
-from municipal_framework.capacity_coverage_publication import (
-    CSV_FIELDS as CAPACITY_COVERAGE_CSV_FIELDS,
-)
-from municipal_framework.capacity_coverage_publication import (
-    CSV_PATH as CAPACITY_COVERAGE_EXPORT,
-)
-from municipal_framework.capacity_coverage_publication import (
-    csv_rows as capacity_coverage_csv_rows,
-)
-from municipal_framework.census_composition_publication import (
-    CSV_FIELDS as CENSUS_CSV_FIELDS,
-)
-from municipal_framework.census_composition_publication import (
-    CSV_PATH as CENSUS_COMPOSITION_EXPORT,
-)
-from municipal_framework.census_composition_publication import (
-    csv_rows as census_csv_rows,
 )
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
@@ -65,6 +45,7 @@ from municipal_framework.fiscal_sensitivity_publication import (
 from municipal_framework.fiscal_sensitivity_publication import (
     fiscal_sensitivity_csv_export,
 )
+from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets
 from municipal_framework.publication_checks import (
@@ -87,23 +68,16 @@ from municipal_framework.publication_common import (
     SPATIAL_DOMAINS,
     PublicationContext,
     _capacity_static_requirement,
-    _claim_value_matches,
     _load_json,
     _number,
     _read_csv,
     _year_from_value,
-    capacity_coverage_publication_data,
-    census_household_dwelling_data,
-    commuting_publication_data,
     demography_migration_data,
     functional_expenditure_data,
-    services_publication_data,
-    territorial_stock_publication_data,
-    transport_publication_data,
-    waste_publication_data,
 )
 from municipal_framework.publication_edition import page
 from municipal_framework.publication_edition_interactive import write as write_data
+from municipal_framework.publication_exports import domain_exports
 from municipal_framework.publication_maps import (
     build_map_presentation,
 )
@@ -115,7 +89,6 @@ from municipal_framework.publication_pages.cross_domain import (
 )
 from municipal_framework.publication_pages.demography import (
     build_demography_page,
-    population_peers_publication_data,
 )
 from municipal_framework.publication_pages.finance import (
     FUNCTIONAL_EXPORT,
@@ -128,16 +101,18 @@ from municipal_framework.publication_pages.housing import (
     build_housing_page,
 )
 from municipal_framework.publication_pages.housing_demand import (
-    HOUSING_PROFILE_EXPORT,
-    HOUSING_SENSITIVITY_EXPORT,
     build_housing_demand_page,
-    housing_profile_data,
-    housing_sensitivity_data,
+)
+from municipal_framework.publication_pages.housing_profile import (
+    HOUSING_PROFILE_EXPORT,
+    housing_profile_csv_export,
+)
+from municipal_framework.publication_pages.housing_sensitivity import (
+    HOUSING_SENSITIVITY_EXPORT,
+    housing_sensitivity_csv_export,
 )
 from municipal_framework.publication_pages.index import (
-    PEER_MIGRATION_EXPORT,
     build_index_page,
-    peer_migration_comparison,
 )
 from municipal_framework.publication_pages.maps import (
     build_maps_page,
@@ -172,15 +147,7 @@ from municipal_framework.publication_pages.waste import (
     build_waste_page,
 )
 from municipal_framework.publication_readability import page_readability_problems
-from municipal_framework.territorial_stock_publication import (
-    CSV_FIELDS as TERRITORIAL_CSV_FIELDS,
-)
-from municipal_framework.territorial_stock_publication import (
-    CSV_PATH as TERRITORIAL_STOCK_EXPORT,
-)
-from municipal_framework.territorial_stock_publication import (
-    csv_rows as territorial_csv_rows,
-)
+from municipal_framework.publication_values import matches_findings
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -546,7 +513,7 @@ def _fill_source_lines(context, body):
         names = _source_provider_names(context, ids)
         label = (", ".join(names) if names else "ověřené výstupy frameworku") + " · "
         return match.group(1) + match.group(3).replace(
-            SOURCE_LINE_PLACEHOLDER, html.escape(label), 1
+            SOURCE_LINE_PLACEHOLDER, str(escape(label)), 1
         )
 
     return re.sub(
@@ -671,146 +638,6 @@ def functional_expenditure_csv_export(context):
     return FUNCTIONAL_EXPORT_FIELDS, rows
 
 
-def census_composition_csv_export(context):
-    data = census_household_dwelling_data(context)
-    if data["status"] != "available":
-        return None
-    return (list(CENSUS_CSV_FIELDS), census_csv_rows(data))
-
-
-def housing_profile_csv_export(context):
-    data = housing_profile_data(context)
-    if data["status"] != "available":
-        return None
-    fields = [
-        "demographic_scenario",
-        "assumption_profile",
-        "stock_scenario",
-        "opening_year",
-        "horizon_year",
-        "persons_per_household",
-        "horizon_households",
-        "additional_occupied_requirement",
-        "cumulative_gross_new_construction",
-        "cumulative_losses",
-        "is_published_profile",
-        "evidence_ids",
-    ]
-    rows = []
-    for scenario in data["scenarios"]:
-        for profile in data["profiles"]:
-            cell = data["cells"].get((scenario, profile))
-            if not cell:
-                continue
-            rows.append(
-                {
-                    "demographic_scenario": scenario,
-                    "assumption_profile": profile,
-                    "stock_scenario": data["stock"],
-                    "opening_year": data["opening_year"] or "",
-                    "horizon_year": data["horizon"],
-                    "persons_per_household": cell.get("size", ""),
-                    "horizon_households": cell.get("households", ""),
-                    "additional_occupied_requirement": cell["additional"],
-                    "cumulative_gross_new_construction": cell.get("gross", ""),
-                    "cumulative_losses": cell.get("losses", ""),
-                    "is_published_profile": profile == data["published"],
-                    "evidence_ids": ";".join(sorted(cell["ids"].values())),
-                }
-            )
-    return fields, rows
-
-
-def housing_sensitivity_csv_export(context):
-    data = housing_sensitivity_data(context)
-    if not data["rows"]:
-        return None
-    fields = [
-        "sensitivity_dimension",
-        "sensitivity_label",
-        "parameter",
-        "base_parameter_value",
-        "parameter_value",
-        "demographic_scenario",
-        "assumption_profile",
-        "stock_scenario",
-        "horizon_year",
-        "occupied_dwellings_delta",
-        "cumulative_gross_new_construction_delta",
-        "unavailable_reason",
-        "evidence_ids",
-    ]
-    rows = []
-    for row in data["rows"]:
-        rows.append(
-            {
-                "sensitivity_dimension": row["dimension"],
-                "sensitivity_label": row["label"],
-                "parameter": row["parameter"],
-                "base_parameter_value": "" if row["base"] is None else row["base"],
-                "parameter_value": "" if row["value"] is None else row["value"],
-                "demographic_scenario": row["scenario"],
-                "assumption_profile": row["profile"],
-                "stock_scenario": row["stock"],
-                "horizon_year": data["horizon"],
-                "occupied_dwellings_delta": row.get("occupied", ""),
-                "cumulative_gross_new_construction_delta": row.get("gross", ""),
-                "unavailable_reason": "; ".join(sorted(set(row["reasons"].values()))),
-                "evidence_ids": ";".join(sorted(row["ids"].values())),
-            }
-        )
-    return fields, rows
-
-
-def territorial_stock_csv_export(context):
-    data = territorial_stock_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(TERRITORIAL_CSV_FIELDS), territorial_csv_rows(data))
-
-
-def services_csv_export(context):
-    data = services_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(services_publication.CSV_FIELDS), services_publication.csv_rows(data))
-
-
-def commuting_csv_export(context):
-    data = commuting_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(commuting_publication.CSV_FIELDS), commuting_publication.csv_rows(data))
-
-
-def population_peers_csv_export(context):
-    data = population_peers_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (
-        list(population_peers_publication.CSV_FIELDS),
-        population_peers_publication.csv_rows(data, context.code, context.town),
-    )
-
-
-def transport_csv_export(context):
-    data = transport_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(transport_publication.CSV_FIELDS), transport_publication.csv_rows(data))
-
-
-def capacity_coverage_csv_export(context):
-    data = capacity_coverage_publication_data(context)
-    if data.get("status") != "available":
-        return None
-    return (list(CAPACITY_COVERAGE_CSV_FIELDS), capacity_coverage_csv_rows(data))
-PEER_MIGRATION_COLUMNS = (
-    "period_start", "period_end", "cohort", "cohort_rule",
-    "fixed_cohort_municipalities", "included_municipalities", "excluded_municipalities",
-    "focus_municipality_code", "focus_municipality_name", "metric",
-    "focus_value", "peer_median", "unit", "status", "source_reference",
-)
 SCENARIO_SERIES_COLUMNS = (
     "municipality_code", "domain", "scenario", "demographic_scenario",
     "housing_profile", "housing_stock", "year", "reference_date", "price_base_year",
@@ -831,56 +658,6 @@ FISCAL_SERIES_FIELDS = {
     "annual_difference_vs_constant_population_czk": "status",
     "cumulative_difference_vs_constant_population_czk": "cumulative_status",
 }
-
-
-def peer_migration_export_rows(comparison):
-    if not comparison or not comparison.get("available"):
-        return []
-    base = {
-        "period_start": comparison["period_start"],
-        "period_end": comparison["period_end"],
-        "cohort": comparison["cohort"],
-        "cohort_rule": comparison["cohort_rule"],
-        "fixed_cohort_municipalities": comparison["fixed_cohort_municipalities"],
-        "included_municipalities": comparison["included_municipalities"],
-        "excluded_municipalities": comparison["excluded_municipalities"],
-        "focus_municipality_code": comparison["focus_municipality_code"],
-        "focus_municipality_name": comparison["focus_municipality_name"],
-        "status": "derived_from_validated_observations",
-        "source_reference": comparison["source_reference"],
-    }
-    rows = []
-    metric_specs = (
-        ("immigration_per_1000", "osob na 1 000 obyvatel a rok"),
-        ("emigration_per_1000", "osob na 1 000 obyvatel a rok"),
-        ("net_migration_per_1000", "osob na 1 000 obyvatel a rok"),
-    )
-    for metric, unit in metric_specs:
-        rows.append({
-            **base,
-            "metric": metric,
-            "focus_value": round(comparison["focus_rates"][metric], 6),
-            "peer_median": round(comparison["peer_median_rates"][metric], 6),
-            "unit": unit,
-        })
-    for metric, unit in (
-        ("immigration_total", "osob"),
-        ("emigration_total", "osob"),
-        ("net_migration_total", "osob"),
-        ("natural_change_total", "osob"),
-        ("population_midyear_sum", "osob"),
-    ):
-        value = comparison["focus_totals"].get(metric)
-        if value is None:
-            continue
-        rows.append({
-            **base,
-            "metric": metric,
-            "focus_value": round(value, 6),
-            "peer_median": "",
-            "unit": unit,
-        })
-    return rows
 
 
 def _scenario_series(context):
@@ -939,7 +716,7 @@ def _scenario_series(context):
         if (
             evidence and evidence.get("usable") is True and value is not None
             and _year_from_value(evidence.get("year")) == year
-            and _claim_value_matches(context, [evidence["id"]], value)
+            and matches_findings(context, [evidence["id"]], value)
         ):
             evidence_id = evidence["id"]
         series.append({
@@ -1151,32 +928,7 @@ def _public_data_exports(context):
     functional_export = functional_expenditure_csv_export(context)
     if functional_export:
         out[FUNCTIONAL_EXPORT] = functional_export
-    census_export = census_composition_csv_export(context)
-    if census_export:
-        out[CENSUS_COMPOSITION_EXPORT] = census_export
-    territorial_export = territorial_stock_csv_export(context)
-    if territorial_export:
-        out[TERRITORIAL_STOCK_EXPORT] = territorial_export
-    services_export = services_csv_export(context)
-    if services_export:
-        out[services_publication.CSV_PATH] = services_export
-    commuting_export = commuting_csv_export(context)
-    if commuting_export:
-        out[commuting_publication.CSV_PATH] = commuting_export
-    peers_export = population_peers_csv_export(context)
-    if peers_export:
-        out[population_peers_publication.CSV_PATH] = peers_export
-    transport_export = transport_csv_export(context)
-    if transport_export:
-        out[transport_publication.CSV_PATH] = transport_export
-    waste_data = waste_publication_data(context)
-    if waste_data.get("status") == "available":
-        out[waste_publication.CSV_PATH] = (
-            list(waste_publication.CSV_FIELDS), waste_publication.csv_rows(waste_data)
-        )
-    capacity_coverage_export = capacity_coverage_csv_export(context)
-    if capacity_coverage_export:
-        out[CAPACITY_COVERAGE_EXPORT] = capacity_coverage_export
+    out.update(domain_exports(context))
     profile_export = housing_profile_csv_export(context)
     if profile_export:
         out[HOUSING_PROFILE_EXPORT] = profile_export
@@ -1188,9 +940,9 @@ def _public_data_exports(context):
         out[FISCAL_SENSITIVITY_CSV_PATH] = fiscal_sensitivity_export
     if context.scenario_series:
         out[SCENARIO_SERIES_EXPORT] = (SCENARIO_SERIES_COLUMNS, context.scenario_series)
-    peer_rows = peer_migration_export_rows(getattr(context, "peer_migration", None))
+    peer_rows = peer_migration.export_rows(getattr(context, "peer_migration", None))
     if peer_rows:
-        out[PEER_MIGRATION_EXPORT] = (PEER_MIGRATION_COLUMNS, peer_rows)
+        out[peer_migration.EXPORT] = (peer_migration.EXPORT_COLUMNS, peer_rows)
     # Scenario linkage extract: keep only rows within the effective composition horizon.
     source_linkage = context.composition["result_dir"] / "scenario_linkage.csv"
     effective_years = _year_from_value(context.effective_horizon)
@@ -1435,30 +1187,21 @@ def _release_footer_note(context):
     """Footer of every page: publisher and contact of an approved edition, its
     independence from the municipality and the framework credit (issue #50)."""
     release = getattr(context, "release", None)
-    framework = (
-        "Vytvořeno nástrojem "
-        + publication_release.link(_repository_url(context), publication_release.FRAMEWORK_NAME)
-        + " (otevřený zdrojový kód)."
+    shown = None
+    if release:
+        contact = release["correction_contact"]
+        shown = {
+            "publisher": release["publisher"],
+            "publisher_url": release.get("publisher_url"),
+            "contact": publication_release.contact_label(contact),
+            "contact_href": publication_release.contact_href(contact),
+            "independence": None if release.get("publisher_is_municipality")
+            else publication_release.independence_note(context.town),
+        }
+    return part(
+        "release_footer", _repository_url(context), publication_release.FRAMEWORK_NAME, shown,
+        source="frame.html",
     )
-    if not release:
-        return framework
-    contact = release["correction_contact"]
-    publisher = (
-        publication_release.link(release["publisher_url"], release["publisher"])
-        if release.get("publisher_url")
-        else html.escape(release["publisher"])
-    )
-    parts = [
-        f"Vydává {publisher}. Opravy a připomínky: "
-        + publication_release.link(
-            publication_release.contact_href(contact), publication_release.contact_label(contact)
-        )
-        + "."
-    ]
-    if not release.get("publisher_is_municipality"):
-        parts.append(publication_release.independence_note(context.town))
-    parts.append(framework)
-    return " ".join(parts)
 
 
 def _release_attribution_note(context):
@@ -2135,7 +1878,7 @@ def _fiscal_sensitivity_provenance_problems(context, site: Path) -> list[str]:
 def _peer_migration_export_problems(site: Path, context: PublicationContext) -> list[str]:
     problems = []
     data = getattr(context, "peer_migration", None) or {}
-    path = site / PEER_MIGRATION_EXPORT
+    path = site / peer_migration.EXPORT
     if not data.get("available"):
         if path.exists():
             problems.append("peer-migration-comparison.csv exists although comparison is unavailable")
@@ -2143,7 +1886,7 @@ def _peer_migration_export_problems(site: Path, context: PublicationContext) -> 
     if not path.is_file():
         return ["peer-migration-comparison.csv missing although comparison is available"]
     rows = _read_csv(path)
-    expected = peer_migration_export_rows(data)
+    expected = peer_migration.export_rows(data)
     if len(rows) != len(expected):
         return ["peer-migration-comparison.csv row count differs from shared derived layer"]
     for row, wanted in zip(rows, expected):
@@ -2252,31 +1995,16 @@ def _topic_groups(context):
 
 def _topic_navigation_html(context, current):
     labels = dict(context.page_specs)
-    topics = []
-    subnav = ""
+    topics, open_topic, subpages = [], None, []
     for topic, pages in _topic_groups(context):
+        state = None
         if current in pages:
-            state = ' aria-current="page"' if pages[0] == current else ' aria-current="true"'
-        else:
-            state = ""
-        topics.append(f'<li><a href="{pages[0]}.html"{state}>{html.escape(topic)}</a></li>')
-        if current in pages and len(pages) > 1:
-            items = "".join(
-                f'<li><a href="{slug}.html"'
-                + (' aria-current="page"' if slug == current else "")
-                + f">{html.escape(SUBPAGE_LABELS.get(slug, labels[slug]))}</a></li>"
-                for slug in pages
-            )
-            subnav = (
-                f'<nav class="subnav" aria-label="Stránky v tématu {html.escape(topic)}">'
-                f"<ol>{items}</ol></nav>"
-            )
-    return (
-        '<nav class="sections topic-nav" aria-label="Témata"><ol>'
-        + "".join(topics)
-        + "</ol></nav>"
-        + subnav
-    )
+            state = "page" if pages[0] == current else "true"
+            if len(pages) > 1:
+                open_topic = topic
+                subpages = [(slug, SUBPAGE_LABELS.get(slug, labels[slug])) for slug in pages]
+        topics.append((topic, pages[0], state))
+    return part("topic_navigation", topics, open_topic, subpages, current, source="frame.html")
 
 
 def _page_heading(context, slug, body):
@@ -2286,9 +2014,9 @@ def _page_heading(context, slug, body):
     if not question or not match:
         return body
     topic = next((name for name, pages in _topic_groups(context) if slug in pages), "")
-    label = SUBPAGE_LABELS.get(slug, re.sub(r"<[^>]+>", "", match.group(1)))
-    eyebrow = html.escape(f"{topic} · {label}" if topic and topic != label else label)
-    heading = f'<p class="page-eyebrow">{eyebrow}</p><h1>{html.escape(question)}</h1>'
+    label = SUBPAGE_LABELS.get(slug, html.unescape(re.sub(r"<[^>]+>", "", match.group(1))))
+    eyebrow = f"{topic} · {label}" if topic and topic != label else label
+    heading = part("heading", eyebrow, question, source="frame.html")
     return body[: match.start()] + heading + body[match.end() :]
 
 
@@ -2322,8 +2050,8 @@ def _page_contents(body, *, compact=False):
             "vyhled-finance": "Příjmy města",
         }
         if anchor in labels:
-            topics.append(f'<li><a href="#{anchor}">{labels[anchor]}</a></li>')
-        entries.append(f'<li><a href="#{anchor}">{title}</a></li>')
+            topics.append((anchor, labels[anchor]))
+        entries.append((anchor, Markup(title)))
         if match["anchor"]:
             return match[0]
         if section:
@@ -2337,12 +2065,8 @@ def _page_contents(body, *, compact=False):
     if not quick and len(entries) <= 3:
         # Short pages need no table of contents; the anchors stay for links.
         return updated
-    layout = "page-contents compact-contents" if quick else "page-contents"
     label = "Témata výhledu" if quick else "Na této stránce"
-    contents = (
-        f'<nav id="obsah-stranky" class="{layout}" aria-label="{label}">'
-        f'<p><strong>{label}</strong></p><ol>' + "".join(topics if quick else entries) + "</ol></nav>"
-    )
+    contents = part("contents", label, topics if quick else entries, quick, source="frame.html")
     _, closing, rest = updated.partition("</h1>")
     if not closing:
         return contents + updated
@@ -2356,96 +2080,20 @@ def _page_contents(body, *, compact=False):
     return intro + contents + rest
 
 
-PLAIN_INTROS = {
-    "obyvatelstvo": (
-        "Kolik lidí v obci žije, kolik se jich rodí a umírá a jak se lidé stěhují? "
-        "Stránka ukazuje minulý vývoj a několik <a class=\"term\" href=\"zdroje-metodika-a-omezeni.html#pojem-podmineny-scenar\">podmíněných scénářů</a>. "
-        "Scénář není předpověď: ukazuje, co by se stalo za určitých předpokladů o stěhování, narozených dětech a délce života."
-    ),
-    "finance": (
-        "Kolik peněz obec přijala a vydala, z čeho je platí a kolik dluží? "
-        "Údaje jsou za skutečné rozpočtové roky v běžných cenách. Srovnání s podobně velkými obcemi je jen orientační – ukazuje, jak si obec stojí, ne kdo je lepší."
-    ),
-    "rud": (
-        "Jak velký podíl ze sdílených daní obci patří podle zákona? "
-        "Zákonný podíl je vypočtený z ověřených pravidel. <a class=\"term\" href=\"zdroje-metodika-a-omezeni.html#pojem-rud-rozdil\">Modelový výnos</a> je jen podmíněný odhad, ne slib, že obec přesně tolik peněz dostane."
-    ),
-    "fiskalni-scenare": (
-        "Co by pro příjmy obce znamenalo, kdyby se počet obyvatel změnil? "
-        "Porovnáváme scénář s variantou, kde počet obyvatel zůstává stejný. Nejde o celý rozpočet obce ani o předpověď – sledujeme jen sdílené daňové příjmy podle použitých pravidel."
-    ),
-    "bydleni": (
-        "Kolik je v obci bytů, kolik se jich staví a z jaké doby pocházejí domy? "
-        "Údaje ze sčítání 2021 popisují stav k 26. 3. 2021, roční výstavba je tok v kalendářním roce. "
-        "Neobydlený byt ještě neznamená, že je volný k nastěhování."
-    ),
-    "potreba-bydleni": (
-        "Kolik bytů by obec mohla potřebovat, kdyby se domácnosti zmenšovaly nebo rostly? "
-        "Domácnost není totéž co byt a byt není totéž co člověk. Výsledky jsou podmíněné odhady podle zvolených předpokladů – nejsou to tržní poptávka ani návrh, kolik se má postavit."
-    ),
-    "uzemi": (
-        "Jak je území obce členěno, jaké pozemky a budovy v něm evidujeme? "
-        "Registrované kategorie pozemků jsou úřední evidence, ne skutečné využití půdy v terénu. Registrované byty nejsou totéž co obydlené byty nebo počet obyvatel."
-    ),
-    "uzemni-plany": (
-        "Co připouští územní plán a jaká omezení v území platí? "
-        "Do budoucí kapacity vstupují jen účinné ověřené plochy – návrhy a překonané dokumenty se nepoužívají. Plocha označená jako rozvojová ještě neznamená, že na ní lze hned stavět."
-    ),
-    "kapacita": (
-        "Kolik bytů by se teoreticky mohlo vejít na vytipované plochy? "
-        "Výsledek je podmíněný: závisí na hustotě zástavby, podílu bydlení, omezeních a tempu výstavby. "
-        "Čísla jsou <a class=\"term\" href=\"zdroje-metodika-a-omezeni.html#pojem-meze\">meze a odhady</a>, ne hotový plán ani zaručená výstavba."
-    ),
-    "souvislosti": (
-        "Jak spolu souvisí obyvatelé, bydlení, rozpočet a rozvojové plochy? "
-        "Stejný scénář znamená stejné předpoklady o vývoji populace. Souvislost ale neznamená příčinu a podmíněný požadavek na bydlení není poptávka na trhu."
-    ),
-    "mapy": (
-        "Kde se území, plochy a omezení v obci nacházejí? "
-        "Mapy ukazují zjednodušené ověřené vrstvy pro přehled. Nejsou právním výstupem pro stavební povolení ani rozhodnutím úřadu."
-    ),
-    "zdroje-metodika-a-omezeni": (
-        "Odkud data pocházejí, co znamenají odborné pojmy a co tento web neříká? "
-        "Tato stránka je určená pro hlubší ověření. Jednotlivé pojmy najdete ve slovníku a u každého čísla je uvedeno, odkud pochází."
-    ),
-}
-
-
-def _plain_intro_text(slug):
-    """The plain answer without its opening question, which is now the page H1."""
-    text = PLAIN_INTROS.get(slug) or ""
-    if slug in PAGE_QUESTIONS and "? " in text and "<" not in text.split("? ", 1)[0]:
-        text = text.split("? ", 1)[1]
-    return text
-
-
-def _plain_intro_aside(slug, scope_html=""):
-    text = _plain_intro_text(slug)
-    if not text:
-        return ""
-    return (
-        '<div class="page-intro plain-intro">'
-        f'<p class="page-answer">{text}</p>'
-        + scope_html
-        + '<p class="plain-intro-more"><a href="zdroje-metodika-a-omezeni.html#slovnik">'
-        "Co znamenají odborné pojmy? Otevřít slovník</a></p></div>"
-    )
-
-
 def _with_plain_intro(body, slug, *, after_marker=None):
     """One short intro under the H1: plain answer, data scope and glossary link.
 
     The domain lead and the separate scope note are merged into it, so a reader meets
     one block before the numbers instead of three.
     """
-    if not _plain_intro_text(slug):
-        return body
-    scope_html = ""
     scope = re.search(r'<p class="scope-note">.*?</p>', body, flags=re.DOTALL)
+    aside = part(
+        "page_intro", slug, Markup(scope.group(0) if scope else ""), source="page_intro.html"
+    )
+    if not aside:
+        return body
     if scope:
-        scope_html = scope.group(0)
         body = body[: scope.start()] + body[scope.end() :]
-    aside = _plain_intro_aside(slug, scope_html)
     if after_marker and after_marker in body:
         return body.replace(after_marker, after_marker + aside, 1)
     match = re.search(r'<p class="lead">.*?</p>', body, flags=re.DOTALL)
@@ -2756,7 +2404,7 @@ def publish_composition(
         pass
     context.map_data = build_map_presentation(context)
     context.scenario_series = _scenario_series(context)
-    context.peer_migration = peer_migration_comparison(context)
+    context.peer_migration = peer_migration.peer_migration_comparison(context)
     pages = {}
     builders = {
         "index": build_index_page,

@@ -1,0 +1,47 @@
+{# Drawing of map areas without JavaScript: fills, patterns and the legend that explains them. #}
+
+{% macro paint(shape) -%}
+fill="{% if shape.pattern %}url(#{{ shape.id }}){% else %}{{ shape.fill }}{% endif %}"
+{%- if not shape.pattern %} fill-opacity="{{ shape.opacity }}"{% endif %} stroke="{{ shape.stroke }}" stroke-width="{{ shape.width }}"
+{%- if shape.dash %} stroke-dasharray="{{ shape.dash }}"{% endif %}
+{%- endmacro %}
+
+{% macro pattern_definition(shape) -%}
+<pattern id="{{ shape.id }}" patternUnits="userSpaceOnUse" width="8" height="8"><rect width="8" height="8" fill="{{ shape.fill }}" fill-opacity="{{ shape.pattern.background }}"/>
+{%- if shape.pattern.dots -%}
+<circle cx="2" cy="2" r="1.1" fill="{{ shape.stroke }}" fill-opacity="0.9"/><circle cx="6" cy="6" r="1.1" fill="{{ shape.stroke }}" fill-opacity="0.9"/>
+{%- else -%}
+<path d="{{ shape.pattern.lines }}" stroke="{{ shape.stroke }}" stroke-opacity="0.85" stroke-width="1.15" fill="none"/>
+{%- endif -%}
+</pattern>
+{%- endmacro %}
+
+{% macro swatch(shape) -%}
+<svg class="geo-swatch" viewBox="0 0 36 20" width="36" height="20" role="img" aria-hidden="true" focusable="false">
+{%- if shape.pattern %}<defs>{{ pattern_definition(shape) }}</defs>{% endif -%}
+<rect x="1" y="1" width="34" height="18" rx="2" {{ paint(shape) }}/></svg>
+{%- endmacro %}
+
+{% macro legend(entries) -%}
+{% for entry in entries -%}
+<span class="map-legend-item"{% if entry.pattern_label %} title="{{ entry.pattern_label }}"{% endif %}>{{ swatch(entry.shape) }}<span class="map-legend-label">{{ entry.label }}</span>
+{%- if entries | length > 1 and entry.pattern_label %} <span class="geo-legend-style">{{ entry.pattern_label }}</span>{% endif -%}
+</span>
+{%- endfor %}
+{%- endmacro %}
+
+{% macro static_map(map) -%}
+<svg viewBox="0 0 {{ map.width }} {{ map.height }}" width="100%" role="img" aria-label="Statický přehled ověřených geoprostorových vrstev; podrobná interaktivní mapa je níže" class="static-map" font-size="12">
+{%- for layer in map.layers if layer.shape and layer.shape.pattern -%}
+{% if loop.first %}<defs>{% endif %}{{ pattern_definition(layer.shape) }}{% if loop.last %}</defs>{% endif %}
+{%- endfor -%}
+{%- for layer in map.layers -%}
+{%- for x, y in layer.points -%}
+<circle cx="{{ x }}" cy="{{ y }}" r="1.8" fill="{{ layer.color }}" fill-opacity="0.7"/>
+{%- endfor -%}
+{%- for path in layer.paths -%}
+<path d="{{ path }}" {{ paint(layer.shape) }} vector-effect="non-scaling-stroke"/>
+{%- endfor -%}
+{%- endfor -%}
+</svg>
+{%- endmacro %}

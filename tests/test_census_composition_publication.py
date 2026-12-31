@@ -11,7 +11,7 @@ from municipal_framework.census_composition_publication import (
     csv_rows,
 )
 from municipal_framework.publication_pages import housing as page_housing
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -261,6 +261,6 @@ def test_2021_categories_without_2011_counterpart_are_named():
 
 def test_overview_card_depends_only_on_census_data():
     context = FakeContext(all_findings())
-    card = page_index.build_census_overview_card(context)
+    card = overview_cards.build_census_overview_card(context)
     assert 'href="bydleni.html#domacnosti-a-byty"' in card
-    assert page_index.build_census_overview_card(FakeContext([])) == ""
+    assert overview_cards.build_census_overview_card(FakeContext([])) == ""

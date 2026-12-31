@@ -7,8 +7,7 @@ import pytest
 
 from municipal_framework import chart_components as cc
 from municipal_framework import publication_common
-from municipal_framework.publication_pages import housing_demand as page_housing_demand
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import outlook_migration
 
 PACKAGE = Path(cc.__file__).parent
 HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
@@ -19,7 +18,7 @@ def test_every_mark_kind_has_a_style_and_unknown_kinds_fail():
     for kind in cc.MARK_KINDS:
         assert re.search(rf"\.bar-{kind}\b[^{{]*\{{ background: ", css), kind
     with pytest.raises(ValueError):
-        cc.bar_mark(0, 1, (0, 1), "purple")
+        cc.bar_line([(0, 1, "purple")], "1")
 
 
 def test_chart_renderers_define_no_colours_of_their_own():
@@ -70,7 +69,7 @@ def test_comparison_chart_scales_pairs_together_or_each_on_its_own():
 
 def test_negative_values_look_the_same_in_every_bar_chart():
     values = publication_common._value_bars("T", "bytů", [("A", -5, None, None, "", "")])
-    signed = page_housing_demand._signed_bars_html("T", [("A", -5)], 5)
+    signed = cc.change_chart("T", [("A", -5)], 5)
     assert "bar-second" in values and "bar-second" in signed
 
 
@@ -121,7 +120,7 @@ def test_observed_migration_chart_labels_the_last_value_of_each_line():
         findings_for=lambda domain, **query: [{"kind": "observed"}],
         add_claim=lambda *args, **kwargs: None,
     )
-    chart = page_index._outlook_migration_history_chart(context)
+    chart = outlook_migration.migration_history_chart(context)
     ends = re.findall(r'class="chart-end-value"[^>]*>(\d+)<', chart)
     assert ends == ["41", "17"]
 
@@ -139,3 +138,16 @@ def test_end_labels_at_the_bottom_stay_apart_and_above_the_axis_labels():
     years = re.findall(r'<text x="[\d.]+" y="([\d.]+)" text-anchor="middle">2040', chart)
     assert ends[-1] <= float(years[0]) - 14
     assert min(b - a for a, b in zip(ends, ends[1:])) >= 14
+
+
+def test_every_chart_escapes_its_texts():
+    bad = "<i>&"
+    charts = [
+        cc.line_chart(bad, [(bad, {2020: 1, 2021: 2})], description=bad),
+        cc.pyramid(bad, [(bad, 1, 2)]),
+        cc.bar_row(bad, cc.bar_line([(0, 1, "main")], bad, label=bad), bad, title=bad),
+        cc.bar_legend([("main", bad)]),
+    ]
+    for chart in charts:
+        assert "<i>" not in chart and "&lt;i&gt;&amp;" in chart
+        assert "&amp;lt;" not in chart

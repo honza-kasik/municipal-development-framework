@@ -9,12 +9,8 @@ neither on the page nor in the public evidence.
 from __future__ import annotations
 
 from municipal_framework import waste
-from municipal_framework.population_peers_publication import (
-    _cell,
-    _empty,
-    _int,
-    peer_members,
-)
+from municipal_framework.population_peers_publication import peer_members, territorial_change
+from municipal_framework.publication_values import empty_cell, gated_cell, whole_number
 
 PAGE_SLUG = "odpady"
 SECTION_ANCHOR = "kolik-odpadu"
@@ -52,37 +48,37 @@ def waste_data(highlight):
     """Arrange the gated highlight; ``status`` is ``available`` only with usable values."""
     highlight = highlight or {}
     window = highlight.get("window") or {}
-    first, last = _int(window.get("first")), _int(window.get("last"))
+    first, last = whole_number(window.get("first")), whole_number(window.get("last"))
     if first is None or last is None:
         return {"status": "unavailable"}
     comparison = {}
     for row in highlight.get("comparison") or []:
-        cells = {field: _cell(row, field) for field in STAT_FIELDS}
+        cells = {field: gated_cell(row, field) for field in STAT_FIELDS}
         if row.get("statistics") != "distribution":
             for field in STAT_FIELDS[1:]:
-                cells[field] = _empty()
-        comparison[row.get("metric"), _int(row.get("year"))] = {
+                cells[field] = empty_cell()
+        comparison[row.get("metric"), whole_number(row.get("year"))] = {
             "cells": cells,
-            "peers": _int(row.get("peer_count")),
-            "incomplete_peers": _int(row.get("peers_with_possibly_incomplete_costs")) or 0,
+            "peers": whole_number(row.get("peer_count")),
+            "incomplete_peers": whole_number(row.get("peers_with_possibly_incomplete_costs")) or 0,
         }
     if not any(entry["cells"]["focus_value"]["value"] is not None for entry in comparison.values()):
         return {"status": "unavailable"}
     quantities = {
-        (row.get("metric"), _int(row.get("year"))): {
+        (row.get("metric"), whole_number(row.get("year"))): {
             "label": row.get("metric_label") or "",
             "adjustment": row.get("adjustment") or "",
-            "reported_t": _cell(row, "reported_t"),
-            "adjusted_t": _cell(row, "adjusted_t"),
-            "reported_kg": _cell(row, "reported_kg_per_resident"),
-            "adjusted_kg": _cell(row, "adjusted_kg_per_resident"),
+            "reported_t": gated_cell(row, "reported_t"),
+            "adjusted_t": gated_cell(row, "adjusted_t"),
+            "reported_kg": gated_cell(row, "reported_kg_per_resident"),
+            "adjusted_kg": gated_cell(row, "adjusted_kg_per_resident"),
         }
         for row in highlight.get("quantities") or []
     }
     finance = {
-        _int(row.get("year")): {
-            **{key: _cell(row, f"{key}_czk") for key in MONEY},
-            "purchased_services_share_pct": _cell(row, "purchased_services_share_pct"),
+        whole_number(row.get("year")): {
+            **{key: gated_cell(row, f"{key}_czk") for key in MONEY},
+            "purchased_services_share_pct": gated_cell(row, "purchased_services_share_pct"),
             "limitations": [code for code in str(row.get("limitations") or "").split(";") if code],
         }
         for row in highlight.get("finance") or []
@@ -94,11 +90,10 @@ def waste_data(highlight):
         "quantities": quantities,
         "finance": finance,
         "corrections": highlight.get("corrections") or [],
-        "count": _cell(highlight.get("selection") or {}, "peer_count"),
+        "count": gated_cell(highlight.get("selection") or {}, "peer_count"),
         "selection": highlight.get("selection") or {},
         "members": peer_members(highlight),
-        "focus_territorial_change_year": _int(highlight.get("focus_territorial_change_year")),
-        "focus_territorial_change_reason": highlight.get("focus_territorial_change_reason"),
+        **territorial_change(highlight),
     }
 
 
@@ -113,7 +108,7 @@ def is_single_peer_value(finding, focus):
 
 def cell(data, metric, year, field="focus_value"):
     entry = data["comparison"].get((metric, year))
-    return entry["cells"][field] if entry else _empty()
+    return entry["cells"][field] if entry else empty_cell()
 
 
 def latest_year(data, *metrics):
@@ -164,7 +159,7 @@ def corrections_of(data):
     """Corrected years and the distinct reasons with the waste they concern."""
     years, reasons = set(), {}
     for row in data["corrections"]:
-        years.add(_int(row.get("year")))
+        years.add(whole_number(row.get("year")))
         names = reasons.setdefault(CORRECTIONS.get(row.get("correction"), "jiná oprava"), [])
         if row.get("waste_name") and row["waste_name"] not in names:
             names.append(row["waste_name"])

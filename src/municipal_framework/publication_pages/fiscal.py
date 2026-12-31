@@ -1,10 +1,8 @@
-"""The fiscal page of a composed website."""
-
-# ruff: noqa: E501
+"""The fiscal page of a composed website; its text is in ``templates/fiscal.html``."""
 
 from __future__ import annotations
 
-import html
+from markupsafe import Markup
 
 from municipal_framework.fiscal_sensitivity_publication import (
     build_fiscal_sensitivity_section,
@@ -14,253 +12,147 @@ from municipal_framework.fiscal_sensitivity_publication import (
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
     PublicationContext,
-    _caveat_box,
-    _evidence_note,
     _format_cell,
-    _method_note,
     _number,
-    _scenario_glossary_link,
-    _scope_box,
-    _section,
     _status_label,
-    _unavailable_note,
-    _value_bars,
     fiscal_scenario_catalogue,
     scenario_label,
-    table_html,
+    verified_period_text,
+)
+from municipal_framework.publication_parts import domain_page
+from municipal_framework.publication_values import defer_derived, usable_number
+
+EFFECT = "cumulative_demographic_effect_czk"
+REVENUE = "cumulative_revenue_czk"
+BASELINE_REVENUE = "cumulative_constant_population_baseline_revenue_czk"
+CLAIMED_FIELDS = (
+    ("first_year", "První fiskální rok", "rok"),
+    ("last_year", "Poslední fiskální rok", "rok"),
+    ("final_population_input", "Vstupní populace na horizontu", "osob"),
+    (REVENUE, "Kumulativní podmíněné příjmy RUD", "CZK"),
+    (BASELINE_REVENUE, "Kumulativní příjmy při konstantní populaci", "CZK"),
 )
 
 
-def build_fiscal_page(context: PublicationContext):
-    slug, title = DOMAIN_PAGES["fiscal"]
-    h = context.highlights.get("fiscal") or {}
-    rows = h.get("horizon_summary") or []
-    catalogue = fiscal_scenario_catalogue(context)
-    body = [
-        f"<h1>{html.escape(title)}</h1>",
-        '<p class="lead">Podmíněné fiskální důsledky demografických scénářů podle '
-        "ověřeného modelu sdílených daňových příjmů. Nejde o rozpočet obce ani o prognózu "
-        "jejích celkových příjmů.</p>",
-        _scope_box(context, "fiscal"),
-        _scenario_glossary_link("scenare-fiskalni"),
+def _scenario_values(row):
+    """Numbers of one scenario; a value that its status does not admit is missing."""
+    statuses = row.get("metric_status") or {}
+    usable = row if row.get("usable") is not False else {}
+    return {
+        "first_year": _number(row.get("first_year")),
+        "last_year": _number(row.get("last_year")),
+        "final_population_input": _number(usable.get("final_population_input")),
+        EFFECT: _number(usable.get(EFFECT)),
+        REVENUE: usable_number(usable, statuses, REVENUE),
+        BASELINE_REVENUE: usable_number(usable, statuses, BASELINE_REVENUE),
+    }
+
+
+def _claim_scenario(context, slug, row, label, values):
+    """Register the numbers of one scenario and return the evidence of its effect."""
+    statuses = row.get("metric_status") or {}
+    ids = [
+        entry["evidence_id"]
+        for entry in (statuses.get(EFFECT) or {}, statuses.get(REVENUE) or {}, row)
+        if entry.get("evidence_id")
     ]
-    table_rows = []
-    evidence_ids = []
-    chart_rows = []
-    for row in rows:
+    claimed = values[EFFECT] is not None and bool(ids)
+    if claimed:
+        context.add_claim(
+            slug,
+            "Kumulativní podmíněný fiskální efekt",
+            f"Kumulativní demografický rozdíl RUD – {label}",
+            evidence_ids=ids,
+            value=values[EFFECT],
+            unit="CZK",
+            status=row.get("consumption_status"),
+        )
+    # Every other number of the table that a reader sees.
+    for field, field_label, unit in CLAIMED_FIELDS:
+        defer_derived(
+            context, slug, "Podmíněné fiskální scénáře", f"{field_label} – {label}",
+            values[field], unit,
+            f"composition:manifest.highlights:fiscal:horizon_summary:{row.get('scenario')}:{field}",
+            status=row.get("consumption_status") or "conditional",
+        )
+    return ids if claimed else []
+
+
+def _scenarios(context, slug, summary):
+    """Table rows, chart values and evidence of the scenarios at the horizon."""
+    rows, effects, evidence_ids = [], [], []
+    for row in summary:
         if not isinstance(row, dict):
             continue
-        scenario = row.get("scenario")
-        label = scenario_label(str(scenario or ""), "demography")
-        statuses = row.get("metric_status") or {}
-        usable = row.get("usable") is not False
-        effect = _number(row.get("cumulative_demographic_effect_czk")) if usable else None
-        cumulative_revenue = (
-            _number(row.get("cumulative_revenue_czk"))
-            if usable and (statuses.get("cumulative_revenue_czk") or {}).get("usable") is not False
-            else None
-        )
-        baseline_revenue = (
-            _number(row.get("cumulative_constant_population_baseline_revenue_czk"))
-            if usable
-            and (statuses.get("cumulative_constant_population_baseline_revenue_czk") or {}).get(
-                "usable"
-            )
-            is not False
-            else None
-        )
-        final_population = _number(row.get("final_population_input")) if usable else None
-        table_rows.append(
+        label = scenario_label(str(row.get("scenario") or ""), "demography")
+        values = _scenario_values(row)
+        effect_status = (row.get("metric_status") or {}).get(EFFECT, {}).get("status")
+        rows.append(
             [
                 label,
                 _format_cell(row.get("first_year"), 0),
                 _format_cell(row.get("last_year"), 0),
-                _format_cell(final_population, 1),
-                _format_cell(cumulative_revenue, 0),
-                _format_cell(effect, 0),
-                _format_cell(baseline_revenue, 0),
+                _format_cell(values["final_population_input"], 1),
+                _format_cell(values[REVENUE], 0),
+                _format_cell(values[EFFECT], 0),
+                _format_cell(values[BASELINE_REVENUE], 0),
                 _status_label(
-                    row.get("fiscal_summary_status")
-                    or statuses.get("cumulative_demographic_effect_czk", {}).get("status"),
+                    row.get("fiscal_summary_status") or effect_status,
                     row.get("consumption_status"),
                 ),
             ]
         )
-        ids = []
-        for key in ("cumulative_demographic_effect_czk", "cumulative_revenue_czk"):
-            entry = statuses.get(key) or {}
-            if entry.get("evidence_id"):
-                ids.append(entry["evidence_id"])
-        if row.get("evidence_id"):
-            ids.append(row["evidence_id"])
-        if effect is not None and ids:
-            context.add_claim(
-                slug,
-                "Kumulativní podmíněný fiskální efekt",
-                f"Kumulativní demografický rozdíl RUD – {label}",
-                evidence_ids=ids,
-                value=effect,
-                unit="CZK",
-                status=row.get("consumption_status"),
-            )
-            evidence_ids.extend(ids)
-        if effect is not None:
-            chart_rows.append((label, effect, None, None, "conditional", ""))
-        # Claims for every other reader-visible numeric cell in the horizon table.
-        for key, field_label, unit, digits, value in (
-            ("first_year", "První fiskální rok", "rok", 0, _number(row.get("first_year"))),
-            ("last_year", "Poslední fiskální rok", "rok", 0, _number(row.get("last_year"))),
-            ("final_population_input", "Vstupní populace na horizontu", "osob", 1, final_population),
-            (
-                "cumulative_revenue_czk",
-                "Kumulativní podmíněné příjmy RUD",
-                "CZK",
-                0,
-                cumulative_revenue,
-            ),
-            (
-                "cumulative_constant_population_baseline_revenue_czk",
-                "Kumulativní příjmy při konstantní populaci",
-                "CZK",
-                0,
-                baseline_revenue,
-            ),
-        ):
-            if value is None:
-                continue
-            context.defer_claim(
-                slug,
-                "Podmíněné fiskální scénáře",
-                f"{field_label} – {label}",
-                evidence_ids=[],
-                value=value,
-                unit=unit,
-                status=row.get("consumption_status") or "conditional",
-                kind="derived_scenario_linkage",
-                source_reference=(
-                    f"composition:manifest.highlights:fiscal:horizon_summary:{scenario}:{key}"
-                ),
-                numeric_check=False,
-            )
-    if table_rows:
-        body.append(
-            _section(
-                "O kolik by se změnily sdílené daňové příjmy podle scénářů?",
-                _value_bars(
-                    "Kumulativní podmíněný rozdíl příjmů RUD vůči konstantní populaci (Kč)",
-                    "Kč",
-                    chart_rows,
-                )
-                + table_html(
-                    "Podmíněné fiskální scénáře na efektivním horizontu",
-                    [
-                        ("Scénář", "text"),
-                        ("První rok", "num"),
-                        ("Poslední rok", "num"),
-                        ("Vstupní populace", "num"),
-                        ("Kumulativní příjmy (Kč)", "num"),
-                        ("Kumulativní demografický rozdíl (Kč)", "num"),
-                        ("Konstantní populace (Kč)", "num"),
-                        ("Stav", "text"),
-                    ],
-                    table_rows,
-                )
-                + _evidence_note(evidence_ids)
-                + _caveat_box(
-                    "Kumulativní demografický rozdíl je rozdíl podmíněných příjmů z rozpočtového "
-                    "určení daní vůči scénáři s konstantní populací za celý horizont. Není to celkový "
-                    "rozpočet obce, čistý fiskální přínos ani právní nárok; zahrnuje jen sdílené "
-                    "daňové příjmy podle použitého modelu. Prázdná hodnota znamená nedostupné, ne nulu."
-                ),
-                anchor="hlavni-vysledek",
-            )
-        )
-    else:
-        body.append(
-            _unavailable_note("Podmíněné fiskální scénáře nejsou v tomto ověřeném běhu dostupné.")
-        )
-    fiscal_sensitivity_presentation = fiscal_sensitivity_data(context)
-    body.append(build_fiscal_sensitivity_section(context, slug))
-    if fiscal_sensitivity_presentation.get("status") == "available":
+        evidence_ids.extend(_claim_scenario(context, slug, row, label, values))
+        if values[EFFECT] is not None:
+            effects.append((label, values[EFFECT], None, None, "conditional", ""))
+    return {"scenarios": rows, "effects": effects, "evidence_ids": evidence_ids}
+
+
+def _legislation(highlights):
+    legislation = highlights.get("legislation") or {}
+    if not legislation:
+        return None
+    return {
+        "decree": legislation.get("decree_number") or "—",
+        "period": verified_period_text(legislation),
+    }
+
+
+def _baseline(context, highlights):
+    baseline = highlights.get("finance_baseline") or {}
+    if not baseline:
+        return None
+    return {
+        "latest_year": (baseline.get("latest_actual") or {}).get("year"),
+        "tax_year": highlights.get("tax_base_year"),
+        "first_year": highlights.get("first_fiscal_year"),
+        "last_year": context.effective_horizon
+        or highlights.get("effective_horizon")
+        or highlights.get("last_fiscal_year"),
+    }
+
+
+def build_fiscal_page(context: PublicationContext):
+    slug = DOMAIN_PAGES["fiscal"][0]
+    highlights = context.highlights.get("fiscal") or {}
+    scenarios = _scenarios(context, slug, highlights.get("horizon_summary") or [])
+    sensitivity = build_fiscal_sensitivity_section(context, slug)
+    if fiscal_sensitivity_data(context).get("status") == "available":
         context.page_datasets.setdefault(slug, {})["fiskalni_citlivosti"] = (
             fiscal_sensitivity_public_payload(context)
         )
-    # Assumptions beside results
-    catalogue_html = (
-        f'<p class="scenario-family">Rodina scénářů: <strong>{html.escape(catalogue["family"])}</strong>. '
-        "Scénáře kombinují demografické varianty s právním a daňovým rámcem; nejde o "
-        "zákonné nároky ani zaručenou budoucí právní úpravu.</p>"
-        + table_html(
-            "Fiskální předpoklady a jejich charakter",
-            [("Předpoklad", "text"), ("Hodnota", "text"), ("Charakter", "text")],
-            catalogue.get("rows") or [],
-        )
+    catalogue = fiscal_scenario_catalogue(context)
+    return domain_page(
+        context,
+        "fiscal",
+        "fiscal.html",
+        "Podmíněné fiskální důsledky demografických scénářů a jejich legislativní omezení.",
+        sensitivity=Markup(sensitivity),
+        catalogue={
+            "family": catalogue["family"],
+            **{key: catalogue.get(key) or [] for key in ("rows", "assumptions", "technical_rows")},
+        },
+        legislation=_legislation(highlights),
+        baseline=_baseline(context, highlights),
+        **scenarios,
     )
-    catalogue_html += "<h3>Společné předpoklady fiskálního modelu</h3>"
-    if catalogue.get("assumptions"):
-        catalogue_html += (
-            "<ul>"
-            + "".join(f"<li>{html.escape(item)}</li>" for item in catalogue["assumptions"])
-            + "</ul>"
-        )
-    else:
-        catalogue_html += _unavailable_note(
-            "Podrobný seznam předpokladů fiskálního modelu není v ověřeném souboru parametrů "
-            "k dispozici; předpoklady nejsou dopočítávány ani nahrazovány obecným tvrzením."
-        )
-    if catalogue.get("technical_rows"):
-        catalogue_html += (
-            '<details class="verification-details"><summary>Technické identifikátory právního režimu</summary>'
-            + table_html(
-                "Technické identifikátory právního rámce",
-                [("Údaj", "text"), ("Hodnota", "text")],
-                catalogue["technical_rows"],
-            )
-            + "</details>"
-        )
-    catalogue_html += _caveat_box(
-        "Zvolené sazby a koeficienty posledního ověřeného právního režimu jsou pro budoucí roky "
-        "drženy konstantní pouze jako podmíněný předpoklad, nikoli jako zaručená budoucí právní "
-        "úprava. Daňový základ je v základním scénáři držen v reálných cenách rozhodného roku; "
-        "citlivostní varianty přidávají pouze výslovně zvolený hypotetický růst. Ostatní příjmy "
-        "obce, výdaje, investice a daň z nemovitých věcí nejsou součástí tohoto modelu."
-    )
-    body.append(_section("Fiskální scénáře a předpoklady", catalogue_html))
-    legislation = h.get("legislation") or {}
-    if legislation:
-        verified = legislation.get("verified_period") or "—"
-        if isinstance(verified, list):
-            verified = " až ".join(map(str, verified))
-        body.append(
-            _section(
-                "Legislativní předpoklad a citlivost",
-                f"<p>Zvolený ověřený právní rámec: vyhláška č. "
-                f"<strong>{html.escape(str(legislation.get('decree_number') or '—'))}</strong> "
-                f"(ověřené období {html.escape(str(verified))}).</p>"
-                "<p>Koeficienty a zákonné sazby tohoto ověřeného režimu jsou pro budoucí roky "
-                "použity jako podmíněný předpoklad, nikoli jako garantovaný budoucí právní stav. "
-                "Citlivost na předchozí ověřený režim je hypotetická ukázka vlivu legislativy.</p>"
-                + _caveat_box(
-                    "Budoucí právní úprava je podmíněný předpoklad, nikoli zaručený právní stav. "
-                    "Výsledky nejsou čistým přínosem rozpočtu obce a nezahrnují všechny příjmy, "
-                    "výdaje ani investiční rozhodnutí."
-                ),
-            )
-        )
-    baseline = h.get("finance_baseline") or {}
-    if baseline:
-        latest_actual = baseline.get("latest_actual") or {}
-        body.append(
-            _method_note(
-                f"Fiskální model vychází z ověřené finanční báze: poslední skutečný rok "
-                f"{latest_actual.get('year')}, daňový základ {h.get('tax_base_year')}, "
-                f"horizont {h.get('first_fiscal_year')}–{context.effective_horizon or h.get('effective_horizon') or h.get('last_fiscal_year')}. "
-                "Scénáře jsou podmíněné, nikoli prognózou nebo právním nárokem."
-            )
-        )
-    return {
-        "slug": slug,
-        "title": title,
-        "body": "".join(body),
-        "summary": "Podmíněné fiskální důsledky demografických scénářů a jejich legislativní omezení.",
-    }

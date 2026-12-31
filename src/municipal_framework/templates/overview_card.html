@@ -1,0 +1,132 @@
+{# One card of the overview; ``topic`` chooses its text. #}
+{% macro card(heading, name="") %}
+<article class="overview-card{% if name %} {{ name }}-overview-card{% endif %}"><h3><a href="{{ href }}">{{ heading }}</a></h3><p>{{ caller() | trim }}</p></article>
+{% endmacro %}
+{% if topic == "demography" %}
+{% call card("Obyvatelstvo") %}
+Počet obyvatel se změnil z {{ start }} ({{ start_year }}) na {{ end }} ({{ end_year }}).
+{% endcall %}
+{% elif topic == "finance" %}
+{% call card("Finance") %}
+V posledním skutečném roce {{ year }} byly celkové příjmy {{ revenue }} a výdaje {{ expenditure }}.
+{% endcall %}
+{% elif topic == "rud" %}
+{% call card("Rozpočtové určení daní (RUD)") %}
+Podle zákona připadá obci hlavní podíl {{ share | number(6) }} % ze sdílených daní
+(ověřeno pro období {{ year }}). Kolik peněz to skutečně znamená, je podmíněný odhad.
+{% endcall %}
+{% elif topic == "fiscal" %}
+{% call card("Fiskální scénáře") %}
+Kdyby se počet obyvatel měnil podle různých scénářů, rozdíl ve sdílených
+daňových příjmech do roku {{ horizon }} by se mohl pohybovat zhruba od {{ low }} do {{ high }}.
+Není to celý rozpočet obce ani čistý přínos.
+{% endcall %}
+{% elif topic == "housing" %}
+{% call card("Bydlení") %}
+Při sčítání 2021 bylo evidováno {{ total }} bytů, z toho {{ occupied }} obydlených;
+neobydlené byty nejsou automaticky volné.
+{% endcall %}
+{% elif topic == "housing-demand" %}
+{% set basis = "výchozím stavem modelu" ~ (" v roce " ~ opening_year if opening_year is not none else "") %}
+{% call card("Potřeba bydlení") %}
+Podle podmíněných propočtů na horizontu {{ horizon }} je potřeba obydlených bytů
+{% if high.value <= 0 %}
+ve srovnání s {{ basis }} nižší, a to o {{ high.value | abs | number(1) }} až
+{{ low.value | abs | number(1) }} obydlených bytů (největší pokles: {{ low.scenario }}; nejmenší: {{ high.scenario }})
+{% elif low.value >= 0 %}
+ve srovnání s {{ basis }} vyšší, a to o {{ low.value | number(1) }} až
+{{ high.value | number(1) }} obydlených bytů (nejmenší růst: {{ low.scenario }}; největší: {{ high.scenario }})
+{% else %}
+proti {{ basis }} rozdílná: od poklesu o {{ low.value | abs | number(1) }} obydlených bytů
+({{ low.scenario }}) po růst o {{ high.value | number(1) }} obydlených bytů ({{ high.scenario }})
+{% endif %}
+podle jednotlivých demografických scénářů při referenčních předpokladech o domácnostech
+a zásobě bytů. Nejde o tržní poptávku ani o návrh, kolik se má postavit.
+{% endcall %}
+{% elif topic == "spatial" %}
+{% call card("Území") %}
+Obec má rozlohu {{ area }} a v evidenci je {{ parcels }} parcel.
+Katastrální kategorie neříkají, jak se půda skutečně využívá.
+{% endcall %}
+{% elif topic == "spatial-planning" %}
+{% call card("Územní plány") %}
+{% if areas %}
+Ověřený běh obsahuje {{ areas }} účinných plánovacích ploch;
+návrhy a překonané dokumenty do kapacity nevstupují.
+{% else %}
+Účinná strojově čitelná geometrie územního plánu není v tomto běhu k dispozici;
+plochy ani kapacitní mapa se nevytvářejí.
+{% endif %}
+{% endcall %}
+{% elif topic == "spatial-capacity" %}
+{% call card("Možnosti výstavby") %}
+Posuzované plochy, modelované množství nové výstavby a omezení podkladů.
+{% endcall %}
+{% elif topic == "expenditure" %}
+{% call card("Na co obec vydává peníze?", "functional-expenditure") %}
+Skutečné výdaje obce rozdělené podle oblastí, jako je doprava, školství nebo
+vodní hospodářství, za roky {{ first }}–{{ last }}.
+{% if largest %}
+V roce {{ last }} šlo nejvíc na oblast {{ largest }}.
+{% endif %}
+{% endcall %}
+{% elif topic == "census" %}
+{% call card("Jaké domácnosti tu žijí a v jakých bytech?", "census-composition") %}
+Složení a velikost domácností a obydlené byty podle druhu domu, způsobu užívání,
+plochy a počtu místností ze sčítání 2021.
+{% endcall %}
+{% elif topic == "stock" %}
+{% call card("Kolik budov a bytů je v jednotlivých částech obce?", "territorial-stock") %}
+Registrované budovy podle druhu a registrované byty v každé části obce,
+se součtem za celou obec.
+{% endcall %}
+{% elif topic == "services" %}
+{% call card("Jak daleko je do školy, k lékaři a do lékárny?", "services") %}
+Registrované školy, ordinace a lékárny v jednotlivých částech obce a
+vzdálenost k nejbližší z nich.
+{% endcall %}
+{% elif topic == "commuting" %}
+{% call card("Kam se dojíždí do práce a do školy?", "commuting") %}
+{% if net is none %}
+Kolik lidí z obce dojíždí za prací a do školy, kam, a kolik jich do obce přijíždí.
+{% elif net %}
+Při sčítání {{ year }} do obce přijíždělo o {{ net | abs | number }} lidí
+{{ "více" if net > 0 else "méně" }} než z ní odjíždělo do jiných obcí.
+{% else %}
+Při sčítání {{ year }} do obce přijíždělo stejně lidí, kolik z ní odjíždělo.
+{% endif %}
+{% endcall %}
+{% elif topic == "transport" %}
+{% call card("Jak se odsud dostanu veřejnou dopravou?", "transport") %}
+{% if journeys is none %}
+Kolik spojů autobusem a vlakem jede z obce do okolních měst a zpět.
+{% else %}
+Ve všední den jede podle jízdního řádu {% if part %}z části {{ part }} {% endif %}do obce
+{{ destination }} {{ journeys | number }} spojení.{{ incomplete }}
+{% endif %}
+{% endcall %}
+{% elif topic == "waste" %}
+{% call card("Kolik odpadu vyprodukujeme?", "waste") %}
+{% if mixed %}
+V roce {{ mixed.year }} připadlo na obyvatele {{ mixed.value | number }} kg směsného odpadu.
+{% endif %}
+{% if paid %}
+{% if paid.value >= 0 %}
+Obec na odpady v roce {{ paid.year }} doplatila {{ paid.value | number }} Kč na obyvatele.
+{% else %}
+Příjmy z odpadů byly v roce {{ paid.year }} vyšší než výdaje.
+{% endif %}
+{% endif %}
+{% if not mixed and not paid %}
+Kolik odpadu obec vyprodukuje a co ji to stojí.
+{% endif %}
+{% endcall %}
+{% elif topic == "map" %}
+{% call card("Mapa: kde se v obci co nachází?", "map") %}
+{% if layers %}
+Interaktivní mapa obce: {{ layers | join(", ") }}. Vrstvy jde zapínat a kombinovat.
+{% else %}
+Interaktivní mapa ověřených vrstev obce.
+{% endif %}
+{% endcall %}
+{% endif %}

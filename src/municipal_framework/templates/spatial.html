@@ -1,0 +1,60 @@
+{% from "parts.html" import caveat, in_section, note %}
+<h1>{{ title }}</h1>
+<p class="lead">Stávající územní struktura, katastrální členění, registrované
+kategorie pozemků, budovy a objektivní hustota bydlení.</p>
+{{ scope }}
+{{ key_figures }}
+{% call caveat() %}
+Registrované katastrální kategorie pozemků nejsou fyzickým pokryvem ani skutečným
+využitím území. Registrované byty ve VFR nejsou obydlené byty ani počet obyvatel.
+Mapované stopy budov nejsou volným rozvojovým pozemkem. Zdrojová data mají různé
+referenční datumy; časová srovnatelnost je uvedena u vrstev.
+{% endcall %}
+{% if land.rows %}
+{% call in_section(sections.land) %}
+{{ value_bars("Registrovaná výměra podle kategorií pozemků v obci (m²). Kategorie jsou správní evidence, nikoli fyzický pokryv.", "m²", land.bars) }}
+{{ table("Registrované kategorie pozemků – obec", [("Kód", "text"), ("Kategorie", "text"), ("Registrovaná výměra (m²)", "num"), ("Chybějící výměra (počet)", "num"), ("Stav", "text")], land.rows) }}
+{{ evidence_note(land.evidence_ids) }}
+{% if land.excluded %}
+{% call caveat() %}
+{{ land.excluded }} kategor(ií) nebylo možné použít kvůli
+odmítnutému nebo nedostupnému stavu; jejich hodnoty nejsou zobrazeny
+a nejsou nahrazeny nulou.
+{% endcall %}
+{% endif %}
+{% call note() %}
+Nulová registrovaná výměra znamená pozorovanou nulu v evidenci, nikoli
+nedostupný údaj; chybějící hodnoty jsou označeny pomlčkou.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if buildings.rows %}
+{% call in_section("Registrované budovy a byty") %}
+{{ table("Registrované budovy podle typu (obec)", [("Typ", "text"), ("Budovy", "num"), ("Byty", "num"), ("Medián roku dokončení", "num"), ("Pokrytí stop (%)", "num")], buildings.rows) }}
+{{ evidence_note(buildings.evidence_ids) }}
+{% call caveat() %}
+Registry evidují budovy a byty podle správních údajů; nejde o skutečně
+obydlené byty, domácnosti ani počet obyvatel. Medián roku dokončení
+nevypovídá o technickém stavu.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{{ territorial_stock }}
+{% if density.rows %}
+{% call in_section(sections.density) %}
+{{ table("Hustota bydlení podle metrik a seskupení", [("Seskupení", "text"), ("Složení", "text"), ("Metrika", "text"), ("Hodnota", "num"), ("Jednotka", "text"), ("Stav", "text")], density.rows) }}
+{{ evidence_note(density.evidence_ids) }}
+{% call caveat() %}
+Hustota je vypočtená z mixu mřížkových buněk nebo sídelních jednotek;
+různé denominátory (hrubá buňka versus stopa budov) nejsou zaměňovány.
+Hraniční buňky mají uvedený podíl na hranici území. Hustota není
+normativním limitem ani kapacitou rozvoje.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if dates is not none %}
+{% call note() %}Referenční data zdrojů: {{ dates }}.{% endcall %}
+{% endif %}
+{% if map_page %}
+<p><a href="{{ map_page }}.html">Zobrazit ověřené mapové vrstvy území</a></p>
+{% endif %}

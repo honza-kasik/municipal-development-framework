@@ -36,6 +36,7 @@ from municipal_framework.publication_pages.spatial_planning import (
     CONSTRAINT_LAYER_LABELS_CS,
     CONSTRAINT_STATUS_LABELS_CS,
 )
+from municipal_framework.publication_render import cz_day
 
 SAFE_LAYER_PROPERTIES = {
     "municipality_boundary": (
@@ -416,25 +417,23 @@ def _map_layer_description(layer_name):
 
 
 def _map_layer_validity_note(domain, layer_name, dates, snapshot):
+    text = _spatial_dates_text(dates or {})
     if domain == "spatial-planning" and layer_name != "constraint_layers":
-        text = _spatial_dates_text(dates or {})
         return (
             "Referenční data plánovací vrstvy: " + text + "."
             if text
             else "Plánovací vrstva nemá v ověřených datech uvedené referenční datum."
         )
     if domain == "spatial-capacity":
-        text = _spatial_dates_text(dates or {})
         return (
             "Referenční data kapacitní vrstvy: " + text + "."
             if text
             else "Kapacitní vrstva nemá v ověřených datech uvedené referenční datum."
         )
-    text = _spatial_dates_text(dates or {}) if dates else ""
     if text:
         return "Referenční data vrstvy: " + text + "."
     if snapshot:
-        return "Referenční datum vrstvy: " + str(snapshot) + "."
+        return "Referenční datum vrstvy: " + cz_day(snapshot) + "."
     return "Vrstva nemá v ověřených datech uvedené datum platnosti."
 
 
@@ -1703,7 +1702,7 @@ def _residential_derived_layers(
         "prezentace používá pouze zjednodušenou geometrii pro zobrazení."
     )
     validity_note = _map_layer_validity_note(domain, "residential_areas", dates, snapshot)
-    validity_short = _spatial_dates_text(dates) if dates else ("—" if not snapshot else str(snapshot))
+    validity_short = _spatial_dates_text(dates) if dates else ("—" if not snapshot else cz_day(snapshot))
     derived = []
     if permitted:
         classes_present = [
@@ -2495,7 +2494,7 @@ def build_map_presentation(context: PublicationContext):
                     "validity_short": (
                         _spatial_dates_text(dates)
                         if dates
-                        else ("—" if not snapshot else str(snapshot))
+                        else ("—" if not snapshot else cz_day(snapshot))
                     ),
                     "features": cleaned_features,
                     "source": _layer_source_meta(context, domain, layer_name, artifact),

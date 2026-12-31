@@ -1,0 +1,79 @@
+{% from "parts.html" import caveat, in_section, note, peer_list, unavailable %}
+<h1>{{ title }}</h1>
+<p class="lead">Historická bytová výstavba, sčítání {{ census.year }}, stáří domovního fondu
+a popisné srovnání s podobně velkými obcemi.</p>
+{{ scope }}
+{{ key_figures }}
+{% call caveat() %}
+Census {{ census.year }} ({{ census.day }}) zachycuje stavy bytů a domů k datu sčítání; roční
+dokončené byty jsou toky podle metodiky MOS/BVZ. Statisticky neobydlené byty
+nejsou automaticky volné ani dostupné. Rok 2025 nese metodický zlom a není
+slučován do srovnatelného období.
+{% endcall %}
+{% if households %}
+{% call in_section("Domácnosti a obydlené byty (Census " ~ census.year ~ ")") %}
+{{ table("Domácnosti, byty a osoby při sčítání " ~ census.year, [("Ukazatel", "text"), ("Hodnota", "num"), ("Jednotka", "text"), ("Stav", "text")], households.rows) }}
+{{ evidence_note(households.evidence_ids) }}
+{% call caveat() %}
+Domácnosti nejsou byty a osoby nejsou domácnosti; údaje jsou
+z Census {{ census.year }} k {{ census.day }}, nikoli roční stav k 31. 12.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{{ census_composition }}
+{% if not has_years %}
+{% call unavailable() %}
+Roční bytová řada není v ověřeném běhu k dispozici;
+zobrazujeme dostupné souhrnné údaje.
+{% endcall %}
+{% endif %}
+{% if construction %}
+{% call in_section("Bytová výstavba v čase") %}
+{{ construction.explorer }}
+{{ construction.tables }}
+{{ evidence_note(construction.evidence_ids) }}
+{% endcall %}
+{% endif %}
+{% if ages %}
+{% call in_section("Stáří domovního fondu (Census " ~ census.year ~ ")") %}
+{{ value_bars("Podíl obydlených domů podle období výstavby nebo rekonstrukce (%), Census " ~ census.year ~ ".", "%", ages.bars) }}
+{{ table("Podíl obydlených domů podle období výstavby nebo rekonstrukce (Census " ~ census.year ~ ", %)", [("Období", "text"), ("Podíl (%)", "num"), ("Stav", "text")], ages.rows) }}
+{{ evidence_note(ages.evidence_ids) }}
+{% call caveat() %}
+Stáří domu je kontextový údaj ze sčítání; technický stav ani životnost
+z něj nelze odvozovat.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if peers %}
+{% call in_section("Popisné srovnání s podobně velkými obcemi", "podobne-velke-obce") %}
+<p class="peer-context">
+{% if peers.annual %}
+Pro roční výstavbu a doprovodné ukazatele se obec srovnává s pevnou
+skupinou <strong>{{ peers.annual.count }} podobně velkých obcí</strong> v Česku
+s výchozí populací mezi {{ peers.annual.low }} a {{ peers.annual.high }} obyvateli{{ peers.annual.rule }}.
+{% endif %}
+{% if peers.census %}
+Pro ukazatele ze sčítání {{ census.year }} se používá skupina
+<strong>{{ peers.census.count }} podobně velkých obcí</strong> s počtem obyvatel{% if peers.census.date %} k {{ peers.census.date }}{% endif %} mezi
+{{ peers.census.low }} a {{ peers.census.high }} obyvateli{{ peers.census.rule }}.
+{% endif %}
+{{ town }} není součástí ani jedné srovnávací skupiny. Nejde jen o sousední
+obce ani o kauzální kontrolní skupinu – srovnání je popisný kontext.
+<a class="term" href="zdroje-metodika-a-omezeni.html#pojem-vrstevnici">Co znamenají podobně velké obce?</a></p>
+{{ peer_list("Seznam podobně velkých obcí pro roční výstavbu", peers.annual_members) }}
+{{ peer_list("Seznam podobně velkých obcí pro sčítání 2021", peers.census_members) }}
+{{ table("Vybrané ukazatele bydlení a medián podobně velkých obcí", [("Ukazatel", "text"), ("Obec", "num"), ("Medián podobně velkých obcí", "num"), ("Mezi 25. a 75. percentilem", "text"), ("Podobně velkých obcí (pozorováno/způsobilí)", "text"), ("Rok", "num")], peers.rows) }}
+{{ evidence_note(peers.evidence_ids) }}
+{% call caveat() %}
+Srovnání s podobně velkými obcemi je popisný kontext, nikoli kauzální kontrola;
+rozdíly v definicích a metodických zlomech musí čtenář zohlednit.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{% if breaks %}
+{% call note() %}
+Metodické nebo územní zlomy bydlení: {{ breaks | join(", ") }}; tyto roky nejsou slučovány
+do plně srovnatelných období.
+{% endcall %}
+{% endif %}

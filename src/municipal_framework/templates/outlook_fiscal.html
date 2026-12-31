@@ -1,0 +1,21 @@
+{% from "parts.html" import in_section %}
+{% macro amount(value) %}
+{% if value is none %}částka není k dispozici{% elif value | abs <= 0.5 %}přibližně stejně{% else %}přibližně o {{ (value | abs / 1000000) | number(1) }} mil. Kč {{ "více" if value > 0 else "méně" }}{% endif %}
+{%- endmacro %}
+{% call in_section("Co to může znamenat pro příjmy města", "vyhled-finance") %}
+{% if annual is not none or cumulative is not none %}
+<p>V referenčním scénáři „{{ scenario }}“ to vychází {{ amount(annual) }} v roce {{ horizon }} a
+{{ amount(cumulative) }} v součtu za roky {{ first_year }}–{{ horizon }},
+při srovnání se stálým počtem obyvatel a v cenách roku {{ price_year }}.
+Jde pouze o sdílené daně; ostatní příjmy a výdaje obce mají vlastní vývoj.</p>
+{% endif %}
+{{ chart }}
+<dl class="outlook-totals">
+{% for label, value in totals %}
+<div><dt>{{ label }} – rozdíl proti stálému počtu obyvatel, ceny {{ price_year }}</dt><dd>{{ value }} mil. Kč</dd></div>
+{% endfor %}
+</dl>
+<p>Rozdíl je podmíněný a vychází ze změn počtu obyvatel a žáků, které
+vstupují do sdílených daní; nejde o celý rozpočet obce.</p>
+<p><a href="fiskalni-scenare.html">Předpoklady a další fiskální scénáře</a></p>
+{% endcall %}

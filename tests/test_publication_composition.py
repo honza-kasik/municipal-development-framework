@@ -763,7 +763,7 @@ def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds():
 def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_common import _outlook_line_chart
+    from municipal_framework.publication_outlook import scenario_chart
 
     metric = "annual_difference_vs_constant_population_czk"
     claims = []
@@ -778,7 +778,7 @@ def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
         ],
         add_claim=lambda *args, **kwargs: claims.append(kwargs),
     )
-    chart = _outlook_line_chart(
+    chart = scenario_chart(
         context, ["recent"], "fiscal", metric, "Roční rozdíl příjmů", unit="mil. Kč",
         divisor=1_000_000, digits=0,
     )
@@ -801,7 +801,7 @@ def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
         ],
         add_claim=lambda *args, **kwargs: occupancy_claims.append(kwargs),
     )
-    occupancy_chart = _outlook_line_chart(
+    occupancy_chart = scenario_chart(
         occupancy_context, ["recent|declining_household_size|reference"], "housing-demand",
         "modelled_household_persons_per_occupied_dwelling", "Osob na obydlený byt v čase",
         unit="osob/byt", digits=2, tick_digits=2,
@@ -815,11 +815,8 @@ def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
 def test_peer_migration_fixed_cohort_rates_export_and_incomplete_exclusions():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_composition import peer_migration_export_rows
-    from municipal_framework.publication_pages.index import (
-        _outlook_peer_migration_html,
-        _peer_migration_rates,
-    )
+    from municipal_framework.peer_migration import export_rows, migration_rates
+    from municipal_framework.publication_pages.outlook_migration import build_peer_migration
 
     def row(code, year, immigration, emigration, net, population, **extra):
         base = {
@@ -868,7 +865,7 @@ def test_peer_migration_fixed_cohort_rates_export_and_incomplete_exclusions():
         {"municipality_code": "P5", "municipality": "Pět", "district": "Test", "cohort": "fixed"},
         {"municipality_code": "P6", "municipality": "Šest", "district": "Test", "cohort": "dynamic"},
     ]
-    result = _peer_migration_rates(
+    result = migration_rates(
         rows, membership, "F", selection={"population_band": [500, 1500]},
         options={"mode": "auto"},
     )
@@ -885,7 +882,7 @@ def test_peer_migration_fixed_cohort_rates_export_and_incomplete_exclusions():
     assert result["peer_median_rates"]["net_migration_per_1000"] == 10.0
     assert result["focus_totals"]["net_migration_total"] == 60.0
     assert result["focus_totals"]["natural_change_total"] == -30.0
-    exported = peer_migration_export_rows(result)
+    exported = export_rows(result)
     by_metric = {item["metric"]: item for item in exported}
     assert by_metric["immigration_per_1000"]["focus_value"] == 100.0
     assert by_metric["immigration_per_1000"]["peer_median"] == 70.0
@@ -894,25 +891,25 @@ def test_peer_migration_fixed_cohort_rates_export_and_incomplete_exclusions():
     assert by_metric["immigration_total"]["focus_value"] == 300.0
     claims = []
     context = SimpleNamespace(town="Testov", defer_claim=lambda *a, **k: claims.append(k))
-    rendered = _outlook_peer_migration_html(context, result)
+    rendered = build_peer_migration(context, result)
     assert "100,0" in rendered and "70,0" in rendered
     assert "Krátká odpověď" in rendered
     assert "Do obce Testov přicházelo více lidí než do typické podobně velké obce" in rendered
-    custom = _peer_migration_rates(
+    custom = migration_rates(
         rows, membership, "F", selection={"population_band": [900, 1100]},
         options={"mode": "auto", "peer_min": 900, "peer_max": 1100},
     )
-    assert peer_migration_export_rows(custom)[0]["cohort_rule"] == "user_supplied_population_band"
-    custom_html = _outlook_peer_migration_html(context, custom)
+    assert export_rows(custom)[0]["cohort_rule"] == "user_supplied_population_band"
+    custom_html = build_peer_migration(context, custom)
     assert "900–1" in custom_html and "50–150 %" not in custom_html
     assert "typické obce ze srovnávané skupiny" in custom_html
-    explicit = _peer_migration_rates(
+    explicit = migration_rates(
         rows, membership + [{"municipality_code": "P6", "cohort": "explicit"}],
         "F", selection={"mode": "explicit"},
     )
     assert explicit["included_municipalities"] == 1
     assert explicit["peer_median_rates"]["immigration_per_1000"] == 10.0
-    assert "výslovně vybrané obce" in _outlook_peer_migration_html(context, explicit)
+    assert "výslovně vybrané obce" in build_peer_migration(context, explicit)
 
     assert "Medián 2 podobně velkých obcí" in rendered
     assert "chybějící" in rendered
@@ -1018,7 +1015,9 @@ def test_fiscal_catalogue_shows_only_verified_sensitivities():
 def test_population_decline_decomposition_and_missing_or_residual_components():
     from types import SimpleNamespace
 
-    from municipal_framework.publication_pages.index import _population_decline_explanation
+    from municipal_framework.publication_pages.outlook_population import (
+        build_population_change,
+    )
 
     def context_for(*, final_population=9145.0, missing_year=None, residual=0.0):
         rows = []
@@ -1063,7 +1062,7 @@ def test_population_decline_decomposition_and_missing_or_residual_components():
 
     context, claims = context_for(final_population=9145.0)
     # Opening 10,000 -> final 9,145 = -855; natural 15 * -50 = -750; net 15 * -7 = -105.
-    html = _population_decline_explanation(context, "recent")
+    html = build_population_change(context, "recent")
     assert "úbytek asi" in html and "860" in html
     assert "750" in html and "105" in html
     assert "převahu úmrtí nad narozeními" in html
@@ -1072,14 +1071,14 @@ def test_population_decline_decomposition_and_missing_or_residual_components():
     assert any("Rozdíl mezi příchody a odchody" == c["label"] for c in claims)
     # Significant residual is reported separately, never assigned to migration.
     context, claims = context_for(final_population=9195.0)
-    residual_html = _population_decline_explanation(context, "recent")
+    residual_html = build_population_change(context, "recent")
     assert "Další složka bilance" in residual_html
     assert "nepřiřazujeme ji automaticky stěhování" in residual_html
     migration_claim = next(c for c in claims if c["label"] == "Rozdíl mezi příchody a odchody")
     assert migration_claim["value"] == 105
     # Missing annual component admits the gap instead of assigning it to migration.
     context, claims = context_for(missing_year=2030)
-    missing_html = _population_decline_explanation(context, "recent")
+    missing_html = build_population_change(context, "recent")
     assert "Úplný rozklad" in missing_html or "Bilance není" in missing_html
     assert not any(c["label"] == "Rozdíl mezi příchody a odchody" for c in claims)
 
@@ -1608,6 +1607,7 @@ def test_map_constraint_layers_are_split_by_verified_identifiers(tmp_path):
     for layer in (active, q100):
         assert "nemá v ověřených datech uvedeno datum platnosti" in layer["validity_note"]
         assert "2031-05-05" not in layer["validity_note"]
+        assert "5. 5. 2031" not in layer["validity_note"]
         assert layer["snapshot_or_as_of"] is None
         assert layer["source_reference_dates"] == {}
         assert "Vizuální překryv" in layer["description"] and "způsobilost k výstavbě" in layer["description"]

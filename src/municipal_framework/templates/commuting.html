@@ -1,0 +1,68 @@
+{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% set purposes = [("Do zaměstnání", "num"), ("Do školy", "num"), ("Celkem", "num"), ("Z toho denně", "num")] %}
+{% macro flows(heading, caption, first_column, flow) %}
+{% if flow.rows %}
+<h3>{{ heading }}</h3>
+{{ amount_chart(caption ~ " (zaměstnaní, žáci a studenti celkem)", flow.bars) }}
+{% call exact_values("Zobrazit přesné počty") %}{{ table(caption, [(first_column, "text")] + purposes, flow.rows) }}{% endcall %}
+{% endif %}
+{% endmacro %}
+<h1>{{ title }}</h1>
+{{ scope }}
+{% if not available %}
+{% call unavailable() %}Ověřená data o dojížďce nejsou v této edici k dispozici.{% endcall %}
+{% else %}
+{% call in_section(section, anchor) %}
+<p>Při sčítání {{ census_day }} bydlelo v obci <strong>{{ residents | number }}</strong>
+zaměstnaných, žáků a studentů.
+{% if leaving is not none %}
+{{ local | number }} z nich pracovalo nebo studovalo přímo v obci
+a {{ leaving | number }} vyjíždělo do jiné obce v Česku.
+{% endif %}
+{% if arriving is not none %}
+Naopak <strong>{{ arriving | number }}</strong> lidí z jiných obcí do obce
+dojíždělo (saldo {{ balance | number(signed=True) }}).
+{% if balance_kind == "more_arrive" %}
+Do obce tedy přijíždělo víc lidí, než z ní odjíždělo: obec je pro okolí
+spíš místem práce a škol.
+{% elif balance_kind == "more_leave" %}
+Z obce tedy odjíždělo víc lidí, než do ní přijíždělo: část obyvatel
+pracuje nebo studuje jinde.
+{% else %}
+Příjezdy a odjezdy byly vyrovnané.
+{% endif %}
+{% endif %}
+</p>
+<h3>Kde obyvatelé pracují a studují</h3>
+{{ table("Zaměstnaní, žáci a studenti s bydlištěm v obci podle místa práce nebo školy",
+         [("Kde pracují nebo studují", "text")] + purposes, places) }}
+{% call note() %}
+„Z toho denně“ jsou lidé, kteří uvedli, že do práce nebo školy jezdí denně.
+U práce z domova, bez stálého pracoviště a u nezjištěného místa sčítání denní
+dojížďku neuvádí, proto je tam pomlčka.
+{% endcall %}
+<h3>Příjezdy a odjezdy</h3>
+{{ table("Dojížďka mezi obcí a jinými obcemi v Česku", [("Směr", "text")] + purposes, directions) }}
+{{ flows("Kam obyvatelé nejčastěji vyjíždějí",
+         "Obyvatelé obce pracující nebo studující v jiné obci, nejčastější cíle",
+         "Obec, kam vyjíždějí", outbound) }}
+{{ flows("Odkud lidé do obce nejčastěji přijíždějí",
+         "Lidé z jiných obcí pracující nebo studující v obci, nejčastější obce bydliště",
+         "Obec bydliště", inbound) }}
+{% call caveat() %}
+Údaje platí k {{ census_day }}{% if census_year == 2021 %} a mohly je ovlivnit pandemická opatření{% endif %}. Počítají lidi
+podle bydliště, ne pracovní místa ani místa ve školách. Lidé, kteří bydlí v
+zahraničí a do obce dojíždějí, ve sčítání nejsou. Dojížďka sama nevysvětluje,
+proč se lidé stěhují.
+{% endcall %}
+{% call note() %}
+Zdroj: Český statistický úřad, Sčítání lidu, domů a bytů {{ census_year }}, otevřená data
+„Dojížďka mezi obcemi“.
+{% if reconciled %}
+Součty souhlasí s tabulkou sčítání podle místa pracoviště a školy.
+{% else %}
+Součty se nepodařilo ověřit proti tabulce sčítání podle místa pracoviště a školy.
+{% endif %}
+{% endcall %}
+{% endcall %}
+{% endif %}

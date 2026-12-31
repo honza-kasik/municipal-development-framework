@@ -2,7 +2,8 @@
 
 All charts share one palette and one set of components (issue #66). Colours are defined
 only as `--chart-*` custom properties in `assets/styles.css`. Do not add a colour, a bar
-style or a separate legend to a page.
+style or a separate legend to a page. `chart_components.py` computes the positions and
+`templates/charts.html` holds the markup.
 
 ## Fixed meanings
 
@@ -30,7 +31,7 @@ distinction, and an exact table accompanies every chart.
 | Census shares | housing | `_census_bars_html` | `amount_chart` |
 | Dwellings, distances, plan areas, commuting flows | territory, services, capacity, commuting | page builders | `amount_chart` |
 | Expenditure by function | finance | `_functional_bars_html` | `bar_chart` |
-| Changes from a baseline | housing demand | `_signed_bars_html` | `bar_chart` |
+| Changes from a baseline | housing demand | page builders | `change_chart` |
 | Journeys by travel time | transport | `_transport_bars` | `bar_list` |
 | Waste per resident by year | waste | `build_waste_page` | `chart_components.line_chart` |
 | Municipality next to the median of similar ones | finance, waste | page builders | `comparison_chart` |
@@ -38,7 +39,7 @@ distinction, and an exact table accompanies every chart.
 | Fiscal sensitivities | fiscal scenarios | `fiscal_sensitivity_publication`, `fiscal-sensitivity.js` | `bar_row` markup |
 | Scenario selector | capacity | `ProfileChart` in `lvd.js` | `bar_row` markup |
 | Explorer | population, finance, housing | `Explorer` in `lvd.js` | `drawLines` in `lvd.js` |
-| Overview outlook and migration | overview, housing demand | `_outlook_*_chart` | `chart_components.line_chart` |
+| Overview outlook and migration | overview, housing demand | `publication_outlook` | `chart_components.line_chart` |
 | Age groups | population | `age_composition_publication`, `age-composition.js` | `line_chart` without scripts, `drawLines` with them |
 | Age pyramid | population | `chart_components.pyramid`, `publication_demography` | `chart-fill-1`, `chart-fill-2` |
 

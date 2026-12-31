@@ -10,11 +10,13 @@ from municipal_framework import (
     commuting_publication,
     composition,
     dependencies,
+    publication_common,
+    publication_exports,
     run_store,
 )
 from municipal_framework import publication_composition as pc
 from municipal_framework.publication_pages import commuting as page_commuting
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
     page_readability_problems,
@@ -289,7 +291,7 @@ def _context(tmp_path, monkeypatch):
 
 def test_page_claims_and_readability(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
-    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     body = page_commuting.build_commuting_page(context)["body"]
     assert f'id="{commuting_publication.SECTION_ANCHOR}"' in body
     assert "<script" not in body
@@ -305,18 +307,51 @@ def test_page_claims_and_readability(tmp_path, monkeypatch):
     page = f"<html><body><main><h1>Dojížďka</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("dojizdka.html", page) == []
     assert page_readability_problems("dojizdka.html", page) == []
-    card = page_index.build_commuting_overview_card(context)
+    card = overview_cards.build_commuting_overview_card(context)
     assert card.count(f'href="dojizdka.html#{commuting_publication.SECTION_ANCHOR}"') == 1
     assert "o 51 lidí více" in card
+
+
+def test_page_data_hold_values_and_no_html(tmp_path, monkeypatch):
+    data = page_commuting.commuting_page(_context(tmp_path, monkeypatch))
+    assert data["balance"] == 51 and data["balance_kind"] == "more_arrive"
+    assert data["directions"][2][3] == "+51"
+    assert "<" not in str(data)
+
+
+def test_page_takes_the_census_day_from_the_data(tmp_path, monkeypatch):
+    context = _context(tmp_path, monkeypatch)
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
+    body = page_commuting.build_commuting_page(context)["body"]
+    assert "Při sčítání 26. 3. 2021" in body and "pandemická opatření" in body
+    context._commuting_cache["census_date"] = "2031-04-01"
+    body = page_commuting.build_commuting_page(context)["body"]
+    assert "Při sčítání 1. 4. 2031" in body and "bytů 2031" in body
+    assert "2021" not in body and "pandemická opatření" not in body
+
+
+@pytest.mark.parametrize(
+    "balance, kind", [(3, "more_arrive"), (-3, "more_leave"), (0, "even"), (None, "even")]
+)
+def test_balance_kind(balance, kind):
+    assert page_commuting._balance_kind(balance) == kind
+
+
+def test_page_escapes_names_from_the_source(tmp_path, monkeypatch):
+    context = _context(tmp_path, monkeypatch)
+    context.highlights["commuting"]["flows"][0]["municipality_name"] = "<script>x</script>"
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
+    body = page_commuting.build_commuting_page(context)["body"]
+    assert "<script" not in body and "&lt;script&gt;" in body
 
 
 def test_page_unavailable_without_domain(tmp_path, monkeypatch):
     context = _context(tmp_path, monkeypatch)
     context.domains = []
-    monkeypatch.setattr(page_commuting, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     assert "nejsou v této edici k dispozici" in page_commuting.build_commuting_page(context)["body"]
-    assert page_index.build_commuting_overview_card(context) == ""
-    assert pc.commuting_csv_export(context) is None
+    assert overview_cards.build_commuting_overview_card(context) == ""
+    assert publication_exports.domain_export(context, commuting_publication) is None
 
 
 def test_rest_aggregate_is_withheld_when_a_value_is_missing():

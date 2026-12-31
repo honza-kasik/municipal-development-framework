@@ -1,0 +1,44 @@
+{% from "parts.html" import exact_values, in_section, note %}
+{% call in_section(section, anchor) %}
+<p>Obec srovnáváme s <strong>{{ count | number }}</strong> {{ "obcí" if count == 1 else "obcemi" }},
+které měly v roce {{ baseline_year }} podobný počet obyvatel
+{%- if band %} ({{ band[0] | number }}–{{ band[1] | number }}){% endif %}
+{%- if radius is not none %} a leží do {{ radius | number }} km{% endif -%}
+. Výběr obcí je po celé období stejný.</p>
+{% if index %}
+<p>V roce {{ last_year }} měla obec <strong>{{ index.town | number(1) }} %</strong>
+počtu obyvatel z roku {{ first_year }}, typická srovnávací obec (medián)
+<strong>{{ index.median | number(1) }} %</strong>.</p>
+{% endif %}
+{{ explorer }}
+{% if has_band %}
+<p>Pásmo v grafu je prostřední polovina srovnávacích obcí, čára v něm medián.</p>
+{% endif %}
+{% call exact_values("Zobrazit přesné hodnoty srovnání (" ~ metric_count ~ ")") %}
+{% for metric in metrics %}
+{{ table(metric.label ~ " – obec a srovnávací obce", [("Rok", "num"), (town, "num"), ("25. percentil", "num"), ("Medián", "num"), ("75. percentil", "num"), ("Obcí s hodnotou", "num")] + named_columns, metric.rows) }}
+{% endfor %}
+{% endcall %}
+{% call note() %}
+{% if territory %}
+{{ territory }}, hodnoty kolem tohoto roku proto nejsou plně srovnatelné.
+{% endif %}
+Srovnání popisuje okolí obce, nevysvětluje příčiny a srovnávací obce nejsou cílem.
+{% endcall %}
+{% call exact_values("Jak jsou srovnávací obce vybrané") %}
+<p>Míry jsou přepočtené na 1 000 obyvatel ke středu roku, aby šly srovnat obce různé
+velikosti; index počtu obyvatel je vztažen k prvnímu roku období. Vzdálenost je
+vzdušná mezi definičními body obcí.
+Medián a kvartily ukazujeme jen tehdy, když má hodnotu dost srovnávacích obcí;
+jinak jsou uvedené hodnoty jednotlivých obcí.
+{% if excluded.changed %}
+Jinak vhodné obce vyřazené kvůli změně území v období: {{ excluded.changed | number }}.
+{% endif %}
+{% if excluded.unverified %}
+Jinak vhodné obce vyřazené, protože jejich území v období nešlo ověřit: {{ excluded.unverified | number }}.
+{% endif %}
+Sčítání lidu 2001, 2011 a 2021 přepočítala počty obyvatel všech obcí, což se
+projevuje v indexu u obce i u srovnávacích obcí.</p>
+{{ members }}
+{% endcall %}
+{% endcall %}

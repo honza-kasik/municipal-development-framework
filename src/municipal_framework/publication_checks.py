@@ -31,14 +31,17 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.finance import (
     FUNCTIONAL_EXPORT,
 )
-from municipal_framework.publication_pages.housing_demand import (
+from municipal_framework.publication_pages.housing_profile import (
     HOUSING_PROFILE_EXPORT,
+)
+from municipal_framework.publication_pages.housing_sensitivity import (
     HOUSING_SENSITIVITY_EXPORT,
 )
 from municipal_framework.publication_pages.method import (
     PUBLICATION_CONTRACT_VERSION,
     SCENARIO_SERIES_EXPORT,
 )
+from municipal_framework.publication_render import cz_day
 
 # ---------------------------------------------------------------------- verification
 
@@ -154,6 +157,12 @@ def _forbidden_path_problems(site: Path, forbidden: list[str]) -> list[str]:
     return sorted(set(problems))
 
 
+def _states_day(text, day):
+    """Whether a text names an ISO date, also as readers see it."""
+    forms = "|".join(re.escape(form) for form in (day, cz_day(day))) if day else "(?!)"
+    return re.search(rf"(?<!\d)(?:{forms})(?!\d)", str(text or "")) is not None
+
+
 def _map_data_problems(site: Path, context: PublicationContext) -> list[str]:
     problems = []
     json_path = site / "assets" / "data" / "geoMap.json"
@@ -201,7 +210,7 @@ def _map_data_problems(site: Path, context: PublicationContext) -> list[str]:
         if is_constraint:
             if not layer.get("style"):
                 problems.append(f"constraint map layer {layer.get('id')} lacks style")
-            if planning_as_of and planning_as_of in str(layer.get("validity_note") or ""):
+            if _states_day(layer.get("validity_note"), planning_as_of):
                 problems.append(
                     f"constraint map layer {layer.get('id')} uses planning_as_of as layer validity date"
                 )

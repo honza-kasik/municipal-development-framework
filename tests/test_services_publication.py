@@ -1,9 +1,9 @@
 import math
 
+from municipal_framework import publication_common, publication_exports, publication_maps
 from municipal_framework import publication_composition as pc
-from municipal_framework import publication_maps
 from municipal_framework import services_publication as sp
-from municipal_framework.publication_pages import index as page_index
+from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import services as page_services
 from municipal_framework.publication_readability import (
     internal_identifier_problems,
@@ -128,7 +128,7 @@ class FakeContext:
 
 
 def _page(monkeypatch, context):
-    monkeypatch.setattr(page_services, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     monkeypatch.setattr(
         page_services, "age_composition_data", lambda _context: {"status": "unavailable"}
     )
@@ -187,8 +187,8 @@ def test_page_text_claims_and_readability(monkeypatch):
     body = result["body"]
     assert f'id="{sp.SECTION_ANCHOR}"' in body
     assert "<script" not in body
-    assert "2&nbsp;místa mateřských škol" in body and "2&nbsp;lékárny" in body
-    assert "0&nbsp;ordinací" in body
+    assert "2\u00a0místa mateřských škol" in body and "2\u00a0lékárny" in body
+    assert "0\u00a0ordinací" in body
     # The rejected distance for Bezdomí never takes part in "farthest part".
     assert "to má část <strong>Testov</strong>" in body
     # The rejected distance is a dash, never zero; outside-municipality marks stay.
@@ -211,7 +211,7 @@ def test_page_text_claims_and_readability(monkeypatch):
     page = f"<html><body><main><h1>Služby</h1>{reader}</main></body></html>"
     assert internal_identifier_problems("sluzby.html", page) == []
     assert page_readability_problems("sluzby.html", page) == []
-    card = page_index.build_services_overview_card(context)
+    card = overview_cards.build_services_overview_card(context)
     assert card.count(f'href="sluzby.html#{sp.SECTION_ANCHOR}"') == 1
 
 
@@ -220,8 +220,8 @@ def test_page_unavailable_without_services_domain(monkeypatch):
     context = FakeContext(highlight, findings, domains=("spatial",))
     result = _page(monkeypatch, context)
     assert "nejsou v této edici k dispozici" in result["body"]
-    assert page_index.build_services_overview_card(context) == ""
-    assert pc.services_csv_export(context) is None
+    assert overview_cards.build_services_overview_card(context) == ""
+    assert publication_exports.domain_export(context, sp) is None
 
 
 def test_children_context_is_labelled_as_scenario_not_need(monkeypatch):
@@ -230,7 +230,7 @@ def test_children_context_is_labelled_as_scenario_not_need(monkeypatch):
     findings.append({"id": "demography:AGE-PRE-2040", "value": 40.0, "usable": True})
     context = FakeContext(highlight, findings)
     presentation = {"status": "available", "years": [2026, 2040], "reference_scenario": "recent"}
-    monkeypatch.setattr(page_services, "_scope_box", lambda *_args: "")
+    monkeypatch.setattr(publication_common, "_scope_box", lambda *_args: "")
     monkeypatch.setattr(page_services, "age_composition_data", lambda _context: presentation)
     values = {("preschool_3_5", 2026): 50.0, ("preschool_3_5", 2040): 40.0}
     monkeypatch.setattr(
