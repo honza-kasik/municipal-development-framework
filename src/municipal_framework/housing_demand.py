@@ -24,9 +24,11 @@ from municipal_framework import (
     housing_history,
     housing_model,
     housing_scenarios,
+    housing_summary,
     run_store,
 )
 from municipal_framework.domains import demography_runs
+from municipal_framework.housing_summary import stable_slug
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -167,12 +169,6 @@ def _normalized(text):
         for char in unicodedata.normalize("NFKD", str(text).casefold())
         if not unicodedata.combining(char)
     ).strip()
-
-
-def _stable_slug(value):
-    text = str(value).replace("+", "_plus_").replace("-", "_minus_")
-    text = re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")
-    return text or "value"
 
 
 def _numeric(value):
@@ -3052,108 +3048,6 @@ def _enrich_annual_row(
     return row
 
 
-def _horizon_row(rows, *, baseline, historical_stats, preferred, opening_year, horizon):
-    if not rows:
-        return None
-    last = rows[-1]
-    first = rows[0]
-    years_projected = horizon - opening_year
-    opening_occupied = first.get(
-        "model_opening_occupied_dwellings", first.get("opening_modelled_occupied_dwellings")
-    )
-    opening_population = first.get("model_opening_population", first.get("opening_population"))
-    opening_households = first.get("model_opening_households")
-    cumulative_gross = last.get("cumulative_gross_new_construction")
-    required_avg = (
-        cumulative_gross / years_projected
-        if cumulative_gross is not None and years_projected
-        else None
-    )
-    mean_population = (
-        fsum(row["population"] for row in rows if row.get("population") is not None) / len(rows)
-        if rows and all(row.get("population") is not None for row in rows)
-        else None
-    )
-    required_intensity = (
-        required_avg * 1000 / mean_population
-        if required_avg is not None and mean_population and mean_population > 0
-        else None
-    )
-    historical = _historical_comparison_fields(historical_stats)
-    hist_mean = historical["historical_mean_annual_completions"]
-    hist_intensity = historical["historical_mean_intensity_per_1000"]
-    required_avg_additional = (
-        (last.get("occupied_dwellings") - opening_occupied)
-        if last.get("occupied_dwellings") is not None and opening_occupied is not None
-        else None
-    )
-    result = {
-        "municipality_code": last["municipality_code"],
-        "scenario_id": last["scenario_id"],
-        "demographic_scenario": last["demographic_scenario"],
-        "assumption_profile": last["assumption_profile"],
-        "stock_scenario": last["stock_scenario"],
-        "opening_year": opening_year,
-        "horizon_year": horizon,
-        "years_projected": years_projected,
-        "status": last.get("status", "conditional_scenario"),
-        "opening_population": opening_population,
-        "horizon_population": last.get("population"),
-        "population_change": (
-            last.get("population") - opening_population
-            if last.get("population") is not None and opening_population is not None
-            else None
-        ),
-        "opening_households": opening_households,
-        "horizon_households": last.get("households"),
-        "households_change": (
-            last.get("households") - opening_households
-            if last.get("households") is not None and opening_households is not None
-            else None
-        ),
-        "opening_occupied_dwellings": opening_occupied,
-        "horizon_occupied_dwellings": last.get("occupied_dwellings"),
-        "additional_occupied_dwellings": required_avg_additional,
-        "additional_occupied_requirement": required_avg_additional,
-        "opening_total_stock_reconstructed": first.get("opening_total_stock"),
-        "horizon_total_stock_if_requirements_met": last.get("total_stock_if_requirements_met"),
-        "cumulative_gross_new_construction": cumulative_gross,
-        "cumulative_built_for_occupancy": last.get("cumulative_built_for_occupancy"),
-        "cumulative_built_for_market_reserve": last.get("cumulative_built_for_market_reserve"),
-        "cumulative_reuse": last.get("cumulative_reuse"),
-        "cumulative_conversion_additions": last.get("cumulative_conversion_additions"),
-        "cumulative_losses": last.get("cumulative_losses"),
-        "required_average_annual_construction": required_avg,
-        "mean_projected_population": mean_population,
-        "required_average_annual_construction_per_1000_population": required_intensity,
-        "required_intensity_denominator_basis": "mean_projected_closing_population",
-        "historical_intensity_denominator_basis": "sum_published_population_exposure",
-        "required_gross_construction_vs_historical_annual_ratio": (
-            required_avg / hist_mean if required_avg is not None and hist_mean else None
-        ),
-        "required_intensity_vs_historical_ratio": (
-            required_intensity / hist_intensity
-            if required_intensity is not None and hist_intensity
-            else None
-        ),
-        "required_minus_historical_average_annual_construction": (
-            required_avg - hist_mean if required_avg is not None and hist_mean is not None else None
-        ),
-        "required_minus_historical_intensity_per_1000": (
-            required_intensity - hist_intensity
-            if required_intensity is not None and hist_intensity is not None
-            else None
-        ),
-        "historical_comparison_status": (
-            historical["historical_status"] if hist_mean is not None else "unavailable"
-        ),
-        "is_preferred_demographic_scenario": last.get("demographic_scenario") == preferred,
-        "conditionality": last.get("conditionality"),
-        **historical,
-    }
-    return result
-
-
 def _construction_units_resolver(spec, historical_stats, years_projected):
     if "annual_units" in spec:
         value = float(spec["annual_units"])
@@ -3500,7 +3394,7 @@ def _population_target_rows(
     for target in config["population_targets"]:
         label = target["label"]
         population = target["population"]
-        scenario_name = f"population_target_{_stable_slug(label)}"
+        scenario_name = f"population_target_{stable_slug(label)}"
         scaled = _scale_scenario_to_target(
             code, reference_info, label, population, opening_year, horizon
         )
@@ -3623,7 +3517,7 @@ def _build_evidence_findings(
         status = _finding_status_from_baseline(row.get("kind"), row.get("status"))
         add(
             {
-                "id": f"HDB-BASELINE-{_stable_slug(row['section'])}-{_stable_slug(row['field'])}",
+                "id": f"HDB-BASELINE-{stable_slug(row['section'])}-{stable_slug(row['field'])}",
                 "kind": row.get("kind", "baseline"),
                 "field": row.get("field"),
                 "year": row.get("reference_date"),
@@ -3638,7 +3532,7 @@ def _build_evidence_findings(
     for row in baseline.get("assumption_rows", []):
         add(
             {
-                "id": f"HDB-ASSUMPTION-{_stable_slug(row['assumption_id'])}",
+                "id": f"HDB-ASSUMPTION-{stable_slug(row['assumption_id'])}",
                 "kind": "model_assumption",
                 "field": row["assumption_id"],
                 "value": row.get("value"),
@@ -3652,7 +3546,7 @@ def _build_evidence_findings(
     for row in baseline.get("household_structure", []):
         add(
             {
-                "id": f"HDB-HOUSEHOLD-STRUCTURE-2021-{_stable_slug(row['household_type_code'])}",
+                "id": f"HDB-HOUSEHOLD-STRUCTURE-2021-{stable_slug(row['household_type_code'])}",
                 "kind": "observed_census",
                 "field": "households_by_type",
                 "year": 2021,
@@ -3669,7 +3563,7 @@ def _build_evidence_findings(
     for row in baseline.get("building_age_structure", []):
         add(
             {
-                "id": f"HDB-BUILDING-AGE-CONTEXT-{_stable_slug(row.get('period_code'))}",
+                "id": f"HDB-BUILDING-AGE-CONTEXT-{stable_slug(row.get('period_code'))}",
                 "kind": "contextual_census",
                 "field": "building_age_structure",
                 "year": 2021,
@@ -3703,147 +3597,16 @@ def _build_evidence_findings(
             }
         )
     for row in horizon_rows:
-        if row.get("status") != "conditional_scenario":
-            add(
-                {
-                    "id": f"HDB-SCENARIO-{_stable_slug(row.get('scenario_id'))}-HORIZON-UNAVAILABLE",
-                    "kind": "conditional_scenario",
-                    "field": "scenario_status",
-                    "year": row.get("horizon_year"),
-                    "value": None,
-                    "status": "unavailable",
-                    "source_ids": demo_base_sources,
-                    "reason": row.get("reason"),
-                    "scenario_id": row.get("scenario_id"),
-                }
-            )
-            continue
-        slug = _stable_slug(row["scenario_id"])
-        add(
-            {
-                "id": f"HDB-SCENARIO-{slug}-HORIZON-POPULATION",
-                "kind": "conditional_scenario",
-                "field": "horizon_population",
-                "year": row.get("horizon_year"),
-                "value": row.get("horizon_population"),
-                "unit": "people",
-                "status": "validated_with_limitations",
-                "source_ids": [demography_reference],
-                "scenario_id": row.get("scenario_id"),
-                "demographic_scenario": row.get("demographic_scenario"),
-                "assumption_profile": row.get("assumption_profile"),
-                "stock_scenario": row.get("stock_scenario"),
-                "definition": "Conditional demographic scenario population, not a forecast or market demand",
-            }
-        )
-        add(
-            {
-                "id": f"HDB-SCENARIO-{slug}-HORIZON-OCCUPIED-DWELLINGS",
-                "kind": "conditional_scenario",
-                "field": "horizon_occupied_dwellings",
-                "year": row.get("horizon_year"),
-                "value": row.get("horizon_occupied_dwellings"),
-                "unit": "occupied dwellings",
-                "status": "validated_with_limitations",
-                "source_ids": demo_base_sources,
-                "scenario_id": row.get("scenario_id"),
-                "definition": "Conditional occupied dwelling requirement under explicit household/occupancy assumptions",
-            }
-        )
-        add(
-            {
-                "id": f"HDB-SCENARIO-{slug}-HORIZON-GROSS-CONSTRUCTION",
-                "kind": "conditional_scenario",
-                "field": "cumulative_gross_new_construction",
-                "year": row.get("horizon_year"),
-                "value": row.get("cumulative_gross_new_construction"),
-                "unit": "dwellings",
-                "status": "validated_with_limitations",
-                "source_ids": demo_base_sources,
-                "scenario_id": row.get("scenario_id"),
-                "definition": "Conditional cumulative gross new construction requirement, distinct from additional occupied demand and not a market feasibility estimate",
-            }
-        )
-        # Issue #39: every household profile row at the horizon, so the dependence of the
-        # requirement on household size can be published from evidence, not raw rows.
-        scenario_fields = {
-            "scenario_id": row.get("scenario_id"),
-            "demographic_scenario": row.get("demographic_scenario"),
-            "assumption_profile": row.get("assumption_profile"),
-            "stock_scenario": row.get("stock_scenario"),
-            "opening_year": row.get("opening_year"),
-            "row_key": row.get("scenario_id"),
-            "file": "horizon_summary.csv",
-        }
-        add(
-            {
-                "id": f"HDB-SCENARIO-{slug}-HORIZON-HOUSEHOLDS",
-                "kind": "conditional_scenario",
-                "field": "horizon_households",
-                "year": row.get("horizon_year"),
-                "value": row.get("horizon_households"),
-                "unit": "households",
-                "status": "validated_with_limitations",
-                "source_ids": demo_base_sources,
-                **scenario_fields,
-                "definition": "Conditional number of households at the horizon under the household profile; households are not dwellings",
-            }
-        )
-        add(
-            {
-                "id": f"HDB-SCENARIO-{slug}-HORIZON-ADDITIONAL-OCCUPIED",
-                "kind": "conditional_scenario",
-                "field": "additional_occupied_requirement",
-                "year": row.get("horizon_year"),
-                "value": row.get("additional_occupied_requirement"),
-                "unit": "occupied dwellings",
-                "status": "validated_with_limitations",
-                "source_ids": demo_base_sources,
-                **scenario_fields,
-                "definition": "Signed change in required occupied dwellings from the opening year to the horizon; negative values mean fewer occupied dwellings, not demolition",
-            }
-        )
-        add(
-            {
-                "id": f"HDB-SCENARIO-{slug}-HORIZON-CUMULATIVE-LOSSES",
-                "kind": "conditional_scenario",
-                "field": "cumulative_losses",
-                "year": row.get("horizon_year"),
-                "value": row.get("cumulative_losses"),
-                "unit": "dwellings",
-                "status": "validated_with_limitations",
-                "source_ids": demo_base_sources,
-                **scenario_fields,
-                "definition": "Cumulative dwelling losses implied by the stock scenario's assumed annual loss rate; an assumption, not observed demolitions",
-            }
-        )
-        population = row.get("horizon_population")
-        households = row.get("horizon_households")
-        if population is not None and households:
-            add(
-                {
-                    "id": f"HDB-SCENARIO-{slug}-HORIZON-PERSONS-PER-HOUSEHOLD",
-                    "kind": "conditional_scenario",
-                    "field": "horizon_population_per_household",
-                    "year": row.get("horizon_year"),
-                    "value": float(population) / float(households),
-                    "unit": "people per household",
-                    "status": "validated_with_limitations",
-                    "source_ids": demo_base_sources,
-                    **scenario_fields,
-                    "derived_from": [
-                        f"HDB-SCENARIO-{slug}-HORIZON-POPULATION",
-                        f"HDB-SCENARIO-{slug}-HORIZON-HOUSEHOLDS",
-                    ],
-                    "definition": "Horizon population divided by horizon households (residents per household, including residents outside private households)",
-                }
-            )
+        for finding in housing_summary.scenario_findings(
+            row, [demography_reference], demo_base_sources
+        ):
+            add(finding)
     for row in construction_rows:
         if row.get("status") != "conditional_scenario":
             continue
         add(
             {
-                "id": f"HDB-CONSTRUCTION-{_stable_slug(row.get('construction_scenario'))}-{_stable_slug(row.get('assumption_profile'))}-SURPLUS",
+                "id": f"HDB-CONSTRUCTION-{stable_slug(row.get('construction_scenario'))}-{stable_slug(row.get('assumption_profile'))}-SURPLUS",
                 "kind": "conditional_construction_comparison",
                 "field": "construction_surplus_deficit_units",
                 "year": row.get("horizon_year"),
@@ -3860,7 +3623,7 @@ def _build_evidence_findings(
             continue
         add(
             {
-                "id": f"HDB-POPULATION-TARGET-{_stable_slug(row.get('target_label'))}-OCCUPIED",
+                "id": f"HDB-POPULATION-TARGET-{stable_slug(row.get('target_label'))}-OCCUPIED",
                 "kind": "conditional_population_target",
                 "field": "occupied_dwellings",
                 "year": row.get("year"),
@@ -3895,7 +3658,7 @@ def _build_evidence_findings(
             continue
         add(
             {
-                "id": f"HDB-SENSITIVITY-{_stable_slug(row.get('sensitivity_dimension'))}-{_stable_slug(row.get('sensitivity_label'))}-DELTA",
+                "id": f"HDB-SENSITIVITY-{stable_slug(row.get('sensitivity_dimension'))}-{stable_slug(row.get('sensitivity_label'))}-DELTA",
                 "kind": "conditional_sensitivity",
                 "field": "cumulative_gross_new_construction_delta",
                 "year": row.get("year"),
@@ -3909,7 +3672,7 @@ def _build_evidence_findings(
         )
         add(
             {
-                "id": f"HDB-SENSITIVITY-{_stable_slug(row.get('sensitivity_dimension'))}-{_stable_slug(row.get('sensitivity_label'))}-OCCUPIED-DELTA",
+                "id": f"HDB-SENSITIVITY-{stable_slug(row.get('sensitivity_dimension'))}-{stable_slug(row.get('sensitivity_label'))}-OCCUPIED-DELTA",
                 "kind": "conditional_sensitivity",
                 "field": "occupied_dwellings_delta",
                 "year": row.get("year"),
@@ -4711,6 +4474,7 @@ def run(
     for name, info in sorted(demo_data["unavailable_scenarios"].items()):
         scenario_availability[name] = {"status": info["status"], "reason": info["reason"]}
     params_identity = {
+        "analytical_contract_version": housing_summary.CONTRACT_VERSION,
         "municipality": municipality,
         "opening_year": opening_year,
         "horizon_year": horizon,
@@ -4894,16 +4658,15 @@ def run(
                             for row in rows
                         ]
                         all_annual.extend(enriched)
-                        hrow = _horizon_row(
-                            enriched,
-                            baseline=baseline,
-                            historical_stats=baseline["historical_stats"],
-                            preferred=preferred,
-                            opening_year=opening_year,
-                            horizon=horizon,
+                        horizon_rows.append(
+                            housing_summary.summary_to_year(
+                                enriched,
+                                horizon,
+                                opening_year=opening_year,
+                                history=_historical_comparison_fields(baseline["historical_stats"]),
+                                is_preferred=dem_name == preferred,
+                            )
                         )
-                        if hrow:
-                            horizon_rows.append(hrow)
                     except (ValueError, ArithmeticError, KeyError) as error:
                         combo_failures.append(
                             {

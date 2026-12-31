@@ -12,6 +12,7 @@ from municipal_framework import (
     finance,
     fiscal_scenarios,
     housing_demand,
+    housing_summary,
     run_values,
 )
 
@@ -860,7 +861,7 @@ def make_housing_demand(
         "additional_occupied_requirement",
         "cumulative_gross_new_construction",
         "required_average_annual_construction",
-        "required_average_annual_intensity_per_1000_population",
+        "required_average_annual_construction_per_1000_population",
         "historical_mean_annual_completions",
         "historical_mean_intensity_per_1000",
     ]
@@ -890,6 +891,7 @@ def make_housing_demand(
                 "demographic_scenario": scenario,
                 "assumption_profile": "reference",
                 "stock_scenario": "reference",
+                "analytical_contract_version": housing_summary.CONTRACT_VERSION,
                 "opening_year": opening_year,
                 "horizon_year": horizon_year,
                 "status": "conditional_scenario",
@@ -900,7 +902,7 @@ def make_housing_demand(
                 "additional_occupied_requirement": 20.0,
                 "cumulative_gross_new_construction": 25.0,
                 "required_average_annual_construction": 5.0,
-                "required_average_annual_intensity_per_1000_population": 4.0,
+                "required_average_annual_construction_per_1000_population": 4.0,
                 "historical_mean_annual_completions": 4.0,
                 "historical_mean_intensity_per_1000": 4.0,
             }
@@ -956,6 +958,7 @@ def make_housing_demand(
         {
             "parameters.json": {
                 "municipality": MUNICIPALITY,
+                "analytical_contract_version": housing_summary.CONTRACT_VERSION,
                 "opening_year": opening_year,
                 "horizon_year": horizon_year,
                 "requested_to": None,

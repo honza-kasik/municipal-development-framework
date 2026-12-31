@@ -213,9 +213,16 @@ Analytical outputs include `baseline_stock.csv`, `baseline_assumptions.csv`,
 `evidence.json` admits every conditional horizon row of `horizon_summary.csv` (all
 household profiles × stock scenarios × demographic scenarios) as
 `HDB-SCENARIO-{scenario}-HORIZON-{POPULATION|HOUSEHOLDS|OCCUPIED-DWELLINGS|ADDITIONAL-OCCUPIED|GROSS-CONSTRUCTION|CUMULATIVE-LOSSES}`
-with `demographic_scenario`, `assumption_profile`, `stock_scenario` and the
-`horizon_summary.csv` row key, plus the derived `...-HORIZON-PERSONS-PER-HOUSEHOLD`
-(horizon population / horizon households). Households, occupied dwellings and residents
+with `demographic_scenario`, `assumption_profile`, `stock_scenario` and the place of the
+value in the annual table (`file`, `column`, `row_key` with the scenario, and `year`), plus
+the derived `...-HORIZON-PERSONS-PER-HOUSEHOLD`
+(horizon population / horizon households). The annual rows of
+`demand_scenarios_annual.csv` are the basis. Each of these entries holds for all years from
+`first_year` to `last_year`, and `value` is that of `year`, the last one. A composition to an
+earlier target year takes the values from the annual rows, so a longer run gives the same
+result and evidence as a run that ends in that year (`housing_summary.py`). Sensitivities,
+construction comparisons and population targets have evidence only for the last year of the
+run and are unavailable for an earlier one. Households, occupied dwellings and residents
 stay distinct units; a negative additional requirement means fewer occupied dwellings,
 not demolition. Each horizon sensitivity has a gross-construction delta (`...-DELTA`)
 and an occupied-dwelling delta (`...-OCCUPIED-DELTA`) carrying the dimension, label,
@@ -227,8 +234,8 @@ apart from formerly unoccupied dwellings that became occupied. The website there
 new construction as a range by the yearly loss (`publication_pages/housing_construction.py`),
 not as one number. The percentages are examples, not estimates for the municipality.
 
-Runs that contain `migration_turnover.csv` come from an older version and are not reused:
-calculate the housing need again, then the capacity that compares with it and their
+`parameters.json` states `analytical_contract_version`. Runs of another version are not
+reused: calculate the housing need again, then the capacity that compares with it and their
 composition. A finished composition with such a run cannot be published again.
 
 ## Validation case

@@ -82,6 +82,7 @@ CHECKS_OF_INPUT_RUNS = (
     "cz/demography_labels.py",
     "evidence_policy.py",
     "fiscal_sensitivity.py",
+    "housing_summary.py",
     "regulation_review.py",
     "run_values.py",
     "status_rules.py",

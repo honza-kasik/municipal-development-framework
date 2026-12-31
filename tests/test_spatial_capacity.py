@@ -10,6 +10,7 @@ from shapely.geometry import box
 
 from municipal_framework import (
     housing_demand,
+    housing_summary,
     run_store,
     spatial_capacity,
     spatial_capacity_workflow,
@@ -501,7 +502,7 @@ def _build_housing_demand_run(
                         "demography": {"fingerprint": "demand-dep-demo"},
                         "housing": {"fingerprint": "demand-dep-housing"},
                     },
-                    "analytical_contract_version": "1.0.0",
+                    "analytical_contract_version": housing_summary.CONTRACT_VERSION,
                 }
                 path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
             elif name == "sources.json":
@@ -536,7 +537,7 @@ def _build_housing_demand_run(
                 "orp_name": "LITOVEL",
             }
         },
-        "contract": {"analytical_contract_version": "1.0.0"},
+        "contract": {"analytical_contract_version": housing_summary.CONTRACT_VERSION},
     }
     (result / "run_identity.json").write_text(
         json.dumps(run_identity, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

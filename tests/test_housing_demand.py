@@ -5,7 +5,10 @@ import shutil
 
 import pytest
 
-from municipal_framework import housing_demand
+from municipal_framework import (
+    housing_demand,
+    housing_summary,
+)
 from municipal_framework.housing_assumptions import SHARE_OF_2021_AFTER_CENSUS
 
 CODE = "111111"
@@ -1710,7 +1713,7 @@ def test_every_household_profile_and_sensitivity_is_admitted_to_evidence(tmp_pat
         "recent_pace",
     }
     for row in horizon:
-        prefix = "HDB-SCENARIO-" + housing_demand._stable_slug(row["scenario_id"]) + "-HORIZON-"
+        prefix = "HDB-SCENARIO-" + housing_summary.stable_slug(row["scenario_id"]) + "-HORIZON-"
         additional = evidence[prefix + "ADDITIONAL-OCCUPIED"]
         assert additional["value"] == pytest.approx(float(row["additional_occupied_requirement"]))
         assert additional["assumption_profile"] == row["assumption_profile"]
@@ -1736,9 +1739,9 @@ def test_every_household_profile_and_sensitivity_is_admitted_to_evidence(tmp_pat
     for row in sensitivity:
         stem = (
             "HDB-SENSITIVITY-"
-            + housing_demand._stable_slug(row["sensitivity_dimension"])
+            + housing_summary.stable_slug(row["sensitivity_dimension"])
             + "-"
-            + housing_demand._stable_slug(row["sensitivity_label"])
+            + housing_summary.stable_slug(row["sensitivity_label"])
         )
         occupied = evidence[stem + "-OCCUPIED-DELTA"]
         gross = evidence[stem + "-DELTA"]

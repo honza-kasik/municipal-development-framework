@@ -1,5 +1,7 @@
 """Household size changes by a pace per year that comes from censuses."""
 
+import json
+
 import pytest
 
 from municipal_framework import household_pace, housing_demand, housing_model
@@ -106,13 +108,16 @@ def test_old_percentages_stop_with_the_new_option_named():
             housing_demand.run("Any", assumptions=assumptions)
 
 
-def test_run_of_an_older_version_says_to_calculate_it_again(monkeypatch, tmp_path):
+def test_run_of_another_version_says_to_calculate_it_again(monkeypatch, tmp_path):
     domain = HousingDemand()
-    files = dict.fromkeys(housing_demand.ANALYTICAL_OUTPUT_FILES, "sha256")
-    with pytest.raises(ValueError, match="calculate it, the capacity"):
-        domain.validate(tmp_path, {}, tmp_path, {**files, "migration_turnover.csv": "sha256"})
     parameters = {"opening_year": 2025, "horizon_year": 2040}
     monkeypatch.setattr(
         type(domain), "checked_run", lambda self, *args: {"parameters": parameters}
     )
-    assert domain.validate(tmp_path, {}, tmp_path, files)["horizon_year"] == 2040
+    recorded = tmp_path / "parameters.json"
+    for version in (None, "1.0.0"):
+        recorded.write_text(json.dumps({"analytical_contract_version": version}))
+        with pytest.raises(ValueError, match="calculate it, the capacity"):
+            domain.validate(tmp_path, {}, tmp_path, {})
+    recorded.write_text(json.dumps({"analytical_contract_version": "2.0.0"}))
+    assert domain.validate(tmp_path, {}, tmp_path, {})["horizon_year"] == 2040

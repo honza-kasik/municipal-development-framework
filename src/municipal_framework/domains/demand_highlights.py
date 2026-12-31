@@ -1,7 +1,5 @@
 """The main values of housing demand: the 2021 census and the scenarios in the target year."""
 
-import re
-
 from municipal_framework.evidence_policy import (
     gate_scenario_value,
     gate_value,
@@ -9,7 +7,7 @@ from municipal_framework.evidence_policy import (
     set_gated,
     status_entry,
 )
-from municipal_framework.run_candidates import read_csv_optional
+from municipal_framework.housing_summary import finding_id
 from municipal_framework.run_values import as_float, as_int
 
 KIND = "housing-demand"
@@ -34,7 +32,7 @@ HORIZON_FIELDS = {
     "additional_occupied_requirement": "OCCUPIED-DWELLINGS",
     "cumulative_gross_new_construction": "GROSS-CONSTRUCTION",
     "required_average_annual_construction": "GROSS-CONSTRUCTION",
-    "required_average_annual_intensity_per_1000_population": "GROSS-CONSTRUCTION",
+    "required_average_annual_construction_per_1000_population": "GROSS-CONSTRUCTION",
 }
 # Construction before the scenarios, which no finding backs.
 HISTORICAL_FIELDS = ("historical_mean_annual_completions", "historical_mean_intensity_per_1000")
@@ -61,99 +59,14 @@ def scenario_id(row, variant):
     return row.get("scenario_id") or "|".join((str(row.get("demographic_scenario")), *variant))
 
 
-def horizon_finding_id(scenario, suffix):
-    return f"HDB-SCENARIO-{re.sub(r'[^A-Za-z0-9_]+', '_', scenario)}-HORIZON-{suffix}"
-
-
 def rows_at_horizon(data, candidate, horizon):
-    """The baseline variant in the target year, one row for each demographic scenario.
-
-    The summary has only the last year of the run.  For an earlier target year the rows are
-    put together from the annual table.
-    """
-    variant, upstream = baseline_variant(candidate), as_int(candidate.get("horizon_year"))
-    if upstream is not None and upstream <= (horizon or -1):
-        return [
-            row
-            for row in data["horizon"]
-            if is_variant(row, variant) and as_int(row.get("horizon_year")) == horizon
-        ]
-    by_scenario = {}
-    for row in data["annual"]:
-        if is_variant(row, variant):
-            by_scenario.setdefault(scenario_id(row, variant), []).append(row)
-    opening_occupied = _opening_occupied(candidate)
-    rows = []
-    for scenario, annual in sorted(by_scenario.items()):
-        last = next((row for row in annual if as_int(row.get("year")) == horizon), None)
-        if last is not None:
-            values = _earlier_values(annual, last, candidate, horizon, opening_occupied)
-            rows.append({"scenario_id": scenario, **values})
-    return rows
-
-
-def _opening_occupied(candidate):
-    """Occupied dwellings at the start of the scenarios."""
-    if candidate.get("result_dir") is None:
-        return None
-    for row in read_csv_optional(candidate["result_dir"] / "baseline_stock.csv"):
-        if (row.get("section"), row.get("field")) == (
-            "opening_reconstructed_model",
-            "opening_modelled_occupied_dwellings",
-        ):
-            return as_float(row.get("value"))
-    return None
-
-
-def _average_construction(annual, gross, opening_year, horizon):
-    """Dwellings a year since the opening year, also per 1,000 residents."""
-    if gross is None or opening_year is None or horizon <= opening_year:
-        return None, None
-    average = gross / (horizon - opening_year)
-    residents = [
-        population
-        for row in annual
-        if (year := as_int(row.get("year"))) is not None
-        and opening_year < year <= horizon
-        and (population := as_float(row.get("population"))) is not None
+    """The baseline variant in the target year, one row for each demographic scenario."""
+    variant = baseline_variant(candidate)
+    return [
+        row
+        for row in data["horizon"]
+        if is_variant(row, variant) and as_int(row.get("horizon_year")) == horizon
     ]
-    mean = sum(residents) / len(residents) if residents else None
-    return average, average / mean * 1000.0 if mean else None
-
-
-def _earlier_values(annual, last, candidate, horizon, opening_occupied):
-    """The summary values for a target year before the last year of the run."""
-    history = (candidate.get("parameters") or {}).get("historical_construction_intensity") or {}
-    opening_year = as_int(candidate.get("opening_year"))
-    occupied = as_float(last.get("occupied_dwellings"))
-    gross = as_float(last.get("cumulative_gross_new_construction"))
-    average, intensity = _average_construction(annual, gross, opening_year, horizon)
-    known = occupied is not None and opening_occupied is not None
-    return {
-        "demographic_scenario": last.get("demographic_scenario"),
-        "assumption_profile": last.get("assumption_profile"),
-        "stock_scenario": last.get("stock_scenario"),
-        "opening_year": opening_year,
-        "horizon_year": horizon,
-        "status": last.get("status"),
-        "horizon_population": as_float(last.get("population")),
-        "horizon_households": as_float(last.get("households")),
-        "horizon_occupied_dwellings": occupied,
-        "additional_occupied_requirement": occupied - opening_occupied
-        if known
-        else as_float(last.get("additional_occupied_requirement")),
-        "cumulative_gross_new_construction": gross,
-        "required_average_annual_construction": average,
-        "required_average_annual_intensity_per_1000_population": intensity,
-        "historical_mean_annual_completions": history.get(
-            "mean_annual_completions", history.get("mean_annual_completed_dwellings")
-        ),
-        "historical_mean_intensity_per_1000": history.get(
-            "mean_intensity_per_1000", history.get("mean_intensity_per_1000_population")
-        ),
-        "clipped_from_upstream_horizon": as_int(candidate.get("horizon_year")),
-        "source_file": "demand_scenarios_annual.csv",
-    }
 
 
 def _gated_row(policy, row, horizon):
@@ -167,7 +80,7 @@ def _gated_row(policy, row, horizon):
     for field, suffix in HORIZON_FIELDS.items():
         value = as_float(row.get(field)) if year == horizon else None
         status = row.get("status") if year == horizon else "unavailable"
-        name = scoped_finding_id(policy, KIND, horizon_finding_id(scenario, suffix), horizon)
+        name = scoped_finding_id(policy, KIND, finding_id(scenario, suffix), horizon)
         gate = gate_scenario_value(policy, KIND, value, status, name)
         set_gated(gated, statuses, field, gate)
     gross = statuses["cumulative_gross_new_construction"]
@@ -196,7 +109,7 @@ def scenario_columns(policy, candidate, data, horizon):
             return {}
         row, gates = rows[name], {}
         for field, suffix in {**HORIZON_FIELDS, **dict.fromkeys(HISTORICAL_FIELDS)}.items():
-            finding = horizon_finding_id(name, suffix) if suffix else None
+            finding = finding_id(name, suffix) if suffix else None
             evidence = scoped_finding_id(policy, KIND, finding, horizon)
             gates[field] = gate_scenario_value(
                 policy, KIND, row.get(field), row.get("status"), evidence
@@ -213,7 +126,7 @@ def scenario_columns(policy, candidate, data, horizon):
             "housing_demand_consumption_status": gross["consumption_status"],
             "housing_demand_usable": all(gate["usable"] for gate in main),
             "housing_demand_finding_id": (
-                f"{KIND}:{horizon_finding_id(name, 'GROSS-CONSTRUCTION')}"
+                f"{KIND}:{finding_id(name, 'GROSS-CONSTRUCTION')}"
             ),
         }
 
@@ -302,7 +215,7 @@ def indicators(highlight):
                     "year": row.get("horizon_year"),
                     "scenario": row.get("demographic_scenario"),
                     "reference_file": "horizon_summary.csv",
-                    "original_id": horizon_finding_id(
+                    "original_id": finding_id(
                         row.get("scenario_id") or "", HORIZON_FIELDS[field]
                     ),
                     "status": row.get("status") or "conditional_scenario",
