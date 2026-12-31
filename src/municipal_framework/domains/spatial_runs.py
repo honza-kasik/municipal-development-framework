@@ -30,6 +30,7 @@ DEPENDENCY_NAMES = {
     "housing_demand": "housing-demand",
     "housing-demand": "housing-demand",
 }
+SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 
 
 def _object(value):

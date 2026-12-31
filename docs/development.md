@@ -16,6 +16,7 @@ sentence. When a change needs an "and" in that sentence, it belongs in another m
 | Write, verify and reuse result files | `run_store.py` |
 | Read and check the files of a finished run | `run_candidates.py`, `run_values.py` |
 | Say what a domain means for the composition | `domains/<domain>.py`, see [domains](#domains) |
+| Compare two domains with each other | `composition_checks/<topic>.py`, see [checks](#checks-between-domains) |
 | Let a value through only with a usable status and evidence | `evidence_policy.py` |
 | List statuses and decide which allow a value to be used | `status_rules.py` |
 | Prepare a domain's data for the website | `<domain>_publication.py` |
@@ -58,7 +59,7 @@ values are. `composition.py` and `dependencies.py` ask the registry in `domains/
 
 - Add a domain as a class in `domains/` and a line in the registry. Do not add a branch that
   asks which domain it is.
-- A check between two domains belongs to the composition.
+- A check between two domains belongs to [`composition_checks/`](#checks-between-domains).
 - A domain whose results are observed years extends `HistoricalDomain` in
   `domains/observed_years.py`, which compares the requested years with the covered ones.
 - Domains with map outputs check their runs with `domains/spatial_runs.py`. Files that the caller
@@ -67,6 +68,20 @@ values are. `composition.py` and `dependencies.py` ask the registry in `domains/
   differs.
 - Modules in `domains/` do not import `composition.py`, `dependencies.py` or, when loaded, the
   calculation of a domain. A test checks it.
+
+## Checks between domains
+
+A check compares domains that were calculated separately, for example whether finance and
+demography use the same population. It is one function in `composition_checks/`, in the module
+of its topic. It receives `Inputs` and returns the result of `check()`, or `None` when the
+domains that it compares are not selected.
+
+- Add the function to `CHECKS` in `composition_checks/__init__.py`. The order there is the order
+  in the results.
+- Compare values year by year with `YearlyComparison`. It also keeps the years that could not be
+  compared. A check that lists what does not agree gets its status from `verdict()`.
+- A disagreement is a mismatch. Missing data or an optional input only limit the check.
+- Checks do not import `composition.py`. Put what a value of one domain means in `domains/`.
 
 ## Reuse
 

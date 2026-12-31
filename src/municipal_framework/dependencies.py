@@ -54,6 +54,20 @@ DOMAIN_ALIASES = {
 }
 
 
+def contract_version(candidate):
+    """The version of the analytical contract that the run follows."""
+    stated = candidate.get("contract_version")
+    return stated or DOMAIN_CONTRACTS[candidate["kind"]]["analytical_contract_version"]
+
+
+def recorded_runs(candidate):
+    """Fingerprints of the runs that the run was made from, by domain."""
+    if not candidate.get("kind"):
+        return {}
+    parameters, result_dir = candidate.get("parameters") or {}, candidate.get("result_dir")
+    return DOMAINS[candidate["kind"]].input_runs(parameters, result_dir)
+
+
 def normalize_domain_name(value):
     text = str(value).strip().casefold().replace("_", "-")
     return DOMAIN_ALIASES.get(text, DOMAIN_ALIASES.get(text.replace("-", ""), text))
