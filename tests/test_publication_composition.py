@@ -208,6 +208,7 @@ def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
     assert same_horizon["years"] == list(range(2026, 2031))
     demography_html = (first / "obyvatelstvo.html").read_text(encoding="utf-8")
     assert "Roční průběh demografických scénářů" in demography_html
+    assert "Jak přesný je odhad počtu narozených?" in demography_html
     assert "Pokračování nedávné migrace" in demography_html
     assert "Slabší příchody a silnější odchody" in demography_html
     assert "Výsledek na efektivním horizontu" in demography_html
