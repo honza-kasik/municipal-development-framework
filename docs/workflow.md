@@ -286,6 +286,11 @@ added together. Missing values stay null and observed zeros stay zero. Findings 
 resolved source-record IDs from the verified demography manifest, specific row keys and
 namespaced input-finding lineage; incomplete inputs are marked by actual coverage.
 
+`fiskalni-scenare.html` shows the difference in shared taxes year by year: a chart of
+scenarios that differ in migration and births, and a table with every year and scenario. A year
+known only by its bounds is in the table, not in the chart. `souvislosti.html` keeps the
+values of the last year and links to these charts.
+
 On `fiskalni-scenare.html`, `publish-composition` adds “Jak výsledek závisí na
 předpokladech?” from admitted fiscal sensitivity findings (`conditional_sensitivity`)
 at the effective horizon. It covers real tax-base growth, the legislative regime, the

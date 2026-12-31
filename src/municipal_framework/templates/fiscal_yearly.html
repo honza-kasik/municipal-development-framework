@@ -1,0 +1,30 @@
+{% from "parts.html" import exact_values, in_section, note %}
+{% call in_section("Jak by se rozdíl měnil rok po roce?", anchor) %}
+<p>O kolik by obec v daném roce dostala ze sdílených daní více nebo méně,
+než kdyby se počet jejích obyvatel neměnil{% if price_year %}, v cenách roku {{ price_year }}{% endif %}.
+{% if scenario_count == 1 %}
+K dispozici je jen jeden scénář, možné rozpětí proto není vidět.
+{% elif lowest == highest %}
+V roce {{ last_year }} by rozdíl podle {{ "dostupných" if some_end_earlier else "všech" }} scénářů byl {{ highest }} mil. Kč.
+{% else %}
+V roce {{ last_year }} by rozdíl podle scénáře byl od {{ lowest }} do {{ highest }} mil. Kč.
+{% endif %}
+{% if some_end_earlier %}
+Některé scénáře pro tento rok hodnotu nemají, možné rozpětí proto může být větší.
+{% endif %}
+</p>
+{{ chart }}
+{% if chart and some_only_in_table %}
+<p>Graf ukazuje jen část scénářů, aby zůstal čitelný. Všechny jsou v tabulce.</p>
+{% endif %}
+{% call exact_values("Zobrazit všechny roky a scénáře") %}
+{{ table(caption, columns, rows) }}
+{% endcall %}
+{% call note() %}
+Každá hodnota platí jen pro svůj rok; součet za všechny roky je v tabulce výše.
+{% if starts_at_zero %}
+V roce {{ first_year }} je rozdíl nulový, protože se počítá s počtem obyvatel na začátku roku a ten je ještě pro všechny scénáře stejný.
+{% endif %}
+Jde o podmíněný výhled, ne o předpověď.
+{% endcall %}
+{% endcall %}

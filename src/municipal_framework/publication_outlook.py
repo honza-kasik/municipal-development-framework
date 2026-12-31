@@ -15,6 +15,9 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_render import cz_number
 
+# Few enough for one chart. They differ in what decides about an outlook: migration and births.
+CONTRASTING_SCENARIOS = ("recent", "recent_fertility3", "zero", "stress")
+
 
 def annual_rows(context):
     """``{year: row}`` of the demographic history of the municipality."""

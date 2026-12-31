@@ -24,6 +24,7 @@ daňové příjmy podle použitého modelu. Prázdná hodnota znamená nedostupn
 {% else %}
 {% call unavailable() %}Podmíněné fiskální scénáře nejsou v tomto ověřeném běhu dostupné.{% endcall %}
 {% endif %}
+{{ course }}
 {{ sensitivity }}
 {% call in_section("Fiskální scénáře a předpoklady") %}
 <p class="scenario-family">Rodina scénářů: <strong>{{ catalogue.family }}</strong>.

@@ -682,9 +682,8 @@ def _scenario_series(context):
         )
         is_clipped = (
             finding.get("composition_scope_status") == "excluded_upstream_beyond_effective_horizon"
-            and finding.get("original_status") in {
-                "validated", "validated_with_limitations", "exact", "bounded", "uncertain_raw_area",
-            }
+            and (finding.get("original_status") in {"validated", "validated_with_limitations", "exact"}
+                 or status_rules.has_only_bounds(finding.get("original_status")))
             and (_year_from_value(finding.get("year")) or 0) > horizon
         )
         if not (is_usable or is_clipped):
@@ -787,7 +786,7 @@ def _scenario_series(context):
             continue
         for metric, status_field in FISCAL_SERIES_FIELDS.items():
             status = row.get(status_field)
-            if status not in {"exact", "bounded", "uncertain_raw_area"}:
+            if status != "exact" and not status_rules.has_only_bounds(status):
                 continue
             value = _number(row.get(metric)) if status == "exact" else None
             if status == "exact" and value is None:

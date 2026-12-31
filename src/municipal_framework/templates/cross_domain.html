@@ -7,10 +7,17 @@ nevyjadřuje kauzalitu ani strategické doporučení.</p>
 podmíněné varianty podle ověřených vstupů; nejsou předpovědí, pravděpodobností ani doporučením.
 Každý scénář má český název, význam a výchozí předpoklady; zdrojové identifikátory zůstávají v datech a registrech.
 <a href="zdroje-metodika-a-omezeni.html#scenare">úplný katalog scénářů a předpokladů</a>.</p></aside>
+{% macro by_year(links) %}
+{% if links %}
+<p>Tabulka ukazuje jen výsledek na konci výhledu, po letech je tu
+{% for label, href in links %}<a href="{{ href }}">{{ label }}</a>{{ "." if loop.last else ", " }}{% endfor %}</p>
+{% endif %}
+{% endmacro %}
 {% if linkage %}
 {% if linkage.scenarios %}
 {% call in_section("Populace a podmíněný fiskální rozdíl podle scénářů") %}
 {{ table("Demografické scénáře, jejich populace na horizontu a podmíněný kumulativní rozdíl příjmů RUD vůči konstantní populaci", linkage.scenarios.columns, linkage.scenarios.rows) }}
+{{ by_year(courses.scenarios) }}
 {% call caveat() %}
 Kumulativní demografický rozdíl RUD je rozdíl podmíněných příjmů
 z rozpočtového určení daní vůči konstantní populaci za celý horizont.
@@ -22,6 +29,7 @@ Nejde o celkový rozpočet obce, čistý fiskální přínos ani právní nárok
 {% call in_section("Podmíněné požadavky na bydlení podle scénářů") %}
 <p class="scenario-family">Vybraný profil domácností: <strong>{{ linkage.housing.profile }}</strong>; vybraná zásoba bytů: <strong>{{ linkage.housing.stock }}</strong>.</p>
 {{ table("Podmíněná potřeba obydlených bytů a hrubá nová výstavba podle demografických scénářů", [("Scénář", "text"), ("Horizont", "num"), ("Změna počtu potřebných obydlených bytů", "num"), ("Kumulativní hrubá nová výstavba (byty)", "num")], linkage.housing.rows) }}
+{{ by_year(courses.housing) }}
 {% call caveat() %}
 Změna počtu potřebných obydlených bytů je užší pojem než hrubá nová
 výstavba: hrubá výstavba zahrnuje i náhradu zaniklých bytů, rezervu
