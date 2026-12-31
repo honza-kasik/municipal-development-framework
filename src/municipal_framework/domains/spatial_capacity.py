@@ -7,6 +7,7 @@ from municipal_framework.domains import (
     capacity_comparison,
     capacity_highlights,
     capacity_linkage,
+    capacity_report,
     capacity_values,
     local_inputs,
     source_rows,
@@ -185,6 +186,7 @@ def _dependency_minimum(contract, recorded, request):
 
 class SpatialCapacity(SpatialDomain):
     kind = "spatial-capacity"
+    in_report = True
     contract = {
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial", "spatial-planning"),
@@ -426,6 +428,9 @@ class SpatialCapacity(SpatialDomain):
 
     def highlights(self, policy, candidate, data, horizon, scope, selected):
         return capacity_highlights.highlights(policy, candidate, data, horizon, selected)
+
+    def report_facts(self, highlight, scope):
+        return capacity_report.facts(highlight)
 
     def indicators(self, highlights):
         return capacity_highlights.indicators(highlights)

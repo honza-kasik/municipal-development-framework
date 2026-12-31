@@ -134,6 +134,8 @@ class Domain:
     findings_need_status = True
     # What it means when the run was made from another run than the selected one.
     other_input_run = "recorded_dependency_mismatch_requires_validation_failure"
+    # Whether the text report describes the domain, in the template named after it.
+    in_report = False
     # Issues that another run of the domain cannot remove.
     permanent_issues = frozenset()
 
@@ -274,6 +276,10 @@ class Domain:
     def is_beyond_horizon(self, finding):
         """Whether the finding depends on the target year, so later years do not count."""
         return False
+
+    def report_facts(self, highlight, scope):
+        """What the template of the text report needs besides the main values."""
+        return {}
 
     def indicators(self, highlights):
         """Rows of the table of integrated indicators."""

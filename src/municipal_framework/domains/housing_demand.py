@@ -49,6 +49,7 @@ def _population_by_scenario(rows):
 
 class HousingDemand(ScenarioDomain):
     kind = "housing-demand"
+    in_report = True
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": ("demography", "housing"),

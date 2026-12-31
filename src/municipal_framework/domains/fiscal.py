@@ -173,6 +173,7 @@ def _gated_row(policy, row, horizon):
 
 class Fiscal(ScenarioDomain):
     kind = "fiscal"
+    in_report = True
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": ("demography", "finance", "rud"),

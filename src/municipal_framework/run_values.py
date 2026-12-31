@@ -57,3 +57,20 @@ def run_directory(runs_root, kind, suffix):
         return base
     safe_suffix = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(suffix)).strip("-") or "default"
     return Path(runs_root) / f"{kind}-composition-{safe_suffix}"
+
+
+def json_ready(value):
+    """The value as JSON can store it; a number that is not finite becomes null."""
+    if isinstance(value, dict):
+        return {str(key): json_ready(item) for key, item in value.items()}
+    if isinstance(value, set):
+        return [json_ready(item) for item in sorted(value)]
+    if isinstance(value, (list, tuple)):
+        return [json_ready(item) for item in value]
+    if isinstance(value, Path):
+        return value.as_posix()
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return None
+        return value
+    return value

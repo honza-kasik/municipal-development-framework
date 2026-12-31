@@ -15,7 +15,6 @@ import logging
 import re
 from collections import defaultdict
 from datetime import date
-from html import escape
 from importlib.metadata import version
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from municipal_framework.composition_checks.base import Inputs
 from municipal_framework.composition_checks.base import check as check_result
 from municipal_framework.composition_evidence import assemble_evidence, usage_scope
 from municipal_framework.composition_findings import cross_domain_findings
+from municipal_framework.composition_report import render_report
 from municipal_framework.composition_scenarios import LINKAGE_FIELDS, link_scenarios
 from municipal_framework.composition_sources import assemble_sources
 from municipal_framework.domains import (
@@ -47,9 +47,9 @@ from municipal_framework.evidence_policy import (
 )
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
 from municipal_framework.run_values import (
-    as_float,
     as_int,
     display_path,
+    json_ready,
 )
 
 LOG = logging.getLogger(__name__)
@@ -160,27 +160,11 @@ INDICATOR_FIELDS = (
 )
 
 
-def _json_ready(value):
-    if isinstance(value, dict):
-        return {str(key): _json_ready(item) for key, item in value.items()}
-    if isinstance(value, set):
-        return [_json_ready(item) for item in sorted(value)]
-    if isinstance(value, (list, tuple)):
-        return [_json_ready(item) for item in value]
-    if isinstance(value, Path):
-        return value.as_posix()
-    if isinstance(value, float):
-        if value != value or value in (float("inf"), float("-inf")):
-            return None
-        return value
-    return value
-
-
 def _write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(_json_ready(value), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(json_ready(value), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
 
@@ -196,7 +180,7 @@ def _write_csv(path, rows, fields):
             for field in fields:
                 value = row.get(field)
                 if isinstance(value, (dict, list, tuple, set)):
-                    value = json.dumps(_json_ready(value), ensure_ascii=False, sort_keys=True)
+                    value = json.dumps(json_ready(value), ensure_ascii=False, sort_keys=True)
                 elif value is None:
                     value = ""
                 output[field] = value
@@ -851,724 +835,15 @@ def _integrated_indicators(selected, highlights, findings_by_original):
     return rows
 
 
-def _write_report(
-    destination,
-    municipality,
-    requested,
-    closure,
-    failures,
-    validation_status,
-    selected,
-    decisions,
-    highlights,
-    consistency_checks,
-    scenario_linkage,
-    evidence_findings,
-    sources,
-    validation,
-):
-    def fmt(value, decimals=0):
-        number = as_float(value)
-        if number is None:
-            return "—"
-        if decimals == 0:
-            return f"{number:,.0f}".replace(",", " ")
-        return f"{number:,.{decimals}f}".replace(",", " ")
-
-    lines = [
-        f"# Souhrnná mezidoménová analýza obce {municipality.get('name')} ({municipality.get('code')})",
-        "",
-        f"- Stav složení: **{validation_status}**",
-        f"- Požadované domény: {', '.join(requested)}",
-        f"- Zahrnuté domény včetně závislostí: {', '.join(sorted(selected)) if selected else 'žádné'}",
-        f"- Okres: {municipality.get('district') or 'neuvedeno'}; ORP: {municipality.get('orp_name') or 'neuvedeno'}",
-        "- Schválení zveřejnění: **čeká na lidské schválení**; webová publikace není součástí tohoto výstupu.",
-        "- Tento dokument je deterministický souhrn validovaných doménových výstupů. Není strategickým doporučením ani kauzálním modelem.",
-        "",
-        "## Rozsah a metodika složení",
-        "",
-        "Analýza skládá nezávisle spustitelné domény (demografie, historické finance, RUD, historické bydlení, podmíněné fiskální scénáře a podmíněné požadavky na bydlení). Chybějící analytické závislosti se dohledávají automaticky v rámci uzavření grafu závislostí; požadovaný rozsah se nikdy tiše nezmenšuje. Selhání jedné domény ponechá úspěšné nezávislé domény dostupné a ostatní označí jako nedostupné.",
-        "",
-    ]
-    if failures:
-        lines.append("### Neúplný rozsah (částečné selhání)")
-        lines.append("")
-        for kind, failure in sorted(failures.items()):
-            lines.append(
-                f"- **{kind}** (`{failure.get('code')}`): {failure.get('reason')}"
-            )
-        lines.append("")
-    lines.append("### Řešení závislostí")
-    lines.append("")
-    for kind in sorted(decisions):
-        decision = decisions[kind]
-        selected_info = decision.get("selected") or {}
-        lines.append(
-            f"- **{kind}**: analytický otisk "
-            f"`{selected_info.get('analytical_fingerprint') or '—'}`; "
-            f"stav `{selected_info.get('state') or 'nedostupné'}`"
-        )
-    lines.append("")
-    lines.append("## Rozsah požadovaný a skutečný")
-    lines.append("")
-    scope_plans = validation.get("scope_coverage") or {}
-    if scope_plans:
-        lines.append(
-            "| Doména | Role | Požadovaný rozsah / možnosti | Skutečné pokrytí | Stav | Omezení a poznámky |"
-        )
-        lines.append("| --- | --- | --- | --- | --- | --- |")
-        for kind in dependencies.DOMAIN_ORDER:
-            plan = scope_plans.get(kind)
-            if not plan:
-                continue
-            requested = plan.get("requested_scope") or {}
-            actual = plan.get("actual_scope") or {}
-            coverage = plan.get("coverage") or {}
-            window = requested.get("observation_window") or {}
-            requested_parts = []
-            if window:
-                requested_parts.append(
-                    f"roky {window.get('first')}–{window.get('through')} ({window.get('basis')})"
-                )
-            if requested.get("peers") is not None:
-                requested_parts.append(
-                    "vrstevníci "
-                    + json.dumps(
-                        _json_ready(requested["peers"]),
-                        ensure_ascii=False,
-                        sort_keys=True,
-                    )
-                )
-            if requested.get("as_of") is not None:
-                requested_parts.append(f"as-of {requested.get('as_of')}")
-            if requested.get("projection_horizon") is not None:
-                requested_parts.append(f"horizont {requested.get('projection_horizon')}")
-            if requested.get("horizon") is not None:
-                requested_parts.append(f"horizont {requested.get('horizon')}")
-            if requested.get("population_targets") is not None:
-                requested_parts.append(
-                    "populační cíle "
-                    + json.dumps(
-                        _json_ready(requested["population_targets"]),
-                        ensure_ascii=False,
-                        sort_keys=True,
-                    )
-                )
-            if requested.get("snapshot") is not None:
-                requested_parts.append(f"snapshot {requested.get('snapshot')}")
-            if requested.get("as_of") is not None:
-                requested_parts.append(f"as-of {requested.get('as_of')}")
-            if requested.get("capacity_assumptions") is not None:
-                assumptions_scope = requested.get("capacity_assumptions") or {}
-                requested_parts.append(
-                    "kapacitní předpoklady/scénář "
-                    + str(assumptions_scope.get("scenario_version"))
-                )
-            if requested.get("capacity_demand_comparison") is not None:
-                requested_parts.append(
-                    "srovnání s podmíněnou poptávkou="
-                    + str(bool(requested.get("capacity_demand_comparison")))
-                )
-            actual_parts = []
-            if actual.get("observation_years") is not None:
-                years = actual.get("observation_years") or []
-                actual_parts.append(
-                    "skutečné roky " + (", ".join(map(str, years)) if years else "žádné")
-                )
-            if actual.get("as_of") is not None:
-                actual_parts.append(f"skutečné as-of {actual.get('as_of')}")
-            if actual.get("upstream_projection_end_year") is not None:
-                actual_parts.append(
-                    f"upstream horizont {actual.get('upstream_projection_end_year')}"
-                )
-            if actual.get("horizon") is not None:
-                actual_parts.append(f"skutečný horizont {actual.get('horizon')}")
-            composition_scope = plan.get("composition_scope") or {}
-            if composition_scope.get("effective_horizon") is not None:
-                actual_parts.append(
-                    f"efektivní horizont složení {composition_scope.get('effective_horizon')}"
-                )
-            if actual.get("upstream_projection_end_year") is None and kind == "demography":
-                actual_parts.append("pouze historická řada bez projekce")
-            if actual.get("snapshot") is not None:
-                actual_parts.append(f"snapshot {actual.get('snapshot')}")
-            if actual.get("as_of") is not None:
-                actual_parts.append(f"as-of {actual.get('as_of')}")
-            if actual.get("spatial_source_date_min") or actual.get("spatial_source_date_max"):
-                actual_parts.append(
-                    f"zdrojová data {actual.get('spatial_source_date_min')}–{actual.get('spatial_source_date_max')}"
-                )
-            if actual.get("effective_plan_geometry_status") is not None:
-                actual_parts.append(
-                    f"geometrie účinných ploch: {actual.get('effective_plan_geometry_status')}"
-                )
-            if actual.get("planning_as_of") is not None:
-                actual_parts.append(f"plánovací as-of {actual.get('planning_as_of')}")
-            if actual.get("scenario_version") is not None:
-                actual_parts.append(f"scénář kapacity {actual.get('scenario_version')}")
-            if actual.get("capacity_status") is not None:
-                actual_parts.append(f"stav kapacity {actual.get('capacity_status')}")
-            if actual.get("non_modelled_opportunity_count") is not None:
-                actual_parts.append(
-                    f"nemodelované příležitosti {actual.get('non_modelled_opportunity_count')}"
-                )
-            if actual.get("area_specific_rule_not_supplied_area_count") is not None:
-                actual_parts.append(
-                    "plošně specifická pravidla nedodaná "
-                    + str(actual.get("area_specific_rule_not_supplied_area_count"))
-                )
-            detail_parts = []
-            if coverage.get("omitted_requested_years"):
-                detail_parts.append(
-                    "vynechané požadované roky: "
-                    + ",".join(map(str, coverage["omitted_requested_years"]))
-                )
-            if coverage.get("unsupported_requested_years"):
-                detail_parts.append(
-                    "roky před podporou domény: "
-                    + ",".join(map(str, coverage["unsupported_requested_years"]))
-                )
-            if coverage.get("issues"):
-                detail_parts.append("problémy: " + ",".join(coverage["issues"]))
-            peer_coverage = coverage.get("peers") or {}
-            if peer_coverage:
-                detail_parts.append(
-                    "vrstevníci: požadováno="
-                    + str((peer_coverage.get("requested") or {}).get("mode"))
-                    + ", skutečně="
-                    + str(peer_coverage.get("actual_mode"))
-                    + ", stav="
-                    + str(peer_coverage.get("status"))
-                )
-            if plan.get("financial_scope_kind"):
-                detail_parts.append(
-                    "finanční typ rozsahu: " + str(plan.get("financial_scope_kind"))
-                )
-            if plan.get("financial_scope_kind_note"):
-                detail_parts.append(plan["financial_scope_kind_note"])
-            lines.append(
-                f"| {kind} | {plan.get('role')} | {'; '.join(requested_parts) or '—'} | "
-                f"{'; '.join(actual_parts) or '—'} | {coverage.get('status') or '—'} | "
-                f"{'; '.join(detail_parts).replace('|', '/') or '—'} |"
-            )
-        lines.append("")
-        lines.append(
-            "Požadovaný rozsah je hodnocen odděleně od minimálního rozsahu závislostí. "
-            "Kratší ověřený běh může být použit jako výslovně označený omezený fallback, "
-            "nikdy však není vydáván za úplné pokrytí požadovaného historického období."
-        )
-    else:
-        lines.append("Rozsah požadovaných a skutečných dat nebyl k dispozici.")
-    lines.append("")
-    lines.append("## Hlavní výsledky podle domén")
-    lines.append("")
-    if validation_status == "validation_failed":
-        lines.extend(
-            [
-                "**Validace složení selhala: všechny konsolidované důkazní položky jsou odmítnuté "
-                "a nepoužitelné. Následující diagnostické hodnoty nesmějí být použity ani publikovány.**",
-                "",
-            ]
-        )
-    if "demography" in highlights:
-        h = highlights["demography"]
-        lines.append("### Demografie")
-        lines.append("")
-        lines.append(
-            f"Historický vývoj populace je k dispozici pro roky {h.get('observed_start_year')}–"
-            f"{h.get('observed_end_year')}: {fmt(h.get('observed_start_population'))} → "
-            f"{fmt(h.get('observed_end_population'))} obyvatel (změna "
-            f"{fmt(h.get('observed_population_change'))})."
-        )
-        lines.append("")
-        if not h.get("projection_available", True):
-            lines.append(
-                "Tato složka je pouze historická (history-only): projekce nebyly vyžádány "
-                "ani nejsou součástí zvoleného běhu; v reportu nejsou uvedeny žádné scénářové hodnoty."
-            )
-            lines.append("")
-        else:
-            lines.append("| Scénář | Koncový rok | Projektovaná populace | Stav |")
-            lines.append("| --- | ---: | ---: | --- |")
-            for scenario, info in sorted((h.get("scenarios") or {}).items()):
-                lines.append(
-                    f"| {scenario} | {info.get('year')} | {fmt(info.get('closing_population'), 1)} | "
-                    f"{info.get('status') or '—'} |"
-                )
-            lines.append("")
-            if (
-                h.get("upstream_projection_end_year") is not None
-                and h.get("horizon_year") is not None
-                and h.get("upstream_projection_end_year") != h.get("horizon_year")
-            ):
-                lines.append(
-                    f"Zdrojová upstream projekce sahá do roku {h.get('upstream_projection_end_year')}; "
-                    f"toto složení používá jednotný efektivní horizont {h.get('horizon_year')}."
-                )
-                lines.append("")
-            lines.append("Projekce jsou podmíněné demografické scénáře, nikoli předpovědi ani právní nároky.")
-            lines.append("")
-    if "finance" in highlights:
-        h = highlights["finance"]
-        lines.append("### Historické municipalní finance")
-        lines.append("")
-        year = h.get("latest_actual_year")
-        latest_metrics = {
-            "total_revenue_czk_nominal": h.get("latest_actual_total_revenue_czk_nominal"),
-            "total_expenditure_czk_nominal": h.get("latest_actual_total_expenditure_czk_nominal"),
-            "operating_balance_czk_nominal": h.get("latest_actual_operating_balance_czk_nominal"),
-            "debt_balance_czk_nominal": h.get("latest_actual_debt_balance_czk_nominal"),
-        }
-        finance_status = h.get("metric_status") or {}
-        unusable_metrics = [
-            key
-            for key in latest_metrics
-            if (finance_status.get(f"latest_actual_{key}") or {}).get("usable") is False
-        ]
-        if all(value is None for value in latest_metrics.values()):
-            lines.append(
-                f"Pro nejnovější použitý skutečný rozpočtový rok {year} nejsou použité "
-                "finanční hodnoty dostupné: odpovídající konsolidovaná evidence je odmítnutá "
-                "nebo nedostupná a hodnoty nesmějí být použity."
-            )
-        else:
-            lines.append(
-                f"Nejnovější použitý skutečný rozpočtový rok je {year}. Celkové příjmy "
-                f"{fmt(h.get('latest_actual_total_revenue_czk_nominal'))} Kč, celkové výdaje "
-                f"{fmt(h.get('latest_actual_total_expenditure_czk_nominal'))} Kč, provozní saldo "
-                f"{fmt(h.get('latest_actual_operating_balance_czk_nominal'))} Kč a vybraný dluh "
-                f"{fmt(h.get('latest_actual_debt_balance_czk_nominal'))} Kč."
-            )
-        if unusable_metrics:
-            lines.append(
-                "Nepoužitelné/odmítnuté finanční ukazatele: "
-                + ", ".join(sorted(unusable_metrics))
-                + " (hodnoty jsou v konsolidovaných výstupech odstraněny)."
-            )
-        finance_scope = (validation.get("scope_coverage") or {}).get("finance", {})
-        if finance_scope:
-            lines.append(
-                "Typ finančního rozsahu: "
-                + str(
-                    finance_scope.get("financial_scope_kind")
-                    or finance_scope.get("coverage", {}).get("status")
-                )
-            )
-            finance_coverage = finance_scope.get("coverage") or {}
-            if finance_coverage.get("omitted_requested_years"):
-                lines.append(
-                    "Vynechané požadované historické roky financí: "
-                    + ",".join(map(str, finance_coverage["omitted_requested_years"]))
-                    + "."
-                )
-            if finance_scope.get("financial_scope_kind_note"):
-                lines.append(finance_scope["financial_scope_kind_note"])
-            peer_scope = finance_coverage.get("peers") or {}
-            if not peer_scope.get("satisfied", True):
-                lines.append(
-                    "Požadované srovnání s vrstevníky nebylo v použitém běhu k dispozici: "
-                    + str(peer_scope.get("status"))
-                    + "."
-                )
-        price = h.get("price_index") or {}
-        if price:
-            lines.append(
-                f"Cenový index pro reálné hodnoty: {price.get('name')}, základní rok {price.get('base_year')}."
-            )
-        peer = h.get("peer_comparison") or {}
-        if peer.get("available"):
-            lines.append(
-                f"Srovnání s vrstevníky je popisný kontext (metoda: {peer.get('method')}, "
-                f"stav výběru: {peer.get('selection_status')}, primární kohorta: "
-                f"{peer.get('primary_cohort')}); nejde o kauzální kontrolní skupinu."
-            )
-            benchmarks = peer.get("benchmarks") or []
-            if benchmarks:
-                lines.append("")
-                lines.append("| Rok | Metrika | Jednotka | Obec | Medián vrstevníků | Pozorovaných vrstevníků |")
-                lines.append("| ---: | --- | --- | ---: | ---: | ---: |")
-                for item in benchmarks:
-                    lines.append(
-                        f"| {item.get('year')} | {item.get('metric')} | {item.get('unit') or '—'} | "
-                        f"{fmt(item.get('focus_value'), 2)} | {fmt(item.get('peer_median'), 2)} | "
-                        f"{fmt(item.get('peer_count_observed'))} |"
-                    )
-        lines.append("")
-    if "rud" in highlights:
-        h = highlights["rud"]
-        latest = h.get("latest_period") or {}
-        lines.append("### Rozpočtové určení daní (RUD)")
-        lines.append("")
-        lines.append(
-            f"Ověřené období: {latest.get('period_id')} (vyhláška {latest.get('decree_number')}). "
-            f"Přepočtený hlavní podíl {fmt(latest.get('recomputed_share_main_pct'), 6)} %, "
-            f"zveřejněný podíl {fmt(latest.get('published_share_main_pct'), 6)} %, modelovaná "
-            f"celková sdílená daňová příjmy ve stavu {latest.get('modelled_total_shared_tax_revenue_status')}."
-        )
-        lines.append("")
-    if "fiscal" in highlights:
-        h = highlights["fiscal"]
-        lines.append("### Podmíněné fiskální scénáře")
-        lines.append("")
-        lines.append(
-            f"Fiskální horizont {h.get('first_fiscal_year')}–{h.get('last_fiscal_year')}, "
-            f"rozhodný daňový základ {h.get('tax_base_year')}. Budoucí legislativa je "
-            "podmíněný předpoklad, nikoli zaručený právní stav."
-        )
-        lines.append("")
-        lines.append("| Scénář | Kumulativní rozdíl příjmů RUD vs konstantní populace (Kč) | Stav |")
-        lines.append("| --- | ---: | --- |")
-        for row in h.get("horizon_summary") or []:
-            lines.append(
-                f"| {row.get('scenario')} | {fmt(row.get('cumulative_demographic_effect_czk'))} | "
-                f"{row.get('status')} |"
-            )
-        lines.append("")
-        lines.append(
-            "Dodatečné příjmy RUD nejsou čistým přínosem pro municipalní rozpočet: nezahrnují "
-            "ostatní příjmy, výdaje, úroky ani budoucí legislativní změny."
-        )
-        lines.append("")
-    if "housing" in highlights:
-        h = highlights["housing"]
-        lines.append("### Historické bydlení a bytová výstavba")
-        lines.append("")
-        lines.append(
-            f"Census 2021 (26. 3. 2021): celkem {fmt(h.get('census_2021_dwellings_total'))} bytů, "
-            f"z toho {fmt(h.get('census_2021_dwellings_occupied'))} obvykle obydlených a "
-            f"{fmt(h.get('census_2021_dwellings_unoccupied'))} obvykle neobydlených; domů celkem "
-            f"{fmt(h.get('census_2021_houses_total'))}. Poslední roční dokončené byty: "
-            f"{fmt(h.get('latest_annual_completed_dwellings'))} ({h.get('latest_annual_construction_year')}, "
-            f"stav {h.get('latest_annual_completion_status')})."
-        )
-        if h.get("housing_method_break_years") or h.get("territorial_break_years"):
-            lines.append(
-                f"Metodické zlomy výstavby: {h.get('housing_method_break_years')}; územní zlomy: "
-                f"{h.get('territorial_break_years')}. Tyto roky nejsou slučovány do srovnatelných období."
-            )
-        lines.append("")
-    if "housing-demand" in highlights:
-        h = highlights["housing-demand"]
-        lines.append("### Podmíněné požadavky na bydlení")
-        lines.append("")
-        observed = h.get("baseline_observed") or {}
-        lines.append(
-            f"Východiska (Census 2021, 26. 3. 2021): {fmt(observed.get('households_total'))} domácností, "
-            f"{fmt(observed.get('dwellings_occupied'))} obydlených bytů a "
-            f"{fmt(observed.get('residents_in_dwellings'))} osob žijících v bytech. Domácnosti, byty "
-            "a obyvatelé jsou odlišné statistické jednotky."
-        )
-        reference = h.get("baseline_reference_horizon") or {}
-        if reference:
-            lines.append(
-                f"Referenční kombinace `{reference.get('scenario_id')}`: horizont {reference.get('horizon_year')} "
-                f"— {fmt(reference.get('additional_occupied_requirement'), 1)} dodatečných obydlených bytů, "
-                f"kumulativní hrubá nová výstavba {fmt(reference.get('cumulative_gross_new_construction'), 1)} bytů, "
-                f"požadovaná průměrná intenzita {fmt(reference.get('required_average_annual_construction'), 1)} bytů/rok."
-            )
-        lines.append("")
-        lines.append(
-            "Tyto hodnoty jsou podmíněné požadavky modelu za explicitních předpokladů; nejsou tržní "
-            "poptávkou, finančně proveditelnou výstavbou ani právně dostupnou rozvojovou kapacitou. "
-            "Statisticky neobydlené byty se nepovažují automaticky za volné."
-        )
-        lines.append("")
-    if "spatial" in highlights:
-        h = highlights["spatial"]
-        lines.append("### Stávající prostorová struktura a evidence")
-        lines.append("")
-        lines.append(
-            f"Snapshot: {h.get('requested_snapshot') or 'neuvedeno'}; zdrojová data: "
-            f"{h.get('spatial_reference_dates')}. Plocha obce: {fmt(h.get('municipality_area_m2'))} m²; "
-            f"katastrálních území: {fmt(h.get('cadastral_district_count'))}; částí obce: "
-            f"{fmt(h.get('municipality_part_count'))}; registrované stavby: "
-            f"{fmt(h.get('registered_building_object_records'))}; registrované byty (VFR, nikoli obydlené): "
-            f"{fmt(h.get('vfr_registered_dwelling_count'))}."
-        )
-        lines.append("")
-        lines.append(
-            "Registrované kategorie pozemků nejsou fyzickým pokryvem ani skutečným využitím území; "
-            "mapované zastavění není volným rozvojovým pozemkem a registrované byty nejsou obydlené byty "
-            "ani populace. Hustota ze 200m mřížky a morfologické jádro jsou popisné, nikoli právní."
-        )
-        lines.append("")
-    if "spatial-planning" in highlights:
-        h = highlights["spatial-planning"]
-        lines.append("### Územní plány a prostorová omezení")
-        lines.append("")
-        lines.append(
-            f"Plánovací as-of: {h.get('as_of')}; nejzazší datum účinnosti: "
-            f"{h.get('effective_plan_date_max') or '—'}; dokumenty celkem: "
-            f"{fmt(h.get('plan_document_count'))}, účinné: "
-            f"{fmt(h.get('effective_plan_document_count'))}, návrhové/neúčinné: "
-            f"{fmt(h.get('draft_plan_document_count'))}, nahrazené: "
-            f"{fmt(h.get('superseded_plan_document_count'))}; účinné plochy: "
-            f"{fmt(h.get('effective_plan_area_count'))} (geometrie "
-            f"{h.get('effective_plan_geometry_status')})."
-        )
-        local_inputs = h.get("local_inputs") or []
-        if local_inputs:
-            lines.append(
-                "Lokální adaptéry: "
-                + "; ".join(
-                    f"{item.get('role')} sha256={str(item.get('sha256') or '')[:12]}"
-                    for item in local_inputs
-                )
-                + "."
-            )
-        lines.append(
-            f"Vrstvy omezení: celkem {fmt(h.get('constraint_layer_count'))}; dostupné "
-            f"{fmt(h.get('constraint_available_layer_count'))}; nedostupné "
-            f"{fmt(h.get('constraint_unavailable_layer_count'))}; částečné "
-            f"{fmt(h.get('constraint_partial_layer_count'))}. Pouze účinné plánovací dokumenty jsou "
-            "způsobilé; ověřená omezení nejsou samostatným právním zákazem ani analytickou srážkou."
-        )
-        lines.append("")
-    if "spatial-capacity" in highlights:
-        h = highlights["spatial-capacity"]
-        lines.append("### Podmíněná rezidenční rozvojová kapacita")
-        lines.append("")
-        lines.append(
-            f"Plánovací as-of: {h.get('planning_as_of')}; scénáře verze "
-            f"`{h.get('scenario_version')}`; efektivní horizont: {h.get('effective_horizon')}; "
-            f"stav kapacity: `{h.get('capacity_status') or '—'}`; "
-            f"použitelných řádků srovnání s podmíněnou poptávkou: {fmt(h.get('comparison_row_count'))} "
-            f"({json.dumps(_json_ready(h.get('comparison_status_counts') or {}), ensure_ascii=False, sort_keys=True)})."
-        )
-        if h.get("comparison_withheld_reason"):
-            lines.append("")
-            lines.append(
-                "Srovnání kapacity s podmíněnou poptávkou nebylo pro tento efektivní horizont "
-                f"({h.get('effective_horizon')}) a vybraný validovaný housing-demand scénář použito ("
-                f"{h.get('comparison_withheld_reason')}); hodnoty nejsou přenášeny ani "
-                "přepočítávány a statická kapacita zůstává podmíněně použitelná."
-            )
-        review = h.get("regulation_review") or {}
-        review_labels = {
-            "expert_review_queue": "Otázky pro odborníka",
-            "source_input_queue": "Podklady k ověření",
-            "model_input_queue": "Chybějící vstupy modelu",
-        }
-        for key, label in review_labels.items():
-            if review.get(key):
-                lines.extend(["", f"#### {label}", ""])
-                for item in review[key]:
-                    area = escape(str(item["area_id"]))
-                    rule = escape(str(item["regulation_id"]))
-                    question = escape(" ".join(str(item["question"] or "").split()))
-                    outcome = escape(str(item["capacity_outcome"]))
-                    citation_status = escape(str(item["citation_status"]))
-                    page = str(item.get("page_url") or "").replace("<", "%3C").replace(">", "%3E")
-                    attempted_page = str(item.get("page_reference") or "")
-                    source = ""
-                    if page.startswith("https://"):
-                        source = f" [Strana zdroje](<{page}>)."
-                    elif re.fullmatch(r"[1-9][0-9]*", attempted_page):
-                        source = f" Požadovaná strana PDF {attempted_page}."
-                    lines.append(
-                        f"- Plocha {area}, regulativ {rule}. Stav odhadu `{outcome}`, "
-                        f"stav citace `{citation_status}`. {question}{source}"
-                    )
-        lines.append("")
-        lines.append(
-            "| Scénář | Stav | Hrubá nová kapacita (byty) | Přesné dodatečné byty | Meze dodatečných bytů | Meze nahrazovací kapacity | Meze podepsané čisté změny | Dolní/horní mez stávajících bytů | Tok zásoby |"
-        )
-        lines.append("| --- | --- | ---: | ---: | --- | --- | --- | --- | --- |")
-        for scenario in ("low", "central", "high"):
-            row = (h.get("scenario_summary") or {}).get(scenario) or {}
-            lines.append(
-                f"| {scenario} | {row.get('capacity_status') or '—'} | "
-                f"{fmt(row.get('gross_new_stock_capacity_dwellings'))} | "
-                f"{fmt(row.get('potential_additional_dwellings'))} | "
-                f"{fmt(row.get('additional_capacity_lower_bound'))}–{fmt(row.get('additional_capacity_upper_bound'))} | "
-                f"{fmt(row.get('replacement_capacity_lower_bound'))}–{fmt(row.get('replacement_capacity_upper_bound'))} | "
-                f"{fmt(row.get('signed_net_stock_change_lower_bound'))}–{fmt(row.get('signed_net_stock_change_upper_bound'))} | "
-                f"{fmt(row.get('existing_dwelling_count_lower_bound'))}/{fmt(row.get('existing_dwelling_count_upper_bound'))} | "
-                f"{row.get('stock_flow_accounting_status') or '—'} |"
-            )
-        lines.append("")
-        lines.append(
-            "Hrubá nová stavební kapacita, přesné dodatečné byty, nahrazovací jednotky, "
-            "nerealizovaná ztráta zásoby, podepsaná čistá změna zásoby a podmíněné meze jsou "
-            "odlišné pojmy; meze nejsou povyšovány na přesné hodnoty a nedostupné hodnoty nejsou "
-            "nulou. Teoretická ani podmíněná kapacita není zaručenou dodávkou, právně dostupným "
-            "pozemkem ani stavební připraveností. Požadavky na bydlení nejsou tržní poptávkou; "
-            "potenciální rezidenční kapacita není demografickou prognózou ani přímým základem "
-            "fiskálních příjmů."
-        )
-        lines.append("")
-    if not highlights:
-        lines.append("Nebyly získány žádné použitelné doménové výsledky.")
-        lines.append("")
-
-    lines.append("## Mezidoménové kontroly konzistence")
-    lines.append("")
-    lines.append("| Kontrola | Domény | Stav | Rozpor | Vysvětlení / politika |")
-    lines.append("| --- | --- | --- | --- | --- |")
-    for check in consistency_checks:
-        detail = check.get("detail") or {}
-        if check["status"] == "mismatch":
-            note = json.dumps(_json_ready(detail), ensure_ascii=False)[:500]
-        else:
-            note = check.get("policy") or ""
-        lines.append(
-            f"| {check['check_id']} | {', '.join(check['domains'])} | {check['status']} | "
-            f"{'ano' if check['is_contradiction'] else 'ne'} | {note.replace('|', '/')} |"
-        )
-    lines.append("")
-    lines.append(
-        "Kontroly rozlišují skutečné rozpory (např. rozdílná populace ke stejnému datu) od legitimních "
-        "metodických rozdílů (březnové census versus prosincový roční stav, územní a metodické zlomy, "
-        "nominální a reálné cenové báze). Neshody se nevynucují umělým sjednocením."
-    )
-    lines.append("")
-    if scenario_linkage:
-        lines.append("## Provázání scénářů mezi demografií, fiskem a bydlením")
-        lines.append("")
-        lines.append(
-            "| Scénář | Horizont | Demografie populace | Fiskální kumulativní efekt (Kč) | "
-            "Stav fiskálního scénáře | Bydlení: dodatečné obydlené byty | Stav bydlení |"
-        )
-        lines.append("| --- | ---: | ---: | ---: | --- | ---: | --- |")
-        for row in scenario_linkage:
-            lines.append(
-                f"| {row.get('scenario')} | {row.get('horizon_year')} | "
-                f"{fmt(row.get('demography_horizon_population'), 1)} | "
-                f"{fmt(row.get('fiscal_cumulative_demographic_effect_czk'))} | "
-                f"{row.get('fiscal_summary_status') or '—'} | "
-                f"{fmt(row.get('housing_demand_additional_occupied_requirement'), 1)} | "
-                f"{row.get('housing_demand_summary_status') or '—'} |"
-            )
-        lines.append("")
-        lines.append(
-            "Scénáře jsou propojeny shodným identifikátorem demografického scénáře. Toto propojení "
-            "nevyjadřuje kauzalitu ani strategické doporučení; fiskální a bytové hodnoty zůstávají "
-            "oddělenými podmíněnými výstupy s vlastními předpoklady a nejistotami."
-        )
-        lines.append("")
-
-    unusable_notes = []
-    for kind, highlight in sorted(highlights.items()):
-        for field, info in sorted((highlight.get("metric_status") or {}).items()):
-            if info.get("usable") is False:
-                unusable_notes.append(
-                    f"- {kind}.{field}: {info.get('status')} ({info.get('reason') or 'not usable'})"
-                )
-        for field, info in sorted((highlight.get("baseline_observed_status") or {}).items()):
-            if info.get("usable") is False:
-                unusable_notes.append(
-                    f"- {kind}.baseline.{field}: {info.get('status')} ({info.get('reason') or 'not usable'})"
-                )
-        for list_key in ("horizon_summary", "reference_profile_horizon_summary"):
-            for row in highlight.get(list_key) or []:
-                if row.get("usable") is False:
-                    scap = row.get("scenario") or row.get("scenario_id") or "scenario"
-                    unusable_notes.append(
-                        f"- {kind}.{list_key}.{scap}: {row.get('status')} "
-                        f"(conditional/derived values unavailable or rejected)"
-                    )
-    if unusable_notes:
-        lines.append("## Nepoužitelné nebo odmítnuté ukazatele")
-        lines.append("")
-        lines.extend(unusable_notes[:60])
-        if len(unusable_notes) > 60:
-            lines.append(f"- … a dalších {len(unusable_notes) - 60} položek.")
-        lines.append("")
-    lines.append("## Limity, chybějící a odmítnutá pozorování")
-    lines.append("")
-    lines.append(
-        f"Celkový počet konsolidovaných důkazních zjištění: {len(evidence_findings)}; "
-        f"odmítnutých nebo nedostupných (nepoužitelných): "
-        f"{sum(1 for item in evidence_findings if not item.get('usable'))}; "
-        f"podmíněných: {sum(1 for item in evidence_findings if item.get('consumption_status') == 'conditional')}."
-    )
-    lines.append("")
-    limitations = validation.get("limitations") or []
-    if limitations:
-        lines.append("### Uvedená omezení")
-        lines.append("")
-        for item in limitations[:80]:
-            lines.append(f"- {item}")
-        if len(limitations) > 80:
-            lines.append(f"- … a dalších {len(limitations) - 80} omezení v `manifest.json`.")
-        lines.append("")
-    unavailable = validation.get("unavailable_areas") or []
-    if unavailable:
-        lines.append("### Nedostupné oblasti")
-        lines.append("")
-        for item in unavailable[:80]:
-            if isinstance(item, dict):
-                lines.append(f"- {item.get('domain')}: {item.get('area')} ({item.get('reason') or ''})")
-            else:
-                lines.append(f"- {item}")
-        lines.append("")
-    lines.append("### Závazná pravidla použití")
-    lines.append("")
-    lines.append(
-        "- Odmítnutá a nedostupná zjištění (`consumption_status` = `rejected`/`unavailable`, "
-        "`usable` = false) nelze použít ani po složení; jejich hodnota je odstraněna."
-    )
-    lines.append(
-        "- Podmíněné scénáře nejsou pozorovanou statistikou, prognózou ani právním nárokem. "
-        "Dodatečné příjmy RUD nejsou čistým fiskálním přínosem obce."
-    )
-    lines.append(
-        "- Podmíněné požadavky na bydlení nejsou tržní poptávkou, finančně proveditelnou výstavbou "
-        "ani právně dostupnou kapacitou; neobydlené byty nejsou automaticky dostupné."
-    )
-    lines.append(
-        "- Srovnání s vrstevníky je popisné; mezidoménové vztahy nejsou kauzální. "
-        "Budoucí legislativa je podmíněný předpoklad."
-    )
-    if "spatial" in selected or "spatial-planning" in selected or "spatial-capacity" in selected:
-        lines.append(
-            "- Prostorové hranice: registrované kategorie pozemků nejsou fyzický pokryv ani využití; "
-            "mapované zastavění není volný rozvojový pozemek; způsobilé jsou pouze účinné plánovací "
-            "dokumenty (návrhové/nahrazené nikoli); ověřená omezení nejsou samostatným právním zákazem "
-            "ani analytickou srážkou; stabilizované plochy nejsou rozvojovou příležitostí; přesné "
-            "kapacitní hodnoty, meze, hrubá výstavba, náhrada a podepsaná čistá změna zásoby zůstávají "
-            "oddělené; podmíněná kapacita není zaručená dodávka, právní nárok, tržní poptávka ani "
-            "fiskální příjem."
-        )
-    lines.append("")
-    lines.append("## Zdroje, identita a reprodukovatelnost")
-    lines.append("")
-    lines.append(
-        f"Konsolidovaný registr obsahuje {len(sources.get('sources') or {})} jedinečných fyzických "
-        f"zdrojových objektů a {len(sources.get('dependency_references') or {})} odkazů na analytické "
-        "závislosti bez duplikace identických objektů. Úplné řetězce zdrojových závislostí jsou v "
-        "`sources.json`; původní i namespacované identifikátory zjištění jsou v `evidence.json`."
-    )
-    if sources.get("geospatial_artifacts"):
-        lines.append(
-            "Geoprostorové artefakty jsou zachovány s odkazy na soubory, SHA-256 kontrolními součty, "
-            "CRS (EPSG:5514 analyticky, EPSG:4326/CRS84 web), verzemi kontraktů, zdrojovými daty a "
-            "metadaty použitelnosti bez zjednodušení geometrie; viz `manifest.json`, `validation.json` "
-            "a `sources.json`."
-        )
-    lines.append("")
-    lines.append(
-        f"Analytický otisk složení: `{validation.get('analytical_fingerprint')}`. "
-        "Analytická identita nezávisí na umístění pracovního prostoru, režimu spuštění, cestách "
-        "objevení závislostí ani metadatech spuštění upstream běhů; `execution.json` odděluje "
-        "provenienci vyvolání a lze jej ověřit offline opakováním se stejnými validovanými vstupy."
-    )
-    lines.append("")
-    lines.append(
-        "Publikace ani externí sdílení nejsou tímto výstupem schváleny. Lidské schválení zůstává "
-        "odděleným krokem."
-    )
-    lines.append("")
-    (destination / "report.md").write_text("\n".join(lines), encoding="utf-8")
-
-
 def _fingerprint(parameters_identity, domain_identities):
-    inputs = _json_ready(
+    inputs = json_ready(
         {
             "contract": COMPOSITION_CONTRACT,
             "parameters": parameters_identity,
             "domains": domain_identities,
-            "code": run_store.package_code("schemas/*.json", "config/*.yaml"),
+            "code": run_store.package_code(
+                "schemas/*.json", "config/*.yaml", "templates/report/*.md"
+            ),
             "runtime": run_store.runtime_versions(
                 "duckdb",
                 "polars",
@@ -1947,7 +1222,7 @@ def run(
         ),
         "scope_policy": "Requested scope is not silently reduced; failed domains remain explicit unavailable areas.",
     }
-    execution = _json_ready(execution)
+    execution = json_ready(execution)
     reused = run_store.reuse_recorded(
         out,
         digest,
@@ -3073,12 +2348,12 @@ def run(
         row = dict(check)
         row["domains"] = ",".join(check["domains"])
         row["detail"] = json.dumps(
-            _json_ready(check.get("detail") or {}), ensure_ascii=False, sort_keys=True
+            json_ready(check.get("detail") or {}), ensure_ascii=False, sort_keys=True
         )
         row["checked_years"] = ",".join(map(str, check.get("checked_years") or []))
         row["comparable_years"] = ",".join(map(str, check.get("comparable_years") or []))
         row["skipped_years"] = json.dumps(
-            _json_ready(check.get("skipped_years") or []), ensure_ascii=False, sort_keys=True
+            json_ready(check.get("skipped_years") or []), ensure_ascii=False, sort_keys=True
         )
         consistency_csv_rows.append(row)
     _write_csv(
@@ -3101,22 +2376,11 @@ def run(
     _write_json(destination / "validation.json", validation)
     _write_json(destination / "parameters.json", parameters_payload)
     _write_json(destination / "run_identity.json", identity)
-    _write_report(
-        destination,
-        municipality,
-        requested,
-        closure,
-        failures,
-        validation_status,
-        selected,
-        decisions,
-        highlights,
-        consistency_checks,
-        scenario_linkage,
-        findings,
-        sources_payload,
-        validation,
+    report = render_report(
+        validation, sources_payload, findings, selected, decisions, highlights,
+        consistency_checks, scenario_linkage,
     )
+    (destination / "report.md").write_text(report, encoding="utf-8")
     checkpoint = run_store.record(
         destination,
         digest,

@@ -138,6 +138,7 @@ def _comparable_population(by_year):
 
 class Housing(HistoricalDomain):
     kind = "housing"
+    in_report = True
     # It needs only observed years, so both runs may differ in their projections.
     other_input_run = "reconciled_by_same_date_population_overlap_not_identical_run"
     contract = {

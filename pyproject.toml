@@ -25,7 +25,7 @@ municipal-framework = "municipal_framework.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-municipal_framework = ["schemas/*.json", "assets/*", "config/*.yaml", "templates/*.html"]
+municipal_framework = ["schemas/*.json", "assets/*", "config/*.yaml", "templates/*.html", "templates/report/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

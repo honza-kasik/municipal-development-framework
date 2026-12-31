@@ -124,6 +124,7 @@ def _verified_sources(candidate, folder):
 
 class Demography(HistoricalDomain):
     kind = "demography"
+    in_report = True
     findings_need_status = False
     contract = demography_runs.CONTRACT
     workflow_module = "demography"

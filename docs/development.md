@@ -142,6 +142,20 @@ cards (`scenario_cards.html`) and charts (`charts.html`, `explorer.html`).
   year and date, and every source that depends on the municipality, come from the page data.
 - A name that the data do not define fails the build.
 
+## Report templates
+
+The text report of the composition is Markdown in `templates/report/`. `report.md` holds the order
+and the common text, and `composition_report.py` prepares its values. A domain that the report
+describes sets `in_report` and has a template with the name of the domain. The template reads the
+main values as `h`; `report_facts()` adds what needs more than formatting.
+
+- These templates do not escape values, because the result is Markdown. Put text that comes from
+  a document outside the framework, such as a question about a regulation, through `text`.
+- Write a paragraph on one line. A line break in the template is a line break in the report.
+- A main value that a run does not have behaves like `None`, so one missing value cannot stop
+  the whole composition. `number` writes it as a dash. A test checks that the domain knows
+  every name that its template reads from `h`.
+
 ## Moving code
 
 Keep a move separate from a change of behaviour, in its own commit. A move is done when:

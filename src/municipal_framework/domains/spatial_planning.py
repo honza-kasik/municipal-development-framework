@@ -62,6 +62,7 @@ def _dependency_minimum(candidate, spatial):
 
 class SpatialPlanning(SpatialDomain):
     kind = "spatial-planning"
+    in_report = True
     contract = {
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial",),

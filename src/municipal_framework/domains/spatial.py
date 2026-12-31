@@ -47,6 +47,7 @@ def _differs_from_snapshot(candidate, options):
 
 class Spatial(SpatialDomain):
     kind = "spatial"
+    in_report = True
     contract = {
         "analytical_contract_version": "1.2.0",
         "dependencies": (),

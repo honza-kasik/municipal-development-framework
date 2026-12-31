@@ -57,6 +57,7 @@ def _latest_period(periods):
 
 class Rud(HistoricalDomain):
     kind = "rud"
+    in_report = True
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": (),

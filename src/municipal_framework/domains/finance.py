@@ -74,6 +74,7 @@ def _population_exposure(parameters, validation):
 
 class Finance(HistoricalDomain):
     kind = "finance"
+    in_report = True
     findings_need_status = False
     contract = {
         "analytical_contract_version": "1.0.0",
@@ -241,6 +242,22 @@ class Finance(HistoricalDomain):
             or validation.get("functional_reconciliation"),
             "financial_scope_kind": scope.get("financial_scope_kind"),
             "metric_status": statuses,
+        }
+
+    def report_facts(self, highlight, scope):
+        coverage, statuses = scope.get("coverage") or {}, highlight.get("metric_status") or {}
+        entries = {name: statuses.get(f"latest_actual_{name}") or {} for name in LATEST_VALUES}
+        peers = coverage.get("peers") or {}
+        kind = scope.get("financial_scope_kind") or coverage.get("status")
+        return {
+            "has_values": any(
+                highlight.get(f"latest_actual_{name}") is not None for name in entries
+            ),
+            "unusable": sorted(name for name in entries if entries[name].get("usable") is False),
+            "scope_kind": str(kind) if scope else None,
+            "scope_note": scope.get("financial_scope_kind_note"),
+            "omitted_years": coverage.get("omitted_requested_years"),
+            "missing_peers": None if peers.get("satisfied", True) else str(peers.get("status")),
         }
 
     def indicators(self, highlights):
