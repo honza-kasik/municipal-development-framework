@@ -4,18 +4,10 @@ from pathlib import Path
 
 from municipal_framework.domains import peer_comparison
 from municipal_framework.domains.base import Domain, Scope
-from municipal_framework.evidence_policy import gate_finding_fields
-from municipal_framework.run_candidates import read_csv_optional
+from municipal_framework.evidence_policy import gate_finding_fields, row_key
 from municipal_framework.run_values import display_path, run_directory, years_between
 
 YEARS_OUTSIDE_DATA = "requested_years_outside_waste_data"
-TABLES = (
-    "peer_membership",
-    "waste_comparison",
-    "waste_quantities",
-    "waste_finance",
-    "waste_corrections",
-)
 QUANTITY_FIELDS = (
     "reported_t",
     "adjusted_t",
@@ -71,18 +63,17 @@ class Waste(Domain):
     distinct_files = frozenset(
         {"waste_quantities.csv", "waste_finance.csv", "waste_comparison.csv"}
     )
+    tables = (
+        "peer_membership",
+        "waste_comparison",
+        "waste_quantities",
+        "waste_finance",
+        "waste_corrections",
+    )
     permanent_issues = frozenset({YEARS_OUTSIDE_DATA})
 
-    def validate(self, run_dir, checkpoint, result_dir, files):
-        return peer_comparison.validate(
-            self.kind,
-            self.workflow.ANALYTICAL_OUTPUT_FILES,
-            self.contract,
-            run_dir,
-            checkpoint,
-            result_dir,
-            files,
-        )
+    def validate(self, *run):
+        return peer_comparison.with_selection(super().validate(*run))
 
     def summary(self, candidate):
         return peer_comparison.summary(candidate)
@@ -189,10 +180,6 @@ class Waste(Domain):
         )
         return out, {"first": first, "last": last, "cache": display_path(cache)}
 
-    def load(self, candidate):
-        folder = candidate["result_dir"]
-        return {name: read_csv_optional(folder / f"{name}.csv") for name in TABLES}
-
     def highlights(self, policy, candidate, data, horizon):
         """Gated waste quantities, costs and comparison of the municipality.
 
@@ -200,10 +187,14 @@ class Waste(Domain):
         corrections carry no amounts; reported and adjusted quantities have their own findings.
         """
 
-        def gated(table, rows, fields, row_key):
+        def gated(table, rows, fields, key):
             return gate_finding_fields(
-                policy, rows, domain=self.kind, dataset=f"{table}.csv", fields=fields,
-                row_key=lambda row: ":".join(str(row.get(name)) for name in row_key),
+                policy,
+                rows,
+                domain=self.kind,
+                dataset=f"{table}.csv",
+                fields=fields,
+                row_key=row_key(*key),
             )
 
         money = tuple(self.workflow.MONEY)

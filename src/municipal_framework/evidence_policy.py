@@ -205,6 +205,12 @@ def gate_rows(
     return gated_rows
 
 
+def row_key(*columns, prefix=None):
+    """A function that names a row by its columns, as the findings of a domain do."""
+    start = () if prefix is None else (prefix,)
+    return lambda row: ":".join((*start, *(str(row.get(name)) for name in columns)))
+
+
 def gate_finding_fields(policy, rows, *, domain, dataset, fields, row_key):
     """Gate several numeric fields of each row; a value without its own finding is unusable."""
     rows = list(rows or [])

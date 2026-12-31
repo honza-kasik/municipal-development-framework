@@ -7,6 +7,8 @@ measures.  Checks between two domains belong to the composition, not to a domain
 from dataclasses import dataclass, field
 from importlib import import_module
 
+from municipal_framework.run_candidates import read_csv_optional, validate_standalone
+
 NOT_A_DEPENDENCY = {
     "purpose": "not_a_dependency_of_another_requested_domain",
     "status": "not_applicable",
@@ -49,15 +51,24 @@ class Scope:
     dependency_minimum: dict = field(default_factory=lambda: dict(NOT_A_DEPENDENCY))
     composition: dict | None = None
 
+    @classmethod
+    def of_independent_domain(cls, purpose):
+        """The scope of a domain that no request narrows and no other domain needs."""
+        return cls(dependency_minimum={"purpose": purpose, "status": "not_applicable"})
+
 
 class Domain:
-    """One domain.  A subclass answers with its own content; the defaults mean "nothing to add"."""
+    """One domain.  A subclass answers what differs from an independent domain without options."""
 
     kind: str
     contract: dict
     workflow_module: str
     # Output files that together identify a run of this domain.
     distinct_files: frozenset
+    # Tables, without the suffix, that the main values come from.
+    tables = ()
+    # What the summary says besides the dates and the missing sources.
+    summary_fields = ()
     # Issues that another run of the domain cannot remove.
     permanent_issues = frozenset()
 
@@ -73,7 +84,10 @@ class Domain:
 
     def validate(self, run_dir, checkpoint, result_dir, files):
         """Return the checked run, or raise ValueError when it cannot be used."""
-        raise NotImplementedError
+        outputs = self.workflow.ANALYTICAL_OUTPUT_FILES
+        return validate_standalone(
+            self.kind, outputs, self.contract, run_dir, checkpoint, result_dir, files
+        )
 
     def recorded_dependencies(self, parameters):
         """Fingerprints of the runs this run was calculated from, by domain."""
@@ -81,7 +95,11 @@ class Domain:
 
     def summary(self, candidate):
         """The main facts about the coverage of the run."""
-        raise NotImplementedError
+        return {
+            "reference_dates": candidate.get("reference_dates") or {},
+            "unavailable_sources": candidate.get("unavailable_sources") or [],
+            **{key: candidate.get(key) for key in self.summary_fields},
+        }
 
     def period(self, summary):
         """The first and the last year of the results."""
@@ -95,7 +113,7 @@ class Domain:
 
     def requested_scope(self, request):
         """The part of the request that concerns this domain."""
-        raise NotImplementedError
+        return {}
 
     def scope(self, candidate, request):
         """Compare what was requested with what the run covers."""
@@ -103,7 +121,7 @@ class Domain:
 
     def mismatches(self, candidate, request):
         """Reasons why the run does not fit the request and the selected runs."""
-        raise NotImplementedError
+        return []
 
     def calculate(self, query, district, request, runs_root):
         """Calculate the domain for the request; return its directory and the used options."""
@@ -113,7 +131,8 @@ class Domain:
 
     def load(self, candidate):
         """Read the tables that the main values come from."""
-        raise NotImplementedError
+        folder = candidate["result_dir"]
+        return {name: read_csv_optional(folder / f"{name}.csv") for name in self.tables}
 
     def highlights(self, policy, candidate, data, horizon):
         """The main values, each with its status and evidence."""

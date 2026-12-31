@@ -30,8 +30,6 @@ from municipal_framework.domains.base import effective_horizon as _effective_hor
 from municipal_framework.domains.fiscal import rows_at_horizon as fiscal_rows_at_horizon
 from municipal_framework.evidence_policy import (
     build_policy,
-    gate_finding_fields,
-    gate_rows,
     gate_value,
     scoped_finding_id,
     set_gated,
@@ -44,7 +42,11 @@ from municipal_framework.regulation_review import (
     load_review_inputs,
     review_input_identity,
 )
-from municipal_framework.run_candidates import read_csv_optional
+from municipal_framework.run_candidates import (
+    read_csv_optional,
+    result_checksums,
+    same_inventory,
+)
 from municipal_framework.run_values import (
     as_float,
     as_int,
@@ -342,38 +344,6 @@ def _recorded_dependency_analytical_inventories(candidate):
         if result:
             break
     return result
-
-
-def _candidate_analytical_files(candidate):
-    files = candidate.get("analytical_files")
-    if not isinstance(files, dict):
-        return {}
-    execution_name = candidate.get("execution_metadata_file") or "execution.json"
-    return {
-        str(name): str(digest)
-        for name, digest in files.items()
-        if str(name) != str(execution_name)
-    }
-
-
-def _recorded_inventory_matches(recorded_files, selected_candidate):
-    if not isinstance(recorded_files, dict) or not recorded_files:
-        return True
-    execution_names = {"execution.json"}
-    selected_execution = selected_candidate.get("execution_metadata_file")
-    if selected_execution:
-        execution_names.add(str(selected_execution))
-    recorded_filtered = {
-        str(name): str(digest)
-        for name, digest in recorded_files.items()
-        if str(name) not in execution_names
-    }
-    if not recorded_filtered:
-        return True
-    selected_files = _candidate_analytical_files(selected_candidate)
-    if not selected_files:
-        return not recorded_filtered
-    return recorded_filtered == selected_files
 
 
 def _domain_contract_version(candidate):
@@ -895,8 +865,6 @@ def _declared_observation_window(kind, candidate):
     if kind == "rud":
         request = ((candidate.get("identity") or {}).get("request") or {})
         return as_int(request.get("first")), as_int(request.get("last"))
-    if kind == "population-peers":
-        return peer_comparison.declared_window(candidate)
     return None, None
 
 
@@ -2028,34 +1996,6 @@ def _evaluate_domain_scope(kind, role, candidate, selected, options, requested_t
             "purpose": "independent_spatial_base_domain",
             "status": "not_applicable",
         }
-    elif kind == "services":
-        spatial = selected.get("spatial")
-        dependency_min = {
-            "required_upstream_spatial_fingerprint": spatial.get("fingerprint")
-            if spatial is not None
-            else None,
-            "actual_upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
-            "purpose": "municipality_part_and_building_point_dependency",
-            "status": "satisfied"
-            if spatial is not None
-            and candidate.get("upstream_spatial_fingerprint") == spatial.get("fingerprint")
-            else "not_satisfied",
-        }
-    elif kind == "commuting":
-        dependency_min = {
-            "purpose": "independent_census_commuting_domain",
-            "status": "not_applicable",
-        }
-    elif kind == "transport":
-        dependency_min = {
-            "purpose": "independent_timetable_domain",
-            "status": "not_applicable",
-        }
-    elif kind == "population-peers":
-        dependency_min = {
-            "purpose": "independent_population_comparison_domain",
-            "status": "not_applicable",
-        }
     elif kind == "spatial-planning":
         spatial = selected.get("spatial")
         dependency_min = {
@@ -2501,42 +2441,6 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 "spatial-planning local plan/regulation/constraint adapter identities differ "
                 "from requested adapter inputs"
             )
-    elif kind == "services":
-        spatial = selected.get("spatial")
-        if spatial is None:
-            reasons.append("services requires a selected spatial run")
-        else:
-            if candidate.get("upstream_spatial_fingerprint") != spatial.get("fingerprint"):
-                reasons.append(
-                    "services upstream spatial fingerprint "
-                    f"{candidate.get('upstream_spatial_fingerprint')!r} differs from selected "
-                    f"spatial {spatial.get('fingerprint')!r}"
-                )
-            recorded_inventory = candidate.get("upstream_spatial_analytical_files") or {}
-            if recorded_inventory and not _recorded_inventory_matches(recorded_inventory, spatial):
-                reasons.append(
-                    "services recorded spatial analytical file inventory differs from "
-                    "selected analytical files"
-                )
-    elif kind == "transport":
-        recorded = candidate.get("upstream_commuting_fingerprint")
-        commuting_selected = selected.get("commuting")
-        if recorded and commuting_selected is not None and (
-            recorded != commuting_selected.get("fingerprint")
-        ):
-            reasons.append(
-                "transport destinations come from commuting run "
-                f"{recorded!r}, not the selected commuting run "
-                f"{commuting_selected.get('fingerprint')!r}"
-            )
-    elif kind == "population-peers":
-        expected_first, expected_last = peer_comparison.requested_window(options, selected)
-        actual = (as_int(candidate.get("first_year")), as_int(candidate.get("last_year")))
-        if actual != (expected_first, expected_last):
-            reasons.append(
-                f"population-peers window {actual[0]}-{actual[1]} differs from the "
-                f"demographic history window {expected_first}-{expected_last}"
-            )
     elif kind == "spatial-capacity":
         spatial = selected.get("spatial")
         planning = selected.get("spatial-planning")
@@ -2563,7 +2467,7 @@ def _compatibility(kind, candidate, selected, options, requested_to):
                 ("spatial-planning", planning),
             ):
                 recorded_inventory = recorded_inventories.get(dependency_name)
-                if recorded_inventory and not _recorded_inventory_matches(
+                if recorded_inventory and not same_inventory(
                     recorded_inventory, selected_dependency
                 ):
                     reasons.append(
@@ -2847,70 +2751,6 @@ def _execute_domain(kind, query, district, options, selected, runs_root):
             regulations=Path(regulations) if regulations is not None else None,
             constraint_data=[Path(path) for path in constraint_data] or None,
             offline=False,
-            refresh=refresh,
-        )
-    elif kind == "services":
-        from municipal_framework import services
-
-        spatial = selected.get("spatial")
-        if spatial is None:
-            raise ValueError("services execution requires a selected spatial run")
-        services_cache = Path(options["services_cache"])
-        out = run_directory(runs_root, kind, f"spatial-{spatial['fingerprint'][:12]}")
-        invocation = {
-            "spatial_run": display_path(spatial["path"]),
-            "cache": display_path(services_cache),
-        }
-        services.run(
-            query,
-            district=district,
-            spatial_run=spatial["path"],
-            runs_root=Path(runs_root),
-            out=out,
-            cache=services_cache,
-            offline=False,
-            refresh=refresh,
-        )
-    elif kind == "commuting":
-        from municipal_framework import commuting
-
-        commuting_cache = Path(options["commuting_cache"])
-        out = run_directory(runs_root, kind, "census-2021")
-        invocation = {"cache": display_path(commuting_cache)}
-        commuting.run(query, district=district, out=out, cache=commuting_cache, refresh=refresh)
-    elif kind == "transport":
-        from municipal_framework import transport
-
-        transport_cache = Path(options["transport_cache"])
-        out = run_directory(runs_root, kind, "timetable")
-        invocation = {"cache": display_path(transport_cache)}
-        commuting_selected = selected.get("commuting")
-        transport.run(
-            query,
-            district=district,
-            commuting_run=commuting_selected["path"] if commuting_selected else None,
-            runs_root=runs_root,
-            out=out,
-            cache=transport_cache,
-            refresh=refresh,
-        )
-    elif kind == "population-peers":
-        from municipal_framework import population_peers
-
-        peers_first, peers_last = peer_comparison.requested_window(options, selected)
-        out = run_directory(runs_root, kind, f"from-{peers_first}-through-{peers_last}")
-        invocation = {
-            "first": peers_first,
-            "last": peers_last,
-            "cache": display_path(demography_cache),
-        }
-        population_peers.run(
-            query,
-            district=district,
-            first=peers_first,
-            last=peers_last,
-            out=out,
-            cache=demography_cache,
             refresh=refresh,
         )
     elif kind == "spatial-capacity":
@@ -3627,48 +3467,6 @@ def _load_spatial_data(candidate):
     }
 
 
-def _load_services_data(candidate):
-    result_dir = candidate["result_dir"]
-    return {
-        name: read_csv_optional(result_dir / f"{name}.csv")
-        for name in (
-            "service_counts_by_part",
-            "service_accessibility",
-            "school_capacity",
-            "source_coverage",
-        )
-    }
-
-
-def _population_peers_highlights(policy, candidate, data):
-    return {
-        **peer_comparison.selection_highlight(policy, candidate, data, "population-peers"),
-        "comparison": gate_finding_fields(
-            policy,
-            data.get("peer_comparison"),
-            domain="population-peers",
-            dataset="peer_comparison.csv",
-            fields=peer_comparison.COMPARISON_FIELDS,
-            row_key=lambda row: f"{row.get('metric')}:{row.get('year')}",
-        ),
-        "peer_series": gate_finding_fields(
-            policy,
-            [row for row in data.get("peer_series") or [] if row.get("role") == "peer"],
-            domain="population-peers",
-            dataset="peer_series.csv",
-            fields=("value",),
-            row_key=lambda row: (
-                f"{row.get('municipality_code')}:{row.get('metric')}:{row.get('year')}"
-            ),
-        ),
-        "interpretation_boundary": (
-            "descriptive comparison with similar-sized municipalities nearby, fixed by "
-            "first-year population; rates per 1 000 mid-year residents; peers are context, "
-            "not causal controls or targets"
-        ),
-    }
-
-
 def _load_spatial_planning_data(candidate):
     result_dir = candidate["result_dir"]
     summary_rows = read_csv_optional(result_dir / "planning_summary.csv")
@@ -3719,26 +3517,6 @@ def _load_domain_data(selected, code):
         loaded["spatial-planning"] = _load_spatial_planning_data(selected["spatial-planning"])
     if "spatial-capacity" in selected:
         loaded["spatial-capacity"] = _load_spatial_capacity_data(selected["spatial-capacity"])
-    if "services" in selected:
-        loaded["services"] = _load_services_data(selected["services"])
-    if "commuting" in selected:
-        result_dir = selected["commuting"]["result_dir"]
-        loaded["commuting"] = {
-            name: read_csv_optional(result_dir / f"{name}.csv")
-            for name in ("commuting_summary", "commuting_flows")
-        }
-    if "transport" in selected:
-        result_dir = selected["transport"]["result_dir"]
-        loaded["transport"] = {
-            name: read_csv_optional(result_dir / f"{name}.csv")
-            for name in ("transport_connections", "transport_stops")
-        }
-    if "population-peers" in selected:
-        result_dir = selected["population-peers"]["result_dir"]
-        loaded["population-peers"] = {
-            name: read_csv_optional(result_dir / f"{name}.csv")
-            for name in ("peer_comparison", "peer_membership", "peer_series")
-        }
     return loaded
 
 
@@ -4854,7 +4632,7 @@ def _build_consistency(
                 if selected_dependency is None:
                     continue
                 inventory = recorded_inventories.get(dependency_name)
-                if inventory and not _recorded_inventory_matches(
+                if inventory and not same_inventory(
                     inventory, selected_dependency
                 ):
                     spatial_dep_mismatches.append(
@@ -4867,7 +4645,7 @@ def _build_consistency(
                     )
             if housing_demand is not None:
                 hd_inventory = recorded_inventories.get("housing-demand")
-                if hd_inventory and not _recorded_inventory_matches(
+                if hd_inventory and not same_inventory(
                     hd_inventory, housing_demand
                 ):
                     spatial_dep_limited_reasons = spatial_dep_detail.setdefault(
@@ -7584,7 +7362,7 @@ def _domain_highlights(
         review = (candidate.get("validation") or {}).get("regulation_review")
         if review and not policy.get("terminal"):
             highlight["regulation_review"] = {
-                "validation_artifact_sha256": _candidate_analytical_files(candidate).get("validation.json"),
+                "validation_artifact_sha256": result_checksums(candidate).get("validation.json"),
                 **{
                     key: [
                         {field: item.get(field) for field in (
@@ -7627,127 +7405,6 @@ def _domain_highlights(
         ):
             highlight[f"central_{field}"] = central.get(field)
         return highlight
-    if kind == "services":
-        services_data = data["services"]
-        return {
-            "reference_dates": candidate.get("reference_dates") or {},
-            "unavailable_sources": candidate.get("unavailable_sources") or [],
-            "counts": gate_rows(
-                policy,
-                services_data.get("service_counts_by_part"),
-                dataset="service_counts_by_part.csv",
-                field="registered_places",
-                dependent_fields=("unique_addresses",),
-                row_key=lambda row: (
-                    f"{row.get('geography_level')}:{row.get('geography_code')}:"
-                    f"{row.get('service_type')}"
-                ),
-            ),
-            "accessibility": gate_rows(
-                policy,
-                services_data.get("service_accessibility"),
-                dataset="service_accessibility.csv",
-                field="distance_m",
-                dependent_fields=(
-                    "nearest_service_id",
-                    "nearest_in_municipality",
-                    "nearest_municipality_code",
-                    "nearest_part_code",
-                    "services_within_part",
-                ),
-                row_key=lambda row: (
-                    f"municipality_part:{row.get('municipality_part_code')}:"
-                    f"{row.get('service_type')}"
-                ),
-            ),
-            "capacity": gate_rows(
-                policy,
-                services_data.get("school_capacity"),
-                dataset="school_capacity.csv",
-                field="capacity",
-                dependent_fields=("places_in_municipality", "places_outside_municipality"),
-                row_key=lambda row: (
-                    f"facility:{row.get('service_type')}:{row.get('facility_id')}"
-                ),
-            ),
-            "source_coverage": services_data.get("source_coverage") or [],
-            "interpretation_boundary": (
-                "registered places are not physicians, opening hours or free capacity; "
-                "distances are straight-line from dwelling-weighted part centroids, not "
-                "travel times; school capacity belongs to the whole facility"
-            ),
-        }
-    if kind == "population-peers":
-        return _population_peers_highlights(policy, candidate, data["population-peers"])
-    if kind in {"commuting", "transport"}:
-        domain_data = data[kind]
-
-        def gate_all(rows, dataset, row_key, fields=("work", "school", "total", "daily")):
-            return gate_finding_fields(
-                policy, rows, domain=kind, dataset=dataset, fields=fields, row_key=row_key
-            )
-
-        if kind == "transport":
-            from municipal_framework import transport
-
-            validation = candidate.get("validation") or {}
-            return {
-                "reference_dates": candidate.get("reference_dates") or {},
-                "representative_days": validation.get("representative_days") or {},
-                "export_date": validation.get("export_date"),
-                "destinations": validation.get("destinations") or [],
-                "transfer_rule": validation.get("transfer_rule") or {},
-                "rail_status": (validation.get("rail") or {}).get("status"),
-                "stations_with_unmatched_names": len(
-                    (validation.get("rail") or {}).get("stations_with_unmatched_names") or {}
-                ),
-                "stations_not_assigned": (
-                    (validation.get("rail") or {}).get("stations_not_assigned") or []
-                    if (validation.get("rail") or {}).get("stations_not_assigned_change_counts")
-                    else []
-                ),
-                "coverage": validation.get("coverage") or {},
-                "unmapped_stops": validation.get(
-                    "unmapped_stops_named_like_a_relevant_municipality"
-                ),
-                "stops_without_part": validation.get("stops_of_the_municipality_without_part"),
-                "main_part": validation.get("main_part"),
-                "journey_times": validation.get("journey_times") or {},
-                "connections": gate_all(
-                    domain_data.get("transport_connections"),
-                    "transport_connections.csv",
-                    lambda row: (
-                        f"{row.get('day_type')}:{row.get('direction')}:"
-                        f"{row.get('origin_type')}:{row.get('origin_code')}:"
-                        f"{row.get('destination_code')}"
-                    ),
-                    fields=transport.METRICS,
-                ),
-                "interpretation_boundary": (
-                    "scheduled supply on one representative working day and one Sunday; not "
-                    "service quality, punctuality, ridership or fares; at most one transfer"
-                ),
-            }
-        commuting_data = domain_data
-        return {
-            "reference_dates": candidate.get("reference_dates") or {},
-            "census_totals_reconciled": candidate.get("census_totals_reconciled"),
-            "summary": gate_all(
-                commuting_data.get("commuting_summary"),
-                "commuting_summary.csv",
-                lambda row: f"{row.get('direction')}:{row.get('category')}",
-            ),
-            "flows": gate_all(
-                commuting_data.get("commuting_flows"),
-                "commuting_flows.csv",
-                lambda row: f"{row.get('direction')}:{row.get('municipality_code')}",
-            ),
-            "interpretation_boundary": (
-                "census day 26 March 2021; employed persons and pupils by usual residence, "
-                "not jobs or school places; inbound commuters living abroad are not covered; "
-                "flows are not causal evidence for migration"
-            ),
-        }
     return {}
 
 
@@ -8085,7 +7742,7 @@ def _capacity_comparison_context(selected, candidate, effective_horizon):
         return context
     recorded_inventories = _recorded_dependency_analytical_inventories(candidate)
     recorded_hd_inventory = recorded_inventories.get("housing-demand")
-    if recorded_hd_inventory and not _recorded_inventory_matches(
+    if recorded_hd_inventory and not same_inventory(
         recorded_hd_inventory, hd_candidate
     ):
         context["reason"] = "capacity_housing_demand_analytical_inventory_mismatch"
@@ -11419,21 +11076,6 @@ def run(
             )
         elif kind == "spatial-planning":
             start = end = scope.get("as_of")
-        elif kind == "services":
-            service_dates = sorted(
-                str(value) for value in (scope.get("reference_dates") or {}).values() if value
-            )
-            start, end = (
-                (service_dates[0], service_dates[-1]) if service_dates else (None, None)
-            )
-        elif kind == "commuting":
-            start = end = (scope.get("reference_dates") or {}).get("census")
-        elif kind == "population-peers":
-            start, end = scope.get("first_year"), scope.get("last_year")
-        elif kind == "transport":
-            days = scope.get("representative_days") or {}
-            start = (scope.get("reference_dates") or {}).get("timetable_export")
-            end = days.get("sunday") or days.get("working")
         elif kind == "spatial-capacity":
             start = end = scope.get("planning_as_of")
         else:

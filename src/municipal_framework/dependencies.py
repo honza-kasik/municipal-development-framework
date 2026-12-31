@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from municipal_framework import run_store
-from municipal_framework.domains import DOMAINS, find_domain, peer_comparison
+from municipal_framework.domains import DOMAINS, find_domain
 from municipal_framework.run_candidates import (
     EXECUTION_METADATA_FILE,
     checked_run,
@@ -24,7 +24,6 @@ from municipal_framework.run_candidates import (
     read_csv,
     read_json,
     same_municipality,
-    validate_standalone,
 )
 
 ANALYTICAL_CONTRACT_VERSION = "1.0.0"
@@ -101,34 +100,10 @@ DOMAIN_CONTRACTS = {
         "accepted_states": {"complete", "complete_with_limitations"},
         "description": "Conditional residential development capacity stock-flow, coverage and optional housing-demand comparison.",
     },
-    "services": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": ("spatial",),
-        "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Registered schools, doctors and pharmacies, school capacities and straight-line distances from municipality parts.",
-    },
-    "commuting": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": (),
-        "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Census 2021 commuting to work and school between municipalities.",
-    },
-    "transport": {
-        "analytical_contract_version": "1.1.0",
-        "dependencies": (),
-        "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Scheduled public-transport connections from the municipality and its parts on representative days.",
-    },
-    "population-peers": {
-        "analytical_contract_version": "1.0.0",
-        "dependencies": (),
-        "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
-        "description": "Population development compared with similar-sized municipalities nearby.",
-    },
+    "services": find_domain("services").contract,
+    "commuting": find_domain("commuting").contract,
+    "transport": find_domain("transport").contract,
+    "population-peers": find_domain("population-peers").contract,
     "waste": find_domain("waste").contract,
 }
 DOMAIN_ALIASES = {
@@ -327,14 +302,6 @@ def _domain_from_distinct_files(names):
     """Recognise the domains whose file names alone identify them."""
     if {"manifest.json", "cross_domain_consistency.csv"} <= names:
         return "composition"
-    if {"service_accessibility.csv", "service_counts_by_part.csv", "school_capacity.csv"} <= names:
-        return "services"
-    if {"commuting_summary.csv", "commuting_flows.csv"} <= names:
-        return "commuting"
-    if {"transport_connections.csv", "transport_stops.csv"} <= names:
-        return "transport"
-    if {"peer_comparison.csv", "peer_membership.csv", "peer_series.csv"} <= names:
-        return "population-peers"
     for kind, domain in DOMAINS.items():
         if domain.distinct_files <= names:
             return kind
@@ -1018,68 +985,6 @@ def _validate_spatial_candidate(kind, run_dir, checkpoint, result_dir, files):
     return candidate
 
 
-def _validate_standalone(kind, workflow, *run):
-    return validate_standalone(
-        kind, workflow.ANALYTICAL_OUTPUT_FILES, DOMAIN_CONTRACTS[kind], *run
-    )
-
-
-def _validate_services_candidate(run_dir, checkpoint, result_dir, files):
-    from municipal_framework import services as contract
-
-    candidate = _validate_standalone(
-        "services", contract, run_dir, checkpoint, result_dir, files
-    )
-    upstream = (candidate["identity"].get("dependencies") or {}).get("spatial") or {}
-    if not isinstance(upstream, dict) or not upstream.get("fingerprint"):
-        raise ValueError(f"services run lacks spatial dependency identity: {run_dir}")
-    candidate.update(
-        dependencies_recorded={"spatial": upstream["fingerprint"]},
-        upstream_spatial_fingerprint=upstream["fingerprint"],
-        upstream_spatial_analytical_files=upstream.get("analytical_files") or {},
-    )
-    return candidate
-
-
-def _validate_commuting_candidate(run_dir, checkpoint, result_dir, files):
-    from municipal_framework import commuting as contract
-
-    candidate = _validate_standalone(
-        "commuting", contract, run_dir, checkpoint, result_dir, files
-    )
-    validation = candidate["validation"]
-    candidate["census_totals_reconciled"] = validation.get("census_totals_reconciled")
-    return candidate
-
-
-def _validate_transport_candidate(run_dir, checkpoint, result_dir, files):
-    from municipal_framework import transport as contract
-
-    candidate = _validate_standalone(
-        "transport", contract, run_dir, checkpoint, result_dir, files
-    )
-    validation = candidate["validation"]
-    candidate["representative_days"] = validation.get("representative_days") or {}
-    # Default destinations taken from a commuting run tie the run to that run.
-    uses_commuting = any(
-        (item or {}).get("role") == "top_commuting_destination"
-        for item in validation.get("destinations") or []
-    )
-    candidate["upstream_commuting_fingerprint"] = (
-        validation.get("commuting_run_fingerprint") if uses_commuting else None
-    )
-    return candidate
-
-
-def _validate_population_peers_candidate(*run):
-    from municipal_framework import population_peers
-
-    kind = "population-peers"
-    return peer_comparison.validate(
-        kind, population_peers.ANALYTICAL_OUTPUT_FILES, DOMAIN_CONTRACTS[kind], *run
-    )
-
-
 def _recorded_dependencies(kind, parameters, result_dir):
     """Normalize recorded upstream dependency fingerprints for composite runs."""
     recorded = {}
@@ -1215,26 +1120,6 @@ def _scope_for(kind, candidate, parameters, validation, identity):
             effective_plan_area_count=summary.get("effective_plan_area_count"),
             effective_plan_gross_area_sum_m2=summary.get("effective_plan_gross_area_sum_m2"),
         )
-    elif kind == "services":
-        scope.update(
-            reference_dates=candidate.get("reference_dates") or {},
-            unavailable_sources=candidate.get("unavailable_sources") or [],
-            upstream_spatial_fingerprint=candidate.get("upstream_spatial_fingerprint"),
-        )
-    elif kind == "commuting":
-        scope.update(
-            reference_dates=candidate.get("reference_dates") or {},
-            unavailable_sources=candidate.get("unavailable_sources") or [],
-            census_totals_reconciled=candidate.get("census_totals_reconciled"),
-        )
-    elif kind == "transport":
-        scope.update(
-            reference_dates=candidate.get("reference_dates") or {},
-            unavailable_sources=candidate.get("unavailable_sources") or [],
-            representative_days=candidate.get("representative_days") or {},
-        )
-    elif kind == "population-peers":
-        scope.update(peer_comparison.summary(candidate))
     elif kind == "spatial-capacity":
         summary = candidate.get("capacity_summary") or {}
         scope.update(
@@ -1311,16 +1196,6 @@ def validate_candidate(run_dir, runs_root=None):
     elif kind in {"spatial", "spatial-planning", "spatial-capacity"}:
         candidate = _validate_spatial_candidate(
             kind, run_dir, checkpoint, result_dir, files
-        )
-    elif kind == "services":
-        candidate = _validate_services_candidate(run_dir, checkpoint, result_dir, files)
-    elif kind == "commuting":
-        candidate = _validate_commuting_candidate(run_dir, checkpoint, result_dir, files)
-    elif kind == "transport":
-        candidate = _validate_transport_candidate(run_dir, checkpoint, result_dir, files)
-    elif kind == "population-peers":
-        candidate = _validate_population_peers_candidate(
-            run_dir, checkpoint, result_dir, files
         )
     else:
         candidate = _validate_housing_demand_candidate(run_dir, checkpoint, result_dir, files)

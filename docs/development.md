@@ -59,8 +59,10 @@ values are. `composition.py` and `dependencies.py` ask the registry in `domains/
 - Add a domain as a class in `domains/` and a line in the registry. Do not add a branch that
   asks which domain it is.
 - A check between two domains belongs to the composition.
-- `waste` and `fiscal` answer for themselves. The other domains still have branches in
+- The domains in the registry answer for themselves. The others still have branches in
   `composition.py` and `dependencies.py`; move them when you change them.
+- The defaults in `base.py` describe an independent domain without options. Override only what
+  differs.
 - Modules in `domains/` do not import `composition.py`, `dependencies.py` or, when loaded, the
   calculation of a domain. A test checks it.
 

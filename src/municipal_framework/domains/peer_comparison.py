@@ -3,7 +3,6 @@
 from datetime import date
 
 from municipal_framework.evidence_policy import gate_finding_fields
-from municipal_framework.run_candidates import validate_standalone
 from municipal_framework.run_values import as_float, as_int
 
 COMPARISON_FIELDS = ("focus_value", "peer_p25", "peer_median", "peer_p75")
@@ -49,11 +48,8 @@ def declared_window(candidate):
     return as_int(candidate.get("first_year")), as_int(candidate.get("last_year"))
 
 
-def validate(kind, output_files, contract, run_dir, checkpoint, result_dir, files):
-    """Validate a run that compares the municipality with automatically selected peers."""
-    candidate = validate_standalone(
-        kind, output_files, contract, run_dir, checkpoint, result_dir, files
-    )
+def with_selection(candidate):
+    """Add the window and the automatically selected peers to a checked run."""
     validation = candidate["validation"]
     window = validation.get("window") or {}
     selection = validation.get("peer_selection") or {}

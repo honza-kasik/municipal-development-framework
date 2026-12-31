@@ -12,10 +12,7 @@ from municipal_framework.domains.fiscal import BASELINE, rows_at_horizon
 
 PACKAGE = Path(dependencies.__file__).parent
 SHARED = ("run_values.py", "run_candidates.py", "evidence_policy.py")
-REQUIRED = (
-    "validate", "summary", "period", "requested_scope", "scope", "mismatches", "calculate",
-    "load", "highlights",
-)
+REQUIRED = ("period", "scope", "calculate", "highlights")
 
 
 def _imports(path):

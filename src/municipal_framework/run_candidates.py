@@ -196,3 +196,34 @@ def fallback_dependencies(result_dir):
         texts = {name: item for name, item in items.items() if isinstance(item, str)}
         recorded = {**_fingerprints(items), **texts}
     return recorded
+
+
+def result_checksums(candidate):
+    """Checksums of the result files without the record of the last execution."""
+    files = candidate.get("analytical_files")
+    if not isinstance(files, dict):
+        return {}
+    execution_name = candidate.get("execution_metadata_file") or EXECUTION_METADATA_FILE
+    return {
+        str(name): str(digest)
+        for name, digest in files.items()
+        if str(name) != str(execution_name)
+    }
+
+
+def same_inventory(recorded_files, selected_candidate):
+    """Whether the files recorded for an input run are those of the selected run."""
+    if not isinstance(recorded_files, dict) or not recorded_files:
+        return True
+    execution_names = {EXECUTION_METADATA_FILE}
+    selected_execution = selected_candidate.get("execution_metadata_file")
+    if selected_execution:
+        execution_names.add(str(selected_execution))
+    recorded_filtered = {
+        str(name): str(digest)
+        for name, digest in recorded_files.items()
+        if str(name) not in execution_names
+    }
+    if not recorded_filtered:
+        return True
+    return recorded_filtered == result_checksums(selected_candidate)
