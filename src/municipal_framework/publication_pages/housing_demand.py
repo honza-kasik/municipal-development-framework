@@ -9,6 +9,7 @@ from markupsafe import Markup
 from municipal_framework import publication_series
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
+    HOUSING_PROFILE_SHORT_CS,
     PublicationContext,
     _explorer_block,
     _format_cell,
@@ -21,9 +22,9 @@ from municipal_framework.publication_common import (
     status_cs,
 )
 from municipal_framework.publication_pages.housing_profile import (
-    SMALLER,
     build_housing_profile_section,
     housing_profile_data,
+    other_profiles,
 )
 from municipal_framework.publication_pages.housing_sensitivity import (
     build_housing_sensitivity_section,
@@ -137,12 +138,13 @@ def _claim_horizon(context, slug, row, scenario, values):
         )
 
 
-def _claim_smaller(context, slug, row, scenario, cell):
+def _claim_other(context, slug, row, scenario, cell):
     context.add_claim(
         slug,
         REQUIREMENT_SECTION,
-        "Změna počtu potřebných obydlených bytů při menších domácnostech – "
-        f"scénář {scenario} ({row.get('horizon_year')})",
+        "Změna počtu potřebných obydlených bytů – "
+        f"{scenario_label(cell['profile'], 'profile')}, scénář {scenario} "
+        f"({row.get('horizon_year')})",
         evidence_ids=[cell["ids"]["additional"]],
         value=cell["additional"],
         unit="bytů",
@@ -151,13 +153,9 @@ def _claim_smaller(context, slug, row, scenario, cell):
 
 
 def _requirement(context, slug, horizon_rows, horizon_label):
-    """Requirement of every scenario at the horizon, also with smaller households."""
+    """Requirement of every scenario at the horizon, also in the other household variants."""
     data = housing_profile_data(context)
-    has_smaller = (
-        data["status"] == "available"
-        and SMALLER in data["profiles"]
-        and data["published"] != SMALLER
-    )
+    others = other_profiles(data) if data["status"] == "available" else []
     rows, bars, evidence_ids = [], [], []
     for row in horizon_rows:
         name = str(row.get("demographic_scenario") or row.get("scenario_id") or "—")
@@ -167,9 +165,9 @@ def _requirement(context, slug, horizon_rows, horizon_label):
         }
         values = {key: usable_number(row, statuses, key) for key in statuses}
         evidence_ids += [entry.get("evidence_id") for entry in statuses.values()]
-        smaller = data["cells"].get((name, SMALLER)) if has_smaller else None
-        if smaller:
-            _claim_smaller(context, slug, row, scenario, smaller)
+        cells = [data["cells"].get((name, profile)) for profile in others]
+        for cell in filter(None, cells):
+            _claim_other(context, slug, row, scenario, cell)
         _claim_horizon(context, slug, row, scenario, values)
         if values[CHANGE] is not None:
             bars.append((scenario, values[CHANGE], None, None, "conditional", ""))
@@ -181,7 +179,7 @@ def _requirement(context, slug, horizon_rows, horizon_label):
                 for field in ("population", "households", "occupied_dwellings")
             ),
             _format_cell(values[CHANGE], 1),
-            *([_format_cell(smaller and smaller["additional"], 1)] if has_smaller else []),
+            *(_format_cell(cell and cell["additional"], 1) for cell in cells),
             _format_cell(values[GROSS], 1),
             _status_label(row.get("consumption_status")),
         ])
@@ -189,7 +187,10 @@ def _requirement(context, slug, horizon_rows, horizon_label):
     return {
         "rows": rows,
         "bars": bars,
-        "has_smaller": has_smaller,
+        "others": [
+            HOUSING_PROFILE_SHORT_CS.get(name) or scenario_label(name, "profile")
+            for name in others
+        ],
         "notes": Markup(build_change_notes(context, data, changes, horizon_label)),
         "evidence_ids": [evidence_id for evidence_id in evidence_ids if evidence_id],
     }
@@ -293,6 +294,7 @@ def build_housing_demand_page(context: PublicationContext):
     horizon_rows = _horizon_rows(context, highlights)
     stock_flow = highlights.get("stock_flow_identities")
     # Claims are registered in the order of the page.
+    household_profiles = Markup(build_housing_profile_section(context, slug))
     opening = _opening(context, slug, highlights)
     requirement = _requirement(context, slug, horizon_rows, horizon_label)
     return domain_page(
@@ -303,7 +305,7 @@ def build_housing_demand_page(context: PublicationContext):
         opening=opening,
         requirement=requirement,
         horizon_label=horizon_label,
-        household_profiles=Markup(build_housing_profile_section(context, slug)),
+        household_profiles=household_profiles,
         sensitivity=Markup(build_housing_sensitivity_section(context, slug)),
         catalogue=housing_scenario_catalogue(context),
         annual=_annual(context, slug, highlights, horizon_rows, requirement["evidence_ids"]),

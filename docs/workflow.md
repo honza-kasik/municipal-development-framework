@@ -320,10 +320,10 @@ direct link to the section and the school-age-versus-pupils/service-demand bound
 part of the publication and registers.
 
 On `potreba-bydleni.html` the main housing result states which household profile it
-uses and that no dwelling losses are assumed, with a column for smaller households
-(issue #39). The section “Kolik bytů by bylo potřeba, kdyby se domácnosti zmenšovaly?”
-lets the reader step through the validated household profiles with a slider and shows
-all profiles in an exact table and CSV. “Jak výsledek závisí na dalších předpokladech?”
+uses and that no dwelling losses are assumed, with a column for each other household
+variant. Before the numbers, the section “Proč potřeba bytů závisí na velikosti
+domácností?” explains why the need can stay or grow when the population falls, and shows
+all household variants year by year in a chart, an exact table and CSV (issue #112). “Jak výsledek závisí na dalších předpokladech?”
 lists the numerical housing sensitivities, including dwelling losses (issue #31). The
 overview page links to both sections.
 

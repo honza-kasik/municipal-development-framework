@@ -975,6 +975,7 @@ def make_housing_demand(
                 },
                 "normalized_assumptions": {},
                 "demographic_scenarios": demographic_scenarios,
+                "household_pace": {},
                 "baseline_profile": "reference",
                 "baseline_stock_scenario": "reference",
                 "preferred_demographic_scenario": scenarios[0],

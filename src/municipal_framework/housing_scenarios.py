@@ -57,7 +57,7 @@ def annual_path(
     code, scenario, label, options, config, anchor, base_age, ages, events, rates, opening
 ):
     year, horizon = config["opening_year"], config["end_year"]
-    modelled = formation(base_age, rates, anchor, options, 0)
+    modelled = formation(base_age, rates, anchor, options, year)
     physical = (
         opening["census_stock"]
         + opening["entire_calendar_additions"]
@@ -78,7 +78,7 @@ def annual_path(
         key = code, scenario, y
         people = ages[key]
         cohort = events[key]
-        hh = formation(people, rates, anchor, options, (y - year) / (horizon - year))
+        hh = formation(people, rates, anchor, options, y)
         if not isclose(hh["population"], cohort["closing_population"], rel_tol=0, abs_tol=1e-5):
             raise ValueError(f"Household model input population does not reconcile for {key}")
         stock, quantities = dwelling_year(

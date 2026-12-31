@@ -19,6 +19,8 @@ from pathlib import Path
 
 from municipal_framework import (
     fiscal_scenarios,
+    household_pace,
+    housing_assumptions,
     housing_history,
     housing_model,
     housing_scenarios,
@@ -59,12 +61,7 @@ ANALYTICAL_OUTPUT_FILES = {
 }
 ACCEPTED_HOUSING_STATES = {"complete", "complete_with_limitations"}
 ACCEPTED_HOUSING_VALIDATION = ACCEPTED_HOUSING_STATES
-FACTOR_KEYS = {
-    "private_population_share_delta_2040",
-    "singleton_factor_2040",
-    "multi_person_size_factor_2040",
-    "households_per_dwelling_factor_2040",
-}
+FACTOR_KEYS = {household_pace.OPTION}
 STOCK_OPTION_KEYS = {
     "opening_2021_completions_fraction",
     "opening_net_other_per_year",
@@ -98,35 +95,14 @@ DEFAULT_ASSUMPTIONS = {
     "annual_conversion_rate": 0.0,
     "released_units_reusable_share": 1.0,
     "market_reserve_per_occupied": 0.0,
-    "private_population_share_delta_2040": 0.0,
-    "singleton_factor_2040": 1.0,
-    "multi_person_size_factor_2040": 1.0,
-    "households_per_dwelling_factor_2040": 1.0,
+    household_pace.OPTION: 0.0,
     "flat_singleton_rate": True,
     "historical_window_years": 10,
-    "baseline_profile": "reference",
+    "baseline_profile": household_pace.LONG_TERM,
     "baseline_demographic_scenario": "auto",
     "baseline_stock_scenario": "reference",
     "construction_stock_scenario": "reference",
-    "profiles": {
-        "reference": {},
-        "constant_occupancy_density": {},
-        "declining_household_size": {
-            "multi_person_size_factor_2040": 0.90,
-            "singleton_factor_2040": 1.15,
-        },
-        "higher_formation": {
-            "private_population_share_delta_2040": 0.0,
-            "singleton_factor_2040": 1.12,
-            "multi_person_size_factor_2040": 0.92,
-            "households_per_dwelling_factor_2040": 0.98,
-        },
-        "shared_occupancy": {
-            "households_per_dwelling_factor_2040": 1.08,
-            "multi_person_size_factor_2040": 1.03,
-            "singleton_factor_2040": 0.97,
-        },
-    },
+    "profiles": household_pace.default_profiles(),
     "stock_scenarios": {
         "reference": {},
         "replacement_maintenance": {"annual_stock_loss_rate": 0.005},
@@ -139,28 +115,6 @@ DEFAULT_ASSUMPTIONS = {
         "released_units_reuse_0_5": {"released_units_reusable_share": 0.5},
     },
     "sensitivities": {
-        "household_size_and_occupancy_density": [
-            {
-                "label": "multi_person_size_0_95",
-                "overrides": {"multi_person_size_factor_2040": 0.95},
-            },
-            {
-                "label": "multi_person_size_1_05",
-                "overrides": {"multi_person_size_factor_2040": 1.05},
-            },
-            {
-                "label": "singleton_factor_1_05",
-                "overrides": {"singleton_factor_2040": 1.05},
-            },
-            {
-                "label": "households_per_dwelling_0_97",
-                "overrides": {"households_per_dwelling_factor_2040": 0.97},
-            },
-            {
-                "label": "households_per_dwelling_1_03",
-                "overrides": {"households_per_dwelling_factor_2040": 1.03},
-            },
-        ],
         "dwelling_stock_replacement_rates": [
             {"label": "loss_rate_0_0025", "overrides": {"annual_stock_loss_rate": 0.0025}},
             {"label": "loss_rate_0_005", "overrides": {"annual_stock_loss_rate": 0.005}},
@@ -1132,32 +1086,13 @@ def _validate_model_options(options, *, anchor=None, label="options"):
     value = options.get("opening_net_other_per_year")
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
         raise ValueError(f"{label}: opening_net_other_per_year must be finite")
-    for key in (
-        "singleton_factor_2040",
-        "multi_person_size_factor_2040",
-        "households_per_dwelling_factor_2040",
-    ):
-        value = options.get(key)
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
-            raise ValueError(f"{label}: {key} must be finite")
-        if value <= 0:
-            raise ValueError(f"{label}: {key} must be positive")
-    delta = options.get("private_population_share_delta_2040")
-    if not isinstance(delta, (int, float)) or isinstance(delta, bool) or not isfinite(delta):
-        raise ValueError(f"{label}: private_population_share_delta_2040 must be finite")
-    if anchor is not None:
-        if not 0 <= anchor.private_share + delta <= 1:
-            raise ValueError(f"{label}: final private population share is outside 0..1")
-        if anchor.multi_person_size * options["multi_person_size_factor_2040"] < 2:
-            raise ValueError(f"{label}: multi-person household size would fall below two")
-        if anchor.households_per_occupied * options["households_per_dwelling_factor_2040"] <= 0:
-            raise ValueError(
-                f"{label}: effective households per occupied dwelling must be positive"
-            )
+    household_pace.validate(options, label)
+    if anchor is not None and anchor.households_per_occupied <= 0:
+        raise ValueError(f"{label}: effective households per occupied dwelling must be positive")
 
 
-def _normalize_assumptions(user_assumptions, *, anchor=None):
-    merged = _deep_merge(DEFAULT_ASSUMPTIONS, user_assumptions or {})
+def _normalize_assumptions(user_assumptions, anchor=None, pace=None):
+    merged = _deep_merge(household_pace.with_profiles(DEFAULT_ASSUMPTIONS, pace), user_assumptions)
     base_options = {key: merged.get(key) for key in MODEL_OPTION_KEYS}
     _validate_model_options(base_options, anchor=anchor, label="base assumptions")
     profiles = merged.get("profiles")
@@ -2450,6 +2385,18 @@ def _extract_baseline(
     return baseline
 
 
+def _add_household_pace(baseline, housing_result, code):
+    change = household_pace.census_change(
+        code,
+        _read_csv(housing_result / "census_dwellings.csv"),
+        _read_csv(housing_result / "historical_census.csv"),
+        baseline["dwellings_occupied"],
+        _read_csv(housing_result / "annual_construction.csv"),
+    )
+    baseline["household_pace"] = change
+    baseline["rows"] += household_pace.baseline_rows(change)
+
+
 def _load_demography_data(candidate, code, requested_to=None):
     result_dir = candidate["result_dir"]
     params = _read_json(result_dir / "scenario_parameters.json")
@@ -2740,7 +2687,9 @@ def _simulate_path(
             opening,
         )
     )
-    opening_model = housing_model.formation(base_age, rates, anchor, profile_options, 0)
+    opening_model = housing_model.formation(
+        base_age, rates, anchor, profile_options, opening_year
+    )
     for row in rows:
         for key, value in row.items():
             if isinstance(value, float) and not isfinite(value):
@@ -2766,7 +2715,7 @@ def _simulate_path(
 
 
 def _opening_model_state(base_age, rates, anchor, options, opening, opening_year):
-    modelled = housing_model.formation(base_age, rates, anchor, options, 0)
+    modelled = housing_model.formation(base_age, rates, anchor, options, opening_year)
     physical = (
         opening["census_stock"]
         + opening["entire_calendar_additions"]
@@ -2864,9 +2813,8 @@ def _simulate_construction_supply(
     cumulative_unmet = 0.0
     previous_population = opening_model["population"]
     for year_value in range(opening_year + 1, horizon + 1):
-        progress = (year_value - opening_year) / (horizon - opening_year)
         hh = housing_model.formation(
-            scenario_info["ages"][year_value], rates, anchor, profile_options, progress
+            scenario_info["ages"][year_value], rates, anchor, profile_options, year_value
         )
         event = scenario_info["events"][year_value]
         if not isclose(hh["population"], event["closing_population"], rel_tol=0, abs_tol=1e-5):
@@ -2981,6 +2929,23 @@ def _simulate_construction_supply(
             }
         )
     return rows
+
+
+def _baseline_options(config):
+    return _combo_options(config, config["baseline_profile"], config["baseline_stock_scenario"])
+
+
+def _variants_above_stock(config, anchor, rates, base_age, opening, opening_year):
+    """Household variants that need more dwellings in the opening year than there are."""
+    found = []
+    for name in config["profiles"]:
+        options = _combo_options(config, name, config["baseline_stock_scenario"])
+        need, physical, _ = _opening_model_state(
+            base_age, rates, anchor, options, opening, opening_year
+        )
+        if need["occupied_dwellings"] > physical:
+            found.append(name)
+    return found
 
 
 def _combo_options(config, profile_name, stock_name):
@@ -3109,14 +3074,7 @@ def _enrich_annual_row(
         "opening_2021_completions_fraction"
     ]
     row["stock_assumption_opening_net_other_per_year"] = options["opening_net_other_per_year"]
-    row["assumption_singleton_factor_2040"] = options["singleton_factor_2040"]
-    row["assumption_multi_person_size_factor_2040"] = options["multi_person_size_factor_2040"]
-    row["assumption_households_per_dwelling_factor_2040"] = options[
-        "households_per_dwelling_factor_2040"
-    ]
-    row["assumption_private_population_share_delta_2040"] = options[
-        "private_population_share_delta_2040"
-    ]
+    row[f"assumption_{household_pace.OPTION}"] = options[household_pace.OPTION]
     row["is_preferred_demographic_scenario"] = demographic_scenario == preferred
     row["conditionality"] = (
         "conditional_scenario_not_market_demand"
@@ -4407,6 +4365,7 @@ def run(
     user_assumptions = copy.deepcopy(assumptions or {})
     if population_targets is not None:
         user_assumptions["population_targets"] = copy.deepcopy(population_targets)
+    household_pace.check_user_options(user_assumptions)
     pre_config = _normalize_assumptions(user_assumptions, anchor=None)
     selected, resolution = resolve_dependencies(
         query,
@@ -4461,6 +4420,7 @@ def run(
     baseline = _extract_baseline(
         selected["housing"], code, opening_year, pre_config, demography_reference
     )
+    _add_household_pace(baseline, housing_result, code)
     bridge_info = baseline.get("opening_bridge") or {}
     if baseline["opening"] and bridge_info.get("method_break_years"):
         baseline["issues"].append(
@@ -4594,7 +4554,8 @@ def run(
     else:
         core_failure = True
     if anchor is not None:
-        config = _normalize_assumptions(user_assumptions, anchor=anchor)
+        config = _normalize_assumptions(user_assumptions, anchor, baseline["household_pace"])
+        household_pace.require_possible(anchor, config, user_assumptions, horizon)
     else:
         config = pre_config
     preferred = _choose_preferred_scenario(config, demo_data)
@@ -4616,9 +4577,20 @@ def run(
     # Effective baseline opening model values.
     if not core_failure and anchor is not None:
         try:
-            baseline_options = _combo_options(
-                config, config["baseline_profile"], config["baseline_stock_scenario"]
+            baseline_options = _baseline_options(config)
+            above_stock = _variants_above_stock(
+                config, anchor, rates, base_age, baseline["opening"], opening_year
             )
+            if above_stock:
+                limitations.add("opening_need_above_dwelling_stock")
+                issues.append(
+                    {
+                        "check": "opening_need_above_dwelling_stock",
+                        "status": "limited",
+                        "profiles": above_stock,
+                        "reason": "the dwellings missing in the opening year are added to the need of the first year",
+                    }
+                )
             opening_model, opening_physical, opening_stock = _opening_model_state(
                 base_age, rates, anchor, baseline_options, baseline["opening"], opening_year
             )
@@ -4800,27 +4772,8 @@ def run(
             )
     # Assumption ledger.
     assumption_rows = []
-    assume_defs = {
-        "opening_2021_completions_fraction": "Fraction of 2021 completed dwellings assumed to occur after the 2021-03-26 census reference date",
-        "opening_net_other_per_year": "Assumed annual net other physical stock change before opening year (demolition/conversion/use change residual unknown)",
-        "census_vacancy_activation_share": "Assumed share of Census 2021 usually unoccupied dwellings made available for residential use; not evidence of availability",
-        "annual_stock_loss_rate": "Assumed annual physical dwelling stock loss rate (demolition/conversion/loss); zero is an explicit assumption, not an observation",
-        "annual_conversion_rate": "Assumed maximum annual conversion additions as a fraction of Census 2021 total stock",
-        "released_units_reusable_share": "Assumed share of dwellings released by occupancy decline that remains reusable for residential occupancy",
-        "market_reserve_per_occupied": "Assumed additional vacant market buffer units per occupied dwelling",
-        "private_population_share_delta_2040": "Assumed change in the household population share of total population by 2040",
-        "singleton_factor_2040": "Assumed multiplicative change in baseline flat singleton share by 2040",
-        "multi_person_size_factor_2040": "Assumed multiplicative change in mean multi-person household size by 2040",
-        "households_per_dwelling_factor_2040": "Assumed multiplicative change in effective households per occupied dwelling by 2040; above one means more sharing",
-        "flat_singleton_rate": "Unsupported local age-specific household formation rates are not applied; transparent flat baseline singleton share is used",
-        "historical_window_years": "Number of latest usable complete historical years used for historical construction intensity",
-        "baseline_profile": "Profile used as baseline conditional housing assumption",
-        "baseline_demographic_scenario": "Requested baseline demographic scenario or auto preference",
-        "baseline_stock_scenario": "Stock scenario used as baseline for opening stock and sensitivity reference",
-        "construction_stock_scenario": "Stock scenario used in specified construction supply comparisons",
-    }
     for key in sorted(MODEL_OPTION_KEYS | {"historical_window_years"}):
-        value = config["base_options"].get(key, config["raw"].get(key))
+        value = _baseline_options(config).get(key, config["raw"].get(key))
         unit = (
             "boolean"
             if isinstance(value, bool)
@@ -4847,7 +4800,7 @@ def run(
                 "value": value,
                 "unit": unit,
                 "status": status,
-                "definition": assume_defs.get(key, key),
+                "definition": housing_assumptions.DEFINITIONS.get(key, key),
                 "source_ids": [],
             }
         )
@@ -4863,7 +4816,7 @@ def run(
                 "value": config.get(key),
                 "unit": "name",
                 "status": "explicit_modelling_assumption",
-                "definition": assume_defs.get(key, key),
+                "definition": housing_assumptions.DEFINITIONS.get(key, key),
                 "source_ids": [],
             }
         )
@@ -4923,6 +4876,7 @@ def run(
             "households_per_occupied": anchor.households_per_occupied if anchor else None,
             "singleton_rate_method": "flat_baseline_singleton_share_no_verified_age_specific_rates",
         },
+        "household_pace": baseline["household_pace"],
         "opening_stock_bridge": baseline["opening"],
         "historical_construction_intensity": baseline["historical_stats"],
         "base_model_options": config["base_options"],
@@ -5178,8 +5132,8 @@ def run(
             and row.get("assumption_profile") == config["baseline_profile"]
         ]
     occupancy_profile = (
-        "constant_occupancy_density"
-        if "constant_occupancy_density" in config["profiles"]
+        household_pace.AS_IN_CENSUS
+        if household_pace.AS_IN_CENSUS in config["profiles"]
         else config["baseline_profile"]
     )
     constant_occupancy_rows = [

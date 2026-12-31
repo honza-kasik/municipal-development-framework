@@ -2,13 +2,13 @@
 {% call in_section(section, "vyhled-bydleni") %}
 {% if difference %}
 <p class="outlook-answer"><strong>Závěr:</strong> Při stejném počtu obyvatel
-vychází ve variantě s menšími domácnostmi
+vychází v hlavní variantě vývoje domácností
 {% if difference.direction %}
 zhruba o <strong>{{ difference.dwellings | number }} obydlených bytů {{ "více" if difference.direction > 0 else "méně" }}</strong>
 {% else %}
 přibližně stejně obydlených bytů
 {% endif %}
-než v referenční variantě na horizontu {{ horizon }}. Měří se rozdíl v počtu obydlených bytů;
+v roce {{ horizon }} než při domácnostech stejně velkých jako v roce 2021. Měří se rozdíl v počtu obydlených bytů;
 počet nových bytů se počítá zvlášť.</p>
 {% endif %}
 <p>Když v jednom bytě bydlí méně lidí, stejný počet obyvatel potřebuje více bytů.
@@ -30,23 +30,23 @@ poměr vychází z počtu osob v domácnostech a má odlišné vymezení.</p>
 </ul></div>
 {% if construction %}
 <p><strong>Potřeba nové výstavby:</strong> Počítá se rok po roce a odděleně
-od počtu obydlených bytů. Při menších domácnostech bez modelovaných ztrát
-fondu vychází v součtu za {{ construction.period }} zhruba
-<strong>{{ construction.smaller | number }} nových bytů</strong>.
+od počtu obydlených bytů. V hlavní variantě bez modelovaných ztrát
+fondu vychází v součtu za {{ construction.period }} potřeba nových bytů
+zhruba <strong>{{ construction.main | number }}</strong>.
 {% if construction.loss is none %}
 Při předpokladu modelovaného ročního úbytku fondu (výše není v datech dostupná)
 {% else %}
 Při předpokladu hypotetického ročního úbytku fondu {{ construction.loss | number(1) }} % ročně
 {% endif %}
-vychází zhruba <strong>{{ construction.replacement | number }} nových bytů</strong>. Tento předpokládaný roční
+vychází zhruba <strong>{{ construction.replacement | number }}</strong>. Tento předpokládaný roční
 úbytek je vstupem hypotetického scénáře, nikoli pozorovanou skutečností.</p>
 {% else %}
-<p><strong>Potřeba nové výstavby:</strong> Ověřené hodnoty pro menší
-domácnosti bez ztrát nebo s modelovaným úbytkem fondu nejsou pro tento
+<p><strong>Potřeba nové výstavby:</strong> Ověřené hodnoty hlavní
+varianty bez ztrát nebo s modelovaným úbytkem fondu nejsou pro tento
 horizont k dispozici; chybějící hodnoty nedosazujeme.</p>
 {% endif %}
 {{ charts.gross }}
-<p><a href="potreba-bydleni.html#velikost-domacnosti">Kolik bytů by bylo potřeba, kdyby se domácnosti zmenšovaly?</a> ·
+<p><a href="potreba-bydleni.html#velikost-domacnosti">Proč potřeba bytů závisí na velikosti domácností?</a> ·
 <a href="potreba-bydleni.html#citlivost-bydleni">Jak výsledek závisí na dalších předpokladech?</a> ·
 <a href="potreba-bydleni.html#predpoklady-bydleni">Výchozí stav a předpoklady bydlení</a>
 {%- if census_anchor %} · <a href="bydleni.html#{{ census_anchor }}">Jaké domácnosti tu dnes žijí a v jakých bytech?</a>{% endif %}</p>

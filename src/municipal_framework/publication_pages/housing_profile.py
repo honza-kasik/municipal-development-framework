@@ -1,25 +1,35 @@
-"""Housing requirement by household profile; the text is in ``templates/housing_profile.html``."""
+"""Why the need for dwellings depends on household size, and its three variants.
+
+The text is in ``templates/housing_profile.html``.
+"""
 
 from __future__ import annotations
 
+from collections import defaultdict
+
+from markupsafe import Markup
+
+from municipal_framework import chart_components, household_pace, publication_series
 from municipal_framework.publication_common import (
     HOUSING_PROFILE_SHORT_CS,
     _format_cell,
     _number,
     _year_from_value,
+    cz_number_or_dash,
     scenario_label,
 )
 from municipal_framework.publication_parts import render_body
-from municipal_framework.publication_render import cz_number, cz_percent
 
 HOUSING_PROFILE_EXPORT = "data/potreba-bytu-podle-domacnosti.csv"
-SECTION = "Kolik bytů by bylo potřeba, kdyby se domácnosti zmenšovaly?"
+SECTION = "Proč potřeba bytů závisí na velikosti domácností?"
 ANCHOR = "velikost-domacnosti"
-SMALLER = "declining_household_size"
+ANNUAL_FILE = "upstream:housing-demand:demand_scenarios_annual.csv"
+OCCUPIED = {"occupied_dwellings": ("Obydlené byty", "bytů", 0)}
 SCENARIO_PREFIX = "HDB-SCENARIO-"
 MAIN_SUFFIX = "ADDITIONAL-OCCUPIED"
 SIBLING_SUFFIXES = (
     ("size", "PERSONS-PER-HOUSEHOLD"),
+    ("population", "POPULATION"),
     ("households", "HOUSEHOLDS"),
     ("gross", "GROSS-CONSTRUCTION"),
     ("losses", "CUMULATIVE-LOSSES"),
@@ -116,7 +126,7 @@ def housing_profile_data(context):
         for (scenario, profile), cell in cells.items()
         if scenario == preferred and "size" in cell
     }
-    # Larger households first: the slider runs from fewer to more required dwellings.
+    # Larger households first: from fewer to more required dwellings.
     profiles = sorted(sizes, key=lambda name: (-sizes[name], name != published, name))
     context._housing_profile_data = {
         "status": "available" if published in profiles else "unavailable",
@@ -175,35 +185,18 @@ def housing_profile_csv_export(context):
     return fields, rows
 
 
-def _factor_texts(options):
-    """How a profile differs from the census, one text per changed factor."""
-    texts = []
-    for key, text in (
-        ("singleton_factor_2040", "o {percent} {more} jednočlenných domácností"),
-        ("multi_person_size_factor_2040", "velikost vícečlenných domácností o {percent} {larger}"),
-        (
-            "households_per_dwelling_factor_2040",
-            "o {percent} {more} domácností na jeden obydlený byt",
-        ),
-    ):
-        factor = _number(options.get(key))
-        if factor is None or abs(factor - 1) < 1e-9:
-            continue
-        texts.append(text.format(
-            percent=cz_percent(abs(factor - 1)),
-            more="více" if factor > 1 else "méně",
-            larger="větší" if factor > 1 else "menší",
-        ))
-    return texts
+def other_profiles(data):
+    """The variants shown next to the main one."""
+    return [name for name in data["profiles"] if name != data["published"]]
 
 
-def _explanation(context, name, horizon):
-    params = context.upstream_object("housing-demand", "parameters.json") or {}
-    specs = params.get("profiles") if isinstance(params.get("profiles"), dict) else {}
-    texts = _factor_texts((specs.get(name) or {}).get("effective_options") or {})
-    if not texts:
-        return "struktura domácností zůstává stejná jako při sčítání 2021"
-    return f"v roce {horizon} {', '.join(texts)} než při sčítání 2021"
+def _parameters(context):
+    return context.upstream_object("housing-demand", "parameters.json") or {}
+
+
+def _yearly_change(parameters, name):
+    profile = (parameters.get("profiles") or {}).get(name) or {}
+    return _number((profile.get("effective_options") or {}).get(household_pace.OPTION))
 
 
 def _claim(context, slug, data, cell, keys, note=""):
@@ -220,22 +213,86 @@ def _claim(context, slug, data, cell, keys, note=""):
         )
 
 
-def _profile(context, data, name):
-    """One step of the slider: the change in every scenario under this profile."""
+def _variant(parameters, data, name):
+    """One variant in the text: how households change and what it means at the horizon."""
     cell = data["cells"][data["preferred"], name]
-    label = scenario_label(name, "profile")
-    others = {scenario: data["cells"].get((scenario, name)) for scenario in data["scenarios"]}
     return {
-        "label": label,
-        "short": HOUSING_PROFILE_SHORT_CS.get(name) or label,
+        "key": name,
+        "label": scenario_label(name, "profile"),
+        "main": name == data["published"],
+        "change": _yearly_change(parameters, name),
         "size": cell["size"],
-        "step": f"{cz_number(cell['size'], 2)} · {label}",
         "additional": cell["additional"],
-        "explanation": _explanation(context, name, data["horizon"]),
-        "bars": [
-            (scenario_label(scenario, "demography"), other["additional"] if other else None)
-            for scenario, other in others.items()
+    }
+
+
+def _annual_occupied(context, data):
+    """Occupied dwellings by year in every variant of the main demographic scenario."""
+    names = {
+        f"{data['preferred']}|{name}|{data['stock']}": HOUSING_PROFILE_SHORT_CS.get(name)
+        or scenario_label(name, "profile")
+        for name in data["profiles"]
+    }
+    series, opening_population = defaultdict(dict), None
+    for row in context.upstream_rows("housing-demand", "demand_scenarios_annual.csv") or []:
+        scenario, year = row.get("scenario_id"), _year_from_value(row.get("year"))
+        if (
+            scenario in names
+            and year is not None
+            and year <= data["horizon"]
+            and row.get("status") == "conditional_scenario"
+        ):
+            opening_population = _number(row.get("model_opening_population"))
+            series[scenario][year] = {key: _number(row.get(key)) for key in OCCUPIED}
+    return names, series, opening_population
+
+
+def _annual(context, slug, data):
+    """Chart and table of all years; ``None`` when a variant has no annual values."""
+    names, series, opening_population = _annual_occupied(context, data)
+    if any(not series[name] for name in names):
+        return None
+    years = sorted({year for values in series.values() for year in values})
+    publication_series.scenario_rows(
+        context, slug, SECTION, names, series, OCCUPIED, years, file=ANNUAL_FILE
+    )
+    lines = [
+        (label, {year: values["occupied_dwellings"] for year, values in series[name].items()
+                 if values["occupied_dwellings"] is not None})
+        for name, label in names.items()
+    ]
+    title = "Kolik obydlených bytů by bylo potřeba podle velikosti domácností"
+    return {
+        "chart": Markup(chart_components.line_chart(title, lines)),
+        "title": title,
+        "columns": [("Rok", "text"), *((label, "num") for label, _values in lines)],
+        "rows": [
+            [str(year), *(cz_number_or_dash(values.get(year)) for _label, values in lines)]
+            for year in years
         ],
+        "opening_population": opening_population,
+    }
+
+
+def _census(context, slug):
+    """Residents per occupied dwelling in both censuses, or ``None`` when one is missing."""
+    values = {}
+    for year in (2011, 2021):
+        name = f"HDB-BASELINE-household_pace-residents_per_occupied_dwelling_{year}"
+        finding = context.usable_original("housing-demand", name)
+        value = _number(finding.get("value")) if finding else None
+        if value is None:
+            return None
+        values[year] = (value, finding["id"])
+    for year, (value, evidence_id) in values.items():
+        context.add_claim(
+            slug, SECTION, f"Obyvatel na obydlený byt při sčítání {year}",
+            evidence_ids=[evidence_id], value=value, unit="osob/byt", status="observed",
+        )
+    return {
+        "opening": values[2011][0],
+        "closing": values[2021][0],
+        "evidence_ids": [evidence_id for _value, evidence_id in values.values()],
     }
 
 
@@ -256,37 +313,36 @@ def _exact_rows(context, slug, data):
     return rows
 
 
-def _household_profiles(context, slug, data):
+def _household_variants(context, slug, data):
     """Values for the template. Claims are registered in the order of the section."""
-    published, names = data["published"], data["profiles"]
-    cells = {name: data["cells"][data["preferred"], name] for name in names}
-    smaller = SMALLER if SMALLER in names else names[-1]
-    for name in dict.fromkeys((published, smaller)):
-        _claim(context, slug, data, cells[name], ("size", "additional"))
-    for name in names:
-        _claim(context, slug, data, cells[name], ("additional",), " – posuvník")
-    shown = [cell for cell in data["cells"].values() if cell["profile"] in names]
-    profiles = [_profile(context, data, name) for name in names]
+    parameters = _parameters(context)
+    pace = parameters.get("household_pace") or {}
+    census = _census(context, slug)
+    cells = {name: data["cells"][data["preferred"], name] for name in data["profiles"]}
+    for name in data["profiles"]:
+        _claim(context, slug, data, cells[name], ("additional",), " – vysvětlení")
+    main = cells[data["published"]]
+    annual = _annual(context, slug, data)
     return {
         "horizon": data["horizon"],
         "opening_year": data["opening_year"] or "výchozím roce",
         "scenario": scenario_label(data["preferred"], "demography"),
-        "base": cells[published],
-        "smaller": cells[smaller] if smaller != published else None,
-        "profiles": profiles,
-        "published_index": names.index(published),
-        "scale": max(abs(cell["additional"]) for cell in shown),
-        "rows": _exact_rows(context, slug, data),
-        "assumptions": [
-            [
-                profile["label"],
-                cz_number(profile["size"], 2),
-                profile["explanation"][:1].upper() + profile["explanation"][1:],
-            ]
-            for profile in profiles
+        "census": census,
+        "national": pace.get("national_members_per_household"),
+        "national_source": pace.get("national_source"),
+        "recent_basis": pace.get("recent_pace_basis"),
+        "variants": [_variant(parameters, data, name) for name in data["profiles"]],
+        "population": main.get("population"),
+        "annual": annual,
+        "below_observed": [
+            scenario_label(name, "profile")
+            for name, cell in cells.items() if cell["size"] < household_pace.LOWEST_OBSERVED_SIZE
         ],
+        "lowest_observed": household_pace.LOWEST_OBSERVED_SIZE,
+        "rows": _exact_rows(context, slug, data),
         "export": HOUSING_PROFILE_EXPORT,
-        "evidence_ids": [cell["ids"]["additional"] for cell in shown],
+        "evidence_ids": [cell["ids"]["additional"] for cell in cells.values()]
+        + (census["evidence_ids"] if census else []),
     }
 
 
@@ -294,6 +350,5 @@ def build_housing_profile_section(context, slug):
     data = housing_profile_data(context)
     page = {"section": SECTION, "anchor": ANCHOR, "available": data["status"] == "available"}
     if page["available"]:
-        page |= _household_profiles(context, slug, data)
-        context.housing_profile_script = True
+        page |= _household_variants(context, slug, data)
     return render_body("housing_profile.html", **page)

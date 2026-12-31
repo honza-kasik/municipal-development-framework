@@ -84,13 +84,16 @@ constant-population baseline), every configured household-assumption profile and
 scenario is simulated with `housing_model.formation` and `housing_model.dwelling_year`:
 
 1. `formation` converts projected age-structured population into households and occupied
-   dwelling requirements under explicit changes in private population share, singleton
-   share, multi-person household size and effective households per occupied dwelling.
+   dwelling requirements. The average household size changes by a pace per year since the
+   2021 census, so a year has the same value in every run, whatever its last year is. The
+   share of the change that belongs to households of two and more comes from the same
+   national census series; the rest is more people living alone. Effective households per
+   occupied dwelling stay as in 2021.
 2. `opening_dwelling_stock` and `dwelling_year` book physical stock once: occupied
    requirement, useful unoccupied/reusable units, other unoccupied units, constructed
    units, conversions, losses and occupancy release. The stock-flow identity
    `closing = opening + constructed + conversions - losses` is checked every year.
-   Scenario-specific opening households are carried from `formation(..., progress=0)` into
+   Scenario-specific opening households are carried from `formation` in the opening year into
    annual and horizon outputs so horizon household change uses the true modelled opening
    household count, not the first projected year.
 3. Fixed construction-supply simulations maintain occupied, reusable and other-unoccupied
@@ -102,8 +105,25 @@ scenario is simulated with `housing_model.formation` and `housing_model.dwelling
    reported explicitly and never hidden as occupied stock. Capacity is occupied plus
    reusable available stock, not total physical stock.
 
-Default profiles include `reference`/`constant_occupancy_density`, `declining_household_size`,
-`higher_formation` and `shared_occupancy`. Default stock scenarios cover explicit zero
+Three default profiles say how the average household changes
+(`household_pace.py`):
+
+| Profile | Change per year | Source |
+| --- | --- | --- |
+| `households_as_in_2021` | none | 2021 census |
+| `long_term_pace` (main) | about -0.6 % | members per household in Czechia, censuses 1991–2021 |
+| `recent_pace` | calculated | residents per occupied dwelling in the municipality, censuses 2011 and 2021 |
+
+`recent_pace` uses the national change of 2011–2021 when the local one is not reliable: below 5,000
+residents in 2011, without the 2011 data, after a boundary change in 2012–2021 (residents of 2011
+are published for the current territory, dwellings for the original one), or above 2 % a year (the
+273 larger municipalities range from -1.6 % to 0.4 %). None of the profiles is a
+forecast, so they are shown together. To use another pace, add a profile with
+`household_size_change_per_year` (a fraction, for example `-0.004`) and select it with
+`baseline_profile`. The former `..._2040` percentages are rejected with a message, and a run
+calculated with them is not reused.
+
+Default stock scenarios cover explicit zero
 replacement/activation, replacement maintenance, partial activation of Census 2021
 unoccupied dwellings, replacement plus activation, conversion additions and reduced reuse
 of released units. Zero replacement and zero activation are explicit assumptions, never

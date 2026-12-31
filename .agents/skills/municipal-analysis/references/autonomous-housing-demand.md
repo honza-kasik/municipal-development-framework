@@ -78,7 +78,7 @@ execution metadata live only in `execution.json`. Fixed construction supply simu
 maintains occupied/reusable/other-unoccupied stock, follows released_units_reusable_share,
 uses gap-limited conversions, reports unmet requirements explicitly, and labels
 construction capacity separately from physical stock and predicted migration. Horizon
-opening household counts come from scenario-specific formation at progress zero. Impossible assumptions must raise; missing
+opening household counts come from scenario-specific formation in the opening year. Impossible assumptions must raise; missing
 core baseline/input must not be substituted by zero. Keep municipality findings in the
 workspace. Do not implement spatial capacity, development-area assessment, land
 availability, housing affordability, real-estate prices or web publication, and never

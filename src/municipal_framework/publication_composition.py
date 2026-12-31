@@ -1310,14 +1310,12 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
             "assets/age-composition.js",
             "assets/fiscal-sensitivity.js",
             "assets/functional-expenditure.js",
-            "assets/housing-profiles.js",
             "assets/capacity-areas.js",
             "styles.css",
             "software-source/lvd.js",
             "software-source/age-composition.js",
             "software-source/fiscal-sensitivity.js",
             "software-source/functional-expenditure.js",
-            "software-source/housing-profiles.js",
             "software-source/capacity-areas.js",
             "software-source/styles.css",
             "software-source/README.md",
@@ -2163,8 +2161,6 @@ def _copy_age_assets(out: Path):
         ("fiscal-sensitivity.js", "software-source/fiscal-sensitivity.js"),
         ("functional-expenditure.js", "assets/functional-expenditure.js"),
         ("functional-expenditure.js", "software-source/functional-expenditure.js"),
-        ("housing-profiles.js", "assets/housing-profiles.js"),
-        ("housing-profiles.js", "software-source/housing-profiles.js"),
         ("capacity-areas.js", "assets/capacity-areas.js"),
         ("capacity-areas.js", "software-source/capacity-areas.js"),
     ):
@@ -2454,10 +2450,6 @@ def publish_composition(
             context, "functional_expenditure_script", False
         ):
             scripts = scripts + ("assets/functional-expenditure.js",)
-        if slug == DOMAIN_PAGES["housing-demand"][0] and getattr(
-            context, "housing_profile_script", False
-        ):
-            scripts = scripts + ("assets/housing-profiles.js",)
         if slug == DOMAIN_PAGES["spatial-capacity"][0] and getattr(
             context, "capacity_area_script", False
         ):

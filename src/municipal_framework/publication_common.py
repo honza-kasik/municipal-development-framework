@@ -206,11 +206,9 @@ DEMOGRAPHIC_SCENARIO_LABELS_CS = {
 }
 
 HOUSING_PROFILE_LABELS_CS = {
-    "reference": "Referenční vývoj domácností",
-    "constant_occupancy_density": "Konstantní obsazenost bytů",
-    "declining_household_size": "Klesající velikost domácností",
-    "higher_formation": "Vyšší tvorba domácností",
-    "shared_occupancy": "Větší sdílení domácností",
+    "households_as_in_2021": "Domácnosti stejně velké jako v roce 2021",
+    "long_term_pace": "Dlouhodobé tempo změny velikosti domácností",
+    "recent_pace": "Nedávné tempo změny velikosti domácností",
 }
 
 HOUSING_STOCK_LABELS_CS = {
@@ -246,10 +244,7 @@ CAPACITY_PARAMETER_LABELS_CS = {
 }
 
 HOUSING_OPTION_LABELS_CS = {
-    "households_per_dwelling_factor_2040": "Faktor změny počtu domácností na obydlený byt",
-    "multi_person_size_factor_2040": "Faktor změny velikosti vícečlenné domácnosti",
-    "singleton_factor_2040": "Faktor změny podílu jednočlenných domácností",
-    "private_population_share_delta_2040": "Změna podílu populace v domácnostech",
+    "household_size_change_per_year": "Roční změna průměrné velikosti domácnosti od sčítání 2021 (podíl)",
     "annual_conversion_rate": "Roční míra konverzí (podíl zásoby)",
     "annual_stock_loss_rate": "Roční míra fyzického úbytku zásoby",
     "census_vacancy_activation_share": "Podíl neobydlených bytů z Census 2021 aktivovaných pro bydlení",
@@ -2329,11 +2324,9 @@ def _capacity_static_requirement(context):
 
 
 HOUSING_PROFILE_SHORT_CS = {
-    "reference": "Referenční",
-    "declining_household_size": "Menší domácnosti",
-    "constant_occupancy_density": "Stejná obsazenost",
-    "higher_formation": "Více domácností",
-    "shared_occupancy": "Sdílené bydlení",
+    "households_as_in_2021": "Jako v roce 2021",
+    "long_term_pace": "Dlouhodobé tempo",
+    "recent_pace": "Nedávné tempo",
 }
 
 

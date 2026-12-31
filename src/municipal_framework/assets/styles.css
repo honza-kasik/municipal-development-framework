@@ -952,18 +952,6 @@ nav.subnav a[aria-current=page] { color: var(--brand-dark); box-shadow: inset 0 
 .composition-publication .fx-status { color: var(--muted); font-size: .9rem; }
 @media print { .composition-publication .fx-controls { display: none !important; } }
 /* Household profiles and housing sensitivities (issues #39, #31) */
-.composition-publication .hp-controls { margin: 12px 0; padding: 12px 14px; border: 1px solid #d9e6f3; border-radius: 14px; background: #f7fbff; max-width: 60rem; }
-.composition-publication .hp-controls label { display: block; font-weight: 650; margin-bottom: 6px; }
-.composition-publication .hp-controls input[type="range"] { width: 100%; accent-color: #1b64be; }
-.composition-publication .hp-ticks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; justify-content: space-between; gap: 6px; font-size: .78rem; color: var(--muted); }
-.composition-publication .hp-ticks li { flex: 1 1 0; text-align: center; min-width: 0; hyphens: auto; line-height: 1.25; }
-.composition-publication .hp-ticks strong { display: block; color: var(--ink, #1f2a37); }
-.composition-publication .hp-ticks li:first-child { text-align: left; }
-.composition-publication .hp-ticks li:last-child { text-align: right; }
-.composition-publication .hp-status { margin: 8px 0 0; font-size: .9rem; }
-.composition-publication .hp-key { font-size: 1.05rem; }
-.composition-publication .hp-key strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; margin-right: 4px; }
-@media print { .composition-publication .hp-controls { display: none !important; } }
 /* Tables size to their content; a nominal numeric heading width lets long headings wrap instead
    of widening the table, while cell values keep their natural width. */
 @media (min-width: 48rem) { .composition-publication thead th.num-head { width: 6.5rem; } }

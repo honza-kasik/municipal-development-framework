@@ -618,8 +618,8 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert phrase in housing_demand
     from municipal_framework.publication_common import HOUSING_OPTION_LABELS_CS
 
-    assert HOUSING_OPTION_LABELS_CS["households_per_dwelling_factor_2040"] == (
-        "Faktor změny počtu domácností na obydlený byt"
+    assert HOUSING_OPTION_LABELS_CS["household_size_change_per_year"] == (
+        "Roční změna průměrné velikosti domácnosti od sčítání 2021 (podíl)"
     )
     fiscal = pages["fiskalni-scenare.html"]
     for phrase in (
@@ -705,11 +705,11 @@ def test_scenario_series_uses_scoped_annual_inputs_and_keeps_bounds():
 
     from municipal_framework.publication_composition import _scenario_series
 
-    housing_id = "recent|declining_household_size|reference"
+    housing_id = "recent|recent_pace|reference"
     housing_row = {
         "scenario_id": housing_id,
         "demographic_scenario": "recent",
-        "assumption_profile": "declining_household_size",
+        "assumption_profile": "recent_pace",
         "stock_scenario": "reference",
         "year": "2030",
         "status": "conditional_scenario",
@@ -817,7 +817,7 @@ def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
     occupancy_context = SimpleNamespace(
         scenario_series=[
             {
-                "scenario": "recent|declining_household_size|reference", "domain": "housing-demand",
+                "scenario": "recent|recent_pace|reference", "domain": "housing-demand",
                 "metric": "modelled_household_persons_per_occupied_dwelling", "year": year,
                 "value": value, "unit": "osob/byt", "status": "conditional",
                 "source_reference": f"upstream:housing-demand:demand_scenarios_annual.csv:year={year}",
@@ -827,12 +827,12 @@ def test_outlook_line_chart_preserves_negative_values_and_unavailable_years():
         add_claim=lambda *args, **kwargs: occupancy_claims.append(kwargs),
     )
     occupancy_chart = scenario_chart(
-        occupancy_context, ["recent|declining_household_size|reference"], "housing-demand",
+        occupancy_context, ["recent|recent_pace|reference"], "housing-demand",
         "modelled_household_persons_per_occupied_dwelling", "Osob na obydlený byt v čase",
         unit="osob/byt", digits=2, tick_digits=2,
-        labels={"recent|declining_household_size|reference": "Klesající velikost domácností"},
+        labels={"recent|recent_pace|reference": "Nedávné tempo změny velikosti domácností"},
     )
-    assert "Klesající velikost domácností" in occupancy_chart
+    assert "Nedávné tempo změny velikosti domácností" in occupancy_chart
     assert "2,30" in occupancy_chart and "2,10" in occupancy_chart
     assert [claim["value"] for claim in occupancy_claims] == [2.36, 2.30, 2.14]
 

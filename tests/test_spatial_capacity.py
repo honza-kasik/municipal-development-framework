@@ -325,9 +325,9 @@ def test_planning_uses_one_regulations_adapter_snapshot(tmp_path, monkeypatch):
 def _horizon_rows():
     return [
         {
-            "scenario_id": "reference|constant_occupancy_density|reference",
+            "scenario_id": "reference|households_as_in_2021|reference",
             "demographic_scenario": "recent",
-            "assumption_profile": "constant_occupancy_density",
+            "assumption_profile": "households_as_in_2021",
             "stock_scenario": "reference",
             "opening_year": "2025",
             "horizon_year": "2040",
@@ -343,9 +343,9 @@ def _horizon_rows():
             "population_change": "200.0",
         },
         {
-            "scenario_id": "reference|higher_formation|reference",
+            "scenario_id": "reference|recent_pace|reference",
             "demographic_scenario": "recent",
-            "assumption_profile": "higher_formation",
+            "assumption_profile": "recent_pace",
             "stock_scenario": "reference",
             "opening_year": "2025",
             "horizon_year": "2040",
@@ -496,6 +496,7 @@ def _build_housing_demand_run(
                     },
                     "opening_year": 2025,
                     "horizon_year": 2040,
+                    "household_pace": {},
                     "dependencies": {
                         "demography": {"fingerprint": "demand-dep-demo"},
                         "housing": {"fingerprint": "demand-dep-housing"},
@@ -1129,7 +1130,7 @@ def test_capacity_demand_comparison_compatible_and_incompatible(tmp_path, monkey
         assert row["units_compatible"] == "True"
         assert row["demand_units"] == "dwellings"
         assert float(row["demand_full_horizon_additional_occupied_requirement"]) == pytest.approx(
-            100.0 if row["assumption_profile"] == "constant_occupancy_density" else 140.0
+            100.0 if row["assumption_profile"] == "households_as_in_2021" else 140.0
         )
         assert float(row["theoretical_additional_capacity_dwellings"]) > 0
         assert float(row["remaining_overlap_years"]) > 0
@@ -1965,7 +1966,7 @@ def _synthetic_demand_info(
     horizon_row = {
         "scenario_id": "s1",
         "demographic_scenario": "recent",
-        "assumption_profile": "constant_occupancy_density",
+        "assumption_profile": "households_as_in_2021",
         "stock_scenario": "reference",
         "opening_year": str(opening),
         "horizon_year": str(horizon),
