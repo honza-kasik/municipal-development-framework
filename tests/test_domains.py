@@ -44,12 +44,18 @@ def test_domain_answers_every_question(kind, tmp_path):
 
 
 def test_imports_go_one_way():
-    above = {"dependencies", "composition", "domains"}
+    compositions = {path.stem for path in PACKAGE.glob("composition*")}
+    above = {"dependencies", "domains", *compositions}
     for name in SHARED:
         assert not _imports(PACKAGE / name) & above, name
     calculations = {domain.workflow_module for domain in DOMAINS.values()}
     for path in (PACKAGE / "domains").glob("*.py"):
-        assert not _imports(path) & {"dependencies", "composition", *calculations}, path.name
+        assert not _imports(path) & {"dependencies", *compositions, *calculations}, path.name
+
+
+def test_no_step_of_the_composition_imports_the_whole():
+    for path in PACKAGE.glob("composition_*.py"):
+        assert "composition" not in _imports(path), path.name
 
 
 def test_target_year_before_the_end_of_the_run_comes_from_the_annual_table():

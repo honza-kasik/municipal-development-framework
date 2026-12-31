@@ -5,6 +5,7 @@ from pathlib import Path
 
 from municipal_framework.domains import (
     capacity_comparison,
+    capacity_gaps,
     capacity_highlights,
     capacity_linkage,
     capacity_report,
@@ -187,6 +188,13 @@ def _dependency_minimum(contract, recorded, request):
 class SpatialCapacity(SpatialDomain):
     kind = "spatial-capacity"
     in_report = True
+    result_limitations = (
+        "spatial_capacity_gross_new_build_additional_replacement_signed_net_and_bounds_remain_distinct",
+        "spatial_capacity_exact_values_not_promoted_from_bounds_or_zero_for_unavailable",
+        "spatial_capacity_theoretical_and_conditional_delivery_not_guaranteed_supply",
+        "spatial_resident_capacity_not_demographic_forecast_or_fiscal_revenue_basis",
+        "spatial_capacity_requirements_not_market_demand_or_legal_entitlement",
+    )
     contract = {
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial", "spatial-planning"),
@@ -428,6 +436,19 @@ class SpatialCapacity(SpatialDomain):
 
     def highlights(self, policy, candidate, data, horizon, scope, selected):
         return capacity_highlights.highlights(policy, candidate, data, horizon, selected)
+
+    def unavailable_areas(self, data, scope):
+        return capacity_gaps.unavailable_areas(data, scope)
+
+    def summary_columns(self, candidate, highlight):
+        usable = has_usable_status(candidate.get("capacity_summary") or {})
+        central = highlight.get("central") or {}
+        return {
+            "capacity_scenario_version": candidate.get("scenario_version"),
+            "capacity_bounds_status": central.get("stock_flow_accounting_status")
+            if usable
+            else None,
+        }
 
     def report_facts(self, highlight, scope):
         return capacity_report.facts(highlight)

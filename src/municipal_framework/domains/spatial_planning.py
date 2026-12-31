@@ -63,6 +63,11 @@ def _dependency_minimum(candidate, spatial):
 class SpatialPlanning(SpatialDomain):
     kind = "spatial-planning"
     in_report = True
+    result_limitations = (
+        "spatial_effective_plans_only_not_draft_or_superseded",
+        "spatial_verified_constraints_are_not_standalone_prohibitions_or_analytical_assumptions",
+        "spatial_missing_area_specific_rule_coverage_is_not_verified_absence",
+    )
     contract = {
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial",),
@@ -271,6 +276,14 @@ class SpatialPlanning(SpatialDomain):
 
     def highlights(self, policy, candidate, data, horizon, scope, selected):
         return planning_highlights.highlights(policy, candidate, data)
+
+    def unavailable_areas(self, data, scope):
+        summary = data.get("summary") or {}
+        if not has_usable_status(summary):
+            reason = f"summary_row_status_not_usable:{summary.get('status')}"
+            return [("planning_summary", reason)]
+        areas = as_int(summary.get("effective_plan_area_count"))
+        return [] if areas else [("effective_plan_geometry", NO_GEOMETRY)]
 
     def indicators(self, highlights):
         return planning_highlights.indicators(highlights)

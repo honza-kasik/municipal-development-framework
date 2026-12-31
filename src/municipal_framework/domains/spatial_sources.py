@@ -17,6 +17,8 @@ REJECTED = {"status": "unavailable", "usability_status": "unavailable_or_rejecte
 class SpatialDomain(Domain):
     """A domain with map outputs."""
 
+    lists_refused_sources = True
+
     def source_records(self, candidate):
         """Records of the source files, also of those that could not be used."""
         sources, records = (

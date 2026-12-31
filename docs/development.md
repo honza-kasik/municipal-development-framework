@@ -83,6 +83,26 @@ domains that it compares are not selected.
 - A disagreement is a mismatch. Missing data or an optional input only limit the check.
 - Checks do not import `composition.py`. Put what a value of one domain means in `domains/`.
 
+## Steps of the composition
+
+`composition.py` holds only the order of the steps and what identifies the result:
+
+| Step | Module |
+| --- | --- |
+| Check the options of the caller | `composition_request.py` |
+| Choose a finished run for each domain, or calculate a missing one | `composition_selection.py` |
+| Compare the requested and the actual scope | `composition_scope.py` |
+| Compare the runs and settle which values can be used | `composition_evaluation.py` |
+| State the indicators, limitations and gaps of all domains | `composition_summary.py` |
+| Write the files | `composition_outputs.py`, with fixed texts and columns in `composition_contract.py` |
+
+- A new option is a field of `Arguments`. Add it to `identity()` when it can change the result, and
+  to `invocation()` in any case.
+- No step asks which domain it has. Facts about one domain are questions of `Domain`, for example
+  `result_limitations`, `unavailable_areas()` and `summary_columns()`.
+- After a failed composition no value may remain. A check whose detail holds values lists them in
+  `composition_checks/withheld.py`.
+
 ## Sources and findings of the composition
 
 `composition_sources.py` keeps every source file once and traces each result to its runs.

@@ -13,8 +13,12 @@ import pytest
 from municipal_framework import cli, composition, dependencies, domains, evidence_policy, run_store
 from municipal_framework.composition_evidence import assemble_evidence
 from municipal_framework.composition_scenarios import link_scenarios
+from municipal_framework.composition_scope import domain_scope
+from municipal_framework.composition_selection import mismatches
 from municipal_framework.composition_sources import SourceGraph
-from municipal_framework.domains import local_inputs, peer_comparison
+from municipal_framework.composition_summary import integrated_indicators
+from municipal_framework.domains import DOMAINS, local_inputs, peer_comparison
+from municipal_framework.domains.base import Request
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from tests import test_composition as ct
 
@@ -1842,14 +1846,10 @@ def test_population_peers_without_usable_peer_count_hide_peer_identity(tmp_path)
 def test_population_peers_run_with_another_window_is_not_reused():
     options = {"closure": ["population-peers"], "first": 2000, "through": 2025}
     candidate = {"kind": "population-peers", "first_year": 2005, "last_year": 2025}
-    mismatch = composition._compatibility(
-        "population-peers", candidate, {}, options, None
-    )
+    mismatch = mismatches("population-peers", candidate, Request(options, {}))
     assert any("demographic history window" in reason for reason in mismatch)
     candidate["first_year"] = 2000
-    assert not composition._compatibility(
-        "population-peers", candidate, {}, options, None
-    )
+    assert not mismatches("population-peers", candidate, Request(options, {}))
 
 
 def test_transport_composition_gates_every_metric(tmp_path):
@@ -3074,14 +3074,8 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "analytical_files": {},
     }
     nonterminal = evidence_policy.build_policy([])
-    highlight = composition._domain_highlights(
-        "spatial-capacity",
-        candidate,
-        data,
-        nonterminal,
-        {},
-        2030,
-        selected=selected,
+    highlight = DOMAINS["spatial-capacity"].highlights(
+        nonterminal, candidate, data["spatial-capacity"], 2030, {}, selected
     )
     assert highlight["central"]["conditional_gross_capacity_dwellings"] is None
     assert highlight["central"]["additional_capacity_lower_bound"] is None
@@ -3101,14 +3095,8 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
     row = link_scenarios(selected, missing_data, nonterminal, 2030)[0]
     assert row["spatial_capacity_gross_new_stock_dwellings"] is None
     assert row["spatial_capacity_additional_lower_bound"] is None
-    missing_highlight = composition._domain_highlights(
-        "spatial-capacity",
-        candidate,
-        missing_data,
-        nonterminal,
-        {},
-        2030,
-        selected=selected,
+    missing_highlight = DOMAINS["spatial-capacity"].highlights(
+        nonterminal, candidate, missing_data["spatial-capacity"], 2030, {}, selected
     )
     assert missing_highlight["central"] == {}
     assert missing_highlight["central_gross_new_stock_capacity_dwellings"] is None
@@ -3165,14 +3153,8 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "analytical_files": {},
     }
     terminal_policy = evidence_policy.build_policy([], terminal=True)
-    spatial_highlight = composition._domain_highlights(
-        "spatial",
-        spatial_candidate,
-        spatial_data,
-        terminal_policy,
-        {},
-        2030,
-        selected={"spatial": spatial_candidate},
+    spatial_highlight = DOMAINS["spatial"].highlights(
+        terminal_policy, spatial_candidate, spatial_data["spatial"], 2030, {}, {"spatial": spatial_candidate}
     )
     assert spatial_highlight["municipality_area_m2"] is None
     assert spatial_highlight["territorial_structure"]["municipality_area_m2"] is None
@@ -3185,10 +3167,10 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
     assert part_row["geography_name"] == "Město"
     assert part_row["building_count"] is None
     assert part_row["metric_status"]["building_count"]["usable"] is False
-    indicators = composition._integrated_indicators(
+    indicators = integrated_indicators(
         {"spatial": spatial_candidate},
         {"spatial": spatial_highlight},
-        {},
+        [],
     )
     assert all(not row["usable"] for row in indicators if row["domain"] == "spatial")
 
@@ -3233,22 +3215,16 @@ def test_l1_rejected_summary_nested_spatial_and_terminal_outputs_fail_closed(tmp
         "value": None,
     }
     land_policy = evidence_policy.build_policy([land_finding])
-    land_highlight = composition._domain_highlights(
-        "spatial",
-        spatial_candidate,
-        accepted_spatial_data,
-        land_policy,
-        {},
-        2030,
-        selected={"spatial": spatial_candidate},
+    land_highlight = DOMAINS["spatial"].highlights(
+        land_policy, spatial_candidate, accepted_spatial_data["spatial"], 2030, {}, {"spatial": spatial_candidate}
     )
     assert land_highlight["land_categories"][0]["registered_area_m2"] is None
     assert land_highlight["land_categories"][0]["metric_status"]["registered_area_m2"]["usable"] is False
     assert land_highlight["land_categories"][1]["registered_area_m2"] == 0.0
-    land_indicators = composition._integrated_indicators(
+    land_indicators = integrated_indicators(
         {"spatial": spatial_candidate},
         {"spatial": land_highlight},
-        {("spatial", land_finding["original_id"]): {**land_finding, "id": land_finding["id"]}},
+        [land_finding],
     )
     land_rows = [
         row
@@ -3699,13 +3675,11 @@ def test_planning_scope_reports_adapter_hashes_and_multiplicity(tmp_path):
         run_dir, local_inputs=[constraint_b, missing_pdf, constraint_a, plan],
     )
     candidate = dependencies.validate_candidate(run_dir)
-    scope = composition._evaluate_domain_scope(
+    scope = domain_scope(
         "spatial-planning",
-        "requested",
         candidate,
-        {},
-        {"requested_local_inputs": [expected_pdf, constraint_b, constraint_a, constraint_a]},
-        None,
+        "requested",
+        Request({"requested_local_inputs": [expected_pdf, constraint_b, constraint_a, constraint_a]}, {}),
     )
 
     assert scope["coverage"]["status"] == "limited"
@@ -4103,22 +4077,10 @@ def test_compose_cli_forwards_services_run_and_cache(tmp_path, monkeypatch):
 
 
 def test_transport_run_from_another_commuting_run_is_not_reused():
-    from municipal_framework import composition
-
     options = {"closure": ["commuting", "transport"]}
     candidate = {"kind": "transport", "upstream_commuting_fingerprint": "A"}
-    mismatch = composition._compatibility(
-        "transport", candidate, {"commuting": {"fingerprint": "B"}}, options, None
-    )
+    mismatch = mismatches("transport", candidate, Request(options, {"commuting": {"fingerprint": "B"}}))
     assert any("commuting run" in reason for reason in mismatch)
-    assert not composition._compatibility(
-        "transport", candidate, {"commuting": {"fingerprint": "A"}}, options, None
-    )
+    assert not mismatches("transport", candidate, Request(options, {"commuting": {"fingerprint": "A"}}))
     # Requested destinations do not depend on commuting at all.
-    assert not composition._compatibility(
-        "transport",
-        {"kind": "transport", "upstream_commuting_fingerprint": None},
-        {"commuting": {"fingerprint": "B"}},
-        options,
-        None,
-    )
+    assert not mismatches("transport", {"kind": "transport", "upstream_commuting_fingerprint": None}, Request(options, {"commuting": {"fingerprint": "B"}}))

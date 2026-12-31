@@ -136,6 +136,10 @@ class Domain:
     other_input_run = "recorded_dependency_mismatch_requires_validation_failure"
     # Whether the text report describes the domain, in the template named after it.
     in_report = False
+    # What the results of the domain do not say, repeated among the limitations of the whole.
+    result_limitations = ()
+    # Whether the list of sources names those that were refused.
+    lists_refused_sources = False
     # Issues that another run of the domain cannot remove.
     permanent_issues = frozenset()
 
@@ -276,6 +280,14 @@ class Domain:
     def is_beyond_horizon(self, finding):
         """Whether the finding depends on the target year, so later years do not count."""
         return False
+
+    def unavailable_areas(self, data, scope):
+        """Parts of the result that cannot be used, each with the reason."""
+        return []
+
+    def summary_columns(self, candidate, highlight):
+        """Columns of the summary table that only this domain has."""
+        return {}
 
     def report_facts(self, highlight, scope):
         """What the template of the text report needs besides the main values."""

@@ -48,6 +48,12 @@ def _differs_from_snapshot(candidate, options):
 class Spatial(SpatialDomain):
     kind = "spatial"
     in_report = True
+    result_limitations = (
+        "spatial_registered_land_category_is_not_physical_land_use_or_available_land",
+        "spatial_mapped_occupation_is_not_available_land",
+        "spatial_registered_dwellings_are_not_occupied_dwellings_or_population",
+        "spatial_morphological_grid_is_not_legal_centre_or_development_zone",
+    )
     contract = {
         "analytical_contract_version": "1.2.0",
         "dependencies": (),

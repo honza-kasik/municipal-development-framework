@@ -75,6 +75,9 @@ def _population_exposure(parameters, validation):
 class Finance(HistoricalDomain):
     kind = "finance"
     in_report = True
+    result_limitations = (
+        "finance:peers_descriptive_context_not_causal_controls",
+    )
     findings_need_status = False
     contract = {
         "analytical_contract_version": "1.0.0",

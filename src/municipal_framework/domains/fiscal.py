@@ -174,6 +174,10 @@ def _gated_row(policy, row, horizon):
 class Fiscal(ScenarioDomain):
     kind = "fiscal"
     in_report = True
+    result_limitations = (
+        "additional_rud_revenue_is_not_net_municipal_fiscal_benefit",
+        "future_legislation_is_conditional_assumption_not_guaranteed_law",
+    )
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": ("demography", "finance", "rud"),
