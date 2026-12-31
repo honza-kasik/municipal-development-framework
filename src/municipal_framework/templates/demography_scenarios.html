@@ -19,10 +19,15 @@ Scénáře jsou podmíněné kohortní výpočty podle zadaných předpokladů;
 nevyjadřují pravděpodobnost ani doporučení a nejde o předpověď.
 {% endcall %}
 {% if annual.rows %}
-{% call note() %}
-Graf, jeho datový soubor i tabulka obsahují pouze roky do efektivního horizontu
-{{ horizon }}. Hodnoty za tímto horizontem nejsou součástí publikace.
-{% endcall %}
+{% if birth_errors %}
+<h3>Jak přesný je odhad počtu narozených?</h3>
+<p>Kolik se narodí dětí, se odhaduje těžko. Vyzkoušeli jsme to na minulých letech
+ve více než 5 800 českých obcích. V obcích {{ birth_errors.group }} se odhad počtu narozených
+za tři roky dohromady lišil od skutečnosti asi o {{ birth_errors.total }} %, v jednotlivých
+letech asi o {{ birth_errors.single }} %. Když po roce 2022 porodnost prudce klesla, byl rozdíl
+za tři roky asi {{ birth_errors.turn }} %. Zkoušeli jsme jen odhad porodnosti, se skutečným
+počtem žen. Scénáře odhadují i stěhování, a proto se mohou splést víc.</p>
+{% endif %}
 {% call exact_values() %}
 {{ table("Roční průběh demografických scénářů do efektivního horizontu " ~ horizon, [("Scénář", "text"), ("Rok", "num"), ("Počet obyvatel", "num"), ("Narození", "num"), ("Zemřelí", "num"), ("Přistěhovalí", "num"), ("Vystěhovalí", "num"), ("Saldo stěhování", "num")], annual.rows) }}
 {% endcall %}
@@ -37,9 +42,7 @@ Historická data zůstávají dostupná.
 {% endcall %}
 {% if migration_charts %}
 {% call in_section("Stěhování podle scénářů", "stehovani-podle-scenaru") %}
-<p>Roční počty přistěhovalých a vystěhovalých podle vybraných scénářů
-(stejné roční hodnoty jako v tabulce výše; přesné roční hodnoty jsou
-v rozbalovacích tabulkách pod grafy).</p>
+<p>Roční počty přistěhovalých a vystěhovalých podle vybraných scénářů.</p>
 {{ migration_charts }}
 {% endcall %}
 {% endif %}

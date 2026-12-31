@@ -127,3 +127,49 @@ at all origins. All available scenarios are reported alongside persistence and a
 median-stock-change comparator. Census and territory flags in evaluation periods remain
 visible. Extracted series use the source releases pinned now, so earlier revisions may
 be represented. This is a retrospective, not a reconstruction of past data vintages.
+
+## Accuracy of projected births
+
+The main scenario takes fertility from the last five years, `recent_fertility3` from the
+last three. In December 2026 both periods were compared on 5,822 municipalities, all with
+complete data and an area that changed by less than 1% in any year. Prague was left out,
+because its ages are published under another code.
+
+| Births in total for | Origins | Five years | Three years |
+| --- | --- | ---: | ---: |
+| the next 3 years | 2008–2022 | 13.7% | 13.1% |
+| the next 10 years | 2008–2015 | 13.0% | 11.8% |
+
+The error is the sum of the absolute errors of the municipalities divided by the observed
+births, so large municipalities weigh more in it. Errors of the five-year period by size:
+
+| Residents | 3 years in total | Single years | 3 years in total from 2022 |
+| --- | ---: | ---: | ---: |
+| up to 500 | 31.6% | 50.8% | 38.2% |
+| 500–2,000 | 18.4% | 28.0% | 27.1% |
+| 2,000–5,000 | 12.9% | 18.0% | 24.5% |
+| 5,000–20,000 | 9.8% | 12.4% | 24.9% |
+| over 20,000 | 8.3% | 9.1% | 25.1% |
+
+Neither period foresees a turning point. From the origin 2022 both estimates were 23% too
+high in total, and the error was 26.7%.
+
+**Decision:** the main scenario keeps five years. The advantage of three years is small
+compared with the error of both, and much of it comes from one long rise of fertility.
+The population page shows the errors for the size of the published municipality.
+
+To repeat the comparison:
+
+1. Estimate women aged 15–49 of a municipality from its women aged 15–64 (`OBY02E`) and
+   the single ages of its ORP (`OBY02B`). The exposure of a year is the mean of the stocks
+   at its start and end. ORP ages start in 2003, so the first five-year origin is 2008.
+2. For every origin, average the national rates (`OBY03DHVD`) over the period and scale
+   them by `(observed births + 100) / (expected births + 100)` of the same period, as
+   `cohort_calibration.fertility` does. Observed births are the MOS indicator `110200`.
+3. Multiply the rates by the observed women of the target years, and compare the sum of
+   births with the observed one. This measures the rates only.
+4. Run `cz.demography_backtest.evaluate` on a random sample of municipalities of every
+   size. It projects the women too. On 64 municipalities it gave 12.7% and 12.5%.
+
+Update `BIRTH_ERRORS` in `publication_pages/demography_scenarios.py` together with this
+section.

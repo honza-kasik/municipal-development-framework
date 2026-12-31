@@ -35,6 +35,27 @@ FIELDS = {
     "net_migration": ("Saldo stěhování", "osob", 0),
 }
 
+# Population limit, name of the group and errors of projected births in per cent: of three
+# years in total, of single years, and of three years after the turn in 2022. How they were
+# measured is in docs/autonomous-demography.md#accuracy-of-projected-births.
+BIRTH_ERRORS = (
+    (500, "do 500 obyvatel", 32, 51, 38),
+    (2_000, "od 500 do 2 tisíc obyvatel", 18, 28, 27),
+    (5_000, "od 2 do 5 tisíc obyvatel", 13, 18, 25),
+    (20_000, "od 5 do 20 tisíc obyvatel", 10, 12, 25),
+    (float("inf"), "nad 20 tisíc obyvatel", 8, 9, 25),
+)
+
+
+def birth_errors(population):
+    """Errors measured on municipalities of a similar size, or ``None`` without a population."""
+    if population is None:
+        return None
+    _limit, group, total, single, turn = next(
+        row for row in BIRTH_ERRORS if population < row[0]
+    )
+    return {"group": group, "total": total, "single": single, "turn": turn}
+
 
 def _usable_scenarios(scenarios, horizon):
     """Usable scenarios that end within the horizon, by their name in the usual order."""
@@ -174,6 +195,9 @@ def build_demography_scenarios(context, slug, scenarios):
             "horizon": context.effective_horizon,
             "catalogue": _catalogue(context),
             "annual": _annual(context, slug, usable, horizon),
+            "birth_errors": birth_errors(
+                _number(context.highlight_gate("demography", "observed_end_population")["value"])
+            ),
         }
     charts = _migration_charts(context, slug, usable) if usable else ""
     return render_body("demography_scenarios.html", migration_charts=charts, **page)
