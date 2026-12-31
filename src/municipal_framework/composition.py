@@ -12166,7 +12166,6 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
 
     data = _load_domain_data(selected, municipality.get("code"))
     data = _clip_domain_data(data, effective_horizon)
@@ -13341,6 +13340,7 @@ def run(
         "execution_metadata_file": EXECUTION_METADATA_FILE,
     }
 
+    destination = run_store.start(out)
     _write_json(destination / "manifest.json", manifest)
     _write_csv(destination / "domain_summary.csv", domain_summary_rows, DOMAIN_SUMMARY_FIELDS)
     consistency_csv_rows = []
@@ -13393,7 +13393,7 @@ def run(
         validation,
     )
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=validation_status,
         execution=execution,

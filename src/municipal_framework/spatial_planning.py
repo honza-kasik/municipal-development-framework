@@ -8798,7 +8798,6 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
 
     tables = {
         "plan_documents.csv": sorted(
@@ -8899,7 +8898,7 @@ def run(
         validation["regulation_citation_review"] = {
             **citation_review, "consumable": validation_status != "validation_failed",
         }
-    destination.mkdir(parents=True, exist_ok=True)
+    destination = run_store.start(out)
     for name, rows in tables.items():
         _write_csv(destination / name, rows, CSV_FIELDS[name])
     _write_json(destination / "validation.json", validation)
@@ -8944,7 +8943,7 @@ def run(
         limitations,
     )
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=validation_status,
         execution=execution,

@@ -8666,7 +8666,7 @@ def _terminal_failure_outputs(
         },
     }
     digest = run_store.analytical_fingerprint(_json_ready(identity_inputs))
-    destination = run_store.start(out, digest)
+    destination = run_store.start(out)
     for name, fields in CSV_FIELDS.items():
         _write_csv(destination / name, [], fields)
     for layer_name, properties in GEOSPATIAL_PROPERTIES.items():
@@ -8783,7 +8783,7 @@ def _terminal_failure_outputs(
         },
     }
     return run_store.record(
-        out,
+        destination,
         digest,
         state="validation_failed",
         execution=_json_ready(execution),
@@ -9544,7 +9544,6 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
 
     # 9. Spatial calculations.
     parcel_rows = _build_parcel_statistics_rows(
@@ -9985,7 +9984,7 @@ def run(
         [],
         all_source_names=sorted(entries),
     )
-    destination.mkdir(parents=True, exist_ok=True)
+    destination = run_store.start(out)
     for name, rows in tables.items():
         _write_csv(destination / name, rows, CSV_FIELDS[name])
     _write_json(destination / "validation.json", validation)
@@ -10065,7 +10064,7 @@ def run(
     )
     execution["status"] = validation_status
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=validation_status,
         execution=execution,

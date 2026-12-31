@@ -716,7 +716,7 @@ def run(
     if reused is not None:
         return reused, True
 
-    result_dir = run_store.start(out, fingerprint)
+    result_dir = run_store.start(out)
     run_store.write_json(result_dir / "parameters.json", parameters)
     run_store.write_json(
         result_dir / "run_identity.json", {**identity, "analytical_fingerprint": fingerprint}
@@ -738,7 +738,7 @@ def run(
     )
     (result_dir / "report.md").write_text(_report(municipality, summary, flows), encoding="utf-8")
     return run_store.finish(
-        out,
+        result_dir,
         fingerprint,
         state=state,
         contract_version=CONTRACT_VERSION,

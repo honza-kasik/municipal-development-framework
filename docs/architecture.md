@@ -47,11 +47,14 @@ Package module paths below are relative to [`src/municipal_framework/`](../src/m
 
 Every workflow stores its result through `run_store.py`. A run is reused only when its
 fingerprint matches and its files are exactly those of the checkpoint: a changed, missing or
-extra file means a new calculation into an empty result directory. Two differences remain on
-purpose:
+extra file means a new calculation. A new result is written to a directory of its own and takes
+its place when it is complete; a valid result is never changed. Only `execution.json` is
+renewed on reuse, because `publish-composition` finds the input runs through it. Two
+differences remain on purpose:
 
 - `demography`, `finance` and `rud` write the checkpoint already while they work, so a failed
-  run says where it stopped. They have no `execution.json`, and some of their files are optional.
+  run says where it stopped. They therefore write straight to the final directory. They have no
+  `execution.json`, and some of their files are optional.
 - The fingerprint of `spatial-planning` and `spatial-capacity` covers only the modules that
   decide their result, because these runs take minutes. The other older workflows cover the
   whole package.

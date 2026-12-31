@@ -32,11 +32,10 @@ from municipal_framework import (
     peer_migration,
     publication_analytics,
     publication_release,
+    run_store,
     status_rules,
 )
-from municipal_framework.age_composition_publication import (
-    age_csv_export,
-)
+from municipal_framework.age_composition_publication import age_csv_export
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
 from municipal_framework.fiscal_sensitivity_publication import (
@@ -186,22 +185,23 @@ def _verify_inventory(directory: Path, checkpoint: dict, *, composition: bool):
     if directory.resolve() != directory.parents[1].resolve() / relative:
         raise ValueError("Composition result directory escapes the run workspace")
     actual = {
-        path.name: sha256(path)
-        for path in sorted(directory.iterdir())
-        if path.is_file() and not path.is_symlink()
+        name: sha256(directory / name)
+        for name in sorted(run_store.result_file_names(directory))
+        if not (directory / name).is_symlink()
     }
-    if set(files) != set(actual):
+    recorded = run_store.result_names(files)
+    if recorded != set(actual):
         raise ValueError(
             "Composition checkpoint inventory differs from result directory: "
-            f"missing={sorted(set(files) - set(actual))}; "
-            f"unexpected={sorted(set(actual) - set(files))}"
+            f"missing={sorted(recorded - set(actual))}; "
+            f"unexpected={sorted(set(actual) - recorded)}"
         )
     if any((directory / name).is_symlink() for name in files):
         raise ValueError("Composition result directory contains a symbolic link")
     for name, expected in sorted(files.items()):
         if Path(name).name != name or name in {".", ".."}:
             raise ValueError("Invalid composition checkpoint file name")
-        if actual[name] != expected:
+        if name in recorded and actual[name] != expected:
             raise ValueError(f"Composition output hash differs: {name}")
     execution_name = checkpoint.get("execution_metadata_file") or "execution.json"
     expected_analytical = {

@@ -989,7 +989,6 @@ def run(
     if reused is not None:
         return reused, True
 
-    result_dir = run_store.start(out, fingerprint)
     documents = {
         "parameters.json": parameters,
         "run_identity.json": {**identity, "analytical_fingerprint": fingerprint},
@@ -1015,6 +1014,7 @@ def run(
         },
         "evidence.json": evidence,
     }
+    result_dir = run_store.start(out)
     for name, value in documents.items():
         run_store.write_json(result_dir / name, value)
     tables = {
@@ -1033,7 +1033,7 @@ def run(
         encoding="utf-8",
     )
     return run_store.finish(
-        out,
+        result_dir,
         fingerprint,
         state=state,
         contract_version=CONTRACT_VERSION,

@@ -1087,7 +1087,6 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
     # ===== Census 2021 parsers =====
     census_tables = {
         name: []
@@ -3611,6 +3610,7 @@ def run(
         "peer_comparison.csv": peer_comparison,
         "peer_validation.csv": peer_validation,
     }
+    destination = run_store.start(out)
     for name, rows in output_tables.items():
         _write_csv(destination / name, rows)
     _write_report(
@@ -3661,7 +3661,7 @@ def run(
     )
     write_json(destination / "run_identity.json", identity)
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=validation_status,
         execution=execution,

@@ -646,7 +646,7 @@ def run(
     if reused is not None:
         LOG.info("Používám ověřený checkpoint")
         return reused, True
-    destination = run_store.start(out, digest)
+    destination = run_store.start_in_place(out, digest)
     write_json(destination / "sources.json", {"verified_objects": manifest, "unavailable": missing})
     checkpoint = {
         "state": "sources_pinned",

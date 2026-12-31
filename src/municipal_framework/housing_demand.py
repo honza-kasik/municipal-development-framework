@@ -4998,7 +4998,6 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
 
     all_annual = []
     horizon_rows = []
@@ -6057,6 +6056,7 @@ def run(
         "normalization": "No download timestamps, resolved URLs or transient acquisition errors are included in analytical sources.json.",
     }
     # Write all analytical outputs.
+    destination = run_store.start(out)
     _write_csv(
         destination / "baseline_stock.csv", baseline["rows"], REQUIRED_FIELDS["baseline_stock.csv"]
     )
@@ -6178,7 +6178,7 @@ def run(
     _write_json(destination / "sources.json", normalized_sources)
     _write_json(destination / "run_identity.json", identity)
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=validation_status,
         execution=execution,

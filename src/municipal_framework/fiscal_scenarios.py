@@ -3416,7 +3416,7 @@ def run(
     )
     if reused is not None:
         return reused, True
-    destination = run_store.start(out, digest)
+    destination = run_store.start(out)
     write_json(
         destination / "sources.json",
         json_ready(
@@ -3668,7 +3668,7 @@ def run(
     write_json(destination / "validation.json", validation)
     write_json(destination / "evidence.json", evidence)
     checkpoint = run_store.record(
-        out,
+        destination,
         digest,
         state=status,
         execution=execution,
