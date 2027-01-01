@@ -16,6 +16,7 @@ from municipal_framework.cz.demography_diagnostics import (
     migration_context,
 )
 from municipal_framework.projection import CELLS, SEXES, within_margins
+from municipal_framework.status_rules import Value
 from municipal_framework.workflow import project
 
 
@@ -343,7 +344,7 @@ def calculate(paths, municipality, panel, closing, horizon, broad_age):
                 period.pop(f"{scope}_departures") for scope in ("domestic", "international")
             )
             rows.append(period)
-            groups.extend(stock_rows(code, ident, year, stock, "conditional_scenario"))
+            groups.extend(stock_rows(code, ident, year, stock, Value.CONDITIONAL_SCENARIO))
         parameters[ident] = {
             **{key: val for key, val in record.items() if key != "flows"},
             "combined_arrivals_by_age": value.flows["domestic_arrivals"],

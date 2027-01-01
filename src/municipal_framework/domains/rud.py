@@ -8,6 +8,7 @@ from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, set_gated
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check
 
 FIRST_YEAR = 2024
 # The first regulated year when a run does not say it.
@@ -65,7 +66,7 @@ class Rud(HistoricalDomain):
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Statutory tax-sharing shares, modelled revenue and verified legal periods."
         ),
@@ -155,7 +156,7 @@ class Rud(HistoricalDomain):
                 "required_population_reference_year": opening + 1,
                 "as_of": requested or actual,
                 "purpose": "fiscal_statutory_baseline",
-                "status": "satisfied" if opening + 1 in years.values() else "not_satisfied",
+                "status": Check.SATISFIED if opening + 1 in years.values() else Check.NOT_SATISFIED,
             }
         return scope
 

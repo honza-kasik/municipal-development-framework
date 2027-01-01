@@ -136,6 +136,26 @@ as a line in `BOUNDARIES`, and a check whose result is also a finding to `REPORT
 A value that holds only under the assumptions of a scenario goes through
 `gate_scenario_value()`.
 
+## Statuses
+
+A status that several modules decide by is a member of a `StrEnum`, such as `Consumption` in
+`status_rules.py`. Kinds that only one area needs, such as `PlanStatus`, are in
+`domain_statuses.py`. A status used in one module only stays text. Compare and assign the member, never its text, so that a typo fails at once.
+
+- Write below each member what the status means and how to treat a value that has it.
+- Give each kind of status its own class. The same word can be a member of two kinds.
+- Choose the kind by what the status describes: a missing value is `Value.UNAVAILABLE`, data that
+  nobody has are `Coverage.UNAVAILABLE`, and a value that must not be shown is
+  `Consumption.UNAVAILABLE`.
+- A member is written to JSON and CSV files as its text.
+- Before you add a kind, look for one that answers the same question. Write in both kinds where
+  the boundary is: `Reconciliation` says whether one total equals the sum of its parts, `Check`
+  whether a rule holds or two separate results agree.
+
+`tests/test_status_constants.py` checks that shared statuses are not written as text and that every
+status in a condition is written somewhere. Add a new general kind to its `KINDS`; kinds in
+`domain_statuses.py` are found automatically.
+
 ## Reuse
 
 Build from the bottom up. First find or write the general building block, such as a gated

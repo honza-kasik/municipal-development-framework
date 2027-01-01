@@ -6,6 +6,7 @@ from municipal_framework import status_rules
 from municipal_framework.composition_checks.base import check, verdict
 from municipal_framework.run_candidates import read_csv_optional
 from municipal_framework.run_values import as_float, as_int, is_close
+from municipal_framework.status_rules import Check
 
 UNITS = {"population": "persons", "households": "households", "dwellings": "dwellings"}
 COUNTS = (
@@ -47,7 +48,7 @@ def _demand_unit_mismatches(baseline, units, stock_flow):
         for field, value in counts.items()
         if value is not None and value < 0
     ]
-    if stock_flow and stock_flow.get("status") != "passed":
+    if stock_flow and stock_flow.get("status") != Check.PASSED:
         found.append({"field": "stock_flow_identities", "status": stock_flow.get("status")})
     return found
 

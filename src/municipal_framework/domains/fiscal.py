@@ -14,6 +14,7 @@ from municipal_framework.fiscal_sensitivity import (
 from municipal_framework.fiscal_summary import BASELINE, finding_id
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, display_path
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Value
 
 SENSITIVITY_PREFIX = "FISCAL-SENSITIVITY-"
 YEAR_FIELDS = ("first_fiscal_year", "last_fiscal_year", "tax_base_year")
@@ -71,7 +72,7 @@ def rows_at_horizon(data, candidate, horizon):
     missing = {
         "first_year": candidate.get("first_fiscal_year"),
         "last_year": horizon,
-        "status": "unavailable",
+        "status": Value.UNAVAILABLE,
         "legislative_assumption_status": fiscal_summary.LEGISLATION,
         "reason": "missing_horizon_summary_endpoint_at_effective_horizon",
     }
@@ -102,7 +103,7 @@ def _gated_row(policy, row, horizon):
     statuses = {}
     for key in ("baseline_population", *HORIZON_FIELDS):
         value = as_float(row.get(key)) if at_horizon else None
-        status = row.get("status") if at_horizon else "unavailable"
+        status = row.get("status") if at_horizon else Value.UNAVAILABLE
         gate = gate_scenario_value(policy, "fiscal", value, status, evidence)
         set_gated(gated, statuses, key, gate)
     main = statuses["cumulative_demographic_effect_czk"]
@@ -122,7 +123,7 @@ class Fiscal(ScenarioDomain):
     contract = {
         "analytical_contract_version": fiscal_summary.CONTRACT_VERSION,
         "dependencies": ("demography", "finance", "rud"),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": "Conditional RUD revenue implications of demographic scenarios.",
     }
     workflow_module = "fiscal_scenarios"
@@ -352,7 +353,7 @@ class Fiscal(ScenarioDomain):
                 "scenario": row.get("scenario"),
                 "reference_file": "horizon_summary.csv",
                 "original_id": finding_id(row.get("scenario")),
-                "status": row.get("status") or "conditional_scenario",
+                "status": row.get("status") or Value.CONDITIONAL_SCENARIO,
                 "consumption_status": row.get("consumption_status"),
                 "usable": row.get("usable"),
                 "metric_status_key": metric,

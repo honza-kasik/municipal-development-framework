@@ -35,7 +35,9 @@ from municipal_framework import population_peers as peers
 from municipal_framework import run_store
 from municipal_framework.cz import finance_ingest, finance_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.services import _acquire_dated, _month_end_candidates
+from municipal_framework.status_rules import RunState, Value
 
 KIND = "waste"
 CONTRACT_VERSION = "1.0.0"
@@ -43,9 +45,6 @@ DEFAULT_OUT = Path("runs/waste")
 DEFAULT_CACHE = Path(".municipal-cache/cz-waste")
 DEFAULT_DEMOGRAPHY_CACHE = Path(".municipal-cache/cz-demography")
 DEFAULT_FINANCE_CACHE = Path(".municipal-cache/cz-finance")
-STATUS_VALIDATED = peers.STATUS_VALIDATED
-STATUS_LIMITED = peers.STATUS_LIMITED
-STATUS_UNAVAILABLE = peers.STATUS_UNAVAILABLE
 
 # Years covered by the pinned edition below.
 FIRST_YEAR, LAST_YEAR = 2021, 2024
@@ -320,11 +319,11 @@ def quantity_rows(who, record, corrections, year):
                 if usable
                 else None,
                 "adjustment": adjustment,
-                "status": STATUS_UNAVAILABLE
+                "status": Value.UNAVAILABLE
                 if not usable
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
                 if adjustment
-                else STATUS_VALIDATED,
+                else Value.VALIDATED,
                 "reason": reason,
             }
         )
@@ -438,11 +437,11 @@ def finance_row(who, year, population, account, failure):
         else peers._round(100 * purchased / account["current_expenditure"])
     )
     row["status"] = (
-        STATUS_UNAVAILABLE
+        Value.UNAVAILABLE
         if not known or not population
-        else STATUS_LIMITED
+        else Value.VALIDATED_WITH_LIMITATIONS
         if limitations
-        else STATUS_VALIDATED
+        else Value.VALIDATED
     )
     return row
 
@@ -522,7 +521,7 @@ def metric_values(quantities, finance, panel):
             put(f"{key}_czk", row, row[f"{key}_czk_per_resident"], row["status"])
         record = panel.get((row["municipality_code"], row["year"]))
         rate = record["sorting_rate"] if record else None
-        status = STATUS_UNAVAILABLE if rate is None else STATUS_VALIDATED
+        status = Value.UNAVAILABLE if rate is None else Value.VALIDATED
         put("sorting_rate", row, peers._round(rate), status)
     return values
 
@@ -538,7 +537,7 @@ def comparison_rows(focus, members, values, finance, years, options):
     for metric, label in METRICS.items():
         for year in years:
             of_year = values[metric].get(year, {})
-            focus_value, focus_status = of_year.get(focus, (None, STATUS_UNAVAILABLE))
+            focus_value, focus_status = of_year.get(focus, (None, Value.UNAVAILABLE))
             available = {
                 code: of_year[code]
                 for code in codes
@@ -556,15 +555,15 @@ def comparison_rows(focus, members, values, finance, years, options):
                 else 0
             )
             if focus_value is None and not available:
-                status = STATUS_UNAVAILABLE
+                status = Value.UNAVAILABLE
             elif (
-                focus_status != STATUS_VALIDATED
+                focus_status != Value.VALIDATED
                 or len(available) < len(codes)
-                or any(s != STATUS_VALIDATED for _v, s in available.values())
+                or any(s != Value.VALIDATED for _v, s in available.values())
             ):
-                status = STATUS_LIMITED
+                status = Value.VALIDATED_WITH_LIMITATIONS
             else:
-                status = STATUS_VALIDATED
+                status = Value.VALIDATED
             rows.append(
                 {
                     "metric": metric,
@@ -592,9 +591,7 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
     def add(identifier, dataset, key, field, value, unit, status, ids, definition, year, day):
         if value is None:
             return
-        findings.append(
-            {
-                "id": f"WASTE-{identifier}".upper().replace("_", "-"),
+        findings.append({"id": f"WASTE-{identifier}".upper().replace("_", "-"),
                 "dataset": dataset,
                 "row_key": key,
                 "field": field,
@@ -612,7 +609,8 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
     add(
         "SELECTION", "peer_membership.csv", "selection", "peer_count",
         selection.get("peer_count"), "municipalities",
-        STATUS_VALIDATED if selection.get("status") == "ok" else STATUS_LIMITED,
+        Value.VALIDATED if selection.get("status") == PeerSelection.OK
+        else Value.VALIDATED_WITH_LIMITATIONS,
         peer_ids, "Počet podobně velkých obcí ve srovnání", selection["baseline_year"], "12-31",
     )
     for row in quantities:
@@ -623,7 +621,7 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
             ("reported_kg_per_resident", "kg_per_resident"),
             ("adjusted_kg_per_resident", "kg_per_resident"),
         ):
-            if row["status"] != STATUS_UNAVAILABLE:
+            if row["status"] != Value.UNAVAILABLE:
                 add(
                     f"{code}-{row['metric']}-{year}-{field}", "waste_quantities.csv",
                     f"{code}:{year}:{row['metric']}", field, row[field], unit, row["status"],
@@ -637,7 +635,7 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
                 (f"{key}_czk", "CZK"),
                 (f"{key}_czk_per_resident", "CZK_per_resident"),
             ):
-                if row["status"] != STATUS_UNAVAILABLE:
+                if row["status"] != Value.UNAVAILABLE:
                     ids = [*money_ids[year], *(waste_ids if "per" in unit else ())]
                     add(
                         f"{code}-{year}-{field}", "waste_finance.csv", f"{code}:{year}", field,
@@ -648,7 +646,7 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
             ("purchased_services_czk", "CZK", "Nakoupené služby v oblasti odpadů"),
             ("purchased_services_share_pct", "percent", "Podíl nakoupených služeb na výdajích"),
         ):
-            if row["status"] != STATUS_UNAVAILABLE:
+            if row["status"] != Value.UNAVAILABLE:
                 add(
                     f"{code}-{year}-{field}", "waste_finance.csv", f"{code}:{year}", field,
                     row[field], unit, row["status"], money_ids[year],
@@ -685,7 +683,7 @@ def _report(municipality, selection, comparison, corrections, finance, years, te
         f"Podobně velké obce do {selection['effective_radius_km']:g} km: {count}."
         if count
         else f"Do {selection['effective_radius_km']:g} km není žádná podobně velká obec."
-        if selection.get("status") == "below_minimum_peers"
+        if selection.get("status") == PeerSelection.BELOW_MINIMUM
         else "Srovnávací obce nejsou k dispozici."
     )
     lines = [
@@ -850,9 +848,7 @@ def run(
         for name in ("monitor_ucjed", *(f"monitor_finm_{year}" for year in years))
     }
     money_paths, money_records, money_missing = acquire(money_specs, Path(finance_cache), **mode)
-    accounts, account_failures = load_accounts(
-        money_paths, [who[0] for who in everyone], years
-    )
+    accounts, account_failures = load_accounts(money_paths, [who[0] for who in everyone], years)
 
     quantities, finance, correction_rows = [], [], []
     for who in everyone:
@@ -874,48 +870,46 @@ def run(
     )
     if focus_reason:
         for row in (*quantities, *finance):
-            if row["role"] == "focus" and row["status"] == STATUS_VALIDATED:
-                row["status"] = STATUS_LIMITED
+            if row["role"] == "focus" and row["status"] == Value.VALIDATED:
+                row["status"] = Value.VALIDATED_WITH_LIMITATIONS
     comparison = comparison_rows(
         code, members, metric_values(quantities, finance, panel), finance, years, options
     )
 
     if focus_reason:
         for row in comparison:
-            if row["status"] == STATUS_VALIDATED:
-                row["status"] = STATUS_LIMITED
+            if row["status"] == Value.VALIDATED:
+                row["status"] = Value.VALIDATED_WITH_LIMITATIONS
 
     issues = [
-        {"check": "mos_indicator_mapping", "status": STATUS_LIMITED, "detail": issue}
+        peers.limitation("mos_indicator_mapping", issue)
         for issue in mapping_issues
     ]
     issues += [
-        {"check": "source", "status": STATUS_LIMITED, "detail": f"{name}: {reason}"}
+        peers.limitation("source", f"{name}: {reason}")
         for name, reason in sorted({**mos_missing, **money_missing}.items())
     ]
     issues += [
-        {"check": "budget_year", "status": STATUS_UNAVAILABLE, "year": year, "detail": reason}
+        {"check": "budget_year", "status": Value.UNAVAILABLE, "year": year, "detail": reason}
         for year, reason in sorted((k, v) for k, v in account_failures.items() if k in years)
     ]
     issues += [
         {
             "check": "budget_record",
-            "status": STATUS_LIMITED,
+            "status": Value.VALIDATED_WITH_LIMITATIONS,
             "year": key[1],
             "municipality_code": key[0],
             "detail": reason,
         }
         for key, reason in sorted((k, v) for k, v in account_failures.items() if k not in years)
     ]
-    if selection["status"] != "ok":
-        issues.append(
-            {"check": "peer_selection", "status": STATUS_LIMITED, "detail": selection["status"]}
-        )
+    if selection["status"] != PeerSelection.OK:
+        issues.append(peers.limitation("peer_selection", selection["status"]))
     if focus_reason:
         issues.append(
             {
                 "check": "focus_territory",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "year": focus_year,
                 "detail": f"{focus_reason} ({focus_year})",
             }
@@ -941,7 +935,7 @@ def run(
                 issues.append(
                     {
                         "check": "population_denominator",
-                        "status": STATUS_LIMITED,
+                        "status": Value.VALIDATED_WITH_LIMITATIONS,
                         "year": year,
                         "detail": f"differs from the ČSÚ stock by {difference:.2f} %",
                     }
@@ -950,7 +944,7 @@ def run(
     all_records = {**records, **mos_records, ruian_name: ruian_record, **money_records}
     specs = {**SOURCES, **mos_specs, ruian_name: ruian_spec, **money_specs}
     unavailable = {**mos_missing, **money_missing}
-    state = "complete_with_limitations" if issues else "complete"
+    state = RunState.COMPLETE_WITH_LIMITATIONS if issues else RunState.COMPLETE
     evidence = build_evidence(
         municipality, selection, quantities, finance, comparison,
         (

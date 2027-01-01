@@ -5,9 +5,10 @@ run, up to its target year and for its baseline assumptions.
 """
 
 from municipal_framework.domains import spatial_runs
-from municipal_framework.evidence_policy import gate_value, has_usable_status
+from municipal_framework.evidence_policy import BEYOND_HORIZON, gate_value, has_usable_status
 from municipal_framework.run_candidates import same_inventory
 from municipal_framework.run_values import as_float, as_int, is_true
+from municipal_framework.status_rules import Consumption, RunState, Value
 
 COMPARISON = "capacity_demand_comparison.csv"
 CONDITIONAL = "conditional_demand_comparison"
@@ -20,10 +21,10 @@ FIELDS = (
     "gross_capacity_minus_gross_new_construction_requirement_dwellings",
 )
 VALIDATED = {
-    "complete",
-    "complete_with_limitations",
-    "validated",
-    "validated_with_limitations",
+    RunState.COMPLETE,
+    RunState.COMPLETE_WITH_LIMITATIONS,
+    Value.VALIDATED,
+    Value.VALIDATED_WITH_LIMITATIONS,
 }
 
 
@@ -216,8 +217,8 @@ def gated_row(policy, context, row, scenario=None):
             policy,
             "spatial-capacity",
             as_float(row.get(field)),
-            raw_status="conditional",
-            default_consumption="conditional",
+            raw_status=Value.CONDITIONAL,
+            default_consumption=Consumption.CONDITIONAL,
             default_status=CONDITIONAL,
             dataset=COMPARISON,
             field=field,
@@ -242,7 +243,7 @@ def _explained(reason):
     """The status and the explanation of a comparison that cannot be used."""
     if reason == BEYOND_TARGET_YEAR:
         return (
-            "excluded_upstream_beyond_effective_horizon",
+            BEYOND_HORIZON,
             "Upstream capacity-demand comparison refers to a demand horizon beyond the effective "
             "composition horizon; retained only as labelled upstream source scope diagnostic and "
             "not usable in composition evidence.",

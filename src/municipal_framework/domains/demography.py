@@ -16,6 +16,7 @@ from municipal_framework.domains.base import NOT_A_DEPENDENCY, calculation, effe
 from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.run_candidates import read_csv, read_csv_optional, read_json
 from municipal_framework.run_values import as_float, as_int, is_true, run_directory
+from municipal_framework.status_rules import Check, Coverage, Value
 
 FIRST_YEAR = 2000
 
@@ -52,12 +53,12 @@ def _endpoint_coverage(candidate, horizon):
         if as_int(str(row.get("reference_date") or "")[:4]) == horizon:
             endpoints[scenario] = {
                 "value": as_float(row.get("closing_population")),
-                "status": row.get("status") or "conditional_scenario",
+                "status": row.get("status") or Value.CONDITIONAL_SCENARIO,
             }
     missing = sorted(scenarios - set(endpoints))
     return {
         "projection_available": True,
-        "projection_status": "incomplete_at_effective_horizon" if missing else "available",
+        "projection_status": "incomplete_at_effective_horizon" if missing else Coverage.AVAILABLE,
         "upstream_projection_end_year": candidate.get("end_year"),
         "effective_horizon": horizon,
         "scenarios": endpoints,
@@ -220,14 +221,14 @@ class Demography(HistoricalDomain):
                 "required_effective_horizon": end_year if target is None else int(target),
                 "actual_projection_available": available,
                 "purpose": "scenario_projection_dependency",
-                "status": "satisfied" if enough else "not_satisfied",
+                "status": Check.SATISFIED if enough else Check.NOT_SATISFIED,
             }
         if "housing" in request.options["closure"]:
             opening = candidate.get("opening_year")
             return {
                 "required_observation_through": opening,
                 "purpose": "historical_housing_population_overlap",
-                "status": "not_satisfied" if opening is None else "satisfied",
+                "status": Check.NOT_SATISFIED if opening is None else Check.SATISFIED,
             }
         return dict(NOT_A_DEPENDENCY)
 

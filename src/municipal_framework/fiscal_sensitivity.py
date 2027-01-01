@@ -17,6 +17,7 @@ from collections import defaultdict
 
 from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
+from municipal_framework.status_rules import Consumption, Coverage, Value
 
 VOLATILE_TOLERANCE = 1e-4
 DEFAULT_PRICE_BASIS = "constant_real_czk_tax_base_year"
@@ -276,8 +277,8 @@ def _gate_effect(finding):
             None,
             None,
             False,
-            raw_status or consumption_field or "unavailable",
-            consumption_field or "unavailable",
+            raw_status or consumption_field or Consumption.UNAVAILABLE,
+            consumption_field or Consumption.UNAVAILABLE,
             finding.get("classification_error")
             or finding.get("reason")
             or "finding_not_usable",
@@ -286,7 +287,7 @@ def _gate_effect(finding):
     lower = _finite_number(finding.get("value_lower"))
     upper = _finite_number(finding.get("value_upper"))
     if not raw_status:
-        raw_status = consumption_field or "unavailable"
+        raw_status = consumption_field or Consumption.UNAVAILABLE
     policy_usable, consumption, reason = status_rules.status_policy(raw_status)
     if usable_flag is True and not consumption_field:
         if not status_rules.is_usable(consumption):
@@ -298,7 +299,7 @@ def _gate_effect(finding):
             None,
             None,
             False,
-            raw_status if raw_status else "unavailable",
+            raw_status if raw_status else Value.UNAVAILABLE,
             consumption,
             reason or finding.get("reason") or "finding_not_usable",
         )
@@ -310,8 +311,8 @@ def _gate_effect(finding):
             None,
             None,
             False,
-            wrapped.get("source_row_status") or "unavailable",
-            wrapped.get("consumption_status") or "unavailable",
+            wrapped.get("source_row_status") or Value.UNAVAILABLE,
+            wrapped.get("consumption_status") or Consumption.UNAVAILABLE,
             wrapped.get("reason") or "source_status_not_usable",
         )
     if not status_rules.is_usable(consumption):
@@ -325,11 +326,7 @@ def _gate_effect(finding):
             consumption,
             reason or "finding_not_usable",
         )
-    if consumption == "bounded" or raw_status.casefold() in {
-        "bounded",
-        "bounded_uncertain_raw_area",
-        "uncertain_raw_area",
-    }:
+    if consumption == Consumption.BOUNDED:
         if lower is None or upper is None:
             return (
                 False,
@@ -337,8 +334,8 @@ def _gate_effect(finding):
                 None,
                 None,
                 False,
-                "unavailable",
-                "unavailable",
+                Value.UNAVAILABLE,
+                Consumption.UNAVAILABLE,
                 "missing_bounds",
             )
         if lower > upper:
@@ -349,7 +346,7 @@ def _gate_effect(finding):
             lower,
             upper,
             True,
-            raw_status or "bounded",
+            raw_status or Value.BOUNDED,
             consumption,
             None,
         )
@@ -363,8 +360,8 @@ def _gate_effect(finding):
                 lower,
                 upper,
                 True,
-                "bounded",
-                "bounded",
+                Value.BOUNDED,
+                Consumption.BOUNDED,
                 None,
             )
         return (
@@ -373,8 +370,8 @@ def _gate_effect(finding):
             None,
             None,
             False,
-            "unavailable",
-            "unavailable",
+            Value.UNAVAILABLE,
+            Consumption.UNAVAILABLE,
             "missing_value",
         )
     return (
@@ -481,7 +478,7 @@ def build_fiscal_sensitivity_presentation(
     horizon = _int_or_none(effective_horizon)
     if horizon is None:
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "reason": "effective_horizon_unavailable",
             "horizon": None,
             "scenarios": [],
@@ -559,7 +556,7 @@ def build_fiscal_sensitivity_presentation(
     )
     if not available_scenarios:
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "reason": "no_admitted_sensitivity_findings_at_effective_horizon",
             "horizon": horizon,
             "first_fiscal_year": first_fiscal_year,
@@ -634,7 +631,7 @@ def build_fiscal_sensitivity_presentation(
     ]
     effective_first = first_fiscal_year or (min(first_year_values) if first_year_values else None)
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "reason": None,
         "horizon": horizon,
         "first_fiscal_year": effective_first,
@@ -788,7 +785,7 @@ def parse_sensitivity_rows(rows, *, horizon=None):
         if key in seen:
             raise ValueError(f"Duplicate sensitivity row in {context}")
         seen.add(key)
-        status = str(row.get("status") or "").strip() or "unavailable"
+        status = str(row.get("status") or "").strip() or Value.UNAVAILABLE
         effect = _finite_number(row.get("effect_vs_core_czk"))
         lower = _finite_number(row.get("effect_vs_core_lower_czk"))
         upper = _finite_number(row.get("effect_vs_core_upper_czk"))
@@ -796,8 +793,8 @@ def parse_sensitivity_rows(rows, *, horizon=None):
         usable, consumption, reason = status_rules.status_policy(status)
         bounded = False
         if usable and (
-            consumption == "bounded"
-            or status.casefold() == "bounded_uncertain_raw_area"
+            consumption == Consumption.BOUNDED
+            or status.casefold() == Value.BOUNDED_UNCERTAIN_RAW_AREA
         ):
             bounded = True
             effect_value = None
@@ -908,11 +905,11 @@ def derive_horizon_sensitivity_findings(
             item["effect_type"], item["scenario"], item["assumption_value"], item["year"]
         )
         if item["usable"] and item["bounded"]:
-            annual_status = item["status"] or "bounded_uncertain_raw_area"
+            annual_status = item["status"] or Value.BOUNDED_UNCERTAIN_RAW_AREA
         elif item["usable"]:
-            annual_status = item["status"] or "exact"
+            annual_status = item["status"] or Value.EXACT
         else:
-            annual_status = item["status"] or "unavailable"
+            annual_status = item["status"] or Value.UNAVAILABLE
         annual_finding = {
             "id": annual_id,
             "kind": "conditional_sensitivity_annual",
@@ -1031,10 +1028,10 @@ def derive_horizon_sensitivity_findings(
                 float(rows_by_year[year][1]["value_upper"])
                 for year in expected_years
             )
-            status = "exact"
-            cumulative_status = "exact"
-            final_year_status = "exact"
-            coverage_status = "complete"
+            status = Value.EXACT
+            cumulative_status = Value.EXACT
+            final_year_status = Value.EXACT
+            coverage_status = Coverage.COMPLETE
             aggregation_verified = math.isfinite(value) and all(
                 math.isclose(
                     value,
@@ -1067,29 +1064,29 @@ def derive_horizon_sensitivity_findings(
             )
             if lower is None or upper is None:
                 complete = False
-                status = "partial_unavailable"
-                coverage_status = "partial"
-                cumulative_status = "partial_unavailable"
-                final_year_status = "partial_unavailable"
+                status = Value.PARTIAL_UNAVAILABLE
+                coverage_status = Coverage.PARTIAL
+                cumulative_status = Value.PARTIAL_UNAVAILABLE
+                final_year_status = Value.PARTIAL_UNAVAILABLE
                 lower = None
                 upper = None
                 aggregation_verified = False
             else:
-                status = "bounded_uncertain_raw_area"
-                cumulative_status = "bounded_uncertain_raw_area"
-                final_year_status = "bounded_uncertain_raw_area"
-                coverage_status = "complete"
+                status = Value.BOUNDED_UNCERTAIN_RAW_AREA
+                cumulative_status = Value.BOUNDED_UNCERTAIN_RAW_AREA
+                final_year_status = Value.BOUNDED_UNCERTAIN_RAW_AREA
+                coverage_status = Coverage.COMPLETE
                 aggregation_verified = True
         else:
             value = None
             lower = None
             upper = None
-            status = "partial_unavailable" if any(
+            status = Value.PARTIAL_UNAVAILABLE if any(
                 rows_by_year[year][1]["usable"] for year in present_years
-            ) else "unavailable"
+            ) else Value.UNAVAILABLE
             cumulative_status = status
             final_year_status = status
-            coverage_status = "partial" if present_years else "unavailable"
+            coverage_status = Coverage.PARTIAL if present_years else Coverage.UNAVAILABLE
             aggregation_verified = False
         partial_cumulative = None
         if not complete and available_years and not bounded_years:
@@ -1117,14 +1114,14 @@ def derive_horizon_sensitivity_findings(
                 year for year in present_years
             ),
             "annual_lineage_status": (
-                "complete"
+                Coverage.COMPLETE
                 if complete
                 else "incomplete_due_to_unavailable_or_missing_years"
             ),
             "row_keys": row_keys,
             "source_row_numbers": row_numbers,
             "source_file": "sensitivity.csv",
-            "status": "verified" if aggregation_verified else "partial_or_unavailable",
+            "status": Value.VERIFIED if aggregation_verified else "partial_or_unavailable",
         }
         finding = {
             "id": finding_id,
@@ -1185,8 +1182,8 @@ def derive_horizon_sensitivity_findings(
                 "aggregation": aggregation,
             },
         }
-        if status != "exact":
-            if status == "bounded_uncertain_raw_area":
+        if status != Value.EXACT:
+            if status == Value.BOUNDED_UNCERTAIN_RAW_AREA:
                 finding["reason"] = "bounded_inputs"
             elif years_unavailable:
                 finding["reason"] = (
@@ -1253,8 +1250,8 @@ def fiscal_sensitivity_integrity_problems(findings):
         )
         status = str(finding.get("status") or "")
         complete_result = (
-            finding.get("coverage_status") == "complete"
-            and status in {"exact", "bounded", "bounded_uncertain_raw_area"}
+            finding.get("coverage_status") == Coverage.COMPLETE
+            and status in {Value.EXACT, Value.BOUNDED, Value.BOUNDED_UNCERTAIN_RAW_AREA}
             and not status_rules.forbids_use(finding.get("consumption_status"))
         )
         if complete_result:
@@ -1287,7 +1284,7 @@ def fiscal_sensitivity_integrity_problems(findings):
             continue
         if status_rules.forbids_use(finding.get("consumption_status")):
             continue
-        if status == "exact":
+        if status == Value.EXACT:
             values = [_finite_number(annual.get("value")) for annual in annuals]
             if any(value is None for value in values):
                 problems.append(f"{fid}:annual_exact_value_missing")
@@ -1298,7 +1295,7 @@ def fiscal_sensitivity_integrity_problems(findings):
                     actual, expected, rel_tol=1e-9, abs_tol=VOLATILE_TOLERANCE
                 ):
                     problems.append(f"{fid}:aggregation_sum_mismatch")
-        if status in {"bounded", "bounded_uncertain_raw_area"}:
+        if status in {Value.BOUNDED, Value.BOUNDED_UNCERTAIN_RAW_AREA}:
             lowers = [_finite_number(annual.get("value_lower")) for annual in annuals]
             uppers = [_finite_number(annual.get("value_upper")) for annual in annuals]
             if any(item is None for item in lowers + uppers):

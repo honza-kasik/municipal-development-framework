@@ -147,8 +147,8 @@ def test_parts_reconcile_with_municipality_and_keep_unassigned_separate():
     assert [part["name"] for part in data["parts"]] == ["Město", "Ves"]
     assert data["unassigned"]["name"] == "Bez uvedené části obce"
     assert data["unassigned"]["buildings"]["value"] == 9
-    assert data["reconciliation"]["buildings"] == {"status": "consistent", "parts_sum": 130, "total": 130}
-    assert data["reconciliation"]["dwellings"]["status"] == "consistent"
+    assert data["reconciliation"]["buildings"] == {"status": "reconciled", "parts_sum": 130, "total": 130}
+    assert data["reconciliation"]["dwellings"]["status"] == "reconciled"
     town = data["parts"][0]
     assert town["residential_buildings"]["value"] == 70
     assert len(town["residential_buildings"]["ids"]) == 3
@@ -162,7 +162,7 @@ def test_parts_reconcile_with_municipality_and_keep_unassigned_separate():
 def test_mismatch_and_gated_values_are_reported_never_zero():
     municipal, parts, findings = fixture(municipal_buildings=140)
     data = territorial_stock_data(municipal, parts)
-    assert data["reconciliation"]["buildings"]["status"] == "inconsistent"
+    assert data["reconciliation"]["buildings"]["status"] == "not_reconciled"
     for row in parts:
         if row["geography_code"] == "200" and row["residential_type"] == "apartment":
             row["metric_status"]["building_count"]["usable"] = False
@@ -250,7 +250,7 @@ def test_review_regressions_unofficial_codes_shares_map_and_claims():
     data = territorial_stock_data(municipal, parts)
     assert [part["code"] for part in data["parts"]] == ["100", "200"]
     assert data["unofficial"][0]["name"] == "Kód 999 mimo seznam částí obce"
-    assert data["reconciliation"]["dwellings"]["status"] == "consistent"
+    assert data["reconciliation"]["dwellings"]["status"] == "reconciled"
     context = FakeContext(municipal, parts, findings)
     section = page_spatial.build_territorial_stock_section(context, "uzemi")
     assert "Obec má <strong>2 části obce</strong>" in section
@@ -273,7 +273,7 @@ def test_shares_withheld_when_parts_do_not_reconcile():
         if row["residential_type"] == "all":
             row["dwelling_count_sum"] = 200
     data = territorial_stock_data(municipal, parts)
-    assert data["reconciliation"]["dwellings"]["status"] == "inconsistent"
+    assert data["reconciliation"]["dwellings"]["status"] == "not_reconciled"
     assert data["shares_available"] is False
     assert all(part["dwelling_share"] is None for part in data["parts"])
     section = page_spatial.build_territorial_stock_section(FakeContext(municipal, parts, findings), "uzemi")

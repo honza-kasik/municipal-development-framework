@@ -8,6 +8,8 @@ from math import gcd
 from statistics import mean, pstdev
 
 from municipal_framework.cz.finance_ingest import AMOUNTS
+from municipal_framework.domain_statuses import Reconciliation
+from municipal_framework.status_rules import Coverage, Value
 from municipal_framework.validate import records
 
 ZERO = Decimal(0)
@@ -49,6 +51,7 @@ DETAIL_FILTERS = {
     "capital_internal_warning": "item LIKE '425%' OR item LIKE '636%'",
 }
 PRINCIPAL = ("8112", "8114", "8122", "8124", "8212", "8214", "8222", "8224")
+DEBT_INCOMPLETE = "incomplete"  # Some of the debt accounts are missing.
 DEBT_ACCOUNTS = ("281", "282", "283", "289", "322", "326", "362", "451", "452", "453", "456", "457")
 CASH_ACCOUNTS = ("068", "231", "236", "241", "244", "261")
 NON_MONEY_BUDGET_FIELDS = {
@@ -203,9 +206,7 @@ def empty_audit_bucket():
     }
 
 
-def audit_checks(
-    db, year, recap, financing, detail, codes=None, quantization_by_code=None
-):
+def audit_checks(db, year, recap, financing, detail, codes=None, quantization_by_code=None):
     mismatches = []
     quantization_by_code = quantization_by_code or {}
     summary = empty_audit_bucket()
@@ -394,9 +395,7 @@ def audit_checks(
 
 def financial_local_errors(db, year, codes):
     codes = sorted(set(codes))
-    local_errors = {
-        code: {"financial": [], "balance_sheet": []} for code in codes
-    }
+    local_errors = {code: {"financial": [], "balance_sheet": []} for code in codes}
     duplicate_keys = {
         "FINM201": "municipality_code, part, item_type, paragraph, item",
         "FINM202": "municipality_code, item",
@@ -585,10 +584,10 @@ def data_for_year(
         )
         balance_sheet_errors = local_errors.get(code, {}).get("balance_sheet", [])
         if not balance_sheet_available:
-            balance_sheet_status = "unavailable"
+            balance_sheet_status = Value.UNAVAILABLE
             skip_reason = "balance_sheet_unavailable"
         elif balance_sheet_errors:
-            balance_sheet_status = "rejected"
+            balance_sheet_status = Value.REJECTED
             skip_reason = "balance_sheet_rejected"
         else:
             balance_sheet_status = "used"
@@ -716,7 +715,7 @@ def fiscal_metrics(data, stage):
         observed, missing, null_accounts = [], list(DEBT_ACCOUNTS), []
         partial = None
         summary["debt_balance"] = None
-        summary["debt_balance_status"] = "unavailable"
+        summary["debt_balance_status"] = Value.UNAVAILABLE
     else:
         observed = sorted(account for account in DEBT_ACCOUNTS if account in stock)
         missing = [account for account in DEBT_ACCOUNTS if account not in stock]
@@ -727,11 +726,11 @@ def fiscal_metrics(data, stage):
             total = sum(stock[account] for account in DEBT_ACCOUNTS)
             summary["debt_balance"] = total
             summary["debt_balance_status"] = (
-                "complete_zero_debt" if total == ZERO else "complete"
+                "complete_zero_debt" if total == ZERO else Coverage.COMPLETE
             )
         else:
             summary["debt_balance"] = None
-            summary["debt_balance_status"] = "incomplete"
+            summary["debt_balance_status"] = DEBT_INCOMPLETE
     summary["debt_selected_accounts_partial"] = partial
     summary["debt_accounts_observed"] = ";".join(observed) or None
     summary["debt_accounts_missing"] = ";".join(missing) or None
@@ -982,13 +981,13 @@ def _codes_for_stage(bucket_rows, status):
 
 def _combined_reconciliation_status(internal_status, published_status, child_statuses=()):
     statuses = [internal_status, published_status, *child_statuses]
-    if "not_reconciled" in statuses:
-        return "not_reconciled"
-    if "incomplete" in statuses:
-        return "incomplete"
-    if "not_checked" in statuses:
-        return "not_checked"
-    return "reconciled"
+    if Reconciliation.NOT_RECONCILED in statuses:
+        return Reconciliation.NOT_RECONCILED
+    if Reconciliation.INCOMPLETE in statuses:
+        return Reconciliation.INCOMPLETE
+    if Reconciliation.NOT_CHECKED in statuses:
+        return Reconciliation.NOT_CHECKED
+    return Reconciliation.RECONCILED
 
 
 def functional_reconciliation(
@@ -1095,11 +1094,11 @@ def functional_reconciliation(
                     else None
                 )
                 internal_status = (
-                    "incomplete"
+                    Reconciliation.INCOMPLETE
                     if not statement_complete
-                    else "reconciled"
+                    else Reconciliation.RECONCILED
                     if difference == ZERO
-                    else "not_reconciled"
+                    else Reconciliation.NOT_RECONCILED
                 )
                 unmapped_paragraphs, unmapped_items = _codes_for_stage(subset, "unmapped")
                 excluded_paragraphs, excluded_items = _codes_for_stage(
@@ -1118,13 +1117,13 @@ def functional_reconciliation(
                     gross_difference == ZERO if gross_difference is not None else None
                 )
                 published_status = (
-                    "incomplete"
+                    Reconciliation.INCOMPLETE
                     if not statement_complete
-                    else "not_checked"
+                    else Reconciliation.NOT_CHECKED
                     if published_gross is None
-                    else "reconciled"
+                    else Reconciliation.RECONCILED
                     if gross_difference == ZERO
-                    else "not_reconciled"
+                    else Reconciliation.NOT_RECONCILED
                 )
                 status = _combined_reconciliation_status(internal_status, published_status)
                 summary = {
@@ -1135,7 +1134,7 @@ def functional_reconciliation(
                     "source_lines": source_lines,
                     "observed_lines": observed_lines,
                     "unmapped_source_lines": unmapped_source_lines,
-                    "source_status": "complete" if statement_complete else "incomplete",
+                    "source_status": Coverage.COMPLETE if statement_complete else "incomplete",
                     "detailed_source_total_czk": amount,
                     "mapped_total_czk": mapped_amount,
                     "excluded_total_czk": excluded_amount,
@@ -1191,11 +1190,11 @@ def functional_reconciliation(
                 reconstructed_total - total_source if statement_complete else None
             )
             internal_status = (
-                "incomplete"
+                Reconciliation.INCOMPLETE
                 if not statement_complete
-                else "reconciled"
+                else Reconciliation.RECONCILED
                 if reconstruction_difference == ZERO
-                else "not_reconciled"
+                else Reconciliation.NOT_RECONCILED
             )
             published_gross = published_stage.get("total_expenditure_gross")
             published_consolidation = published_stage.get("expenditure_consolidation")
@@ -1220,20 +1219,20 @@ def functional_reconciliation(
                 else None
             )
             published_status = (
-                "incomplete"
+                Reconciliation.INCOMPLETE
                 if not statement_complete
-                else "not_checked"
+                else Reconciliation.NOT_CHECKED
                 if (
                     published_gross is None
                     or published_consolidation is None
                     or published_consolidated is None
                 )
-                else "reconciled"
+                else Reconciliation.RECONCILED
                 if (
                     gross_difference == ZERO
                     and consolidation_difference == published_consolidation
                 )
-                else "not_reconciled"
+                else Reconciliation.NOT_RECONCILED
             )
             child_statuses = [
                 per_type_totals["current"]["status"],
@@ -1253,7 +1252,7 @@ def functional_reconciliation(
                     per_type_totals[spending]["unmapped_source_lines"]
                     for spending in ("current", "capital")
                 ),
-                "source_status": "complete" if statement_complete else "incomplete",
+                "source_status": Coverage.COMPLETE if statement_complete else "incomplete",
                 "detailed_source_total_czk": total_source,
                 "mapped_total_czk": mapped_total,
                 "excluded_total_czk": excluded_total,

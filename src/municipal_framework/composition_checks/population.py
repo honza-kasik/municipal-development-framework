@@ -4,6 +4,7 @@ from municipal_framework.composition_checks.base import YearlyComparison, check,
 from municipal_framework.domains.base import calculation
 from municipal_framework.domains.fiscal import BASELINE
 from municipal_framework.run_values import as_float, is_close
+from municipal_framework.status_rules import Check, Value
 
 MISSING_PROJECTION = "demography_projection_row_unavailable"
 
@@ -23,7 +24,7 @@ def demography_and_housing(inputs):
         "population_demography_housing_same_date",
         ["demography", "housing"],
         "same-date year-end annual population accepted by demography and housing",
-        **verdict(result["mismatches"], limited=skipped or result["status"] == "unavailable"),
+        **verdict(result["mismatches"], limited=skipped or result["status"] == Value.UNAVAILABLE),
         reference_dates="31 December annual population in both domains; March census is not "
         "compared to year-end annual stock",
         comparable_years=result["comparable_years"],
@@ -292,7 +293,7 @@ def census_and_annual(inputs):
         ["housing-demand", "demography"],
         "Census 2021 usual-residence stock at 26 March 2021 versus annual year-end population at "
         "31 December 2021",
-        "legitimate_methodological_difference" if known else "unavailable",
+        Check.METHOD_DIFFERENCE if known else "unavailable",
         reference_dates="census 2021-03-26; annual population 2021-12-31",
         policy="different reference dates and census definitions are legitimate methodological "
         "differences and are never forced to agree",

@@ -2,6 +2,7 @@
 
 from municipal_framework.evidence_policy import gate_row_value
 from municipal_framework.run_values import as_float, is_true
+from municipal_framework.status_rules import Consumption, Value
 
 SUMMARY = "capacity_summary.csv"
 # Values that can have a finding of their own, with the end of its identifier.
@@ -95,7 +96,7 @@ def summary_value(policy, row, field):
         row_key=f"scenario:{scenario}" if scenario else None,
     )
     if field in BOUNDS and gate["usable"]:
-        return {**gate, "status": "bounded", "consumption_status": "bounded"}
+        return {**gate, "status": Value.BOUNDED, "consumption_status": Consumption.BOUNDED}
     return gate
 
 

@@ -7,6 +7,7 @@ the last year and the composition for an earlier target year.
 from decimal import Decimal
 
 from municipal_framework.run_values import as_float, as_int, stable_slug
+from municipal_framework.status_rules import Value
 
 # Version 2 states the evidence for a whole series of years.
 CONTRACT_VERSION = "2.0.0"
@@ -50,7 +51,7 @@ def _revenue(row, name, is_exact):
 def summary_to_year(scenario, row, constant, *, first_year, baseline_population):
     """The summary of a scenario from its annual row and the constant-population row of the year."""
     status = row.get("cumulative_status") or row.get("status")
-    is_exact, is_baseline = status == "exact", scenario == BASELINE
+    is_exact, is_baseline = status == Value.EXACT, scenario == BASELINE
     name = "cumulative_revenue_czk" if is_baseline else "cumulative_scenario_revenue_czk"
     revenue, lower, upper = _revenue(row, name, is_exact)
     base, base_lower, base_upper = _revenue(constant, "cumulative_revenue_czk", True)
@@ -98,7 +99,7 @@ def summaries_to_year(annual, constant, horizon, year):
         population = as_float(summary.get("baseline_population"))
         known = {"first_year": first_year, "baseline_population": population}
         if row is None:
-            missing = {"status": "unavailable", "reason": "missing_year"}
+            missing = {"status": Value.UNAVAILABLE, "reason": "missing_year"}
             earlier.append({"scenario": scenario, "last_year": year, **known, **missing})
         else:
             base = rows.get((BASELINE, year), {})

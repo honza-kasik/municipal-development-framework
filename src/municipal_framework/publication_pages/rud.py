@@ -14,6 +14,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import usable_number
+from municipal_framework.status_rules import Value
 
 FINDING_FIELDS = {
     "recomputed_share_main_pct": ("Přepočtený hlavní podíl (%)", "%", 6),
@@ -41,7 +42,7 @@ def _latest_row(context, slug, highlights, latest):
                 evidence_ids=[],
                 value=share,
                 unit="%",
-                status="validated",
+                status=Value.VALIDATED,
                 source_reference="manifest:rud.latest_period",
             )
     revenue_usable = status_rules.row_usable(

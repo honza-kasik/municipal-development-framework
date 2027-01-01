@@ -17,6 +17,7 @@ from municipal_framework.publication_pages.housing_sensitivity import housing_se
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_about, cz_percent, cz_period
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 ANCHOR = "potreba-vystavby"
 SECTION = "Kolik bytů by bylo potřeba postavit?"
@@ -112,7 +113,7 @@ def build_construction_range(context, page, section=SECTION, *, heading=True):
             row["dwellings"],
             "bytů",
             row["source"],
-            status="conditional",
+            status=Value.CONDITIONAL,
             evidence_ids=row["evidence_ids"],
         )
     return render_body(

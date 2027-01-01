@@ -4,7 +4,7 @@ import re
 
 from municipal_framework.composition_evidence import usage_scope
 from municipal_framework.domains.spatial_runs import SPATIAL_DOMAINS
-from municipal_framework.status_rules import is_usable
+from municipal_framework.status_rules import Check, Consumption, Value, is_usable
 
 DOMAIN = "cross-domain"
 # Checks whose result is also a finding.
@@ -27,9 +27,9 @@ REPORTED_CHECKS = {
 }
 # The status and the consumption status of a check that is not simply in agreement.
 CHECK_STATUSES = {
-    "unavailable": ("unavailable", "unavailable"),
-    "limited": ("validated_with_limitations", "limited"),
-    "legitimate_methodological_difference": ("validated_with_limitations", "limited"),
+    "unavailable": (Value.UNAVAILABLE, Consumption.UNAVAILABLE),
+    "limited": (Value.VALIDATED_WITH_LIMITATIONS, Consumption.LIMITED),
+    Check.METHOD_DIFFERENCE: (Value.VALIDATED_WITH_LIMITATIONS, Consumption.LIMITED),
 }
 LINKED_FIELDS = {
     "demography_opening_population",
@@ -119,7 +119,9 @@ BOUNDARIES = (
 )
 
 
-def _finding(name, kind, unit, source_ids, status="validated", consumption="validated", **facts):
+def _finding(
+    name, kind, unit, source_ids, status=Value.VALIDATED, consumption=Consumption.VALIDATED, **facts
+):
     return {
         "id": f"{DOMAIN}:XD-{name}",
         "original_id": f"XD-{name}",
@@ -140,9 +142,11 @@ def _name(text):
 
 
 def _of_check(check, source_ids):
-    status, consumption = CHECK_STATUSES.get(check["status"], ("validated", "validated"))
+    status, consumption = CHECK_STATUSES.get(
+        check["status"], (Value.VALIDATED, Consumption.VALIDATED)
+    )
     if check["is_contradiction"]:
-        status = consumption = "rejected"
+        status, consumption = Value.REJECTED, Consumption.REJECTED
     scope = "consistency_assertion_not_causal_claim"
     return _finding(
         _name(check["check_id"]).upper(),

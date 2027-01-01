@@ -1,10 +1,12 @@
 """Shared analytical findings for verified inter-municipal migration outputs."""
 
-from municipal_framework.status_rules import is_usable
+from municipal_framework.status_rules import Coverage, Value, is_usable
 
 MIGRATION_UNIT = "events"
 MIGRATION_EXPORT_UNIT = "registered_internal_migration_events"
-USABLE_FINDING_STATUSES = frozenset({"observed", "observed_zero", "calculated", "partial"})
+USABLE_FINDING_STATUSES = frozenset(
+    {Value.OBSERVED, Value.OBSERVED_ZERO, Value.CALCULATED, Value.PARTIAL}
+)
 
 
 def flow_finding_id(year, origin_code, destination_code):
@@ -43,13 +45,13 @@ def build_migration_findings(flows, coverage_rows, code):
         year = _int_or_none(row.get("year"))
         if direction not in {"in", "out"} or year is None:
             continue
-        status = str(row.get("status") or "unavailable")
+        status = str(row.get("status") or Value.UNAVAILABLE)
         coverage_status[(direction, year)] = status
         finding_id = coverage_finding_id(year, direction)
         if finding_id in seen:
             raise ValueError(f"Duplicate migration finding id {finding_id}")
         seen.add(finding_id)
-        numeric_status = status in {"observed", "observed_zero", "partial"}
+        numeric_status = status in {Value.OBSERVED, Value.OBSERVED_ZERO, Value.PARTIAL}
         value = _int_or_none(row.get("observed_moves")) if numeric_status else None
         source_id = str(row.get("source_id") or "")
         finding = {
@@ -75,7 +77,7 @@ def build_migration_findings(flows, coverage_rows, code):
         findings.append(finding)
     for row in flows:
         status = row.get("status")
-        if status not in {"observed", "observed_zero"}:
+        if status not in {Value.OBSERVED, Value.OBSERVED_ZERO}:
             continue
         year = _int_or_none(row.get("year"))
         origin = str(row.get("origin_code") or "")
@@ -98,7 +100,7 @@ def build_migration_findings(flows, coverage_rows, code):
             raise ValueError(f"Duplicate migration finding id {finding_id}")
         seen.add(finding_id)
         coverage = coverage_status.get((direction, year))
-        finding_status = "partial" if coverage == "partial" else status
+        finding_status = Value.PARTIAL if coverage == Coverage.PARTIAL else status
         source_id = str(row.get("source_id") or "")
         findings.append(
             {

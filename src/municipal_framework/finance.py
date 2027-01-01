@@ -30,6 +30,7 @@ from municipal_framework.cz.finance_sources import (
     municipality_directory,
 )
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.domain_statuses import PeerSelection, Reconciliation
 from municipal_framework.finance_metrics import (
     add_five_year_indicators,
     annual_record,
@@ -37,10 +38,10 @@ from municipal_framework.finance_metrics import (
     fiscal_metrics,
 )
 from municipal_framework.profile import sha256
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 STAGES = finance_ingest.AMOUNTS
 LOG = logging.getLogger(__name__)
-ACCEPTED_STATES = {"complete", "complete_with_limitations"}
 REQUIRED_OUTPUT_FILES = {
     "annual.csv",
     "evidence.json",
@@ -58,9 +59,7 @@ REQUIRED_PEER_FILES = {
     "peer_validation.csv",
 }
 CORE_SUMMARY_ITEMS = ("4200", "4430")
-CLASSIFICATION_PATH = files("municipal_framework").joinpath(
-    "config/finance_classification.yaml"
-)
+CLASSIFICATION_PATH = files("municipal_framework").joinpath("config/finance_classification.yaml")
 EVIDENCE_FIELDS = (
     ("REVENUE", "total_revenue_czk_nominal", "observed", "CZK", "monitor_finm_{year}",
      "MONITOR FINM203 item 4200 actual (consolidated total revenue)"),
@@ -303,7 +302,7 @@ def annual_coverage(rows):
             "No accepted value for this field in the loaded MONITOR distribution",
         )
         result[column] = {
-            "status": "unavailable" if len(missing) == len(actual) else "partial",
+            "status": Value.UNAVAILABLE if len(missing) == len(actual) else Value.PARTIAL,
             "missing_years": missing,
             "reason": reason,
         }
@@ -354,7 +353,7 @@ def functional_evidence(functional_rows, reconciliations, rows, base_year, label
     for year, items in by_type.items():
         # Current, capital and total must each reconcile, so both columns are complete.
         ok = all(
-            items.get(kind, {}).get("status") == "reconciled"
+            items.get(kind, {}).get("status") == Reconciliation.RECONCILED
             and not items.get(kind, {}).get("unmapped_source_lines")
             for kind in ("current", "capital", "total")
         )
@@ -741,7 +740,7 @@ def report(
         incomplete_debt_years = [
             row["year"]
             for row in actual
-            if row.get("debt_balance_status") == "incomplete"
+            if row.get("debt_balance_status") == metrics.DEBT_INCOMPLETE
         ]
         if incomplete_debt_years:
             years_text = ", ".join(map(str, incomplete_debt_years))
@@ -828,7 +827,7 @@ def report(
         primary = selection["primary_cohort"]
         lines += ["## Srovnání s vybranými obcemi", ""]
         if selection["mode"] == "auto":
-            if selection["selection_status"] == "unavailable_missing_focus_population":
+            if selection["selection_status"] == PeerSelection.MISSING_POPULATION:
                 lines.append(
                     "**Srovnávací soubor není dostupný:** chybí počet obyvatel zaměřené "
                     f"obce k 31. 12. {selection['focus_reference_date']}; náhradní "
@@ -992,7 +991,7 @@ def report(
             "- Funkční členění: stav kontroly " + ", ".join(statuses) + "."
         )
         for item in reconciliation:
-            if item["status"] == "not_reconciled":
+            if item["status"] == Reconciliation.NOT_RECONCILED:
                 lines.append(
                     f"- Neshoda funkčního členění {item['year']} · {item['budget_stage']} · "
                     f"{item['expenditure_type']} · rozdíl "
@@ -1051,7 +1050,7 @@ def resolve_explicit_peers(tokens, directory, focus_code, territories_path, year
 def reusable_checkpoint(out, digest):
     """Verified earlier run with at least one usable year or period, or ``None``."""
     checkpoint = run_store.verify_existing(
-        out, digest, states=ACCEPTED_STATES, required=REQUIRED_OUTPUT_FILES
+        out, digest, states=ACCEPTED_RUN_STATES, required=REQUIRED_OUTPUT_FILES
     )
     if checkpoint is None or not checkpoint.get("usable_actual_years"):
         return None
@@ -1259,7 +1258,7 @@ def run(
             }
         )
         limitations.add("peer_comparison_unavailable")
-    if peer_enabled and selection["selection_status"] != "ok":
+    if peer_enabled and selection["selection_status"] != PeerSelection.OK:
         issues.append(
             {
                 "check": f"peer_selection_{selection['selection_status']}",
@@ -1477,7 +1476,7 @@ def run(
             rejected_years.append(year)
             year_skip_reason[year] = "focus_data_not_accepted"
             continue
-        if focus_audit.get("balance_sheet_status") == "rejected":
+        if focus_audit.get("balance_sheet_status") == Value.REJECTED:
             issues.append(
                 {
                     "check": "balance_sheet_content_rejected",
@@ -1574,7 +1573,7 @@ def run(
                             }
                         )
                         limitations.add("functional_unmapped_expenditure")
-                    if summary_item["status"] == "not_reconciled":
+                    if summary_item["status"] == Reconciliation.NOT_RECONCILED:
                         issues.append(
                             {
                                 "check": "functional_reconciliation_mismatch",
@@ -1598,7 +1597,7 @@ def run(
                             }
                         )
                         limitations.add("functional_reconciliation_failed")
-                    elif summary_item["status"] == "not_checked":
+                    elif summary_item["status"] == Reconciliation.NOT_CHECKED:
                         issues.append(
                             {
                                 "check": "functional_reconciliation_not_checked",
@@ -1620,7 +1619,7 @@ def run(
                             }
                         )
                         limitations.add("functional_reconciliation_not_checked")
-                    elif summary_item["status"] == "incomplete":
+                    elif summary_item["status"] == Reconciliation.INCOMPLETE:
                         issues.append(
                             {
                                 "check": "functional_reconciliation_incomplete",
@@ -1651,7 +1650,7 @@ def run(
                     peer_year_status[(peer_code, year)] = peer_status_record(
                         "invalid_financial_record",
                         reason,
-                        validation_status="invalid",
+                        validation_status=Value.INVALID,
                         validation_reason=reason,
                         audit_info=audit_info,
                     )
@@ -1700,7 +1699,7 @@ def run(
                     peer_year_status[(peer_code, year)] = peer_status_record(
                         "accounting_validation_failed",
                         reason,
-                        validation_status="invalid",
+                        validation_status=Value.INVALID,
                         validation_reason=reason,
                         audit_info=audit_info,
                     )
@@ -1747,9 +1746,9 @@ def run(
                         + "; ".join(peer_errors["balance_sheet"])
                     )
                 validation_status = (
-                    "validated_with_limitations"
+                    Value.VALIDATED_WITH_LIMITATIONS
                     if limitation_reasons
-                    else "validated"
+                    else Value.VALIDATED
                 )
                 validation_reason = (
                     "; ".join(limitation_reasons) if limitation_reasons else None
@@ -1976,11 +1975,11 @@ def run(
             row["peer_count_observed"] > 0 for row in comparison_rows
         )
         if not peer_codes or not observed_peer_values:
-            coverage_status = "unavailable"
+            coverage_status = Coverage.UNAVAILABLE
         else:
             limited = bool(comparable_year_gaps) or any(
                 row["financial_year_status"] != "processed"
-                or row["validation_status"] != "validated"
+                or row["validation_status"] != Value.VALIDATED
                 for row in peer_validation_rows
             ) or any(
                 row["peer_count_observed"] < row["peer_count_eligible"]
@@ -2085,7 +2084,7 @@ def run(
                 }
             )
             limitations.add("peer_validation_failed_years")
-        if coverage_status == "unavailable":
+        if coverage_status == Coverage.UNAVAILABLE:
             issues.append(
                 {
                     "check": "peer_comparison_unavailable",
@@ -2118,11 +2117,11 @@ def run(
             limitations.add("peer_comparable_year_gaps")
     material_failure = unexplained > 0 or "functional_reconciliation_failed" in limitations
     if material_failure:
-        status = "validation_failed"
+        status = RunState.VALIDATION_FAILED
     elif issues or rejected_years or missing or limitations:
-        status = "complete_with_limitations"
+        status = RunState.COMPLETE_WITH_LIMITATIONS
     else:
-        status = "complete"
+        status = RunState.COMPLETE
     evidence = summary(rows, municipality, entities, classification_meta, last)
     evidence["findings"].extend(
         functional_evidence(
@@ -2345,7 +2344,7 @@ def run(
         files=run_store.inventory(destination),
     )
     write_json(checkpoint_path, checkpoint)
-    if status == "validation_failed":
+    if status == RunState.VALIDATION_FAILED:
         raise ValueError(
             "Finance validation failed: unexplained audit discrepancies or unreconciled "
             "functional expenditure; see validation.json"

@@ -4,6 +4,7 @@ import copy
 
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
+from municipal_framework.status_rules import Check, Value
 
 
 def domain_scope(kind, candidate, role, request):
@@ -25,7 +26,7 @@ def domain_scope(kind, candidate, role, request):
         "coverage": {
             **answer.coverage,
             "issues": issues,
-            "status": "limited" if issues else "consistent",
+            "status": Value.LIMITED if issues else Check.CONSISTENT,
         },
     }
     if answer.composition is not None:
@@ -37,12 +38,12 @@ def _unavailable_scope(kind, failure, role, request):
     return {
         "domain": kind,
         "role": role,
-        "status": "unavailable",
+        "status": Value.UNAVAILABLE,
         "requested_scope": copy.deepcopy(DOMAINS[kind].requested_scope(request)),
         "actual_scope": {},
         "dependency_minimum_scope": {},
         "coverage": {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "issues": [failure["code"]],
             "failure_code": failure["code"],
             "failure_reason": failure["reason"],
@@ -68,5 +69,5 @@ def scope_plans(request, selection):
 def overall_status(plans, selection):
     if selection.failures:
         return "unavailable"
-    limited = any(plan["coverage"]["status"] == "limited" for plan in plans.values())
-    return "limited" if limited else "consistent"
+    limited = any(plan["coverage"]["status"] == Value.LIMITED for plan in plans.values())
+    return "limited" if limited else Check.CONSISTENT

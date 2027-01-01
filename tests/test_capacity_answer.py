@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from municipal_framework.publication_pages import capacity_answer as page
+from municipal_framework.publication_pages import spatial_capacity
 from municipal_framework.publication_parts import render_body
 
 
@@ -205,3 +206,13 @@ def test_a_need_without_a_range_is_not_called_missing(calculated, phrase):
     data = answer(variant(500), None) | {"need_calculated": calculated}
     shown = [enough(data), text(page.build_answer(context(), "kapacita", data))]
     assert all(phrase in part for part in shown)
+
+
+def test_a_variant_without_known_gross_capacity_has_no_bar_for_it():
+    known = {"label": "A", "values": {spatial_capacity.GROSS: 10, spatial_capacity.EXACT: 4}}
+    unknown = {"label": "B", "values": {spatial_capacity.GROSS: None, spatial_capacity.EXACT: 3}}
+    for order in ([known, unknown], [unknown, known]):
+        bars = {bar[0]: bar[1] for bar in spatial_capacity._bars(order)}
+        assert bars == {
+            "A: hrubá nová kapacita": 10, "A: přesné dodatečné": 4, "B: přesné dodatečné": 3,
+        }

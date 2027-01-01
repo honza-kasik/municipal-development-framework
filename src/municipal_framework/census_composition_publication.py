@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 
-from municipal_framework import status_rules
+from municipal_framework.status_rules import Consumption, Coverage, Value, finding_usable
 
 REFERENCE_DATE_2021 = "2021-03-26"
 REFERENCE_DATE_2011 = "2011-03-26"
@@ -203,7 +203,7 @@ def _code(finding, key="category"):
 
 
 def _usable(finding):
-    return status_rules.finding_usable(finding) and _number(finding.get("value")) is not None
+    return finding_usable(finding) and _number(finding.get("value")) is not None
 
 
 def _close(left, right):
@@ -251,26 +251,24 @@ def _cell(finding):
     return {
         "value": _number(finding.get("value")),
         "ids": [finding.get("id")],
-        "status": finding.get("consumption_status") or finding.get("status") or "validated",
+        "status": finding.get("consumption_status") or finding.get("status") or Consumption.VALIDATED,
         "unknown": finding.get("category_status") == "unknown_or_unspecified",
     }
 
 
 def _sum_cell(findings):
+    statuses = {item.get("consumption_status") for item in findings}
     return {
         "value": sum(_number(item.get("value")) for item in findings),
         "ids": [item.get("id") for item in findings],
-        "status": (
-            "validated"
-            if all((item.get("consumption_status") or "validated") == "validated" for item in findings)
-            else "limited"
-        ),
+        "status": Consumption.VALIDATED if statuses <= {None, "", Consumption.VALIDATED}
+        else Consumption.LIMITED,
         "unknown": False,
     }
 
 
 def _unavailable(key, title, reason):
-    return {"key": key, "title": title, "status": "unavailable", "reason": reason, "rows": []}
+    return {"key": key, "title": title, "status": Value.UNAVAILABLE, "reason": reason, "rows": []}
 
 
 def _with_shares(rows, total):
@@ -333,7 +331,7 @@ def _household_types(lookup):
     return {
         "key": "households",
         "title": title,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "unit": "domácností",
         "reference_date": total.get("reference_period") or REFERENCE_DATE_2021,
         "total": _cell(total),
@@ -367,7 +365,7 @@ def _household_sizes(lookup):
     return {
         "key": "sizes",
         "title": title,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "unit": "domácností",
         "reference_date": total.get("reference_period") or REFERENCE_DATE_2021,
         "total": _cell(total),
@@ -447,7 +445,7 @@ def _category_block(lookup, key, title, field, ordered):
     return {
         "key": key,
         "title": title,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "unit": "obydlených bytů",
         "reference_date": total.get("reference_period") or REFERENCE_DATE_2021,
         "total": _cell(total),
@@ -459,7 +457,7 @@ def _rooms_block(lookup):
     block = _category_block(
         lookup, "rooms", "Obydlené byty podle počtu obytných místností", FIELD_ROOMS, list(ROOM_LABELS.items())
     )
-    if block["status"] == "available":
+    if block["status"] == Coverage.AVAILABLE:
         mean = lookup.find(FIELD_ROOMS_MEAN, category="")
         block["mean"] = _cell(mean) if mean is not None else None
     return block
@@ -508,7 +506,7 @@ def _building_type_block(lookup):
     return {
         "key": "building_type",
         "title": title,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "unit": "obydlených bytů",
         "reference_date": total.get("reference_period") or REFERENCE_DATE_2021,
         "total": _cell(total),
@@ -553,7 +551,7 @@ def _comparison_2011(lookup, households, tenure, rooms, building_type):
     """Limited 2011 view on the original 2011 territory; values side by side, no change."""
     blocks = []
     total = lookup.find(FIELD_HOUSEHOLDS_2011_TOTAL, category="total")
-    if total is not None and households.get("status") == "available":
+    if total is not None and households.get("status") == Coverage.AVAILABLE:
         rows = []
         for row in households["rows"]:
             category = next(item[3] for item in HOUSEHOLD_GROUPS if item[0] == row["key"])
@@ -598,7 +596,7 @@ def _comparison_2011(lookup, households, tenure, rooms, building_type):
             list(ROOM_LABELS_2011.items()),
         ),
     ):
-        if block.get("status") != "available":
+        if block.get("status") != Coverage.AVAILABLE:
             continue
         new_rows = {row["key"]: row for row in block["rows"]}
         rows = []
@@ -622,7 +620,7 @@ def _comparison_2011(lookup, households, tenure, rooms, building_type):
             old_total = (
                 _cell(occupied_2011)
                 if occupied_2011 is not None and _close(_number(occupied_2011["value"]), denominator)
-                else {"value": None, "ids": [], "status": "unavailable"}
+                else {"value": None, "ids": [], "status": Value.UNAVAILABLE}
             )
             shown = {new_code for _, new_code in pairs}
             labels = {row["key"]: row["label"] for row in block["rows"]}
@@ -641,7 +639,7 @@ def _comparison_2011(lookup, households, tenure, rooms, building_type):
                     "complete": _close(sum(entry["old"]["value"] for entry in rows), denominator),
                 }
             )
-    if building_type.get("status") == "available":
+    if building_type.get("status") == Coverage.AVAILABLE:
         total = lookup.find(FIELD_OCCUPANCY_2011, building_type="all", category="occupied")
         rows = []
         new_rows = {row["key"]: row for row in building_type["rows"]}
@@ -686,12 +684,12 @@ def census_composition_data(findings):
         "floor": floor,
         "rooms": rooms,
     }
-    available = [block for block in blocks.values() if block["status"] == "available"]
+    available = [block for block in blocks.values() if block["status"] == Coverage.AVAILABLE]
     return {
-        "status": "available" if available else "unavailable",
+        "status": Coverage.AVAILABLE if available else Coverage.UNAVAILABLE,
         "blocks": blocks,
-        "hierarchy": _type_hierarchy(lookup) if households["status"] == "available" else [],
-        "children_matrix": _children_matrix(lookup) if households["status"] == "available" else [],
+        "hierarchy": _type_hierarchy(lookup) if households["status"] == Coverage.AVAILABLE else [],
+        "children_matrix": _children_matrix(lookup) if households["status"] == Coverage.AVAILABLE else [],
         "comparison_2011": _comparison_2011(lookup, households, tenure, rooms, building_type),
     }
 
@@ -714,7 +712,7 @@ CSV_FIELDS = (
 def csv_rows(data):
     rows = []
     for block in data["blocks"].values():
-        if block["status"] != "available":
+        if block["status"] != Coverage.AVAILABLE:
             continue
         total = block["total"]["value"]
         for row in block["rows"]:
@@ -734,10 +732,10 @@ def csv_rows(data):
                 }
             )
     for block in data["blocks"].values():
-        if block["status"] == "available":
+        if block["status"] == Coverage.AVAILABLE:
             rows.append({**_plain_row(block["title"], "Celkem", block["total"], block["unit"], block["reference_date"]), "share_pct": "100.00"})
     sizes = data["blocks"]["sizes"]
-    if sizes["status"] == "available":
+    if sizes["status"] == Coverage.AVAILABLE:
         for row in sizes["rows"]:
             if row.get("persons"):
                 rows.append(_plain_row("Osoby v domácnostech podle počtu členů", row["label"], row["persons"], "osob", sizes["reference_date"]))
@@ -749,13 +747,13 @@ def csv_rows(data):
         for code, cell in row["cells"].items():
             rows.append(_plain_row("Rodinné domácnosti podle počtu závislých dětí", f"{row['label']} {CHILDREN_LABELS[code]}", cell, "domácností", REFERENCE_DATE_2021))
     building = data["blocks"]["building_type"]
-    if building["status"] == "available":
+    if building["status"] == Coverage.AVAILABLE:
         for row in [*building["rows"], None]:
             cell = building.get("all_dwellings_total") if row is None else row.get("all_dwellings")
             if cell:
                 rows.append(_plain_row("Všechny byty (obydlené i neobydlené) podle druhu domu", "Celkem" if row is None else row["label"], cell, "bytů", building["reference_date"]))
     rooms = data["blocks"]["rooms"]
-    if rooms["status"] == "available" and rooms.get("mean"):
+    if rooms["status"] == Coverage.AVAILABLE and rooms.get("mean"):
         rows.append(_plain_row(rooms["title"], "Průměr na obydlený byt", rooms["mean"], "obytných místností na byt", rooms["reference_date"]))
     for block in data["comparison_2011"]:
         for entry in block["rows"]:

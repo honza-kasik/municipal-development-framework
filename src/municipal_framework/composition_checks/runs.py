@@ -4,13 +4,14 @@ import re
 
 from municipal_framework import dependencies
 from municipal_framework.composition_checks.base import check, verdict
+from municipal_framework.status_rules import Check, RunState, Value
 
 # Housing is not here: it is compared with demography by population, not by the run.
 MADE_FROM_SELECTED_RUNS = ("fiscal", "housing-demand", "spatial-planning", "spatial-capacity")
 ISOLATED = {
-    "rejected": {"rejected", "invalid"},
-    "unavailable": {"unavailable", "unsupported"},
-    "limited": {"limited", "validated_with_limitations"},
+    "rejected": {Value.REJECTED, Value.INVALID},
+    "unavailable": {Value.UNAVAILABLE, Value.UNSUPPORTED},
+    "limited": {Value.LIMITED, Value.VALIDATED_WITH_LIMITATIONS},
 }
 
 
@@ -24,16 +25,16 @@ def municipality_identity(inputs):
     }
     same = len(codes) == 1 and len(names - {""}) <= 1 and len(districts) <= 1
     valid = all(re.fullmatch(r"[0-9]{6}", code or "") for code in codes)
-    status = "unavailable"
+    status = Value.UNAVAILABLE
     if inputs.selected:
-        status = "consistent" if same and valid else "mismatch"
+        status = Check.CONSISTENT if same and valid else Check.MISMATCH
     return check(
         "municipality_identity",
         sorted(inputs.selected),
         "official municipality code, name and district consistency across selected domains",
         status,
-        is_contradiction=status == "mismatch",
-        mismatch_count=0 if status == "consistent" else 1,
+        is_contradiction=status == Check.MISMATCH,
+        mismatch_count=0 if status == Check.CONSISTENT else 1,
         policy="all domains must identify the same official municipality before evidence is "
         "combined",
         detail={
@@ -52,13 +53,13 @@ def dependency_graph_and_contracts(inputs):
         kind: dependencies.DOMAIN_CONTRACTS[kind]["analytical_contract_version"]
         for kind in inputs.selected
     }
-    passed = graph["status"] == "passed" and versions == supported
+    passed = graph["status"] == Check.PASSED and versions == supported
     return check(
         "dependency_graph_and_contracts",
         sorted(inputs.selected),
         "acyclic dependency graph, requested dependency closure and supported analytical contract "
         "versions",
-        "consistent" if passed else "mismatch",
+        Check.CONSISTENT if passed else Check.MISMATCH,
         is_contradiction=not passed,
         mismatch_count=0 if passed else 1,
         policy="required dependencies are included automatically; unsupported or cyclic contracts "
@@ -77,7 +78,7 @@ def domain_scope_completeness(inputs):
         "domain_scope_completeness",
         inputs.requested,
         "requested domains and their recursive analytical dependencies are available",
-        "consistent" if inputs.has(*inputs.closure) else "unavailable",
+        Check.CONSISTENT if inputs.has(*inputs.closure) else "unavailable",
         policy="missing or failed domains remain explicit unavailable areas; successful "
         "independent domains are preserved without substituting zero",
         detail={
@@ -146,7 +147,7 @@ def _count_findings(run, statuses):
 
 def _failed_validation(run):
     states = ((run.get("validation") or {}).get("status"), run.get("state"))
-    return "validation_failed" in states
+    return RunState.VALIDATION_FAILED in states
 
 
 def isolated_observations(inputs):

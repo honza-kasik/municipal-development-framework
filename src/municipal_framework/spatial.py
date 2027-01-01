@@ -21,6 +21,7 @@ import shapely
 from municipal_framework import housing_quality, run_store, spatial_capacity
 from municipal_framework.cz import normalize, spatial_sources
 from municipal_framework.cz.demography_sources import identify, write_json
+from municipal_framework.domain_statuses import DateMatch
 from municipal_framework.spatial_layers import (
     HECTARE,
     METRIC_CRS,
@@ -34,6 +35,7 @@ from municipal_framework.spatial_layers import (
     ruian_layers,
     settlement_context,
 )
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Coverage, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -71,11 +73,6 @@ LAND_GROUPS = {
     "13": "built_up",
     "14": "other",
 }
-STATUS_VALIDATED = "validated"
-STATUS_LIMITED = "validated_with_limitations"
-STATUS_UNAVAILABLE = "unavailable"
-STATUS_REJECTED = "rejected"
-RESOLUTION_STATUSES = {"complete", "complete_with_limitations"}
 
 CSV_FIELDS = {
     "territorial_structure.csv": [
@@ -534,12 +531,7 @@ ANALYTICAL_OUTPUT_FILES = (
     }
 )
 
-MUNICIPALITY_FIELDS = [
-    "code",
-    "name",
-    "district",
-    "orp_name",
-]
+MUNICIPALITY_FIELDS = ["code", "name", "district", "orp_name"]
 
 
 def _json_ready(value):
@@ -670,11 +662,11 @@ def _temporal_summary(dates):
         for key, value in dates.items()
     }
     if any(value is None for value in normalized.values()):
-        status = "unknown_reference_date"
+        status = DateMatch.UNKNOWN_DATE
     elif len(set(normalized.values())) == 1:
-        status = "same_reference_date"
+        status = DateMatch.SAME_DATE
     else:
-        status = "mixed_reference_dates_conditional_cross_vintage"
+        status = DateMatch.MIXED_DATES
     return {
         "status": status,
         "dates": normalized,
@@ -740,7 +732,7 @@ def _polygonal_only(geometry):
     return None
 
 
-def _add_issue(issues, municipality_code, check, *, layer=None, source_id=None, status=STATUS_LIMITED, affected_count=None, detail="", **extra):
+def _add_issue(issues, municipality_code, check, *, layer=None, source_id=None, status=Value.VALIDATED_WITH_LIMITATIONS, affected_count=None, detail="", **extra):
     item = {
         "municipality_code": municipality_code,
         "check": check,
@@ -760,7 +752,7 @@ def _normalise_issue(issue, municipality_code):
         "check": issue.get("check"),
         "layer": issue.get("layer"),
         "source_id": issue.get("source_id") or issue.get("layer"),
-        "status": issue.get("status", STATUS_LIMITED),
+        "status": issue.get("status", Value.VALIDATED_WITH_LIMITATIONS),
         "affected_count": issue.get("affected_count"),
         "detail": issue.get("detail"),
     }
@@ -818,7 +810,7 @@ def _atom_checks(metadata, expected_url, actual_path, issues, code, layer, sourc
             "atom_metadata_link_mismatch",
             layer=layer,
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail="Atom entry link differs from selected archive URL",
             reference_date=reference_date,
         )
@@ -830,7 +822,7 @@ def _atom_checks(metadata, expected_url, actual_path, issues, code, layer, sourc
             "atom_metadata_crs_mismatch",
             layer=layer,
             source_id=source_id,
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             detail="Atom metadata CRS term is not EPSG:5514",
             reference_date=reference_date,
         )
@@ -842,7 +834,7 @@ def _atom_checks(metadata, expected_url, actual_path, issues, code, layer, sourc
             "atom_content_length_mismatch",
             layer=layer,
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail="Atom entry length differs from cached object size",
             affected_count=1,
             reference_date=reference_date,
@@ -866,7 +858,7 @@ def _source_record(name, spec, record, extra=None):
         "license_url": spec.get("license_url"),
         "crs": spec.get("crs"),
         "sha256": record.get("sha256") if record else None,
-        "status": "available" if record else "unavailable",
+        "status": Coverage.AVAILABLE if record else Coverage.UNAVAILABLE,
     }
     if extra:
         entry.update(extra)
@@ -909,7 +901,7 @@ def _load_ruian(code, cache, offline, refresh, issues):
                 "atom_metadata_invalid",
                 layer="ruian_metadata",
                 source_id=meta_name,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=error.__class__.__name__,
             )
     try:
@@ -971,7 +963,7 @@ def _load_cadastres(code, cadastral_layer, cache, offline, refresh, issues):
                 "cadastre_source_unavailable",
                 layer=zip_name,
                 source_id=zip_name,
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail=failure.get("reason_class", "source_unavailable"),
                 cadastral_code=cadastral_code,
             )
@@ -994,7 +986,7 @@ def _load_cadastres(code, cadastral_layer, cache, offline, refresh, issues):
                     "atom_metadata_invalid",
                     layer="cadastre_metadata",
                     source_id=meta_name,
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     affected_count=1,
                     detail=error.__class__.__name__,
                     cadastral_code=cadastral_code,
@@ -1007,7 +999,7 @@ def _load_cadastres(code, cadastral_layer, cache, offline, refresh, issues):
                 "cadastre_metadata_unavailable",
                 layer=meta_name,
                 source_id=meta_name,
-                status=STATUS_LIMITED if zip_name in district_paths else STATUS_UNAVAILABLE,
+                status=Value.VALIDATED_WITH_LIMITATIONS if zip_name in district_paths else Value.UNAVAILABLE,
                 detail=failure.get("reason_class", "source_unavailable"),
                 cadastral_code=cadastral_code,
             )
@@ -1067,7 +1059,7 @@ def _parse_parcel_attributes(frame, cadastral_code, codelist, issues, municipali
                     category_key = category_code
                     category_name = codelist["items"][category_code]["name"]
                     category_group = LAND_GROUPS.get(category_code, "other")
-                    category_status = "observed"
+                    category_status = Value.OBSERVED
         raw_area = getattr(record, "PAR_VYMERA", None)
         declared = None
         if raw_area is None or (isinstance(raw_area, float) and np.isnan(raw_area)):
@@ -1078,7 +1070,7 @@ def _parse_parcel_attributes(frame, cadastral_code, codelist, issues, municipali
                 if not np.isfinite(numeric) or numeric < 0:
                     raise ValueError
                 declared = numeric
-                area_status = "observed"
+                area_status = Value.OBSERVED
             except (TypeError, ValueError):
                 area_status = "invalid_area"
                 counters["invalid_area"] += 1
@@ -1102,7 +1094,7 @@ def _parse_parcel_attributes(frame, cadastral_code, codelist, issues, municipali
             "parcel_invalid_land_category",
             layer=f"cadastre_{cadastral_code}_attributes",
             source_id=f"cadastre_{cadastral_code}",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=counters["invalid_category"],
             detail="Non-numeric or non-integer land-category code preserved as invalid without imputation",
             cadastral_code=cadastral_code,
@@ -1114,7 +1106,7 @@ def _parse_parcel_attributes(frame, cadastral_code, codelist, issues, municipali
             "parcel_invalid_declared_area",
             layer=f"cadastre_{cadastral_code}_attributes",
             source_id=f"cadastre_{cadastral_code}",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=counters["invalid_area"],
             detail="Missing, non-finite or negative declared parcel area excluded from area denominators",
             cadastral_code=cadastral_code,
@@ -1166,7 +1158,7 @@ def _process_cadastres(
         zip_name = f"cadastre_{cadastral_code}"
         if zip_name not in paths:
             attrs_by_district[cadastral_code] = None
-            attrs_status[cadastral_code] = "unavailable"
+            attrs_status[cadastral_code] = Value.UNAVAILABLE
             attrs_raw_counts[cadastral_code] = None
             continue
         try:
@@ -1201,12 +1193,12 @@ def _process_cadastres(
                 "parcel_attributes_rejected",
                 layer=f"cadastre_{cadastral_code}_attributes",
                 source_id=f"cadastre_{cadastral_code}",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=error.__class__.__name__,
                 cadastral_code=cadastral_code,
             )
             attrs_by_district[cadastral_code] = None
-            attrs_status[cadastral_code] = "rejected"
+            attrs_status[cadastral_code] = Value.REJECTED
             continue
         raw = raw_attr_frames[cadastral_code]
         raw_count = attrs_raw_counts[cadastral_code]
@@ -1229,7 +1221,7 @@ def _process_cadastres(
                 "duplicate_key_quarantined",
                 layer=f"cadastre_{cadastral_code}_attributes",
                 source_id=f"cadastre_{cadastral_code}",
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 affected_count=cross_count,
                 detail=(
                     "Attribute ID_2 conflicts detected in original source inventories "
@@ -1267,12 +1259,12 @@ def _process_cadastres(
                 else "parcel_attributes_rejected",
                 layer=f"cadastre_{cadastral_code}_attributes",
                 source_id=f"cadastre_{cadastral_code}",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=error.__class__.__name__,
                 cadastral_code=cadastral_code,
             )
             attrs_by_district[cadastral_code] = None
-            attrs_status[cadastral_code] = "rejected"
+            attrs_status[cadastral_code] = Value.REJECTED
             continue
         parsed = _parse_parcel_attributes(
             accepted_raw, cadastral_code, codelist, issues, code
@@ -1302,7 +1294,7 @@ def _process_cadastres(
                     "duplicate_key_quarantined",
                     layer=f"cadastre_{district_code}_attributes",
                     source_id=f"cadastre_{district_code}",
-                    status=STATUS_REJECTED,
+                    status=Value.REJECTED,
                     affected_count=removed_count,
                     detail="Attribute records with ID_2 duplicated across cadastral districts quarantined",
                     distinct_keys=int(duplicated.loc[district_mask, "ID_2"].nunique()),
@@ -1376,7 +1368,7 @@ def _process_cadastres(
         geometry_available = bool(
             geometry_subset is not None
             and not geometry_subset.empty
-            and audit.get("status") == "available"
+            and audit.get("status") == Coverage.AVAILABLE
         )
         geometry_ids = (
             set(geometry_subset["ID_2"].astype(str).str.strip())
@@ -1400,12 +1392,12 @@ def _process_cadastres(
         )
         audit["parcel_inventory_complete"] = parcel_complete
         audit["inventory_status"] = (
-            "complete"
+            Coverage.COMPLETE
             if parcel_complete
-            else "unavailable"
+            else Coverage.UNAVAILABLE
             if raw_attribute_count is None
             and audit.get("raw_geometry_record_count") is None
-            else "partial"
+            else Coverage.PARTIAL
         )
     empty_columns = [
         "ID_2",
@@ -1647,7 +1639,7 @@ def _group_land_categories(
                 "category_code": code or "",
                 "category_name": name,
                 "category_group": category_group,
-                "category_status": category_status or "unavailable",
+                "category_status": category_status or Value.UNAVAILABLE,
                 "registered_parcel_count": registered_count,
                 "registered_area_observed_count": registered_observed,
                 "registered_area_m2": registered_area,
@@ -1688,11 +1680,11 @@ def _group_land_categories(
     for row in rows:
         row["denominator_registered_area_m2"] = registered_denominator
         row["registered_denominator_status"] = (
-            "unavailable"
+            Coverage.UNAVAILABLE
             if registered_denominator is None
-            else "complete"
+            else Coverage.COMPLETE
             if registered_complete
-            else "partial"
+            else Coverage.PARTIAL
         )
         row["share_registered_area_pct"] = (
             100.0 * row["registered_area_m2"] / registered_denominator
@@ -1704,11 +1696,11 @@ def _group_land_categories(
         )
         row["denominator_geometry_area_m2"] = geometry_denominator
         row["geometry_denominator_status"] = (
-            "unavailable"
+            Coverage.UNAVAILABLE
             if geometry_denominator is None
-            else "complete"
+            else Coverage.COMPLETE
             if geometry_complete
-            else "partial"
+            else Coverage.PARTIAL
         )
         row["share_geometry_area_pct"] = (
             100.0 * row["geometry_area_m2"] / geometry_denominator
@@ -1750,7 +1742,7 @@ def _uhdp_comparison(
             row["inventory_status"] = inventory_status
         key = row.pop("category_key")
         row["category_key_internal"] = key
-        if row.get("category_status") == "unavailable":
+        if row.get("category_status") == Value.UNAVAILABLE:
             row["comparison_status"] = "cadastre_unavailable"
             continue
         if not uhdp_available:
@@ -1796,7 +1788,7 @@ def _uhdp_comparison(
                 "land_category_uhdp_discrepancy",
                 layer=f"cadastral_{district_code}",
                 source_id=f"cadastre_{district_code}",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 affected_count=1,
                 detail="Cadastral parcel attributes differ from same-date official ÚHDP aggregate",
                 cadastral_code=district_code,
@@ -1814,26 +1806,26 @@ def _district_land_row_status(
     inventory_complete=True,
 ):
     if not attrs_available and not geometry_available:
-        return STATUS_UNAVAILABLE
+        return Value.UNAVAILABLE
     if not attrs_available or not geometry_available or not inventory_complete:
-        return STATUS_LIMITED
-    if attrs_status_value in {"rejected"}:
-        return STATUS_LIMITED
-    if row.get("category_status") not in {"observed", "observed_absent"}:
-        return STATUS_LIMITED
+        return Value.VALIDATED_WITH_LIMITATIONS
+    if attrs_status_value in {Value.REJECTED}:
+        return Value.VALIDATED_WITH_LIMITATIONS
+    if row.get("category_status") not in {Value.OBSERVED, "observed_absent"}:
+        return Value.VALIDATED_WITH_LIMITATIONS
     if row.get("registered_area_missing_count") not in (0, None):
-        return STATUS_LIMITED
+        return Value.VALIDATED_WITH_LIMITATIONS
     if row.get("registered_area_m2") is None and row.get("registered_parcel_count"):
-        return STATUS_LIMITED
+        return Value.VALIDATED_WITH_LIMITATIONS
     if row.get("denominator_registered_area_m2") is None or row.get(
         "registered_denominator_status"
-    ) in {"partial", "unavailable"}:
-        return STATUS_LIMITED
+    ) in {Coverage.PARTIAL, Coverage.UNAVAILABLE}:
+        return Value.VALIDATED_WITH_LIMITATIONS
     if row.get("denominator_geometry_area_m2") is None or row.get(
         "geometry_denominator_status"
-    ) in {"partial", "unavailable"}:
-        return STATUS_LIMITED
-    return STATUS_VALIDATED
+    ) in {Coverage.PARTIAL, Coverage.UNAVAILABLE}:
+        return Value.VALIDATED_WITH_LIMITATIONS
+    return Value.VALIDATED
 
 
 def _build_land_category_rows(
@@ -1862,7 +1854,7 @@ def _build_land_category_rows(
         )
         inventory_status = audit.get(
             "inventory_status",
-            "complete" if inventory_complete else "partial",
+            Coverage.COMPLETE if inventory_complete else Coverage.PARTIAL,
         )
         attrs = attrs_by_district.get(district_code)
         geometry_frame = (
@@ -1884,7 +1876,7 @@ def _build_land_category_rows(
                     "category_code": "",
                     "category_name": "",
                     "category_group": "",
-                    "category_status": "unavailable",
+                    "category_status": Value.UNAVAILABLE,
                     "registered_parcel_count": None,
                     "registered_area_observed_count": None,
                     "registered_area_m2": None,
@@ -1895,8 +1887,8 @@ def _build_land_category_rows(
                     "share_registered_area_pct": None,
                     "denominator_geometry_area_m2": None,
                     "share_geometry_area_pct": None,
-                    "registered_denominator_status": "unavailable",
-                    "geometry_denominator_status": "unavailable",
+                    "registered_denominator_status": Coverage.UNAVAILABLE,
+                    "geometry_denominator_status": Coverage.UNAVAILABLE,
                     "category_key": "__unavailable__",
                 }
             ]
@@ -1915,7 +1907,7 @@ def _build_land_category_rows(
                         "category_group": "",
                         "category_status": "inventory_incomplete"
                         if not inventory_complete
-                        else "unavailable",
+                        else Value.UNAVAILABLE,
                         "registered_parcel_count": None,
                         "registered_area_observed_count": None,
                         "registered_area_m2": None,
@@ -1926,12 +1918,12 @@ def _build_land_category_rows(
                         "share_registered_area_pct": None,
                         "denominator_geometry_area_m2": None,
                         "share_geometry_area_pct": None,
-                        "registered_denominator_status": "partial"
+                        "registered_denominator_status": Coverage.PARTIAL
                         if attrs_available and not inventory_complete
-                        else "unavailable",
-                        "geometry_denominator_status": "partial"
+                        else Coverage.UNAVAILABLE,
+                        "geometry_denominator_status": Coverage.PARTIAL
                         if geometry_available and not inventory_complete
-                        else "unavailable",
+                        else Coverage.UNAVAILABLE,
                         "category_key": "__incomplete__"
                         if not inventory_complete
                         else "__unavailable__",
@@ -1954,7 +1946,7 @@ def _build_land_category_rows(
         # Per-district coverage accounting for registered and geometric areas.
         required = 1
         for row in rows:
-            if row.get("category_status") == "unavailable":
+            if row.get("category_status") == Value.UNAVAILABLE:
                 row["registered_count_observed_district_count"] = 0
                 row["registered_area_observed_district_count"] = 0
                 row["geometry_count_observed_district_count"] = 0
@@ -1995,7 +1987,7 @@ def _build_land_category_rows(
             internal_key = row.pop("category_key_internal", None)
             row["_category_key"] = internal_key
             row_status = (
-                STATUS_UNAVAILABLE
+                Value.UNAVAILABLE
                 if row_status_unavailable
                 else _district_land_row_status(
                     row,
@@ -2006,7 +1998,7 @@ def _build_land_category_rows(
                 )
             )
             if row.get("comparison_status") == "discrepancy":
-                row_status = STATUS_LIMITED
+                row_status = Value.VALIDATED_WITH_LIMITATIONS
             detail_rows.append(
                 {
                     "municipality_code": code,
@@ -2138,12 +2130,12 @@ def _build_land_category_rows(
         for value in cadastral_codes
     ]
     municipality_inventory_status = (
-        "complete"
+        Coverage.COMPLETE
         if all_inventories_complete
-        else "unavailable"
+        else Coverage.UNAVAILABLE
         if district_inventory_statuses
         and all(value == "unavailable" for value in district_inventory_statuses)
-        else "partial"
+        else Coverage.PARTIAL
     )
 
     def inventory_count(field):
@@ -2196,7 +2188,7 @@ def _build_land_category_rows(
                 "category_group": "",
                 "category_status": "inventory_incomplete"
                 if available_any and not all_inventories_complete
-                else "unavailable",
+                else Value.UNAVAILABLE,
                 "registered_parcel_count": None,
                 "registered_area_observed_count": None,
                 "registered_area_m2": None,
@@ -2207,12 +2199,12 @@ def _build_land_category_rows(
                 "share_registered_area_pct": None,
                 "denominator_geometry_area_m2": None,
                 "share_geometry_area_pct": None,
-                "registered_denominator_status": "partial"
+                "registered_denominator_status": Coverage.PARTIAL
                 if attrs_codes and not all_inventories_complete
-                else "unavailable",
-                "geometry_denominator_status": "partial"
+                else Coverage.UNAVAILABLE,
+                "geometry_denominator_status": Coverage.PARTIAL
                 if geometry_codes and not all_inventories_complete
-                else "unavailable",
+                else Coverage.UNAVAILABLE,
                 "required_cadastral_district_count": required_districts,
                 "registered_count_observed_district_count": 0,
                 "registered_area_observed_district_count": 0,
@@ -2413,7 +2405,7 @@ def _build_land_category_rows(
                 category_status = (
                     "observed_absent"
                     if set(statuses_list) == {"observed_absent"}
-                    else "observed"
+                    else Value.OBSERVED
                 )
             else:
                 special = [
@@ -2432,7 +2424,7 @@ def _build_land_category_rows(
                 "category_code": any_row.get("category_code"),
                 "category_name": any_row.get("category_name"),
                 "category_group": any_row.get("category_group"),
-                "category_status": category_status or "unavailable",
+                "category_status": category_status or Value.UNAVAILABLE,
                 "registered_parcel_count": registered_count,
                 "registered_area_observed_count": sum(
                     int(item.get("registered_area_observed_count") or 0)
@@ -2449,16 +2441,16 @@ def _build_land_category_rows(
                 else None,
                 "mapped_parcel_count": mapped_count,
                 "geometry_area_m2": geometry_area,
-                "registered_denominator_status": "unavailable"
+                "registered_denominator_status": Coverage.UNAVAILABLE
                 if registered_area is None
-                else "complete"
+                else Coverage.COMPLETE
                 if registered_complete
-                else "partial",
-                "geometry_denominator_status": "unavailable"
+                else Coverage.PARTIAL,
+                "geometry_denominator_status": Coverage.UNAVAILABLE
                 if geometry_area is None
-                else "complete"
+                else Coverage.COMPLETE
                 if geometry_complete
-                else "partial",
+                else Coverage.PARTIAL,
                 "required_cadastral_district_count": required_districts,
                 "registered_count_observed_district_count": registered_count_observed_districts,
                 "registered_area_observed_district_count": registered_area_observed_districts,
@@ -2563,18 +2555,18 @@ def _build_land_category_rows(
             row["denominator_registered_area_m2"] = registered_denominator
             row["denominator_geometry_area_m2"] = geometry_denominator
             row["registered_denominator_status"] = (
-                "unavailable"
+                Coverage.UNAVAILABLE
                 if registered_denominator is None
-                else "complete"
+                else Coverage.COMPLETE
                 if registered_total_complete
-                else "partial"
+                else Coverage.PARTIAL
             )
             row["geometry_denominator_status"] = (
-                "unavailable"
+                Coverage.UNAVAILABLE
                 if geometry_denominator is None
-                else "complete"
+                else Coverage.COMPLETE
                 if geometry_total_complete
-                else "partial"
+                else Coverage.PARTIAL
             )
             row["share_registered_area_pct"] = (
                 100.0 * row["registered_area_m2"] / registered_denominator
@@ -2602,21 +2594,21 @@ def _build_land_category_rows(
         row.pop("_uhdp_count_sum", None)
         row.pop("_uhdp_area_sum", None)
         if internal_key == "__unavailable__":
-            row_status = STATUS_UNAVAILABLE
+            row_status = Value.UNAVAILABLE
         else:
             row_status = (
-                STATUS_VALIDATED
+                Value.VALIDATED
                 if registered_complete
                 and geometry_complete
                 and all_inventories_complete
-                and row.get("category_status") in {"observed", "observed_absent"}
-                and row.get("registered_denominator_status") == "complete"
-                and row.get("geometry_denominator_status") == "complete"
+                and row.get("category_status") in {Value.OBSERVED, "observed_absent"}
+                and row.get("registered_denominator_status") == Coverage.COMPLETE
+                and row.get("geometry_denominator_status") == Coverage.COMPLETE
                 and row.get("comparison_status") in {"matched", None}
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
             )
             if row.get("comparison_status") == "discrepancy":
-                row_status = STATUS_LIMITED
+                row_status = Value.VALIDATED_WITH_LIMITATIONS
         municipality_temporal = _temporal_summary(
             {
                 **{
@@ -2724,17 +2716,17 @@ def _build_parcel_statistics_rows(
             if not parcels.empty and "cadastral_code" in parcels
             else parcels
         )
-        geometry_available = not geo.empty and audit.get("status") == "available"
+        geometry_available = not geo.empty and audit.get("status") == Coverage.AVAILABLE
         attribute_available = attrs is not None
         metadata = metadata_by_district.get(district_code) or {}
         reference_date = metadata.get("updated_date")
         if ruian_reference_date is _UNSPECIFIED:
-            boundary_temporal = {"status": "not_applicable", "text": ""}
+            boundary_temporal = {"status": DateMatch.NOT_APPLICABLE, "text": ""}
         else:
             boundary_temporal = _temporal_summary(
                 {"cadastral": reference_date, "ruian": ruian_reference_date}
             )
-        boundary_derived_allowed = boundary_temporal["status"] != "unknown_reference_date"
+        boundary_derived_allowed = boundary_temporal["status"] != DateMatch.UNKNOWN_DATE
         geometry_area = float(geo["geometry_area_m2"].sum()) if geometry_available else None
         if geometry_available:
             dissolved_area = float(geo.geometry.union_all().area)
@@ -2811,7 +2803,7 @@ def _build_parcel_statistics_rows(
                     "parcel_boundary_coverage_difference",
                     layer=f"cadastre_{district_code}",
                     source_id=f"cadastre_{district_code}",
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     affected_count=1,
                     detail="Parcel geometry coverage differs from RÚIAN district boundary above tolerance",
                     cadastral_code=district_code,
@@ -2825,21 +2817,21 @@ def _build_parcel_statistics_rows(
                 "parcel_overlap_above_sliver",
                 layer=f"cadastre_{district_code}",
                 source_id=f"cadastre_{district_code}",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 affected_count=int(audit_overlap_pairs),
                 detail="Parcel geometries overlap above the documented sliver tolerance",
                 cadastral_code=district_code,
             )
         metrics = _parcel_size_summary(geo if geometry_available else None)
         status = (
-            STATUS_UNAVAILABLE
+            Value.UNAVAILABLE
             if not geometry_available and not attribute_available
-            else STATUS_LIMITED
+            else Value.VALIDATED_WITH_LIMITATIONS
             if (
                 not geometry_available
                 or not attribute_available
                 or not audit.get("parcel_inventory_complete", False)
-                or (audit.get("status") not in (None, "available"))
+                or (audit.get("status") not in (None, Coverage.AVAILABLE))
                 or repaired
                 or excluded
                 or duplicate_geo
@@ -2851,11 +2843,11 @@ def _build_parcel_statistics_rows(
                 or (audit.get("gap_to_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or (audit.get("outside_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or boundary_temporal["status"]
-                in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+                in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
                 or (audit.get("removed_cross_district_duplicates") or 0) > 0
                 or (audit.get("membership_excluded_count") or 0) > 0
             )
-            else STATUS_VALIDATED
+            else Value.VALIDATED
         )
         record = {
             "municipality_code": code,
@@ -2865,13 +2857,13 @@ def _build_parcel_statistics_rows(
             "source_id": f"cadastre_{district_code}",
             "reference_date": reference_date,
             "source_reference_dates": boundary_temporal["text"]
-            if boundary_temporal["status"] != "not_applicable"
+            if boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
             else f"cadastral={reference_date}",
             "temporal_compatibility": boundary_temporal["status"]
-            if boundary_temporal["status"] != "not_applicable"
-            else "same_reference_date"
+            if boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
+            else DateMatch.SAME_DATE
             if reference_date
-            else "unknown_reference_date",
+            else DateMatch.UNKNOWN_DATE,
             "status": status,
             "ruian_district_area_m2": float(row.geometry.area),
             **metrics,
@@ -2921,7 +2913,7 @@ def _build_parcel_statistics_rows(
             ),
             "membership_excluded_count": audit.get("membership_excluded_count", 0),
             "attribute_records_raw": audit.get("attribute_records_raw"),
-            "inventory_status": audit.get("inventory_status", "unavailable"),
+            "inventory_status": audit.get("inventory_status", Coverage.UNAVAILABLE),
             "inventory_complete_district_count": 1
             if audit.get("parcel_inventory_complete")
             else 0,
@@ -2939,7 +2931,7 @@ def _build_parcel_statistics_rows(
         geography_rows.append(record)
         rows.append(record)
     global_available = [
-        item for item in geography_rows if item["status"] != STATUS_UNAVAILABLE
+        item for item in geography_rows if item["status"] != Value.UNAVAILABLE
     ]
     geometry_rows = [
         item for item in geography_rows if item["geometry_parcel_count"] is not None
@@ -2978,8 +2970,8 @@ def _build_parcel_statistics_rows(
             }
         )
     else:
-        municipal_boundary_temporal = {"status": "not_applicable", "text": ""}
-    boundary_known = municipal_boundary_temporal["status"] != "unknown_reference_date"
+        municipal_boundary_temporal = {"status": DateMatch.NOT_APPLICABLE, "text": ""}
+    boundary_known = municipal_boundary_temporal["status"] != DateMatch.UNKNOWN_DATE
     if not boundary_known:
         coverage = gap = outside = None
     metrics = _parcel_size_summary(parcels if not parcels.empty else None)
@@ -3000,20 +2992,20 @@ def _build_parcel_statistics_rows(
         "source_id": "cadastral_union",
         "reference_date": "",
         "source_reference_dates": municipal_boundary_temporal["text"]
-        if municipal_boundary_temporal["status"] != "not_applicable"
+        if municipal_boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
         else "",
         "temporal_compatibility": municipal_boundary_temporal["status"]
-        if municipal_boundary_temporal["status"] != "not_applicable"
-        else "same_reference_date",
-        "status": STATUS_UNAVAILABLE
+        if municipal_boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
+        else DateMatch.SAME_DATE,
+        "status": Value.UNAVAILABLE
         if not global_available
-        else STATUS_LIMITED
+        else Value.VALIDATED_WITH_LIMITATIONS
         if len(geometry_rows) < requested
         or len(attr_rows) < requested
-        or any(item["status"] == STATUS_LIMITED for item in global_available)
+        or any(item["status"] == Value.VALIDATED_WITH_LIMITATIONS for item in global_available)
         or municipal_boundary_temporal["status"]
-        in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
-        else STATUS_VALIDATED,
+        in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
+        else Value.VALIDATED,
         "ruian_district_area_m2": float(boundary.area) if boundary is not None else None,
         **metrics,
         "geometry_parcel_count": sum(
@@ -3148,19 +3140,19 @@ def _build_parcel_statistics_rows(
         "inventory_complete_district_count": sum(
             1
             for item in geography_rows
-            if item.get("inventory_status") == "complete"
+            if item.get("inventory_status") == Coverage.COMPLETE
         ),
         "inventory_status": (
-            "complete"
+            Coverage.COMPLETE
             if geography_rows
-            and all(item.get("inventory_status") == "complete" for item in geography_rows)
-            else "unavailable"
+            and all(item.get("inventory_status") == Coverage.COMPLETE for item in geography_rows)
+            else Coverage.UNAVAILABLE
             if not geography_rows
             or all(
-                item.get("inventory_status") == "unavailable"
+                item.get("inventory_status") == Coverage.UNAVAILABLE
                 for item in geography_rows
             )
-            else "partial"
+            else Coverage.PARTIAL
         ),
     }
     if (
@@ -3359,7 +3351,7 @@ def _prepare_vfr(
             }
         )
     else:
-        temporal = {"status": "not_applicable", "dates": {}, "text": ""}
+        temporal = {"status": DateMatch.NOT_APPLICABLE, "dates": {}, "text": ""}
     if validate_coordinates:
         geometries = []
         for item in vfr_items:
@@ -3490,7 +3482,7 @@ def _prepare_vfr(
         float(item.get("footprint_outside_area_m2") or 0.0) for item in accepted
     )
     all_outside = bool(vfr_items and point_outside == len(vfr_items))
-    reject_family = bool(all_outside and temporal["status"] == "same_reference_date")
+    reject_family = bool(all_outside and temporal["status"] == DateMatch.SAME_DATE)
     if point_outside:
         _add_issue(
             issues,
@@ -3498,7 +3490,7 @@ def _prepare_vfr(
             "vfr_coordinates_outside_boundary",
             layer="vfr_buildings",
             source_id=source_id,
-            status=STATUS_REJECTED if reject_family else STATUS_LIMITED,
+            status=Value.REJECTED if reject_family else Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=point_outside,
             detail=(
                 "VFR building points outside the validated municipality boundary"
@@ -3514,14 +3506,14 @@ def _prepare_vfr(
             "vfr_missing_or_unknown_part",
             layer="vfr_buildings",
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=missing_part + unknown_part,
             detail=(
                 "VFR building part code missing or not present in current municipality parts"
                 + (
                     " (mixed-vintage conditional mapping)"
                     if temporal["status"]
-                    == "mixed_reference_dates_conditional_cross_vintage"
+                    == DateMatch.MIXED_DATES
                     else ""
                 )
             ),
@@ -3535,7 +3527,7 @@ def _prepare_vfr(
             "vfr_point_missing",
             layer="vfr_buildings",
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=point_missing,
             detail="VFR building definition point missing; building retained in register counts",
         )
@@ -3546,7 +3538,7 @@ def _prepare_vfr(
             "vfr_footprint_outside_boundary",
             layer="vfr_buildings",
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=footprint_outside,
             detail=(
                 "VFR footprint outside the municipal boundary clipped or excluded"
@@ -3564,7 +3556,7 @@ def _prepare_vfr(
             "vfr_impossible_numeric_attribute",
             layer="vfr_buildings",
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=invalid_numeric_count,
             detail=(
                 "Impossible or non-finite VFR attributes excluded from summaries "
@@ -3581,7 +3573,7 @@ def _prepare_vfr(
             "vfr_footprint_missing",
             layer="vfr_buildings",
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=statuses["footprint_missing"],
             detail="VFR building footprint geometry not available in the register",
         )
@@ -3589,25 +3581,25 @@ def _prepare_vfr(
         (
             "repaired_footprint",
             "vfr_footprint_repaired",
-            STATUS_LIMITED,
+            Value.VALIDATED_WITH_LIMITATIONS,
             "VFR footprint repaired with make_valid",
         ),
         (
             "curved_footprint_excluded",
             "vfr_curved_footprint_excluded",
-            STATUS_LIMITED,
+            Value.VALIDATED_WITH_LIMITATIONS,
             "VFR curved footprint excluded as unsupported",
         ),
         (
             "invalid_footprint_excluded",
             "vfr_invalid_footprint_excluded",
-            STATUS_LIMITED,
+            Value.VALIDATED_WITH_LIMITATIONS,
             "VFR invalid footprint excluded",
         ),
         (
             "unsupported_footprint_excluded",
             "vfr_unsupported_footprint_excluded",
-            STATUS_LIMITED,
+            Value.VALIDATED_WITH_LIMITATIONS,
             "VFR footprint with unsupported rings excluded",
         ),
     ):
@@ -3641,7 +3633,7 @@ def _prepare_vfr(
             )
         )
         or temporal["status"]
-        in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+        in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
     )
     return {
         "accepted": accepted,
@@ -3684,7 +3676,7 @@ def _build_building_statistics(
             "building_count": None,
             "source_id": vfr_source_id,
             "reference_date": reference_date,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
         for field in CSV_FIELDS["registered_building_statistics.csv"]:
             base.setdefault(field, None)
@@ -3708,7 +3700,7 @@ def _build_building_statistics(
             {"ruian": ruian_reference_date, "vfr": reference_date}
         )
     geographies = [
-        ("municipality", "", "", accepted, temporal_municipality, STATUS_VALIDATED),
+        ("municipality", "", "", accepted, temporal_municipality, Value.VALIDATED),
     ]
     official_part_codes = set(
         points["CO_B"]["KOD"].astype(str).tolist()
@@ -3727,7 +3719,7 @@ def _build_building_statistics(
                     and str(item.get("part")) == part_code
                 ],
                 temporal_part,
-                STATUS_VALIDATED,
+                Value.VALIDATED,
             )
         )
     for part_code in sorted(
@@ -3750,7 +3742,7 @@ def _build_building_statistics(
                     and str(item.get("part")) == part_code
                 ],
                 temporal_part,
-                STATUS_LIMITED,
+                Value.VALIDATED_WITH_LIMITATIONS,
             )
         )
     missing_items = [item for item in accepted if item.get("part") is None]
@@ -3762,7 +3754,7 @@ def _build_building_statistics(
                 "Neuvedená část obce",
                 missing_items,
                 temporal_part,
-                STATUS_LIMITED,
+                Value.VALIDATED_WITH_LIMITATIONS,
             )
         )
     for geography_level, geography_code, geography_name, items, temporal, row_base_status in geographies:
@@ -3783,8 +3775,8 @@ def _build_building_statistics(
             )
             temporal_status = temporal["status"]
             status = row_base_status
-            if base_limited or missing_attributes or temporal_status != "same_reference_date":
-                status = STATUS_LIMITED
+            if base_limited or missing_attributes or temporal_status != DateMatch.SAME_DATE:
+                status = Value.VALIDATED_WITH_LIMITATIONS
             row = {
                 "municipality_code": code,
                 "geography_level": geography_level,
@@ -3828,7 +3820,7 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                 "reference_date": reference_date,
                 "source_reference_dates": temporal["text"],
                 "temporal_compatibility": temporal["status"],
-                "status": STATUS_UNAVAILABLE,
+                "status": Value.UNAVAILABLE,
             }
         )
         return rows
@@ -3862,15 +3854,15 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                     "reference_date": reference_date,
                     "source_reference_dates": temporal["text"],
                     "temporal_compatibility": temporal["status"],
-                    "status": STATUS_LIMITED
+                    "status": Value.VALIDATED_WITH_LIMITATIONS
                     if prepared["limited"]
                     or temporal["status"]
                     in {
-                        "mixed_reference_dates_conditional_cross_vintage",
-                        "unknown_reference_date",
+                        DateMatch.MIXED_DATES,
+                        DateMatch.UNKNOWN_DATE,
                     }
                     or value != denominator
-                    else STATUS_VALIDATED,
+                    else Value.VALIDATED,
                 }
             )
         else:
@@ -3900,15 +3892,15 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                     "reference_date": reference_date,
                     "source_reference_dates": temporal["text"],
                     "temporal_compatibility": temporal["status"],
-                    "status": STATUS_LIMITED
+                    "status": Value.VALIDATED_WITH_LIMITATIONS
                     if prepared["limited"]
                     or temporal["status"]
                     in {
-                        "mixed_reference_dates_conditional_cross_vintage",
-                        "unknown_reference_date",
+                        DateMatch.MIXED_DATES,
+                        DateMatch.UNKNOWN_DATE,
                     }
                     or category == "missing_or_unknown"
-                    else STATUS_VALIDATED,
+                    else Value.VALIDATED,
                 }
             )
     # All registered buildings (including non-residential) for use and attribute coverage.
@@ -3948,15 +3940,15 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                 "reference_date": reference_date,
                 "source_reference_dates": temporal["text"],
                 "temporal_compatibility": temporal["status"],
-                "status": STATUS_LIMITED
+                "status": Value.VALIDATED_WITH_LIMITATIONS
                 if prepared["limited"]
                 or temporal["status"]
                 in {
-                    "mixed_reference_dates_conditional_cross_vintage",
-                    "unknown_reference_date",
+                    DateMatch.MIXED_DATES,
+                    DateMatch.UNKNOWN_DATE,
                 }
                 or observed != denominator
-                else STATUS_VALIDATED,
+                else Value.VALIDATED,
             }
         )
         counts = Counter(
@@ -3986,15 +3978,15 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                     "reference_date": reference_date,
                     "source_reference_dates": temporal["text"],
                     "temporal_compatibility": temporal["status"],
-                    "status": STATUS_LIMITED
+                    "status": Value.VALIDATED_WITH_LIMITATIONS
                     if prepared["limited"]
                     or temporal["status"]
                     in {
-                        "mixed_reference_dates_conditional_cross_vintage",
-                        "unknown_reference_date",
+                        DateMatch.MIXED_DATES,
+                        DateMatch.UNKNOWN_DATE,
                     }
                     or category == "missing_or_unknown"
-                    else STATUS_VALIDATED,
+                    else Value.VALIDATED,
                 }
             )
     return rows
@@ -4023,7 +4015,7 @@ def _density_metric_row(
     mean_cell_boundary_area_share_pct=None,
     temporal=None,
 ):
-    temporal = temporal or {"status": "not_applicable", "text": ""}
+    temporal = temporal or {"status": DateMatch.NOT_APPLICABLE, "text": ""}
     return {
         "municipality_code": code,
         "geographic_group": group,
@@ -4085,7 +4077,7 @@ def _net_residential_proxy(
             "proxy_dwelling_coverage_pct": None,
             "proxy_building_coverage_pct": None,
             "net_density": None,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
     locations = []
     spatial_unusable = 0
@@ -4119,7 +4111,7 @@ def _net_residential_proxy(
             "proxy_dwelling_coverage_pct": None,
             "proxy_building_coverage_pct": None,
             "net_density": None,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
     built_up = parcels[parcels["category_key"] == "13"].copy()
     if built_up.empty:
@@ -4136,7 +4128,7 @@ def _net_residential_proxy(
             "proxy_dwelling_coverage_pct": None,
             "proxy_building_coverage_pct": None,
             "net_density": None,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
     locations_frame = gpd.GeoDataFrame(locations, geometry="geometry", crs=METRIC_CRS)
     joined = gpd.sjoin(
@@ -4168,7 +4160,7 @@ def _net_residential_proxy(
             "net_proxy_ambiguous_point_parcel_join",
             layer="parcel_proxy",
             source_id="cadastral_union",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             affected_count=ambiguous,
             detail="Residential building locations matching multiple built-up parcels excluded from proxy density",
         )
@@ -4200,7 +4192,7 @@ def _net_residential_proxy(
             "proxy_dwelling_coverage_pct": None,
             "proxy_building_coverage_pct": 0.0 if residential else None,
             "net_density": None,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
     selected = built_up[built_up["ID_2"].astype(str).isin(matched_ids)]
     proxy_area = float(selected.geometry.union_all().area)
@@ -4212,7 +4204,7 @@ def _net_residential_proxy(
         else None
     )
     temporal_status = (temporal or {}).get("status")
-    if temporal_status == "unknown_reference_date":
+    if temporal_status == DateMatch.UNKNOWN_DATE:
         return {
             "proxy_area_m2": None,
             "matched_building_count": None,
@@ -4226,10 +4218,10 @@ def _net_residential_proxy(
             "proxy_dwelling_coverage_pct": None,
             "proxy_building_coverage_pct": None,
             "net_density": None,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
     status = (
-        STATUS_LIMITED
+        Value.VALIDATED_WITH_LIMITATIONS
         if ambiguous
         or unmatched
         or spatial_unusable
@@ -4237,8 +4229,8 @@ def _net_residential_proxy(
         or matched_dwelling_missing
         or total_recorded == 0
         or len(matched_rows) < len(residential)
-        or temporal_status == "mixed_reference_dates_conditional_cross_vintage"
-        else STATUS_VALIDATED
+        or temporal_status == DateMatch.MIXED_DATES
+        else Value.VALIDATED
     )
     return {
         "proxy_area_m2": proxy_area,
@@ -4289,7 +4281,7 @@ def _cell_boundary_stats(cell_keys, boundary, cell_size):
 
 def _safe_coverage_pct(area, boundary_area, issues, code, context):
     if area is None or boundary_area is None or boundary_area <= 0:
-        return None, STATUS_UNAVAILABLE
+        return None, Value.UNAVAILABLE
     value = 100.0 * float(area) / float(boundary_area)
     if not np.isfinite(value) or value < -1e-9 or value > 100.0 + 1e-9:
         _add_issue(
@@ -4298,12 +4290,12 @@ def _safe_coverage_pct(area, boundary_area, issues, code, context):
             "footprint_coverage_out_of_range",
             layer="vfr_buildings",
             source_id="vfr_buildings",
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             affected_count=1,
             detail=f"Dissolved clipped footprint coverage outside [0,100] for {context}",
         )
-        return None, STATUS_REJECTED
-    return max(0.0, min(100.0, value)), STATUS_VALIDATED
+        return None, Value.REJECTED
+    return max(0.0, min(100.0, value)), Value.VALIDATED
 
 
 def _build_density_rows(
@@ -4343,13 +4335,13 @@ def _build_density_rows(
     )
     vfr_temporal = _temporal_summary({"vfr": reference_date})
     if ruian_reference_date is _UNSPECIFIED:
-        boundary_temporal = {"status": "not_applicable", "dates": {}, "text": ""}
+        boundary_temporal = {"status": DateMatch.NOT_APPLICABLE, "dates": {}, "text": ""}
     else:
         boundary_temporal = _temporal_summary(
             {"ruian": ruian_reference_date, "vfr": reference_date}
         )
     if cadastral_reference_dates is _UNSPECIFIED:
-        cadastral_temporal = {"status": "not_applicable", "dates": {}, "text": ""}
+        cadastral_temporal = {"status": DateMatch.NOT_APPLICABLE, "dates": {}, "text": ""}
     else:
         cadastral_dates = cadastral_reference_dates or {}
         cadastral_temporal = _temporal_summary(
@@ -4400,22 +4392,22 @@ def _build_density_rows(
                     else "union of built-up cadastral parcels (category 13) containing a residential building location",
                     sample_rule=sample_rule,
                     parameters=parameter_text,
-                    status=STATUS_UNAVAILABLE,
+                    status=Value.UNAVAILABLE,
                     reference_date=reference_date,
                     temporal=vfr_temporal,
                 )
             )
         return rows
     accepted = prepared["accepted"]
-    base_status = STATUS_LIMITED if prepared["limited"] else STATUS_VALIDATED
-    if vfr_temporal["status"] == "unknown_reference_date":
-        grid_status = STATUS_UNAVAILABLE
+    base_status = Value.VALIDATED_WITH_LIMITATIONS if prepared["limited"] else Value.VALIDATED
+    if vfr_temporal["status"] == DateMatch.UNKNOWN_DATE:
+        grid_status = Value.UNAVAILABLE
         grid_values_allowed = False
-    elif boundary_temporal["status"] == "unknown_reference_date":
-        grid_status = STATUS_UNAVAILABLE
+    elif boundary_temporal["status"] == DateMatch.UNKNOWN_DATE:
+        grid_status = Value.UNAVAILABLE
         grid_values_allowed = False
-    elif boundary_temporal["status"] == "mixed_reference_dates_conditional_cross_vintage":
-        grid_status = STATUS_LIMITED
+    elif boundary_temporal["status"] == DateMatch.MIXED_DATES:
+        grid_status = Value.VALIDATED_WITH_LIMITATIONS
         grid_values_allowed = True
     else:
         grid_status = base_status
@@ -4492,7 +4484,7 @@ def _build_density_rows(
                 status=grid_status,
                 reference_date=reference_date,
                 temporal=boundary_temporal
-                if boundary_temporal["status"] != "not_applicable"
+                if boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
                 else vfr_temporal,
             )
         )
@@ -4542,14 +4534,14 @@ def _build_density_rows(
     # Explicit gross-cell boundary edge diagnostics without changing the gross denominator.
     all_cell_stats = _cell_boundary_stats(list(cells.keys()), boundary, cell_size)
     edge_temporal = boundary_temporal
-    if edge_temporal["status"] == "not_applicable":
+    if edge_temporal["status"] == DateMatch.NOT_APPLICABLE:
         edge_temporal = vfr_temporal
     edge_status = (
-        STATUS_UNAVAILABLE
-        if edge_temporal["status"] == "unknown_reference_date"
-        else STATUS_LIMITED
+        Value.UNAVAILABLE
+        if edge_temporal["status"] == DateMatch.UNKNOWN_DATE
+        else Value.VALIDATED_WITH_LIMITATIONS
         if edge_temporal["status"]
-        == "mixed_reference_dates_conditional_cross_vintage"
+        == DateMatch.MIXED_DATES
         else base_status
     )
     for metric, value, unit in (
@@ -4571,7 +4563,7 @@ def _build_density_rows(
                 "all",
                 metric,
                 value=value
-                if edge_status != STATUS_UNAVAILABLE
+                if edge_status != Value.UNAVAILABLE
                 else None,
                 unit=unit,
                 cell_count=all_cell_stats["cell_count"],
@@ -4595,12 +4587,12 @@ def _build_density_rows(
         item for item in accepted if item.get("residential_type") is not None
     ]
     footprint_temporal = boundary_temporal
-    if footprint_temporal["status"] == "not_applicable":
+    if footprint_temporal["status"] == DateMatch.NOT_APPLICABLE:
         footprint_temporal = vfr_temporal
-    footprint_unknown = footprint_temporal["status"] == "unknown_reference_date"
+    footprint_unknown = footprint_temporal["status"] == DateMatch.UNKNOWN_DATE
     footprint_mixed = (
         footprint_temporal["status"]
-        == "mixed_reference_dates_conditional_cross_vintage"
+        == DateMatch.MIXED_DATES
     )
     footprint_rows_by_class = {}
     for composition, subset in [
@@ -4620,7 +4612,7 @@ def _build_density_rows(
         )
         if footprint_unknown:
             coverage_value = None
-            coverage_status = STATUS_UNAVAILABLE
+            coverage_status = Value.UNAVAILABLE
             presented_dissolved = None
             presented_object = None
             presented_original = None
@@ -4633,20 +4625,20 @@ def _build_density_rows(
             presented_overlap = stats["mapped_footprint_overlap_area_m2"]
             presented_outside = stats["mapped_footprint_outside_boundary_area_m2"]
         if composition == "all_residential" and not subset:
-            coverage_status = STATUS_UNAVAILABLE
+            coverage_status = Value.UNAVAILABLE
         elif composition != "all_residential" and not subset:
-            coverage_status = STATUS_UNAVAILABLE
+            coverage_status = Value.UNAVAILABLE
             coverage_value = None
         row_status = coverage_status
-        if row_status == STATUS_VALIDATED and (
-            base_status == STATUS_LIMITED
+        if row_status == Value.VALIDATED and (
+            base_status == Value.VALIDATED_WITH_LIMITATIONS
             or footprint_mixed
             or stats["mapped_footprint_missing_count"]
             or stats["mapped_footprint_count"] < len(subset)
         ):
-            row_status = STATUS_LIMITED
+            row_status = Value.VALIDATED_WITH_LIMITATIONS
         if footprint_missing_all := bool(subset and stats["mapped_footprint_count"] == 0):
-            row_status = STATUS_UNAVAILABLE
+            row_status = Value.UNAVAILABLE
         for metric, value, unit, definition, rule in (
             (
                 "mapped_residential_footprint_area_m2",
@@ -4706,7 +4698,7 @@ def _build_density_rows(
                     sample_rule=f"{rule}; mapped={stats['mapped_footprint_count']}; "
                     f"missing={stats['mapped_footprint_missing_count']}",
                     parameters=parameter_text,
-                    status=row_status if not footprint_missing_all else STATUS_UNAVAILABLE,
+                    status=row_status if not footprint_missing_all else Value.UNAVAILABLE,
                     reference_date=reference_date,
                     temporal=footprint_temporal,
                 )
@@ -4726,7 +4718,7 @@ def _build_density_rows(
     all_stats = footprint_rows_by_class.get("all_residential", {})
     if footprint_unknown:
         cross_overlap = None
-        cross_status = STATUS_UNAVAILABLE
+        cross_status = Value.UNAVAILABLE
     elif class_unions:
         class_sum = sum(geometry.area for geometry in class_unions)
         dissolved_all = all_stats.get("mapped_footprint_sum_m2")
@@ -4735,10 +4727,10 @@ def _build_density_rows(
             if dissolved_all is not None
             else None
         )
-        cross_status = STATUS_LIMITED if footprint_mixed else base_status
+        cross_status = Value.VALIDATED_WITH_LIMITATIONS if footprint_mixed else base_status
     else:
         cross_overlap = None
-        cross_status = STATUS_UNAVAILABLE
+        cross_status = Value.UNAVAILABLE
     rows.append(
         _density_metric_row(
             code,
@@ -4766,7 +4758,7 @@ def _build_density_rows(
     mapped_values = [float(item["footprint"].area) for item in matched]
     registered_sum = sum(registered_values) if registered_values else None
     mapped_sum = sum(mapped_values) if mapped_values else None
-    comparison_status = STATUS_UNAVAILABLE
+    comparison_status = Value.UNAVAILABLE
     comparison_value = None
     if (
         not footprint_unknown
@@ -4776,11 +4768,11 @@ def _build_density_rows(
     ):
         comparison_value = 100.0 * mapped_sum / registered_sum
         comparison_status = (
-            STATUS_LIMITED
+            Value.VALIDATED_WITH_LIMITATIONS
             if footprint_mixed
-            or base_status == STATUS_LIMITED
+            or base_status == Value.VALIDATED_WITH_LIMITATIONS
             or len(matched) < len(residential)
-            else STATUS_VALIDATED
+            else Value.VALIDATED
         )
     rows.append(
         _density_metric_row(
@@ -4803,7 +4795,7 @@ def _build_density_rows(
         )
     )
     proxy_temporal = cadastral_temporal
-    if proxy_temporal["status"] == "not_applicable":
+    if proxy_temporal["status"] == DateMatch.NOT_APPLICABLE:
         proxy_temporal = vfr_temporal
     proxy = _net_residential_proxy(
         code, prepared, parcels, issues, temporal=proxy_temporal
@@ -4821,11 +4813,11 @@ def _build_density_rows(
             "proxy_dwelling_coverage_pct": None,
             "proxy_building_coverage_pct": None,
             "net_density": None,
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
         }
     proxy_status = proxy["status"]
-    if proxy_temporal["status"] == "mixed_reference_dates_conditional_cross_vintage" and proxy_status == STATUS_VALIDATED:
-        proxy_status = STATUS_LIMITED
+    if proxy_temporal["status"] == DateMatch.MIXED_DATES and proxy_status == Value.VALIDATED:
+        proxy_status = Value.VALIDATED_WITH_LIMITATIONS
     rows.append(
         _density_metric_row(
             code,
@@ -4918,7 +4910,7 @@ def _filter_points_to_boundary(boundary, points, issues, code):
                 "points_outside_boundary",
                 layer=layer,
                 source_id=f"ruian_{code}",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 affected_count=outside_count,
                 detail="RÚIAN point records outside validated municipal boundary excluded",
             )
@@ -5019,7 +5011,7 @@ def _build_cadastral_rows(
         audit = audit_map.get(district_code, {})
         attrs = attrs_by_district.get(district_code)
         geo = parcels[parcels["cadastral_code"] == district_code] if not parcels.empty else parcels
-        geometry_available = not geo.empty and audit.get("status") == "available"
+        geometry_available = not geo.empty and audit.get("status") == Coverage.AVAILABLE
         attribute_available = attrs is not None
         metadata = metadata_by_district.get(district_code) or {}
         cad_reference_date = metadata.get("updated_date")
@@ -5105,18 +5097,18 @@ def _build_cadastral_rows(
             item["registered_area_m2"]
             for item in land_by_district[district_code]
             if item.get("registered_area_m2") is not None
-            and item.get("category_status") != "unavailable"
+            and item.get("category_status") != Value.UNAVAILABLE
         ]
         land_geometry = [
             item["geometry_area_m2"]
             for item in land_by_district[district_code]
             if item.get("geometry_area_m2") is not None
-            and item.get("category_status") != "unavailable"
+            and item.get("category_status") != Value.UNAVAILABLE
         ]
         status = (
-            STATUS_UNAVAILABLE
+            Value.UNAVAILABLE
             if not geometry_available and not attribute_available
-            else STATUS_LIMITED
+            else Value.VALIDATED_WITH_LIMITATIONS
             if (
                 not geometry_available
                 or not attribute_available
@@ -5132,13 +5124,13 @@ def _build_cadastral_rows(
                 or (audit.get("gap_to_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or (audit.get("outside_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or row_temporal["status"]
-                in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+                in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
                 or any(
-                    item.get("status") not in {STATUS_VALIDATED, None}
+                    item.get("status") not in {Value.VALIDATED, None}
                     for item in land_by_district[district_code]
                 )
             )
-            else STATUS_VALIDATED
+            else Value.VALIDATED
         )
         rows.append(
             {
@@ -5233,7 +5225,7 @@ def _build_cadastral_rows(
                 "removed_cross_district_duplicates": audit.get(
                     "removed_cross_district_duplicates", 0
                 ),
-                "inventory_status": audit.get("inventory_status", "unavailable"),
+                "inventory_status": audit.get("inventory_status", Coverage.UNAVAILABLE),
                 "inventory_complete_district_count": 1
                 if audit.get("parcel_inventory_complete")
                 else 0,
@@ -5252,7 +5244,7 @@ def _build_cadastral_rows(
                 "status": status,
             }
         )
-    available_rows = [item for item in rows if item["status"] != STATUS_UNAVAILABLE]
+    available_rows = [item for item in rows if item["status"] != Value.UNAVAILABLE]
     geometry_rows = [
         item for item in rows if item["geometry_parcel_count"] is not None
     ]
@@ -5263,7 +5255,7 @@ def _build_cadastral_rows(
         "cadastral_code": "",
         "cadastral_name": municipality_name,
         "source_id": "cadastral_union",
-        "source_status": "available" if available_rows else "unavailable",
+        "source_status": Coverage.AVAILABLE if available_rows else Coverage.UNAVAILABLE,
         "source_reference_date": "",
         "ruian_reference_date": (
             None if ruian_reference_date is _UNSPECIFIED else ruian_reference_date
@@ -5272,7 +5264,7 @@ def _build_cadastral_rows(
             None if vfr_reference_date is _UNSPECIFIED else vfr_reference_date
         ),
         "source_reference_dates": "",
-        "temporal_compatibility": "same_reference_date",
+        "temporal_compatibility": DateMatch.SAME_DATE,
         "ruian_area_m2": float(boundary.area),
         "ruian_area_ha": float(boundary.area) / HECTARE,
         "geometry_parcel_count": sum(
@@ -5408,23 +5400,23 @@ def _build_cadastral_rows(
             item.get("accepted_attribute_record_count") for item in rows
         ),
         "inventory_complete_district_count": sum(
-            1 for item in rows if item.get("inventory_status") == "complete"
+            1 for item in rows if item.get("inventory_status") == Coverage.COMPLETE
         ),
         "inventory_status": (
-            "complete"
+            Coverage.COMPLETE
             if rows
-            and all(item.get("inventory_status") == "complete" for item in rows)
-            else "unavailable"
+            and all(item.get("inventory_status") == Coverage.COMPLETE for item in rows)
+            else Coverage.UNAVAILABLE
             if not rows
-            or all(item.get("inventory_status") == "unavailable" for item in rows)
-            else "partial"
+            or all(item.get("inventory_status") == Coverage.UNAVAILABLE for item in rows)
+            else Coverage.PARTIAL
         ),
-        "status": STATUS_UNAVAILABLE
+        "status": Value.UNAVAILABLE
         if not available_rows
-        else STATUS_LIMITED
+        else Value.VALIDATED_WITH_LIMITATIONS
         if len(available_rows) < len(cadastral_codes)
-        or any(item["status"] == STATUS_LIMITED for item in available_rows)
-        else STATUS_VALIDATED,
+        or any(item["status"] == Value.VALIDATED_WITH_LIMITATIONS for item in available_rows)
+        else Value.VALIDATED,
     }
     municipality_temporal = _temporal_summary(
         {
@@ -5517,12 +5509,12 @@ def _build_settlement_rows(
         part_codes = list(row.part_codes or [])
         basis = row.part_basis
         status = (
-            STATUS_LIMITED
+            Value.VALIDATED_WITH_LIMITATIONS
             if basis != "address_points_in_zsj"
             or not vfr_available
             or settlement_temporal["status"]
-            in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
-            else STATUS_VALIDATED
+            in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
+            else Value.VALIDATED
         )
         rows.append(
             {
@@ -5639,14 +5631,14 @@ def _build_settlement_rows(
                 "vfr_reference_date": vfr_reference_date if vfr_available else None,
                 "source_reference_dates": settlement_temporal["text"],
                 "temporal_compatibility": settlement_temporal["status"],
-                "status": STATUS_LIMITED
+                "status": Value.VALIDATED_WITH_LIMITATIONS
                 if not vfr_available
                 or settlement_temporal["status"]
                 in {
-                    "mixed_reference_dates_conditional_cross_vintage",
-                    "unknown_reference_date",
+                    DateMatch.MIXED_DATES,
+                    DateMatch.UNKNOWN_DATE,
                 }
-                else STATUS_VALIDATED,
+                else Value.VALIDATED,
             }
         )
     # Preserve VFR part codes not present in the current part inventory and records
@@ -5691,7 +5683,7 @@ def _build_settlement_rows(
                 "vfr_reference_date": vfr_reference_date if vfr_available else None,
                 "source_reference_dates": settlement_temporal["text"],
                 "temporal_compatibility": settlement_temporal["status"],
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
             }
         )
     missing_part_vfr = (
@@ -5738,21 +5730,19 @@ def _build_settlement_rows(
                 "vfr_reference_date": vfr_reference_date if vfr_available else None,
                 "source_reference_dates": settlement_temporal["text"],
                 "temporal_compatibility": settlement_temporal["status"],
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
             }
         )
     return rows
 
 
 CHECK_STATUS_MAP = {
-    STATUS_VALIDATED: "passed",
-    STATUS_LIMITED: "limited",
-    STATUS_REJECTED: "rejected",
-    STATUS_UNAVAILABLE: "unavailable",
-    "passed": "passed",
-    "limited": "limited",
-    "rejected": "rejected",
-    "unavailable": "unavailable",
+    Value.VALIDATED: Check.PASSED,
+    Value.VALIDATED_WITH_LIMITATIONS: Value.LIMITED,
+    Value.REJECTED: Value.REJECTED,
+    Value.UNAVAILABLE: Value.UNAVAILABLE,
+    Check.PASSED: Check.PASSED,
+    Value.LIMITED: Value.LIMITED,
 }
 
 
@@ -5794,12 +5784,12 @@ def _issue_layer_status(issues, layer, checks):
         if issue.get("layer") == layer and issue.get("check") in set(checks)
     ]
     counts = sum(int(issue.get("affected_count") or 0) for issue in selected)
-    if any(issue.get("status") == STATUS_REJECTED for issue in selected):
-        status = STATUS_REJECTED
-    elif any(issue.get("status") == STATUS_LIMITED for issue in selected):
-        status = STATUS_LIMITED
+    if any(issue.get("status") == Value.REJECTED for issue in selected):
+        status = Value.REJECTED
+    elif any(issue.get("status") == Value.VALIDATED_WITH_LIMITATIONS for issue in selected):
+        status = Value.VALIDATED_WITH_LIMITATIONS
     else:
-        status = STATUS_VALIDATED
+        status = Value.VALIDATED
     return status, counts
 
 
@@ -5828,7 +5818,7 @@ def _build_validation_checks(ctx):
                 layer_or_source=layer,
                 feature_class=issue.get("feature_class"),
                 check=issue.get("check"),
-                status=issue.get("status", STATUS_LIMITED),
+                status=issue.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 observed_value=issue.get("observed_value"),
                 expected_or_threshold=issue.get("expected_or_threshold"),
                 unit=issue.get("unit"),
@@ -5859,7 +5849,7 @@ def _build_validation_checks(ctx):
                     layer_or_source=layer,
                     feature_class="ruian_layer",
                     check="crs_epsg_5514",
-                    status=STATUS_VALIDATED,
+                    status=Value.VALIDATED,
                     observed_value=5514,
                     expected_or_threshold="EPSG:5514",
                     unit="EPSG",
@@ -5907,7 +5897,7 @@ def _build_validation_checks(ctx):
             f"cadastre_{district_code}",
             f"cadastre_{district_code}_attributes",
         ]
-        source_available = audit.get("status") == "available"
+        source_available = audit.get("status") == Coverage.AVAILABLE
         for layer in layers:
             rows.append(
                 _check_row(
@@ -5915,7 +5905,7 @@ def _build_validation_checks(ctx):
                     layer_or_source=layer,
                     feature_class="cadastral_layer",
                     check="crs_epsg_5514",
-                    status=STATUS_VALIDATED if source_available else STATUS_UNAVAILABLE,
+                    status=Value.VALIDATED if source_available else Value.UNAVAILABLE,
                     observed_value=5514 if source_available else None,
                     expected_or_threshold="EPSG:5514",
                     unit="EPSG",
@@ -5937,7 +5927,7 @@ def _build_validation_checks(ctx):
                     layer_or_source=layer,
                     feature_class="cadastral_layer",
                     check="geometry_validity_nonempty",
-                    status=STATUS_UNAVAILABLE
+                    status=Value.UNAVAILABLE
                     if not source_available
                     else geometry_status,
                     affected_count=geometry_count if source_available else None,
@@ -5955,7 +5945,7 @@ def _build_validation_checks(ctx):
                     layer_or_source=layer,
                     feature_class="cadastral_layer",
                     check="unique_identifiers",
-                    status=STATUS_UNAVAILABLE
+                    status=Value.UNAVAILABLE
                     if not source_available and layer.endswith(f"cadastre_{district_code}")
                     else uniqueness_status,
                     affected_count=uniqueness_count,
@@ -5991,11 +5981,11 @@ def _build_validation_checks(ctx):
                 layer_or_source=f"cadastre_{district_code}_inventory",
                 feature_class="parcel",
                 check="parcel_inventory_completeness",
-                status=STATUS_UNAVAILABLE
+                status=Value.UNAVAILABLE
                 if not inventory_available
-                else STATUS_VALIDATED
+                else Value.VALIDATED
                 if inventory_complete
-                else STATUS_LIMITED,
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 observed_value=excluded_records if inventory_available else None,
                 expected_or_threshold="0 raw-minus-accepted geometry or attribute records for complete inventory",
                 unit="records",
@@ -6003,7 +5993,7 @@ def _build_validation_checks(ctx):
                 detail=(
                     f"raw_geometry={raw_geometry}; accepted_geometry={accepted_geometry}; "
                     f"raw_attributes={raw_attribute}; accepted_attributes={accepted_attribute}; "
-                    f"inventory_status={audit.get('inventory_status', 'unavailable')}; "
+                    f"inventory_status={audit.get('inventory_status', Coverage.UNAVAILABLE)}; "
                     "quarantined/excluded records make denominators partial and withhold shares, "
                     "observed-absent zeros and verified ÚHDP matches"
                 ),
@@ -6019,7 +6009,7 @@ def _build_validation_checks(ctx):
                     layer_or_source=layers[0],
                     feature_class="parcel",
                     check="parcel_overlap_above_sliver",
-                    status=STATUS_VALIDATED if observed <= 0 else STATUS_LIMITED,
+                    status=Value.VALIDATED if observed <= 0 else Value.VALIDATED_WITH_LIMITATIONS,
                     observed_value=observed,
                     expected_or_threshold=f"0 m2 above {SLIVER_M2} m2 sliver threshold",
                     unit="m2",
@@ -6039,19 +6029,19 @@ def _build_validation_checks(ctx):
                     "ruian": ctx.get("ruian_reference_date"),
                 }
             )
-            if district_boundary_temporal["status"] == "unknown_reference_date":
-                boundary_status = STATUS_UNAVAILABLE
+            if district_boundary_temporal["status"] == DateMatch.UNKNOWN_DATE:
+                boundary_status = Value.UNAVAILABLE
                 coverage_value = None
             else:
                 within = (gap or 0.0) <= BOUNDARY_TOLERANCE_M2 and (
                     outside or 0.0
                 ) <= BOUNDARY_TOLERANCE_M2
                 if district_boundary_temporal["status"] == (
-                    "mixed_reference_dates_conditional_cross_vintage"
+                    DateMatch.MIXED_DATES
                 ):
-                    boundary_status = STATUS_LIMITED
+                    boundary_status = Value.VALIDATED_WITH_LIMITATIONS
                 else:
-                    boundary_status = STATUS_VALIDATED if within else STATUS_LIMITED
+                    boundary_status = Value.VALIDATED if within else Value.VALIDATED_WITH_LIMITATIONS
                 coverage_value = audit.get("coverage_of_ruian_district_pct")
             rows.append(
                 _check_row(
@@ -6061,12 +6051,12 @@ def _build_validation_checks(ctx):
                     check="parcel_boundary_coverage",
                     status=boundary_status,
                     observed_value=coverage_value
-                    if district_boundary_temporal["status"] != "unknown_reference_date"
+                    if district_boundary_temporal["status"] != DateMatch.UNKNOWN_DATE
                     else None,
                     expected_or_threshold=f"100 % within {BOUNDARY_TOLERANCE_M2} m2 gap/outside tolerance",
                     unit="percent",
                     affected_count=1
-                    if boundary_status != STATUS_VALIDATED
+                    if boundary_status != Value.VALIDATED
                     else 0,
                     detail=(
                         f"gap_to_ruian_district_m2={gap}; outside_ruian_district_m2={outside}; "
@@ -6090,7 +6080,7 @@ def _build_validation_checks(ctx):
                         layer_or_source=layers[0],
                         feature_class="parcel",
                         check="declared_vs_geometry_area_reconciliation",
-                        status=STATUS_VALIDATED if abs(delta) <= tolerance else STATUS_LIMITED,
+                        status=Value.VALIDATED if abs(delta) <= tolerance else Value.VALIDATED_WITH_LIMITATIONS,
                         observed_value=delta,
                         expected_or_threshold=f"abs(delta) <= max(1 m2, 1% geometry area) = {tolerance}",
                         unit="m2",
@@ -6112,9 +6102,9 @@ def _build_validation_checks(ctx):
                 layer_or_source="KATUZE_P",
                 feature_class="boundary",
                 check="cadastral_boundary_coverage",
-                status=STATUS_VALIDATED
+                status=Value.VALIDATED
                 if cadastral_diff <= BOUNDARY_TOLERANCE_M2
-                else STATUS_LIMITED,
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 observed_value=cadastral_diff,
                 expected_or_threshold=f"<= {BOUNDARY_TOLERANCE_M2} m2 symmetric difference",
                 unit="m2",
@@ -6132,9 +6122,9 @@ def _build_validation_checks(ctx):
                 layer_or_source="ZSJ_P",
                 feature_class="boundary",
                 check="zsj_boundary_coverage",
-                status=STATUS_VALIDATED
+                status=Value.VALIDATED
                 if zsj_diff <= BOUNDARY_TOLERANCE_M2
-                else STATUS_LIMITED,
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 observed_value=zsj_diff,
                 expected_or_threshold=f"<= {BOUNDARY_TOLERANCE_M2} m2 symmetric difference",
                 unit="m2",
@@ -6153,7 +6143,7 @@ def _build_validation_checks(ctx):
                     layer_or_source=layer,
                     feature_class="point",
                     check="point_boundary_containment",
-                    status=STATUS_VALIDATED if count == 0 else STATUS_LIMITED,
+                    status=Value.VALIDATED if count == 0 else Value.VALIDATED_WITH_LIMITATIONS,
                     observed_value=count,
                     expected_or_threshold="0 points outside boundary",
                     unit="records",
@@ -6170,11 +6160,11 @@ def _build_validation_checks(ctx):
                 layer_or_source="vfr_buildings",
                 feature_class="point",
                 check="point_boundary_containment",
-                status=STATUS_UNAVAILABLE
+                status=Value.UNAVAILABLE
                 if not ctx.get("vfr_available")
-                else STATUS_VALIDATED
+                else Value.VALIDATED
                 if vfr_outside == 0
-                else STATUS_LIMITED,
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 observed_value=vfr_outside if ctx.get("vfr_available") else None,
                 expected_or_threshold="0 points outside boundary",
                 unit="records",
@@ -6192,7 +6182,7 @@ def _build_validation_checks(ctx):
                 layer_or_source="vfr_buildings",
                 feature_class="building",
                 check="crs_epsg_5514",
-                status=STATUS_VALIDATED,
+                status=Value.VALIDATED,
                 observed_value=5514,
                 expected_or_threshold="EPSG:5514",
                 unit="EPSG",
@@ -6233,7 +6223,7 @@ def _build_validation_checks(ctx):
                 layer_or_source="vfr_buildings",
                 feature_class="building",
                 check="multipart_building_not_double_counted",
-                status=STATUS_VALIDATED,
+                status=Value.VALIDATED,
                 observed_value=multipart,
                 expected_or_threshold="one feature per building Kod",
                 unit="multipart buildings",
@@ -6256,9 +6246,9 @@ def _build_validation_checks(ctx):
         repaired = statuses.get("repaired_footprint", 0)
         footprint_outside = prepared.get("footprint_outside", 0)
         status = (
-            STATUS_LIMITED
+            Value.VALIDATED_WITH_LIMITATIONS
             if excluded or missing or repaired or footprint_outside
-            else STATUS_VALIDATED
+            else Value.VALIDATED
         )
         rows.append(
             _check_row(
@@ -6294,13 +6284,13 @@ def _build_validation_checks(ctx):
             None,
         )
         coverage_value = coverage_row.get("value") if coverage_row else None
-        coverage_status = coverage_row.get("status") if coverage_row else STATUS_UNAVAILABLE
+        coverage_status = coverage_row.get("status") if coverage_row else Value.UNAVAILABLE
         if coverage_value is not None and (
             not np.isfinite(coverage_value)
             or coverage_value < -1e-9
             or coverage_value > 100.0 + 1e-9
         ):
-            coverage_status = STATUS_REJECTED
+            coverage_status = Value.REJECTED
         rows.append(
             _check_row(
                 code,
@@ -6311,7 +6301,7 @@ def _build_validation_checks(ctx):
                 observed_value=coverage_value,
                 expected_or_threshold="0..100 percent of municipal boundary area using dissolved clipped footprints",
                 unit="percent",
-                affected_count=0 if coverage_status == STATUS_VALIDATED else 1,
+                affected_count=0 if coverage_status == Value.VALIDATED else 1,
                 detail=(
                     f"temporal={coverage_row.get('temporal_compatibility') if coverage_row else 'unavailable'}; "
                     f"dates={coverage_row.get('source_reference_dates') if coverage_row else ''}; "
@@ -6338,7 +6328,7 @@ def _build_validation_checks(ctx):
                     layer_or_source="vfr_buildings",
                     feature_class=attribute,
                     check="building_attribute_missingness",
-                    status=STATUS_VALIDATED if missing_count == 0 else STATUS_LIMITED,
+                    status=Value.VALIDATED if missing_count == 0 else Value.VALIDATED_WITH_LIMITATIONS,
                     observed_value=missing_count,
                     expected_or_threshold="0 missing attributes",
                     unit="buildings",
@@ -6366,7 +6356,7 @@ def _build_validation_checks(ctx):
                     layer_or_source="vfr_buildings",
                     feature_class="geometry",
                     check="building_geometry_status_summary",
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     observed_value=sum(
                         statuses.get(name, 0)
                         for name in (
@@ -6408,16 +6398,16 @@ def _build_validation_checks(ctx):
                     "ruian": ctx.get("ruian_reference_date"),
                 }
             )
-            if vfr_ruian_temporal["status"] == "unknown_reference_date":
-                match_status = STATUS_UNAVAILABLE
+            if vfr_ruian_temporal["status"] == DateMatch.UNKNOWN_DATE:
+                match_status = Value.UNAVAILABLE
             elif vfr_ruian_temporal["status"] == (
-                "mixed_reference_dates_conditional_cross_vintage"
+                DateMatch.MIXED_DATES
             ):
-                match_status = STATUS_LIMITED
+                match_status = Value.VALIDATED_WITH_LIMITATIONS
             elif match["unmatched_vfr"] == 0 and match["unmatched_ruian"] == 0:
-                match_status = STATUS_VALIDATED
+                match_status = Value.VALIDATED
             else:
-                match_status = STATUS_LIMITED
+                match_status = Value.VALIDATED_WITH_LIMITATIONS
             rows.append(
                 _check_row(
                     code,
@@ -6445,7 +6435,7 @@ def _build_validation_checks(ctx):
                 layer_or_source="vfr_buildings",
                 feature_class="building",
                 check="vfr_source_available",
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail=f"VFR building register unavailable: {ctx.get('vfr_failure_class')}",
                 source_id=ctx.get("vfr_source_id") or "vfr_buildings",
                 reference_date=reference_map["vfr_buildings"],
@@ -6457,7 +6447,7 @@ def _build_validation_checks(ctx):
         row
         for row in land_rows
         if row.get("geography_level") == "municipality"
-        and row.get("status") != STATUS_UNAVAILABLE
+        and row.get("status") != Value.UNAVAILABLE
     ]
     if not municipality_land and ctx.get("cadastral_codes"):
         rows.append(
@@ -6466,7 +6456,7 @@ def _build_validation_checks(ctx):
                 layer_or_source="PARCELY_KN_DEF",
                 feature_class="land_category",
                 check="land_category_denominator_sum",
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail="No cadastral land-category source available",
                 source_id="cadastral_union",
                 reference_date="",
@@ -6482,16 +6472,16 @@ def _build_validation_checks(ctx):
         denominator_statuses = {
             row.get("registered_denominator_status") for row in municipality_land
         }
-        if not registered_shares or denominator_statuses != {"complete"}:
+        if not registered_shares or denominator_statuses != {Coverage.COMPLETE}:
             share_status = (
-                STATUS_UNAVAILABLE
-                if not registered_shares and denominator_statuses <= {"unavailable"}
-                else STATUS_LIMITED
+                Value.UNAVAILABLE
+                if not registered_shares and denominator_statuses <= {Coverage.UNAVAILABLE}
+                else Value.VALIDATED_WITH_LIMITATIONS
             )
             ok = False
         else:
             ok = abs(sum_shares - 100.0) <= 1e-6
-            share_status = STATUS_VALIDATED if ok else STATUS_REJECTED
+            share_status = Value.VALIDATED if ok else Value.REJECTED
         rows.append(
             _check_row(
                 code,
@@ -6502,7 +6492,7 @@ def _build_validation_checks(ctx):
                 observed_value=sum_shares,
                 expected_or_threshold="100 percent of complete registered-area denominator",
                 unit="percent",
-                affected_count=0 if share_status == STATUS_VALIDATED else 1,
+                affected_count=0 if share_status == Value.VALIDATED else 1,
                 detail=(
                     f"registered_denominator_statuses={sorted(str(item) for item in denominator_statuses)}; "
                     "shares are withheld when denominators are partial or missing"
@@ -6523,18 +6513,18 @@ def _build_validation_checks(ctx):
             row.get("registered_area_m2") or 0.0 for row in municipality_land
         )
         complete_areas = all(
-            row.get("registered_denominator_status") == "complete"
+            row.get("registered_denominator_status") == Coverage.COMPLETE
             for row in municipality_land
         )
         if denominator is None:
-            reconciliation_status = STATUS_UNAVAILABLE
+            reconciliation_status = Value.UNAVAILABLE
             delta = None
             ok = False
         else:
             delta = denominator - measured
             ok = abs(delta) <= 0.01
             reconciliation_status = (
-                STATUS_VALIDATED if ok and complete_areas else STATUS_LIMITED
+                Value.VALIDATED if ok and complete_areas else Value.VALIDATED_WITH_LIMITATIONS
             )
         rows.append(
             _check_row(
@@ -6546,7 +6536,7 @@ def _build_validation_checks(ctx):
                 observed_value=delta,
                 expected_or_threshold="0 m2 denominator minus sum of observed category areas; complete denominator for validated status",
                 unit="m2",
-                affected_count=0 if reconciliation_status == STATUS_VALIDATED else 1,
+                affected_count=0 if reconciliation_status == Value.VALIDATED else 1,
                 detail="Observed-area subtotals are separated from complete area denominators and missing-area counts",
                 source_id="cadastral_union",
                 reference_date="",
@@ -6581,11 +6571,11 @@ def _build_validation_checks(ctx):
                 layer_or_source="PARCELY_KN_DEF",
                 feature_class="land_category",
                 check="land_category_district_coverage",
-                status=STATUS_VALIDATED
+                status=Value.VALIDATED
                 if coverage_ok and all_complete_coverage
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
                 if coverage_ok
-                else STATUS_REJECTED,
+                else Value.REJECTED,
                 observed_value=max(
                     (value for value in coverage_values if value is not None),
                     default=None,
@@ -6615,7 +6605,7 @@ def _build_validation_checks(ctx):
                 layer_or_source="uhdp",
                 feature_class="land_category",
                 check="uhdp_same_date_reconciliation",
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail="Official ÚHDP aggregate unavailable",
                 source_id="uhdp",
                 reference_date=ctx.get("uhdp_date"),
@@ -6629,11 +6619,11 @@ def _build_validation_checks(ctx):
             comparison_statuses
         ) <= {"matched", "discrepancy"}
         if discrepancy > 0:
-            uhdp_check_status = STATUS_LIMITED
+            uhdp_check_status = Value.VALIDATED_WITH_LIMITATIONS
         elif matched > 0 and only_matched_or_discrepancy:
-            uhdp_check_status = STATUS_VALIDATED
+            uhdp_check_status = Value.VALIDATED
         else:
-            uhdp_check_status = STATUS_LIMITED
+            uhdp_check_status = Value.VALIDATED_WITH_LIMITATIONS
         rows.append(
             _check_row(
                 code,
@@ -6667,9 +6657,9 @@ def _build_validation_checks(ctx):
         key for key, value in source_date_map.items() if not value
     )
     snapshot_status = (
-        STATUS_LIMITED
+        Value.VALIDATED_WITH_LIMITATIONS
         if len(source_dates) > 1 or unknown_date_keys
-        else STATUS_VALIDATED
+        else Value.VALIDATED
     )
     rows.append(
         _check_row(
@@ -6698,7 +6688,7 @@ def _build_validation_checks(ctx):
             layer_or_source="geospatial_output",
             feature_class="geojson",
             check="geojson_output_crs",
-            status=STATUS_VALIDATED,
+            status=Value.VALIDATED,
             observed_value=4326,
             expected_or_threshold="EPSG:4326 longitude/latitude",
             unit="EPSG",
@@ -6720,7 +6710,7 @@ def _build_validation_checks(ctx):
             layer_or_source="multi_layer",
             feature_class="geometry",
             check="coordinate_plausibility",
-            status=STATUS_VALIDATED if coordinate_ok else STATUS_REJECTED,
+            status=Value.VALIDATED if coordinate_ok else Value.REJECTED,
             observed_value=coordinate_check.get("max_abs"),
             expected_or_threshold="finite EPSG:5514 coordinates within plausible Czech projected bounds and transformed EPSG:4326 Czech geographic bounds",
             unit="absolute coordinate",
@@ -6869,20 +6859,20 @@ def _build_sources_outputs(
             entry = _source_record(name, spec, record)
             entry.update((extras or {}).get(name, {}))
             if override is not None:
-                entry["status"] = "rejected"
+                entry["status"] = Value.REJECTED
                 entry["failure_class"] = override.get("reason_class", "source_invalid")
                 entry["coverage_note"] = "source_bytes_verified_but_content_rejected"
             else:
-                entry["status"] = "available"
+                entry["status"] = Coverage.AVAILABLE
                 entry["failure_class"] = None
                 entry["coverage_note"] = "sha256_verified"
         else:
             reason = (failure or {}).get("reason_class", "source_unavailable")
             entry = _source_record(name, spec, None)
             entry["status"] = (
-                "rejected"
+                Value.REJECTED
                 if reason in {"source_invalid", "source_validation_failed"}
-                else "unavailable"
+                else Value.UNAVAILABLE
             )
             entry["failure_class"] = reason
             entry["coverage_note"] = "source_unavailable"
@@ -6966,7 +6956,7 @@ def _build_geospatial_frames(
                 "component_count": _component_count(boundary),
                 "source_id": f"ruian_{code}",
                 "reference_date": ruian_reference_date,
-                "status": STATUS_VALIDATED,
+                "status": Value.VALIDATED,
             }
         ],
         geometry=[boundary],
@@ -7056,9 +7046,9 @@ def _build_geospatial_frames(
                     )
                 ),
                 "status": parcels["category_status"].map(
-                    lambda value: STATUS_LIMITED
+                    lambda value: Value.VALIDATED_WITH_LIMITATIONS
                     if value not in {"observed", "observed_absent"}
-                    else STATUS_VALIDATED
+                    else Value.VALIDATED
                 ),
                 "geometry": parcels.geometry,
             },
@@ -7071,12 +7061,12 @@ def _build_geospatial_frames(
         point_rows = []
         footprint_rows = []
         vfr_temporal = prepared.get(
-            "temporal", {"status": "not_applicable", "text": ""}
+            "temporal", {"status": DateMatch.NOT_APPLICABLE, "text": ""}
         )
         for item in accepted:
             temporal_compatible = vfr_temporal["status"] in {
-                "same_reference_date",
-                "not_applicable",
+                DateMatch.SAME_DATE,
+                DateMatch.NOT_APPLICABLE,
             }
             base = {
                 "municipality_code": code,
@@ -7096,13 +7086,13 @@ def _build_geospatial_frames(
             }
             if item.get("point") is not None:
                 point_status = (
-                    STATUS_LIMITED
+                    Value.VALIDATED_WITH_LIMITATIONS
                     if not temporal_compatible
                     or prepared.get("limited")
                     or item.get("geometry_status")
                     not in {"verified_polygon", "repaired_footprint"}
                     or item.get("point_inside_boundary") is False
-                    else STATUS_VALIDATED
+                    else Value.VALIDATED
                 )
                 point_rows.append(
                     {
@@ -7114,13 +7104,13 @@ def _build_geospatial_frames(
                 )
             if item.get("footprint") is not None and not item.get("footprint_excluded"):
                 footprint_status = (
-                    STATUS_LIMITED
+                    Value.VALIDATED_WITH_LIMITATIONS
                     if not temporal_compatible
                     or prepared.get("limited")
                     or item.get("geometry_status")
                     not in {"verified_polygon", "repaired_footprint"}
                     or item.get("footprint_boundary_clipped")
-                    else STATUS_VALIDATED
+                    else Value.VALIDATED
                 )
                 footprint_rows.append(
                     {
@@ -7171,19 +7161,19 @@ def _slug(value):
 
 def _finding_status(status):
     mapping = {
-        STATUS_VALIDATED: STATUS_VALIDATED,
-        STATUS_LIMITED: STATUS_LIMITED,
-        STATUS_UNAVAILABLE: STATUS_UNAVAILABLE,
-        STATUS_REJECTED: STATUS_REJECTED,
-        "complete": STATUS_VALIDATED,
-        "complete_with_limitations": STATUS_LIMITED,
-        "validation_failed": STATUS_REJECTED,
-        "passed": STATUS_VALIDATED,
-        "limited": STATUS_LIMITED,
-        "unavailable": STATUS_UNAVAILABLE,
-        "rejected": STATUS_REJECTED,
+        Value.VALIDATED: Value.VALIDATED,
+        Value.VALIDATED_WITH_LIMITATIONS: Value.VALIDATED_WITH_LIMITATIONS,
+        Value.UNAVAILABLE: Value.UNAVAILABLE,
+        Value.REJECTED: Value.REJECTED,
+        RunState.COMPLETE: Value.VALIDATED,
+        RunState.COMPLETE_WITH_LIMITATIONS: Value.VALIDATED_WITH_LIMITATIONS,
+        RunState.VALIDATION_FAILED: Value.REJECTED,
+        Check.PASSED: Value.VALIDATED,
+        "limited": Value.VALIDATED_WITH_LIMITATIONS,
+        "unavailable": Value.UNAVAILABLE,
+        "rejected": Value.REJECTED,
     }
-    return mapping.get(status, STATUS_LIMITED)
+    return mapping.get(status, Value.VALIDATED_WITH_LIMITATIONS)
 
 
 def _build_evidence(
@@ -7256,9 +7246,9 @@ def _build_evidence(
         extra=None,
     ):
         finding_state = _finding_status(status)
-        if validation_status == "validation_failed":
-            finding_state = STATUS_REJECTED
-        if finding_state in {STATUS_REJECTED, STATUS_UNAVAILABLE}:
+        if validation_status == RunState.VALIDATION_FAILED:
+            finding_state = Value.REJECTED
+        if finding_state in {Value.REJECTED, Value.UNAVAILABLE}:
             value = None
         base_id = identifier
         suffix = 2
@@ -7341,7 +7331,7 @@ def _build_evidence(
                 row_key=row_key,
                 field=field,
                 value=row.get(field),
-                status=row.get("status", STATUS_LIMITED),
+                status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 unit=unit,
                 source_ids=field_sources,
                 reference_date=field_reference,
@@ -7390,7 +7380,7 @@ def _build_evidence(
                 row_key=row_key,
                 field=field,
                 value=row.get(field),
-                status=row.get("status", STATUS_LIMITED),
+                status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 unit=unit,
                 source_ids=field_sources,
                 reference_date=field_reference,
@@ -7432,7 +7422,7 @@ def _build_evidence(
                 row_key=row_key,
                 field=field,
                 value=row.get(field),
-                status=row.get("status", STATUS_LIMITED),
+                status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 unit=unit,
                 source_ids=field_sources,
                 reference_date=field_reference,
@@ -7451,7 +7441,7 @@ def _build_evidence(
                     row_key=row_key,
                     field="related_municipality_part_codes_inferred",
                     value=inferred,
-                    status=row.get("status", STATUS_LIMITED),
+                    status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                     unit="part_codes",
                     source_ids=ruian_sources or [row.get("source_id")],
                     reference_date=row.get("reference_date"),
@@ -7470,7 +7460,7 @@ def _build_evidence(
                     row_key=row_key,
                     field="related_zsj_codes_inferred",
                     value=inferred,
-                    status=row.get("status", STATUS_LIMITED),
+                    status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                     unit="zsj_codes",
                     source_ids=ruian_sources or [row.get("source_id")],
                     reference_date=row.get("reference_date"),
@@ -7523,9 +7513,9 @@ def _build_evidence(
                 row_key=row_key,
                 field=field,
                 value=row.get(field),
-                status=row.get("status", STATUS_LIMITED)
+                status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS)
                 if row.get("comparison_status") in (None, "matched")
-                else STATUS_LIMITED,
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 unit=unit,
                 denominator=row.get("denominator_registered_area_m2")
                 if field == "share_registered_area_pct"
@@ -7594,7 +7584,7 @@ def _build_evidence(
                 row_key=row_key,
                 field=field,
                 value=row.get(field),
-                status=row.get("status", STATUS_LIMITED),
+                status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 unit=unit,
                 source_ids=field_sources,
                 reference_date=field_reference,
@@ -7635,7 +7625,7 @@ def _build_evidence(
                 row_key=row_key,
                 field=field,
                 value=row.get(field),
-                status=row.get("status", STATUS_LIMITED),
+                status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 unit=unit,
                 source_ids=[row.get("source_id")],
                 reference_date=row.get("reference_date"),
@@ -7661,7 +7651,7 @@ def _build_evidence(
             row_key=row_key,
             field="coverage_pct",
             value=row.get("coverage_pct"),
-            status=row.get("status", STATUS_LIMITED),
+            status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
             unit="percent",
             denominator=row.get("denominator"),
             source_ids=[row.get("source_id")],
@@ -7693,7 +7683,7 @@ def _build_evidence(
             row_key=row_key,
             field=metric,
             value=value,
-            status=row.get("status", STATUS_LIMITED),
+            status=row.get("status", Value.VALIDATED_WITH_LIMITATIONS),
             unit=row.get("unit"),
             denominator=row.get("denominator_m2"),
             source_ids=density_sources or ["vfr_buildings"],
@@ -7737,7 +7727,7 @@ def _build_evidence(
             "temporal_compatibility": "Each field cites its own source date(s); mixed-reference-date cross-source metrics are explicitly conditional and unknown dates are not verified matches.",
         },
         "consumption_contract": {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": (
                 "Ignore rejected and unavailable findings and values. Never interpret missing attributes as zero, "
                 "registered cadastral categories as actual land use or available development land, registered "
@@ -7812,8 +7802,8 @@ def _build_territorial_row(
             item
             for item in land_rows
             if item.get("geography_level") == "municipality"
-            and item.get("status") != STATUS_UNAVAILABLE
-            and item.get("category_status") == "observed"
+            and item.get("status") != Value.UNAVAILABLE
+            and item.get("category_status") == Value.OBSERVED
             and item.get("category_code")
         ]
         if known:
@@ -7838,7 +7828,7 @@ def _build_territorial_row(
         "vfr_mapped_residential_footprint_cross_class_overlap_m2": None,
         "boundary_clipped_footprint_count": None,
     }
-    distribution_type = STATUS_UNAVAILABLE
+    distribution_type = Value.UNAVAILABLE
     dominant_code = None
     dominant_name = None
     dominant_share = None
@@ -8007,10 +7997,10 @@ def _build_territorial_row(
     ] if attrs_by_district else []
     attr_count = sum(len(frame) for frame in attr_frames) if attr_frames else None
     row_status = (
-        STATUS_LIMITED if validation_status == "complete_with_limitations" else STATUS_VALIDATED
+        Value.VALIDATED_WITH_LIMITATIONS if validation_status == RunState.COMPLETE_WITH_LIMITATIONS else Value.VALIDATED
     )
-    if validation_status == "validation_failed":
-        row_status = STATUS_REJECTED
+    if validation_status == RunState.VALIDATION_FAILED:
+        row_status = Value.REJECTED
     territorial_dates = {"ruian": ruian_reference_date}
     if vfr_reference_date is not None:
         territorial_dates["vfr"] = vfr_reference_date
@@ -8336,9 +8326,9 @@ def _write_report(
     )
     lines.append(
         f"- Počet záznamů problémů: {len(validation.get('issues', []))}; zdroje: "
-        f"{sum(1 for entry in source_entries.values() if entry.get('status') == 'available')} "
+        f"{sum(1 for entry in source_entries.values() if entry.get('status') == Coverage.AVAILABLE)} "
         f"dostupné, "
-        f"{sum(1 for entry in source_entries.values() if entry.get('status') != 'available')} "
+        f"{sum(1 for entry in source_entries.values() if entry.get('status') != Coverage.AVAILABLE)} "
         "nedostupné či odmítnuté."
     )
     dates = validation.get("spatial_reference_dates", {})
@@ -8509,16 +8499,16 @@ def _geospatial_contract_payload(code, municipality):
             name: {"file": name, "fields": fields} for name, fields in sorted(CSV_FIELDS.items())
         },
         "statuses": {
-            "accepted": [STATUS_VALIDATED, STATUS_LIMITED],
-            "non_authoritative": [STATUS_REJECTED, STATUS_UNAVAILABLE],
+            "accepted": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
+            "non_authoritative": [Value.REJECTED, Value.UNAVAILABLE],
             "validation_status": {
-                "complete": "All configured sources and checks passed without limitations.",
-                "complete_with_limitations": "Usable results with explicit preserved issues, missing attributes, repairs, differing dates or partial source coverage.",
-                "validation_failed": "Terminal identity failure; all findings rejected and unusable.",
+                RunState.COMPLETE: "All configured sources and checks passed without limitations.",
+                RunState.COMPLETE_WITH_LIMITATIONS: "Usable results with explicit preserved issues, missing attributes, repairs, differing dates or partial source coverage.",
+                RunState.VALIDATION_FAILED: "Terminal identity failure; all findings rejected and unusable.",
             },
         },
         "consumption_contract": {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Consumers must ignore rejected/unavailable findings and values; bounded/limited values must stay limited.",
             "forbidden_interpretations": [
                 "registered cadastral category as physical land cover or actual land use",
@@ -8560,10 +8550,10 @@ def _geospatial_contract_payload(code, municipality):
                 "reference_date",
             ],
             "statuses": [
-                "same_reference_date",
-                "mixed_reference_dates_conditional_cross_vintage",
-                "unknown_reference_date",
-                "not_applicable",
+                DateMatch.SAME_DATE,
+                DateMatch.MIXED_DATES,
+                DateMatch.UNKNOWN_DATE,
+                DateMatch.NOT_APPLICABLE,
             ],
             "rules": "Differing dates must be explicitly labelled conditional cross-vintage and never presented as same-date validated claims; unknown dates are not verified matches; ÚHDP comparison requires identical cadastral/ÚHDP reference dates and complete compatible category domain; VFR-only register counts stay independently usable when historical VFR differs from current boundary/parcels.",
             "evidence_rules": "Each finding cites the source dependency and date(s) for its field, not a substitute RÚIAN date for VFR or parcel fields.",
@@ -8679,7 +8669,7 @@ def _terminal_failure_outputs(
     limitations = sorted(set([*SPATIAL_LIMITATIONS, "terminal_validation_failure"]))
     issue_norm = _normalise_issue(issue, code)
     validation = {
-        "status": "validation_failed",
+        "status": RunState.VALIDATION_FAILED,
         "municipality": municipality,
         "spatial_reference_dates": {},
         "vintage_compatibility": {
@@ -8690,14 +8680,14 @@ def _terminal_failure_outputs(
         "limitations": limitations,
         "checks_summary": {"rejected": 1},
         "source_coverage": {
-            "available": sum(entry.get("status") == "available" for entry in entries.values()),
+            "available": sum(entry.get("status") == Coverage.AVAILABLE for entry in entries.values()),
             "unavailable_or_rejected": sum(
-                entry.get("status") != "available" for entry in entries.values()
+                entry.get("status") != Coverage.AVAILABLE for entry in entries.values()
             ),
             "entries": coverage_rows,
         },
         "consumption_contract": {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Terminal validation failure: every finding is rejected and unusable.",
         },
         "publication_approval": "pending",
@@ -8705,12 +8695,12 @@ def _terminal_failure_outputs(
     }
     evidence = {
         "municipality": municipality,
-        "status": "validation_failed",
+        "status": RunState.VALIDATION_FAILED,
         "findings": [
             {
                 "id": "SPATIAL-TERRITORY-STATUS",
                 "kind": "validation_check",
-                "status": STATUS_REJECTED,
+                "status": Value.REJECTED,
                 "value": None,
                 "dataset": "validation.json",
                 "row_key": "terminal_failure",
@@ -8718,7 +8708,7 @@ def _terminal_failure_outputs(
                 "unit": None,
                 "denominator": None,
                 "source_ids": sorted(
-                    name for name, entry in entries.items() if entry.get("status") == "available"
+                    name for name, entry in entries.items() if entry.get("status") == Coverage.AVAILABLE
                 ),
                 "reference_date": None,
                 "spatial_reference": f"municipality:{code}",
@@ -8746,12 +8736,12 @@ def _terminal_failure_outputs(
             "verified_objects": {
                 name: entry
                 for name, entry in entries.items()
-                if entry.get("status") == "available"
+                if entry.get("status") == Coverage.AVAILABLE
             },
             "rejected_or_unavailable": {
                 name: entry
                 for name, entry in entries.items()
-                if entry.get("status") != "available"
+                if entry.get("status") != Coverage.AVAILABLE
             },
             "source_state": source_state,
         },
@@ -8785,7 +8775,7 @@ def _terminal_failure_outputs(
     return run_store.record(
         destination,
         digest,
-        state="validation_failed",
+        state=RunState.VALIDATION_FAILED,
         execution=_json_ready(execution),
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -8895,7 +8885,7 @@ def run(
             "territory_reference_unavailable",
             layer="territories",
             source_id="territories",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail=failures["territories"].get("reason_class"),
         )
 
@@ -8913,7 +8903,7 @@ def run(
             "check": "ruian_source_rejected",
             "layer": f"ruian_{code}",
             "source_id": f"ruian_{code}",
-            "status": STATUS_REJECTED,
+            "status": Value.REJECTED,
             "detail": reason,
         }
         _add_issue(
@@ -8922,7 +8912,7 @@ def run(
             "ruian_source_rejected",
             layer=f"ruian_{code}",
             source_id=f"ruian_{code}",
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             detail=reason,
         )
         _terminal_failure_outputs(
@@ -8964,7 +8954,7 @@ def run(
             "check": "ruian_coordinates_implausible",
             "layer": f"ruian_{code}",
             "source_id": f"ruian_{code}",
-            "status": STATUS_REJECTED,
+            "status": Value.REJECTED,
             "affected_count": len(ruian_coordinate_check["errors"]),
             "detail": "coordinate_extent_invalid",
             "layers": [
@@ -8979,7 +8969,7 @@ def run(
             issue["check"],
             layer=issue["layer"],
             source_id=issue["source_id"],
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             affected_count=issue["affected_count"],
             detail=issue["detail"],
             layers=issue["layers"],
@@ -9009,7 +8999,7 @@ def run(
             "ruian_metadata_unavailable",
             layer=f"ruian_metadata_{code}",
             source_id=f"ruian_metadata_{code}",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail=reason,
         )
     if not municipality.get("name"):
@@ -9044,7 +9034,7 @@ def run(
                 "land_type_codelist_rejected",
                 layer="land_type_codelist",
                 source_id="land_type_codelist",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=error.__class__.__name__,
             )
     else:
@@ -9054,7 +9044,7 @@ def run(
             "land_type_codelist_unavailable",
             layer="land_type_codelist",
             source_id="land_type_codelist",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail=lfails.get("land_type_codelist", {}).get("reason_class", "source_unavailable"),
         )
 
@@ -9104,7 +9094,7 @@ def run(
                 "vfr_source_unavailable",
                 layer="vfr_buildings",
                 source_id=vfr_buildings_name,
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail=vfails.get(vfr_buildings_name, {}).get("reason_class", "source_unavailable"),
             )
         if vfr_codelist_name not in vpaths:
@@ -9114,7 +9104,7 @@ def run(
                 "vfr_codelist_unavailable",
                 layer="vfr_codelist",
                 source_id=vfr_codelist_name,
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail=vfails.get(vfr_codelist_name, {}).get("reason_class", "source_unavailable"),
             )
         if vfr_buildings_name in vpaths and vfr_codelist_name in vpaths:
@@ -9145,7 +9135,7 @@ def run(
                     "vfr_header_rejected",
                     layer="vfr_buildings",
                     source_id=vfr_buildings_name,
-                    status=STATUS_REJECTED,
+                    status=Value.REJECTED,
                     detail=error.__class__.__name__,
                 )
             codes_ok = True
@@ -9192,7 +9182,7 @@ def run(
                         "vfr_codelist_rejected",
                         layer="vfr_codelist",
                         source_id=vfr_codelist_name,
-                        status=STATUS_REJECTED,
+                        status=Value.REJECTED,
                         detail=error.__class__.__name__,
                     )
             if building_ok and codes_ok:
@@ -9226,7 +9216,7 @@ def run(
                             "vfr_source_rejected",
                             layer="vfr_buildings",
                             source_id=vfr_buildings_name,
-                            status=STATUS_REJECTED,
+                            status=Value.REJECTED,
                             detail="all_building_points_outside_boundary",
                         )
                         vfr_prepared = None
@@ -9249,7 +9239,7 @@ def run(
                         "vfr_source_rejected",
                         layer="vfr_buildings",
                         source_id=vfr_buildings_name,
-                        status=STATUS_REJECTED,
+                        status=Value.REJECTED,
                         detail="coordinate_extent_invalid"
                         if any(
                             token in message
@@ -9275,7 +9265,7 @@ def run(
             "vfr_discovery_failed",
             layer="vfr_buildings",
             source_id="vfr_buildings",
-            status=STATUS_UNAVAILABLE,
+            status=Value.UNAVAILABLE,
             detail="discovery_failed",
         )
 
@@ -9305,7 +9295,7 @@ def run(
                 "uhdp_source_unavailable",
                 layer="uhdp",
                 source_id=uhdp_name,
-                status=STATUS_UNAVAILABLE,
+                status=Value.UNAVAILABLE,
                 detail=ufails.get(uhdp_name, {}).get("reason_class", "source_unavailable"),
             )
         else:
@@ -9322,9 +9312,9 @@ def run(
                         item.get("check", "uhdp_validation_issue"),
                         layer="uhdp",
                         source_id=uhdp_name,
-                        status=STATUS_REJECTED
-                        if item.get("status") == "rejected"
-                        else STATUS_LIMITED,
+                        status=Value.REJECTED
+                        if item.get("status") == Value.REJECTED
+                        else Value.VALIDATED_WITH_LIMITATIONS,
                         affected_count=1,
                         detail=item.get("reason"),
                         cadastral_code=item.get("cadastral_code"),
@@ -9345,7 +9335,7 @@ def run(
                     "uhdp_source_rejected",
                     layer="uhdp",
                     source_id=uhdp_name,
-                    status=STATUS_REJECTED,
+                    status=Value.REJECTED,
                     detail=error.__class__.__name__,
                 )
                 uhdp_available = False
@@ -9360,7 +9350,7 @@ def run(
             "uhdp_discovery_failed",
             layer="uhdp",
             source_id="uhdp",
-            status=STATUS_UNAVAILABLE,
+            status=Value.UNAVAILABLE,
             detail="discovery_failed",
         )
 
@@ -9383,7 +9373,7 @@ def run(
     for district_code, audit in sorted(audit_map.items()):
         zip_name = f"cadastre_{district_code}"
         if zip_name in records and (
-            audit.get("status") == "rejected"
+            audit.get("status") == Value.REJECTED
             or attrs_status.get(district_code) == "rejected"
         ):
             status_overrides[zip_name] = {"reason_class": "source_invalid"}
@@ -9538,7 +9528,7 @@ def run(
     reused = run_store.reuse_recorded(
         out,
         digest,
-        states=RESOLUTION_STATUSES,
+        states=ACCEPTED_RUN_STATES,
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -9716,12 +9706,12 @@ def run(
     }
     checks = _build_validation_checks(checks_context)
     bad_check = any(
-        check.get("status") in {"limited", "rejected", "unavailable"} for check in checks
+        check.get("status") in {Value.LIMITED, Value.REJECTED, Value.UNAVAILABLE} for check in checks
     )
     validation_status = (
-        "complete_with_limitations"
+        RunState.COMPLETE_WITH_LIMITATIONS
         if issues or failures or status_overrides or bad_check
-        else "complete"
+        else RunState.COMPLETE
     )
     limitations = list(SPATIAL_LIMITATIONS)
     distinct_dates = sorted(
@@ -9734,7 +9724,7 @@ def run(
     if not vfr_available:
         limitations.append("vfr_building_register_unavailable")
     if any(
-        audit_map.get(district_code, {}).get("status") != "available"
+        audit_map.get(district_code, {}).get("status") != Coverage.AVAILABLE
         for district_code in cadastral_codes
     ):
         limitations.append("cadastral_coverage_partial")
@@ -9764,8 +9754,8 @@ def run(
             "mixed_vintage_cross_source_metrics_conditionally_labelled"
         )
     if any(
-        row.get("registered_denominator_status") != "complete"
-        or row.get("geometry_denominator_status") != "complete"
+        row.get("registered_denominator_status") != Coverage.COMPLETE
+        or row.get("geometry_denominator_status") != Coverage.COMPLETE
         for row in land_rows
         if row.get("geography_level") == "municipality"
     ):
@@ -9824,9 +9814,9 @@ def run(
         "limitations": limitations,
         "checks_summary": check_summary,
         "source_coverage": {
-            "available": sum(entry.get("status") == "available" for entry in entries.values()),
+            "available": sum(entry.get("status") == Coverage.AVAILABLE for entry in entries.values()),
             "unavailable_or_rejected": sum(
-                entry.get("status") != "available" for entry in entries.values()
+                entry.get("status") != Coverage.AVAILABLE for entry in entries.values()
             ),
             "entries": coverage_rows,
         },
@@ -9849,7 +9839,7 @@ def run(
             ),
         },
         "consumption_contract": {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": (
                 "Ignore rejected and unavailable findings and values. Missing attributes are not zero; "
                 "registered cadastral categories are not physical land cover, actual use or available development land; "
@@ -9879,10 +9869,10 @@ def run(
         "publication_approval": "pending",
         "web_publication": "not_implemented",
         "status_definitions": {
-            STATUS_VALIDATED: "Directly validated observation or calculation without preserved data limitation.",
-            STATUS_LIMITED: "Usable result with explicit limitation, missingness, repair, vintage difference or partial coverage.",
-            STATUS_UNAVAILABLE: "Source or value unavailable; null, never zero.",
-            STATUS_REJECTED: "Observation rejected or quarantined; excluded from authoritative use.",
+            Value.VALIDATED: "Directly validated observation or calculation without preserved data limitation.",
+            Value.VALIDATED_WITH_LIMITATIONS: "Usable result with explicit limitation, missingness, repair, vintage difference or partial coverage.",
+            Value.UNAVAILABLE: "Source or value unavailable; null, never zero.",
+            Value.REJECTED: "Observation rejected or quarantined; excluded from authoritative use.",
         },
     }
     territorial_row = _build_territorial_row(
@@ -9971,7 +9961,7 @@ def run(
         "source_coverage.csv": sorted(coverage_rows, key=lambda row: str(row.get("source_id") or "")),
     }
     available_sources = [
-        name for name, entry in sorted(entries.items()) if entry.get("status") == "available"
+        name for name, entry in sorted(entries.items()) if entry.get("status") == Coverage.AVAILABLE
     ]
     evidence = _build_evidence(
         municipality,
@@ -10015,12 +10005,12 @@ def run(
             "verified_objects": {
                 name: entry
                 for name, entry in sorted(entries.items())
-                if entry.get("status") == "available"
+                if entry.get("status") == Coverage.AVAILABLE
             },
             "rejected_or_unavailable": {
                 name: entry
                 for name, entry in sorted(entries.items())
-                if entry.get("status") != "available"
+                if entry.get("status") != Coverage.AVAILABLE
             },
             "source_state": source_state,
             "retrieval_timestamp_location": "execution.json: source_acquisition.records.*.downloaded_at",

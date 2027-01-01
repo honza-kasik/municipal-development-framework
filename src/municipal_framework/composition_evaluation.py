@@ -15,9 +15,12 @@ from municipal_framework.composition_summary import integrated_indicators
 from municipal_framework.domains import DOMAINS, demography_findings
 from municipal_framework.evidence_policy import build_policy
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
+from municipal_framework.status_rules import Check, Consumption, RunState, Value
 
-LIMITING = frozenset({"limited", "legitimate_methodological_difference"})
-WITHOUT_LIMITS = frozenset({"validated", "conditional", "contextual"})
+LIMITING = frozenset({"limited", Check.METHOD_DIFFERENCE})
+WITHOUT_LIMITS = frozenset(
+    {Consumption.VALIDATED, Consumption.CONDITIONAL, Consumption.CONTEXTUAL}
+)
 
 
 @dataclass
@@ -54,7 +57,7 @@ class Evaluation:
             or self.age_problems
             or self.sensitivity_problems
             or any(
-                finding.get("domain_validation_status") == "validation_failed"
+                finding.get("domain_validation_status") == RunState.VALIDATION_FAILED
                 for finding in self.findings
             )
         )
@@ -74,7 +77,7 @@ def _state_scope(checks, plans, status):
     issues = {kind: plan["coverage"].get("issues") or [] for kind, plan in sorted(plans.items())}
     for item in checks:
         if item["check_id"] == "domain_scope_completeness":
-            item["status"] = "limited" if status == "limited" else item["status"]
+            item["status"] = Value.LIMITED if status == Value.LIMITED else item["status"]
             item["detail"].update(scope_coverage_status=status, coverage_issues_by_domain=issues)
     kinds = {kind: plan.get("financial_scope_kind") for kind, plan in plans.items()}
     checks.append(
@@ -149,10 +152,10 @@ def _add_linked_findings(evaluation, selected, horizon):
 def _refuse(finding):
     finding.update(
         prior_consumption_status=finding.get("consumption_status"),
-        status="rejected",
-        consumption_status="rejected",
+        status=Value.REJECTED,
+        consumption_status=Consumption.REJECTED,
         usable=False,
-        usage_scope=usage_scope("rejected"),
+        usage_scope=usage_scope(Consumption.REJECTED),
         value=None,
         rejection_reason="composition_validation_failed",
     )
@@ -174,20 +177,20 @@ def _withhold(evaluation):
 
 def _status(evaluation, selection, scope_status):
     if evaluation.is_broken:
-        return "validation_failed"
+        return RunState.VALIDATION_FAILED
     if selection.failures:
-        return "partial_failure"
+        return RunState.PARTIAL_FAILURE
     has_limits = (
-        scope_status == "limited"
+        scope_status == Value.LIMITED
         or evaluation.policy["unclassified"]
-        or any(run.get("state") != "complete" for run in selection.selected.values())
+        or any(run.get("state") != RunState.COMPLETE for run in selection.selected.values())
         or any(item["status"] in LIMITING for item in evaluation.checks)
         or any(
             finding.get("consumption_status") not in WITHOUT_LIMITS
             for finding in evaluation.findings
         )
     )
-    return "complete_with_limitations" if has_limits else "complete"
+    return RunState.COMPLETE_WITH_LIMITATIONS if has_limits else RunState.COMPLETE
 
 
 def evaluate(request, selection, plans, horizon):
@@ -237,6 +240,6 @@ def evaluate(request, selection, plans, horizon):
         selected, evaluation.highlights, evidence.findings
     )
     policy["unclassified"].extend(status_rules.unrecognized(evaluation.indicators))
-    if policy["unclassified"] and evaluation.status == "complete":
-        evaluation.status = "complete_with_limitations"
+    if policy["unclassified"] and evaluation.status == RunState.COMPLETE:
+        evaluation.status = RunState.COMPLETE_WITH_LIMITATIONS
     return evaluation

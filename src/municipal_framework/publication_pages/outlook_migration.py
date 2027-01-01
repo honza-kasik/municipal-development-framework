@@ -19,6 +19,7 @@ from municipal_framework.publication_pages.outlook_population import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_number, cz_period
 from municipal_framework.publication_values import band_limits, defer_derived
+from municipal_framework.status_rules import Coverage, Value
 
 HISTORY_TITLE = "Stěhování: skutečný vývoj"
 HISTORY_FIELDS = {
@@ -49,7 +50,7 @@ def migration_history_chart(context):
         for year, value in values.items():
             context.add_claim(
                 "index", HISTORY_TITLE, f"{HISTORY_FIELDS[field]} ({year})", value=value,
-                unit="osob/rok", status="observed", kind="derived_scenario_linkage",
+                unit="osob/rok", status=Value.OBSERVED, kind="derived_scenario_linkage",
                 source_reference=f"upstream:demography:annual.csv:year={year}:field={field}",
                 numeric_check=False,
             )
@@ -77,7 +78,7 @@ def _claim_peers(context, section, data, differences, band):
         ("Přirozená změna za sledované roky", "natural_change_total"),
     ):
         if totals[name] is not None:
-            claim(label, round(totals[name], 3), "osob", f"{source}:focus_{name}", "observed")
+            claim(label, round(totals[name], 3), "osob", f"{source}:focus_{name}", Value.OBSERVED)
     for rate, label in RATE_LABELS.items():
         for key, value in (
             ("focus", data["focus_rates"][rate]),
@@ -196,7 +197,7 @@ def _scenario_migration(context, scenarios):
             defer_derived(
                 context, "index", "Stěhování podle scénářů",
                 f"{SCENARIO_FIELDS[metric]} – {scenario_label(name)}",
-                round(level["value"], 4), "osob/rok", level["reference"], status="conditional",
+                round(level["value"], 4), "osob/rok", level["reference"], status=Value.CONDITIONAL,
             )
         return {"label": scenario_label(name), **item}
 
@@ -233,5 +234,5 @@ def build_outlook_migration(context):
         peers=Markup(peers),
         scenarios=scenarios,
         by_municipality=has_domestic_migration(context),
-        nearby=population_peers_publication_data(context).get("status") == "available",
+        nearby=population_peers_publication_data(context).get("status") == Coverage.AVAILABLE,
     )

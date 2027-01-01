@@ -21,6 +21,7 @@ from municipal_framework.publication_render import (
     cz_compact,
 )
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 SCENARIO_CLAIMS = "Co by znamenaly jednotlivé scénáře?"
 BASELINE = "constant_population"
@@ -134,7 +135,7 @@ def connections(context, scoped_rows):
         defer_derived(
             context, "index", SCENARIO_CLAIMS,
             "Změna počtu obydlených bytů při stálém počtu obyvatel", baseline["dwellings"], "bytů",
-            "upstream:housing-demand:horizon_summary.csv", status="conditional",
+            "upstream:housing-demand:horizon_summary.csv", status=Value.CONDITIONAL,
         )
     return {"rows": rows, "horizon": horizon, "evidence_ids": evidence_ids, "has": has}
 

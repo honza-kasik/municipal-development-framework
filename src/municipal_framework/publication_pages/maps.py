@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 
+from municipal_framework.domain_statuses import LayerCoverage
 from municipal_framework.publication_common import (
     MAP_PAGE,
     PublicationContext,
@@ -13,6 +14,7 @@ from municipal_framework.publication_common import (
     _status_label,
 )
 from municipal_framework.publication_parts import render_body
+from municipal_framework.status_rules import Value
 
 DEFAULT_COLOR = "#1b64be"
 CROSS_LINES = "M-2,8 L8,-2 M-2,2 L8,10"
@@ -85,7 +87,7 @@ def _shape(style, ident, *, color=DEFAULT_COLOR, width=1.6):
 
 def _constraint_catalog_status(row):
     status = str((row or {}).get("coverage_status") or "").strip()
-    if status == "verified_absent":
+    if status == LayerCoverage.VERIFIED_ABSENT:
         absence_auth = str((row or {}).get("absence_authoritative") or "").strip().lower()
         explicitly_incomplete = any(
             str((row or {}).get(key) or "").strip().lower() == "false"
@@ -98,28 +100,28 @@ def _constraint_catalog_status(row):
                 "není to ověřená nepřítomnost jevu",
             )
         return "verified_absence", "ověřená nepřítomnost jevu v ověřeném pokrytí"
-    if status == "available_no_overlap_in_declared_layer":
+    if status == LayerCoverage.NO_DECLARED_OVERLAP:
         return (
             "no_overlap_not_verified_absence",
             "bez překryvu ve vyhlášené vrstvě; není to ověřená nepřítomnost jevu",
         )
-    if status == "available_no_overlap_not_verified_absence":
+    if status == LayerCoverage.NO_OVERLAP_UNVERIFIED:
         return (
             "no_overlap_not_verified_absence",
             "bez překryvu, ale úplnost pokrytí není ověřena; "
             "není to ověřená nepřítomnost jevu",
         )
     if status in {
-        "unavailable",
-        "source_features_rejected",
-        "source_geometry_rejected",
-        "historical_coverage_unavailable_current_snapshot_only",
-    } or status.startswith("partial") or status == "rejected_local_adapter_inventory":
+        Value.UNAVAILABLE,
+        LayerCoverage.FEATURES_REJECTED,
+        LayerCoverage.GEOMETRY_REJECTED,
+        LayerCoverage.ONLY_CURRENT,
+    } or status.startswith("partial") or status == LayerCoverage.INVENTORY_REJECTED:
         return (
             "unavailable",
             "chybějící nebo neúplné ověřené pokrytí; není to ověřená nepřítomnost jevu",
         )
-    if status in {"available_with_overlap", "unverified_coverage_with_overlap"}:
+    if status in {LayerCoverage.OVERLAP, LayerCoverage.OVERLAP_UNVERIFIED}:
         return "available", "ověřené pokrytí s překryvem v obci"
     return "unavailable", "pokrytí není v ověřených datech jednoznačně dostupné"
 
@@ -206,7 +208,7 @@ def _map_layer_status_text(layer):
     )
     if statuses:
         return "; ".join(_status_label(status) for status in statuses)
-    return _status_label("validated_with_limitations")
+    return _status_label(Value.VALIDATED_WITH_LIMITATIONS)
 
 
 # General statements that apply to every map layer; on reader pages they are stated

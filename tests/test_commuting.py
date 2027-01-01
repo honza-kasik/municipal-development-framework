@@ -15,6 +15,7 @@ from municipal_framework import (
 )
 from municipal_framework.publication_pages import commuting as page_commuting
 from municipal_framework.publication_pages import overview_cards
+from municipal_framework.status_rules import Value
 from tests import test_composition as ct
 from tests.files import result_rows
 from tests.page_checks import assert_claims_match_findings, assert_readable
@@ -170,7 +171,7 @@ def test_categories_balance_and_named_flows(tmp_path, monkeypatch):
     assert summary[("outbound", "other_municipality")]["total"] == "69"
     assert summary[("inbound", "other_municipality")]["total"] == "120"
     assert summary[("net", "other_municipality")]["total"] == "51"
-    assert summary[("outbound", "all")]["status"] == commuting.STATUS_VALIDATED
+    assert summary[("outbound", "all")]["status"] == Value.VALIDATED
     flows = result_rows(out, result, "commuting_flows.csv")
     outbound = [row for row in flows if row["direction"] == "outbound"]
     assert [row["municipality_code"] for row in outbound] == ["222222", "333333", "444444"]
@@ -198,7 +199,7 @@ def test_reconciliation_mismatch_limits_summary(tmp_path, monkeypatch):
     )
     assert validation["census_totals_reconciled"] is False
     rows = result_rows(out, result, "commuting_summary.csv")
-    assert {row["status"] for row in rows} == {commuting.STATUS_LIMITED}
+    assert {row["status"] for row in rows} == {Value.VALIDATED_WITH_LIMITATIONS}
 
 
 def test_schema_change_is_rejected(tmp_path):
@@ -370,7 +371,7 @@ def test_absent_category_is_unavailable_not_zero(tmp_path, monkeypatch):
     )
     summary = _summary(out, result)
     abroad = summary[("outbound", "abroad")]
-    assert abroad["total"] == "" and abroad["status"] == commuting.STATUS_UNAVAILABLE
+    assert abroad["total"] == "" and abroad["status"] == Value.UNAVAILABLE
     assert summary[("outbound", "all")]["total"] == ""
     # Absent on both sides is not a reconciliation mismatch for that category.
     validation = json.loads(
@@ -390,7 +391,7 @@ def test_absent_category_confirmed_zero_by_totals(tmp_path, monkeypatch):
     )
     summary = _summary(out, result)
     abroad = summary[("outbound", "abroad")]
-    assert abroad["total"] == "0" and abroad["status"] == commuting.STATUS_VALIDATED
+    assert abroad["total"] == "0" and abroad["status"] == Value.VALIDATED
     assert "zero_confirmed" in abroad["limitations"]
     assert summary[("outbound", "all")]["total"] == "169"
 

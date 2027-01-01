@@ -5,7 +5,9 @@ import json
 import pytest
 
 from municipal_framework import composition, publication_composition, status_rules
+from municipal_framework.domain_statuses import MissingTaxData
 from municipal_framework.domains import DOMAINS
+from municipal_framework.status_rules import Consumption, Value
 from tests import test_composition as ct
 from tests import test_composition_spatial as cst
 
@@ -27,13 +29,12 @@ def _read(result, name):
 
 
 def test_every_listed_status_is_consistent():
-    for name, status in status_rules.VALUE_STATUSES.items():
-        assert name == name.casefold()
-        assert status.consumption in status_rules.CONSUMPTION_STATUSES
-        assert status.display in status_rules.VALUE_STATUSES
-        assert status.meaning
-    assert not set(status_rules.METRIC_STATUSES) & set(status_rules.VALUE_STATUSES)
-    assert status_rules.ACCEPTED_COMPOSITION_STATES <= set(status_rules.RUN_STATES)
+    for status in Value:
+        assert status == status.casefold()
+        assert status.consumption in Consumption
+        assert status.display in Value
+    assert not set(MissingTaxData) & set(Value)
+    assert status_rules.ACCEPTED_COMPOSITION_STATES <= set(status_rules.RunState)
 
 
 def test_unknown_statuses_never_allow_use():
@@ -80,17 +81,17 @@ def test_composed_outputs_contain_only_listed_statuses(tmp_path):
     findings = _read(result, "evidence.json")["findings"]
     assert findings
     for finding in findings:
-        assert finding["consumption_status"] in status_rules.CONSUMPTION_STATUSES
+        assert finding["consumption_status"] in Consumption
         for field in ("status", "original_status"):
             status = finding.get(field)
-            assert not status or status.casefold() in status_rules.VALUE_STATUSES, finding["id"]
+            assert not status or status.casefold() in Value, finding["id"]
     with (result / "integrated_indicators.csv").open(encoding="utf-8", newline="") as stream:
         indicators = list(csv.DictReader(stream))
     assert indicators
     assert status_rules.unrecognized(indicators) == []
     validation = _read(result, "validation.json")
     assert validation["evidence_integrity"]["unclassified_evidence_statuses"] == []
-    assert _read(result, "manifest.json")["status"] in status_rules.RUN_STATES
+    assert _read(result, "manifest.json")["status"] in status_rules.RunState
 
 
 @pytest.mark.parametrize(

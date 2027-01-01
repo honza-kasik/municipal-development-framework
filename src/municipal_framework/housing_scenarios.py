@@ -12,6 +12,7 @@ from municipal_framework.housing_model import (
     household_anchor,
     opening_dwelling_stock,
 )
+from municipal_framework.status_rules import Value
 
 
 def opening_stock_parameters(code, census, panel, opening_year):
@@ -96,7 +97,7 @@ def annual_path(
             assumption=label,
             year=y,
             reference_date=f"{y}-12-31",
-            status="conditional",
+            status=Value.CONDITIONAL,
             **hh,
             **quantities,
             opening_2025_occupied=opening_occupied,

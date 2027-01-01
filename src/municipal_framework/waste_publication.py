@@ -11,6 +11,7 @@ from __future__ import annotations
 from municipal_framework import waste
 from municipal_framework.population_peers_publication import peer_members, territorial_change
 from municipal_framework.publication_values import empty_cell, gated_cell, whole_number
+from municipal_framework.status_rules import Coverage, Value
 
 PAGE_SLUG = "odpady"
 SECTION_ANCHOR = "kolik-odpadu"
@@ -50,7 +51,7 @@ def waste_data(highlight):
     window = highlight.get("window") or {}
     first, last = whole_number(window.get("first")), whole_number(window.get("last"))
     if first is None or last is None:
-        return {"status": "unavailable"}
+        return {"status": Value.UNAVAILABLE}
     comparison = {}
     for row in highlight.get("comparison") or []:
         cells = {field: gated_cell(row, field) for field in STAT_FIELDS}
@@ -63,7 +64,7 @@ def waste_data(highlight):
             "incomplete_peers": whole_number(row.get("peers_with_possibly_incomplete_costs")) or 0,
         }
     if not any(entry["cells"]["focus_value"]["value"] is not None for entry in comparison.values()):
-        return {"status": "unavailable"}
+        return {"status": Value.UNAVAILABLE}
     quantities = {
         (row.get("metric"), whole_number(row.get("year"))): {
             "label": row.get("metric_label") or "",
@@ -84,7 +85,7 @@ def waste_data(highlight):
         for row in highlight.get("finance") or []
     }
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "years": list(range(first, last + 1)),
         "comparison": comparison,
         "quantities": quantities,

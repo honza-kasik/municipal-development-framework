@@ -33,6 +33,7 @@ from municipal_framework import (
     spatial_capacity,
     spatial_planning,
 )
+from municipal_framework.domain_statuses import DateMatch, LayerCoverage, PlanStatus
 from municipal_framework.ingest import checksum
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from municipal_framework.spatial import (
@@ -49,12 +50,8 @@ from municipal_framework.spatial_layers import (
     coordinate_extent,
     validate_layer,
 )
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Coverage, RunState, Value
 
-STATUS_VALIDATED = "validated"
-STATUS_LIMITED = "validated_with_limitations"
-STATUS_REJECTED = "rejected"
-STATUS_UNAVAILABLE = "unavailable"
-ACCEPTED_DEPENDENCY_STATES = {"complete", "complete_with_limitations"}
 SUPPORTED_SPATIAL_CONTRACTS = {"1.2.0"}
 SUPPORTED_PLANNING_CONTRACTS = {"1.1.0"}
 SUPPORTED_HOUSING_DEMAND_CONTRACTS = {housing_summary.CONTRACT_VERSION}
@@ -64,14 +61,12 @@ ANALYTICAL_CONTRACT_VERSION = "1.1.0"
 GEOPARQUET_SCHEMA_VERSION = "1.1.0"
 DEFAULT_OUT = Path("runs/spatial-capacity")
 CHECK_STATUS_MAP = {
-    STATUS_VALIDATED: "passed",
-    STATUS_LIMITED: "limited",
-    STATUS_REJECTED: "rejected",
-    STATUS_UNAVAILABLE: "unavailable",
-    "passed": "passed",
-    "limited": "limited",
-    "rejected": "rejected",
-    "unavailable": "unavailable",
+    Value.VALIDATED: Check.PASSED,
+    Value.VALIDATED_WITH_LIMITATIONS: Value.LIMITED,
+    Value.REJECTED: Value.REJECTED,
+    Value.UNAVAILABLE: Value.UNAVAILABLE,
+    Check.PASSED: Check.PASSED,
+    Value.LIMITED: Value.LIMITED,
 }
 MIXED_USE_RESIDENTIAL_CODES = {"SU"}
 AREA_ID_PATTERN = re.compile(r"\b([A-Z]{2})\.([A-Z]\d{3})\b")
@@ -82,13 +77,7 @@ MIXED_USE_MARKERS = (
     "mixed_residential",
     "mixed_use_housing",
 )
-RESIDENTIAL_MARKERS = (
-    "bydleni",
-    "rodinne_domy",
-    "rezidencni",
-    "obytne_plochy",
-    "pure_residential",
-)
+RESIDENTIAL_MARKERS = ("bydleni", "rodinne_domy", "rezidencni", "obytne_plochy", "pure_residential")
 REGULATORY_CONDITION_PATTERNS = {
     "planning_agreement_reference": r"pl[aá]novac[ií] smlouv|pl[aá]novací smlouv",
     "required_planning_study": r"územn[ií] studi|uzemn[ií] studi",
@@ -750,7 +739,7 @@ def _code_hashes():
     )
 
 
-def _issue(municipality_code, issues, check, *, layer, detail, status=STATUS_LIMITED,
+def _issue(municipality_code, issues, check, *, layer, detail, status=Value.VALIDATED_WITH_LIMITATIONS,
            source_id=None, affected_count=1, **extra):
     payload = {
         "municipality_code": str(municipality_code),
@@ -808,7 +797,7 @@ def validate_spatial_planning_run(run_dir, *, query=None, district=None):
         raise ValueError(f"Validated spatial-planning checkpoint missing: {checkpoint_path}")
     checkpoint = _read_json(checkpoint_path)
     state = checkpoint.get("state")
-    if state not in ACCEPTED_DEPENDENCY_STATES:
+    if state not in ACCEPTED_RUN_STATES:
         raise ValueError(f"Spatial-planning run state is not accepted: {state!r}")
     if checkpoint.get("validation_status") not in (None, state):
         raise ValueError("Spatial-planning checkpoint validation status mismatch")
@@ -881,7 +870,7 @@ def validate_spatial_planning_run(run_dir, *, query=None, district=None):
         raise ValueError("Spatial-planning run records hard validation failures")
     consumption = validation.get("consumption_contract") or {}
     authoritative = set(consumption.get("authoritative_statuses") or [])
-    if not {STATUS_VALIDATED, STATUS_LIMITED} <= authoritative:
+    if not {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS} <= authoritative:
         raise ValueError("Spatial-planning consumption contract is not authoritative")
     parameters = _read_json(destination / "parameters.json")
     municipality = parameters.get("municipality") or {}
@@ -981,7 +970,7 @@ def _load_spatial_geometry(spatial_run, *, query, district, runs_root):
         )
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         raise ValueError(f"Phase 8A spatial dependency rejected: {error}") from error
-    if upstream["checkpoint"].get("state") not in ACCEPTED_DEPENDENCY_STATES:
+    if upstream["checkpoint"].get("state") not in ACCEPTED_RUN_STATES:
         raise ValueError("Phase 8A spatial dependency state is not accepted")
     contract = upstream.get("geospatial_contract") or {}
     if str(contract.get("contract_version") or "") not in SUPPORTED_SPATIAL_CONTRACTS:
@@ -1192,7 +1181,7 @@ def _load_planning_data(planning_info, spatial_info, issues):
                 "plan_area_geometry_duplicate_quarantined",
                 layer="spatial_planning_development_areas",
                 source_id="spatial_planning_run",
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail=f"Duplicate plan area geometry key {key} quarantined",
             )
             plan_geometries[key] = None
@@ -1205,7 +1194,7 @@ def _load_planning_data(planning_info, spatial_info, issues):
                 "plan_area_geometry_invalid",
                 layer="spatial_planning_development_areas",
                 source_id="spatial_planning_run",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=f"Plan area geometry invalid or empty for {key}",
             )
             plan_geometries[key] = None
@@ -1236,10 +1225,10 @@ def _load_planning_data(planning_info, spatial_info, issues):
             return False
         status = str(row.get("coverage_status") or "")
         if status not in {
-            "available_with_overlap",
-            "verified_absent",
-            "available_no_overlap_in_declared_layer",
-            "available_no_overlap_not_verified_absence",
+            LayerCoverage.OVERLAP,
+            LayerCoverage.VERIFIED_ABSENT,
+            LayerCoverage.NO_DECLARED_OVERLAP,
+            LayerCoverage.NO_OVERLAP_UNVERIFIED,
         }:
             return False
         spatial = str(row.get("spatial_coverage_status") or "")
@@ -1277,14 +1266,14 @@ def _load_planning_data(planning_info, spatial_info, issues):
         applicable_coverage_status = (
             "advisory_only_unavailable"
             if advisory_only_numeric
-            else "unavailable"
+            else Coverage.UNAVAILABLE
         )
     elif len(applicable_numeric_rows) < len(applicable_rows) or not all(
         descriptor_complete(row) for row in applicable_numeric_rows
     ):
-        applicable_coverage_status = "partial"
+        applicable_coverage_status = Coverage.PARTIAL
     else:
-        applicable_coverage_status = "complete"
+        applicable_coverage_status = Coverage.COMPLETE
     numeric_constraint_layers = constraint_layers
     if not constraint_layers.empty and "constraint_descriptor_id" in constraint_layers:
         if numeric_descriptor_ids:
@@ -1402,10 +1391,10 @@ def _prepare_regulation_index(regulation_rows):
         if not _bool(row.get("applicable_as_of")):
             continue
         status = str(row.get("status") or "")
-        if status in {STATUS_VALIDATED, "passed"}:
+        if status in {Value.VALIDATED, Check.PASSED}:
             validated = True
             limited = False
-        elif status in {STATUS_LIMITED, "limited"}:
+        elif status in {Value.VALIDATED_WITH_LIMITATIONS, Value.LIMITED}:
             validated = False
             limited = True
         else:
@@ -1541,7 +1530,7 @@ def _resolve_area_regulations(row, plan_id, area_id, by_plan_area, by_plan):
         "conflict" in upstream_resolved_status.casefold()
         or upstream_resolved_status
         in {
-            "rejected",
+            Value.REJECTED,
             "unverified_no_applicable_regulation",
             "no_verified_applicable_regulation",
             "limited_regulation_evidence_not_definitive",
@@ -1570,7 +1559,7 @@ def _resolve_area_regulations(row, plan_id, area_id, by_plan_area, by_plan):
         # let a regulation adapter silently override an explicit conflict.
         eligibility_status = "declared_upstream_residential_eligibility_conflict_preserved"
     elif not upstream_definitive:
-        eligibility_status = f"upstream_status_not_definitive:{upstream_resolved_status or 'missing'}"
+        eligibility_status = f"upstream_status_not_definitive:{upstream_resolved_status or Value.MISSING}"
     elif len(valid_values) > 1:
         eligibility = "unknown"
         eligibility_status = "conflicting_verified_regulations"
@@ -1659,7 +1648,7 @@ def _opportunity_classification(row, reg_info, functional_class):
     plan_status = str(row.get("plan_status") or "")
     area_type = str(row.get("area_type") or "unknown").strip().casefold() or "unknown"
     eligibility = reg_info["eligible"]
-    if not analysis_included or plan_status != "effective":
+    if not analysis_included or plan_status != PlanStatus.EFFECTIVE:
         return "excluded_not_effective_plan", False, "plan_version_not_effective_or_excluded"
     if (
         reg_info.get("regulation_identifier_conflict_status")
@@ -1768,7 +1757,7 @@ def _allocate_unique_capacity_geometries(inventory_rows, plan_geometries):
 
 
 def _allocate_existing_dwellings(inventory_rows, upstream):
-    point_status = upstream.get("point_data_status", "unavailable")
+    point_status = upstream.get("point_data_status", Coverage.UNAVAILABLE)
     points = upstream.get("building_points")
     assigned_ids = set()
     assignment_counts = {}
@@ -1784,7 +1773,7 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
             "missing_attributes": 0,
             "assigned_ids": set(),
             "boundary_tie_breaks": 0,
-            "status": "unavailable" if point_status == "unavailable" else "complete",
+            "status": Coverage.UNAVAILABLE if point_status == Coverage.UNAVAILABLE else Coverage.COMPLETE,
         }
         for row in inventory_rows
     }
@@ -1796,14 +1785,14 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
         row["existing_dwelling_missing_attribute_count"] = None
         row["existing_dwelling_missing_geometry_count"] = missing_geometry_count
         row["existing_dwelling_data_status"] = (
-            "unavailable" if point_status == "unavailable" else "partial"
+            Coverage.UNAVAILABLE if point_status == Coverage.UNAVAILABLE else Coverage.PARTIAL
         )
         row["existing_dwelling_assignment_rule"] = (
             "global_building_id_interior_then_boundary_lexicographic_tie_break"
         )
         row["existing_assigned_building_count"] = None
         row["existing_dwelling_boundary_tie_break_count"] = 0
-    if point_status == "unavailable":
+    if point_status == Coverage.UNAVAILABLE:
         return inventory_rows, {
             "assigned_building_count": 0,
             "assigned_dwelling_count": None,
@@ -1827,7 +1816,7 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
             for row in inventory_rows
             if not row.get("_capacity_relevant")
             and _bool(row.get("analysis_included"))
-            and str(row.get("plan_status") or "") == "effective"
+            and str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
         ],
         key=lambda row: (str(row.get("plan_id") or ""), str(row.get("area_id") or "")),
     )
@@ -1925,19 +1914,19 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
         key = (str(row.get("plan_id")), str(row.get("area_id")))
         stats = area_stats[key]
         observed = int(round(stats["observed"]))
-        status = "complete"
-        if point_status == "unavailable":
-            status = "unavailable"
+        status = Coverage.COMPLETE
+        if point_status == Coverage.UNAVAILABLE:
+            status = Value.UNAVAILABLE
         elif missing_geometry_count > 0:
             status = "partial_missing_point_geometry"
         elif duplicate_building_id_count > 0:
             status = "partial_duplicate_building_ids"
         elif stats["missing_attributes"] > 0:
             status = "partial_missing_dwelling_attributes"
-        elif point_status == "available":
+        elif point_status == Coverage.AVAILABLE:
             status = "partial_point_coverage_available_only"
-        elif point_status == "complete":
-            status = "complete"
+        elif point_status == Coverage.COMPLETE:
+            status = Coverage.COMPLETE
         else:
             status = "partial_point_coverage"
         if key in missing_area_geometry_keys:
@@ -1959,7 +1948,7 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
         row["existing_dwelling_count"] = observed
         row["existing_dwelling_count_lower_bound"] = observed
         row["existing_dwelling_count_upper_bound"] = (
-            observed if status == "complete" else None
+            observed if status == Coverage.COMPLETE else None
         )
         row["existing_dwelling_missing_attribute_count"] = int(
             stats["missing_attributes"]
@@ -2034,7 +2023,7 @@ def _prepare_inventory(
                 "inventory_missing_identifier_quarantined",
                 layer="residential_area_inventory",
                 source_id="spatial_planning_run",
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail="Planning inventory row lacks plan_id or area_id; excluded from capacity",
             )
             continue
@@ -2047,7 +2036,7 @@ def _prepare_inventory(
                 "inventory_duplicate_identifier_quarantined",
                 layer="residential_area_inventory",
                 source_id="spatial_planning_run",
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail=f"Duplicate planning inventory key {key} quarantined",
                 plan_id=plan_id,
                 area_id=area_id,
@@ -2151,7 +2140,7 @@ def _prepare_inventory(
     _allocate_unique_capacity_geometries(rows, plan_geoms)
     rows, assignment_summary = _allocate_existing_dwellings(rows, spatial_info)
     planning_data["existing_assignment_summary"] = assignment_summary
-    if assignment_summary.get("point_data_status") != "unavailable" and not assignment_summary.get(
+    if assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE and not assignment_summary.get(
         "assignment_reconciled", False
     ):
         _issue(
@@ -2160,7 +2149,7 @@ def _prepare_inventory(
             "existing_dwelling_assignment_reconciliation_failed",
             layer="existing_dwellings",
             source_id="spatial_8a_run",
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             detail="Global existing-dwelling building assignment reconciliation failed",
         )
     return rows
@@ -2252,7 +2241,7 @@ def _build_development_conditions(inventory_rows, planning_data, issues):
                     "unit": None,
                     "verification_note": "Unresolved PDF/GIS identifier discrepancy; rule quarantined and not silently reassigned.",
                     "limitations": "Regulation identifier conflict unresolved.",
-                    "status": STATUS_LIMITED,
+                    "status": Value.VALIDATED_WITH_LIMITATIONS,
                 }
             )
         seen_sentence_keys = set()
@@ -2300,7 +2289,7 @@ def _build_development_conditions(inventory_rows, planning_data, issues):
                             "Verified regulatory condition text only; not evidence of fulfilled "
                             "agreement/study/sequencing/infrastructure condition or permit compliance."
                         ),
-                        "status": STATUS_LIMITED,
+                        "status": Value.VALIDATED_WITH_LIMITATIONS,
                     }
                 )
             condition_text_raw = str(reg.get("residential_eligibility_conditions") or "").strip()
@@ -2336,7 +2325,7 @@ def _build_development_conditions(inventory_rows, planning_data, issues):
                         "unit": None,
                         "verification_note": "Verbatim condition from linked regulation; fulfilment/satisfaction not verified.",
                         "limitations": "Regulatory condition text only; prerequisite fulfilment and permission status unknown.",
-                        "status": STATUS_LIMITED,
+                        "status": Value.VALIDATED_WITH_LIMITATIONS,
                     }
                 )
             text = str(reg.get("regulation_text") or "")
@@ -2373,7 +2362,7 @@ def _build_development_conditions(inventory_rows, planning_data, issues):
                             "unit": None,
                             "verification_note": "Verbatim regulatory text reference; not evidence of fulfilled prerequisite or permit.",
                             "limitations": "Regulation text reference; no ownership, network capacity, economic viability or construction readiness inferred.",
-                            "status": STATUS_LIMITED,
+                            "status": Value.VALIDATED_WITH_LIMITATIONS,
                         }
                     )
                     kept += 1
@@ -2409,7 +2398,7 @@ def _build_development_conditions(inventory_rows, planning_data, issues):
                     "unit": "m2",
                     "verification_note": "Verified spatial overlay intersection; not a standalone legal prohibition or permit decision.",
                     "limitations": str(inter.get("limitations") or ""),
-                    "status": str(inter.get("status") or STATUS_LIMITED),
+                    "status": str(inter.get("status") or Value.VALIDATED_WITH_LIMITATIONS),
                 }
             )
         # Registered agricultural land category context (not a legal constraint or land availability).
@@ -2438,7 +2427,7 @@ def _build_development_conditions(inventory_rows, planning_data, issues):
                     "unit": "m2",
                     "verification_note": "Registered land category is not physical land cover, land use, ownership or available development land.",
                     "limitations": "Parcel structure context only; parcels without mapped buildings are not treated as automatically available.",
-                    "status": STATUS_LIMITED,
+                    "status": Value.VALIDATED_WITH_LIMITATIONS,
                 }
             )
         for item in variants:
@@ -2588,7 +2577,7 @@ def _capacity_row_template(row, scenario_name, scenario_version, scenario):
         "conditionality": (
             "conditional_planning_capacity_not_legally_available_land_or_construction_readiness"
         ),
-        "status": STATUS_LIMITED,
+        "status": Value.VALIDATED_WITH_LIMITATIONS,
         "limitations": "",
         "existing_dwelling_count_observed": row.get("existing_dwelling_count_observed"),
         "existing_dwelling_count_lower_bound": row.get("existing_dwelling_count_lower_bound"),
@@ -2650,11 +2639,11 @@ def _prepare_capacity(
         else ""
     )
     upstream = spatial_info
-    point_status = upstream.get("point_data_status", "unavailable")
-    footprint_status_upstream = upstream.get("footprint_data_status", "unavailable")
+    point_status = upstream.get("point_data_status", Coverage.UNAVAILABLE)
+    footprint_status_upstream = upstream.get("footprint_data_status", Coverage.UNAVAILABLE)
     all_constraint_union = planning_data["all_constraint_union"]
     applicable_constraint_union = planning_data["applicable_constraint_union"]
-    applicable_coverage_status = planning_data.get("applicable_coverage_status", "unavailable")
+    applicable_coverage_status = planning_data.get("applicable_coverage_status", Coverage.UNAVAILABLE)
     advisory_only = bool(planning_data.get("advisory_only_numeric_descriptors"))
     unions_by_status = planning_data["constraint_unions_by_status"]
     capacity_rows = []
@@ -2725,7 +2714,7 @@ def _prepare_capacity(
         base_status = None
         capacity_values = None
         limitations = []
-        if area.get("plan_status") != "effective" or not _bool(area.get("analysis_included")):
+        if area.get("plan_status") != PlanStatus.EFFECTIVE or not _bool(area.get("analysis_included")):
             base_status = "excluded_not_effective_plan"
         elif area.get("residential_opportunity_type") == "existing_stabilized_residential":
             base_status = "existing_stabilized_not_additional_capacity"
@@ -2816,15 +2805,15 @@ def _prepare_capacity(
                         unique_geom, applicable_constraint_union
                     )
                     existing_status = str(
-                        area.get("existing_dwelling_data_status") or "unavailable"
+                        area.get("existing_dwelling_data_status") or Coverage.UNAVAILABLE
                     )
                     area_constraint_status = str(
                         area.get("constraint_coverage_status") or ""
                     ).strip().casefold()
                     if (
                         applicable_coverage_status
-                        in {"unavailable", "advisory_only_unavailable"}
-                        or area_constraint_status == "unavailable"
+                        in {Coverage.UNAVAILABLE, "advisory_only_unavailable"}
+                        or area_constraint_status == Value.UNAVAILABLE
                     ):
                         base_status = "unavailable_missing_applicable_constraint_coverage"
                         limitations.append(
@@ -2832,12 +2821,12 @@ def _prepare_capacity(
                             if advisory_only
                             else "verified_applicable_constraint_coverage_unavailable"
                         )
-                    elif occupied_area is None or footprint_status == "unavailable":
+                    elif occupied_area is None or footprint_status == Coverage.UNAVAILABLE:
                         base_status = "unavailable_missing_building_occupation"
                         limitations.append(
                             "mapped building footprint occupation is unavailable; unknown not zero"
                         )
-                    elif existing_status in {"unavailable", "unavailable_unique_geometry"}:
+                    elif existing_status == Coverage.UNAVAILABLE:
                         base_status = "unavailable_missing_existing_dwelling_data"
                         limitations.append(
                             "registered existing dwelling count is unavailable; unknown not zero"
@@ -2876,17 +2865,17 @@ def _prepare_capacity(
                             else constraint_nonoccupied_area
                         )
                         base_status = "conditional_capacity"
-                        if footprint_status != "complete" or footprint_status_upstream != "complete":
+                        if footprint_status != Coverage.COMPLETE or footprint_status_upstream != Coverage.COMPLETE:
                             limitations.append(
                                 "phase_8A_mapped_footprint_coverage_partial_observed_lower_bound"
                             )
                             base_status = "conditional_capacity_partial_inputs"
-                        if applicable_coverage_status != "complete":
+                        if applicable_coverage_status != Coverage.COMPLETE:
                             limitations.append(
                                 "applicable_constraint_coverage_partial_observed_layers_only"
                             )
                             base_status = "conditional_capacity_partial_inputs"
-                        if parcel_status != "complete":
+                        if parcel_status != Coverage.COMPLETE:
                             limitations.append("parcel_structure_incomplete")
                             base_status = "conditional_capacity_partial_inputs"
                         if existing_status.startswith("partial"):
@@ -2895,12 +2884,12 @@ def _prepare_capacity(
                             )
                             base_status = "conditional_capacity_partial_inputs"
                         if str(area.get("temporal_compatibility") or "") not in {
-                            "same_reference_date",
+                            DateMatch.SAME_DATE,
                             "not_applicable_document_effective_date",
                             "",
                         }:
                             limitations.append(
-                                "mixed_reference_dates_conditional_cross_vintage"
+                                DateMatch.MIXED_DATES
                             )
                             base_status = "conditional_capacity_partial_inputs"
                         capacity_values = {
@@ -2926,7 +2915,7 @@ def _prepare_capacity(
                                 or 0
                             ),
                             "existing_dwelling_status": existing_status,
-                            "existing_complete": existing_status == "complete",
+                            "existing_complete": existing_status == Coverage.COMPLETE,
                         }
         active_review = [
             item for item in area.get("_citation_assertions", [])
@@ -3108,7 +3097,7 @@ def _prepare_capacity(
                         ]
                     )
                 )
-                row["status"] = STATUS_LIMITED
+                row["status"] = Value.VALIDATED_WITH_LIMITATIONS
             elif base_status in {
                 "conditional_restriction_not_modelled",
                 "unavailable_unknown_residential_eligibility",
@@ -3125,9 +3114,9 @@ def _prepare_capacity(
                     "unavailable_stage_or_designation_not_modelled",
                     "unavailable_mixed_use_unknown_stage",
                 }:
-                    row["status"] = STATUS_UNAVAILABLE
+                    row["status"] = Value.UNAVAILABLE
                 else:
-                    row["status"] = STATUS_LIMITED
+                    row["status"] = Value.VALIDATED_WITH_LIMITATIONS
                 row["limitations"] = "; ".join(
                     dict.fromkeys(
                         [
@@ -3139,9 +3128,9 @@ def _prepare_capacity(
                 )
             else:
                 row["status"] = (
-                    STATUS_UNAVAILABLE
+                    Value.UNAVAILABLE
                     if base_status and base_status.startswith("unavailable")
-                    else STATUS_LIMITED
+                    else Value.VALIDATED_WITH_LIMITATIONS
                 )
                 row["gross_designated_area_m2"] = None
                 row["unique_allocated_area_m2"] = area.get("_unique_allocated_area_m2")
@@ -3213,7 +3202,7 @@ def _prepare_summary(
     effective_inventory = [
         row
         for row in inventory_rows
-        if row.get("plan_status") == "effective" and _bool(row.get("analysis_included"))
+        if row.get("plan_status") == PlanStatus.EFFECTIVE and _bool(row.get("analysis_included"))
     ]
     effective_plan_area_count = len(effective_inventory)
     non_modelled_types = {
@@ -3320,7 +3309,7 @@ def _prepare_summary(
                 capacity_status = "unavailable_no_eligible_development_areas"
             else:
                 capacity_status = "unavailable_all_candidates_missing_required_inputs"
-            status = STATUS_UNAVAILABLE
+            status = Value.UNAVAILABLE
         else:
             components = []
             if conditional_partial or unavailable_candidates:
@@ -3348,7 +3337,7 @@ def _prepare_summary(
             capacity_status = "conditional_capacity" + (
                 "_" + "_".join(components) if components else ""
             )
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         eligibility_coverage_status = (
             "unavailable_no_effective_plan_geometry"
             if effective_plan_area_count == 0
@@ -3356,7 +3345,7 @@ def _prepare_summary(
             if unknown_eligibility_count > 0 or missing_geometry_candidates
             else "partial_non_modelled_opportunities_present"
             if non_modelled_count > 0
-            else "complete"
+            else Coverage.COMPLETE
         )
         limitations = []
         if unavailable_candidates:
@@ -3389,7 +3378,7 @@ def _prepare_summary(
         if demand_info is None:
             limitations.append("housing_demand_dependency_unavailable")
         existing_complete = bool(evaluated) and all(
-            str(row.get("existing_dwelling_data_status") or "") == "complete"
+            str(row.get("existing_dwelling_data_status") or "") == Coverage.COMPLETE
             for row in evaluated
         )
         exact_stock_fields_present = bool(evaluated) and all(
@@ -3738,7 +3727,7 @@ def _scenario_assumption_rows(
                     "parameter": key,
                     "value": scenarios[scenario_name][key],
                     "unit": unit,
-                    "status": "conditional_assumption",
+                    "status": Value.CONDITIONAL_ASSUMPTION,
                     "definition": definition,
                     "source_basis": assumptions_source_basis,
                 }
@@ -3870,11 +3859,11 @@ def _demand_header_fields(path):
 
 
 CONSUMABLE_DEMAND_STATUSES = {
-    "conditional_scenario",
-    "validated",
-    "validated_with_limitations",
-    "observed",
-    "limited",
+    Value.CONDITIONAL_SCENARIO,
+    Value.VALIDATED,
+    Value.VALIDATED_WITH_LIMITATIONS,
+    Value.OBSERVED,
+    Value.LIMITED,
 }
 REQUIRED_DEMAND_HORIZON_COLUMNS = {
     "scenario_id",
@@ -4056,7 +4045,7 @@ def _prepare_demand_comparison(
         parsed
         for row in inventory_rows
         if _bool(row.get("analysis_included"))
-        and str(row.get("plan_status") or "") == "effective"
+        and str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
         for parsed in [_comparison_date(row.get("effective_date"))]
         if parsed is not None
     ]
@@ -4214,11 +4203,11 @@ def _prepare_demand_comparison(
         demand_status = str(demand_row.get("status") or "").strip()
         if not demand_status:
             reasons.append("unavailable_demand_status_missing")
-        elif demand_status == "unavailable":
+        elif demand_status == Value.UNAVAILABLE:
             reasons.append("unavailable_demand_status_unavailable")
-        elif demand_status == "rejected":
+        elif demand_status == Value.REJECTED:
             reasons.append("unavailable_demand_status_rejected")
-        elif demand_status == "validation_failed":
+        elif demand_status == RunState.VALIDATION_FAILED:
             reasons.append("unavailable_demand_status_validation_failed")
         elif demand_status not in CONSUMABLE_DEMAND_STATUSES:
             reasons.append("incompatible_unknown_demand_status")
@@ -4303,12 +4292,12 @@ def _prepare_demand_comparison(
                             break
                         annual_status = str(annual_row.get("status") or "").strip()
                         if not annual_status or annual_status in {
-                            "unavailable",
-                            "rejected",
-                            "validation_failed",
+                            Value.UNAVAILABLE,
+                            Value.REJECTED,
+                            RunState.VALIDATION_FAILED,
                         }:
                             reasons.append(
-                                f"unavailable_demand_status_{annual_status or 'missing'}"
+                                f"unavailable_demand_status_{annual_status or Value.MISSING}"
                             )
                             annual_problem = True
                             break
@@ -4812,7 +4801,7 @@ def _build_checks(
                 "layer_or_source": issue.get("layer") or issue.get("source_id") or "capacity",
                 "feature_class": issue.get("feature_class"),
                 "check": issue.get("check"),
-                "status": CHECK_STATUS_MAP.get(issue.get("status", STATUS_LIMITED), issue.get("status")),
+                "status": CHECK_STATUS_MAP.get(issue.get("status", Value.VALIDATED_WITH_LIMITATIONS), issue.get("status")),
                 "observed_value": issue.get("observed_value"),
                 "expected_or_threshold": issue.get("expected_or_threshold"),
                 "unit": issue.get("unit"),
@@ -4833,11 +4822,11 @@ def _build_checks(
             feature_class="dependency",
             check="dependency_spatial_8a_validated",
             status=(
-                STATUS_VALIDATED
-                if spatial_info.get("checkpoint", {}).get("state") == "complete"
-                else STATUS_LIMITED
-                if spatial_info.get("checkpoint", {}).get("state") == "complete_with_limitations"
-                else STATUS_UNAVAILABLE
+                Value.VALIDATED
+                if spatial_info.get("checkpoint", {}).get("state") == RunState.COMPLETE
+                else Value.VALIDATED_WITH_LIMITATIONS
+                if spatial_info.get("checkpoint", {}).get("state") == RunState.COMPLETE_WITH_LIMITATIONS
+                else Value.UNAVAILABLE
             ),
             observed_value=spatial_info.get("analytical_fingerprint"),
             expected_or_threshold="validated phase 8A spatial run, supported contract 1.2.0",
@@ -4859,9 +4848,9 @@ def _build_checks(
             layer_or_source="spatial_planning_dependency",
             feature_class="dependency",
             check="dependency_spatial_planning_validated",
-            status=STATUS_VALIDATED
-            if planning_info.get("state") == "complete"
-            else STATUS_LIMITED,
+            status=Value.VALIDATED
+            if planning_info.get("state") == RunState.COMPLETE
+            else Value.VALIDATED_WITH_LIMITATIONS,
             observed_value=planning_info.get("analytical_fingerprint"),
             expected_or_threshold="validated phase 8B spatial-planning run, output/analytical contract 1.1.0",
             unit="analytical fingerprint",
@@ -4881,10 +4870,10 @@ def _build_checks(
             layer_or_source="spatial_planning_dependency",
             feature_class="dependency",
             check="dependency_planning_spatial_match",
-            status=STATUS_VALIDATED
+            status=Value.VALIDATED
             if str(planning_info.get("upstream_spatial_fingerprint"))
             == str(spatial_info.get("analytical_fingerprint"))
-            else STATUS_REJECTED,
+            else Value.REJECTED,
             observed_value=planning_info.get("upstream_spatial_fingerprint"),
             expected_or_threshold=str(spatial_info.get("analytical_fingerprint")),
             unit="analytical fingerprint",
@@ -4898,11 +4887,11 @@ def _build_checks(
         )
     )
     if demand_info is None:
-        demand_status = STATUS_UNAVAILABLE
+        demand_status = Value.UNAVAILABLE
         demand_detail = "No validated compatible housing-demand run supplied or discovered"
     else:
         demand_status = (
-            STATUS_VALIDATED if demand_info.get("state") == "complete" else STATUS_LIMITED
+            Value.VALIDATED if demand_info.get("state") == RunState.COMPLETE else Value.VALIDATED_WITH_LIMITATIONS
         )
         demand_detail = (
             f"state={demand_info.get('state')}; "
@@ -4935,7 +4924,7 @@ def _build_checks(
         row
         for row in inventory_rows
         if _bool(row.get("analysis_included"))
-        and str(row.get("plan_status") or "") == "effective"
+        and str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
     ]
     effective_capacity_relevant = [
         row for row in effective_rows if _bool(row.get("capacity_relevant"))
@@ -4946,11 +4935,11 @@ def _build_checks(
             layer_or_source="residential_area_inventory",
             feature_class="plan_area",
             check="inventory_effective_plan_only",
-            status=STATUS_VALIDATED
+            status=Value.VALIDATED
             if len(effective_capacity_relevant)
             == sum(1 for row in capacity_rows if row.get("capacity_scenario_id") == "central"
                    and _bool(row.get("capacity_relevant")))
-            else STATUS_REJECTED,
+            else Value.REJECTED,
             observed_value=len(effective_capacity_relevant),
             expected_or_threshold="only effective, analysis-included planning areas may be capacity-relevant",
             unit="plan areas",
@@ -4985,11 +4974,11 @@ def _build_checks(
             feature_class="regulation",
             check="inventory_regulation_verification",
             status=(
-                STATUS_UNAVAILABLE
+                Value.UNAVAILABLE
                 if not effective_rows
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
                 if regulation_missing
-                else STATUS_VALIDATED
+                else Value.VALIDATED
             ),
             observed_value=len(effective_capacity_relevant) - len(regulation_missing),
             expected_or_threshold="capacity-relevant areas require applicable verified linked regulations",
@@ -5015,7 +5004,7 @@ def _build_checks(
             layer_or_source="plan_regulations",
             feature_class="regulation",
             check="regulation_identifier_discrepancy_handling",
-            status=STATUS_LIMITED if conflict_rows else STATUS_VALIDATED,
+            status=Value.VALIDATED_WITH_LIMITATIONS if conflict_rows else Value.VALIDATED,
             observed_value=len(conflict_rows),
             expected_or_threshold="area-specific rules with unresolved PDF/GIS identifier discrepancies are quarantined, not silently reassigned",
             unit="plan areas",
@@ -5034,7 +5023,7 @@ def _build_checks(
             layer_or_source="capacity_assumptions",
             feature_class="scenario",
             check="capacity_scenarios_versioned",
-            status=STATUS_VALIDATED,
+            status=Value.VALIDATED,
             observed_value=scenario_version,
             expected_or_threshold="explicit versioned low/central/high scenario definitions",
             unit="scenario version",
@@ -5067,12 +5056,12 @@ def _build_checks(
         if capacity_relevant and (
             "conflict" in upstream_status.casefold()
             or "conflict" in resolved_status.casefold()
-            or upstream_status in {"rejected", "limited_regulation_evidence_not_definitive"}
+            or upstream_status in {Value.REJECTED, "limited_regulation_evidence_not_definitive"}
         ):
             eligibility_violations.append(
                 f"{row.get('plan_id')}::{row.get('area_id')}: conflict or rejection promoted to capacity"
             )
-        if upstream_status in {"rejected"} and str(row.get("residential_eligible")) != "unknown":
+        if upstream_status in {Value.REJECTED} and str(row.get("residential_eligible")) != "unknown":
             eligibility_violations.append(
                 f"{row.get('plan_id')}::{row.get('area_id')}: rejected upstream eligibility was rewritten"
             )
@@ -5088,7 +5077,7 @@ def _build_checks(
             layer_or_source="residential_area_inventory",
             feature_class="eligibility",
             check="inventory_eligibility_upstream_integrity",
-            status=STATUS_VALIDATED if not eligibility_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not eligibility_violations else Value.REJECTED,
             observed_value=len(effective_capacity_relevant),
             expected_or_threshold="capacity only from verified 8B eligibility; upstream conflict/rejection/limited-only evidence never promoted",
             unit="plan areas",
@@ -5123,11 +5112,11 @@ def _build_checks(
             feature_class="regulation",
             check="area_specific_rule_coverage",
             status=(
-                STATUS_UNAVAILABLE
+                Value.UNAVAILABLE
                 if not effective_capacity_relevant
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
                 if area_rule_incomplete or area_rule_counts.get("verified_rule", 0)
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
             ),
             observed_value=area_rule_counts.get("verified_rule", 0),
             expected_or_threshold="verified area-specific conditions distinguished from unverified missing coverage; coverage never treated as verified absence or compliance",
@@ -5403,7 +5392,7 @@ def _build_checks(
             layer_or_source="area_capacity",
             feature_class="capacity",
             check="capacity_scenario_bounds",
-            status=STATUS_VALIDATED if not bound_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not bound_violations else Value.REJECTED,
             observed_value=len(capacity_rows),
             expected_or_threshold="nonnegative bounded capacity; low<=central<=high; gross/net/deduction and partial-stock bounds hold",
             unit="capacity rows",
@@ -5420,7 +5409,7 @@ def _build_checks(
             layer_or_source="area_capacity",
             feature_class="stock_flow",
             check="capacity_stock_flow_accounting",
-            status=STATUS_VALIDATED if not stock_flow_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not stock_flow_violations else Value.REJECTED,
             observed_value=len(capacity_rows),
             expected_or_threshold="gross - removed = signed net = positive additions - unreplaced loss; partial existing stock withholds exact replacement/net metrics and publishes justified bounds",
             unit="capacity rows",
@@ -5435,7 +5424,7 @@ def _build_checks(
     assignment_violations = []
     if existing_assignment_summary is not None:
         point_status = str(existing_assignment_summary.get("point_data_status") or "")
-        if point_status == "unavailable":
+        if point_status == Coverage.UNAVAILABLE:
             if existing_assignment_summary.get("assigned_building_count") not in (0, None):
                 assignment_violations.append("unavailable point data carries assigned buildings")
         else:
@@ -5474,12 +5463,12 @@ def _build_checks(
                     assignment_violations.append(
                         f"{row.get('plan_id')}::{row.get('area_id')}: partial lower bound differs from observed count"
                     )
-                if status == "complete":
+                if status == Coverage.COMPLETE:
                     if upper is None or not close_enough(upper, observed):
                         assignment_violations.append(
                             f"{row.get('plan_id')}::{row.get('area_id')}: complete stock lacks exact upper bound"
                         )
-                    if point_status != "complete":
+                    if point_status != Coverage.COMPLETE:
                         assignment_violations.append(
                             f"{row.get('plan_id')}::{row.get('area_id')}: stock marked complete from non-complete point coverage"
                         )
@@ -5537,7 +5526,7 @@ def _build_checks(
             layer_or_source="existing_dwellings",
             feature_class="existing_stock",
             check="existing_dwelling_assignment_reconciliation",
-            status=STATUS_VALIDATED if not assignment_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not assignment_violations else Value.REJECTED,
             observed_value=(
                 existing_assignment_summary.get("assigned_dwelling_count")
                 if existing_assignment_summary is not None
@@ -5699,7 +5688,7 @@ def _build_checks(
                     f"{scenario_name}: exact {scenario_bound[2]} differs from bounds"
                 )
         existing_complete = bool(evaluated) and all(
-            str(row.get("existing_dwelling_data_status") or "") == "complete"
+            str(row.get("existing_dwelling_data_status") or "") == Coverage.COMPLETE
             for row in evaluated
         )
         exact_available = bool(evaluated) and all(
@@ -5728,7 +5717,7 @@ def _build_checks(
             layer_or_source="capacity_summary",
             feature_class="capacity",
             check="capacity_arithmetic_reconciliation",
-            status=STATUS_VALIDATED if not arithmetic_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not arithmetic_violations else Value.REJECTED,
             observed_value=len(summary_rows),
             expected_or_threshold="municipality summary totals, exact fields, partial-stock bounds and counts equal evaluated area rows",
             unit="scenarios",
@@ -5785,7 +5774,7 @@ def _build_checks(
             layer_or_source="opportunity_coverage",
             feature_class="coverage",
             check="opportunity_coverage_reconciliation",
-            status=STATUS_VALIDATED if not coverage_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not coverage_violations else Value.REJECTED,
             observed_value=len(opportunity_coverage_rows or []),
             expected_or_threshold="opportunity coverage groups reconcile counts, known gross area and unique allocated geometry to the full inventory including non-modelled and unknown-geometry opportunities",
             unit="coverage groups",
@@ -5827,7 +5816,7 @@ def _build_checks(
                 f"{label}: computed comparison present for non-comparable status"
             )
         if row.get("units_compatible") in (False, "False") and not status.startswith(
-            ("incompatible", "unavailable", "conditional", "validation_failed")
+            ("incompatible", "unavailable", "conditional", RunState.VALIDATION_FAILED)
         ):
             comparison_violations.append(
                 f"{label}: inconsistent units/status"
@@ -6047,7 +6036,7 @@ def _build_checks(
             layer_or_source="capacity_demand_comparison",
             feature_class="demand_comparison",
             check="demand_comparison_integrity",
-            status=STATUS_VALIDATED if not comparison_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not comparison_violations else Value.REJECTED,
             observed_value=len(comparison_rows),
             expected_or_threshold="time-matched remaining annual demand slice and linear schedule semantics; gross and net concepts distinct; compatible units/years/statuses; signed differences with nonpositive denominators yielding no ratio",
             unit="comparison rows",
@@ -6084,7 +6073,7 @@ def _build_checks(
             layer_or_source="capacity_outputs",
             feature_class="evidence",
             check="capacity_consumption_integrity",
-            status=STATUS_VALIDATED if not consumption_violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not consumption_violations else Value.REJECTED,
             observed_value=len(capacity_rows),
             expected_or_threshold="explicit consumption statuses and no fabricated capacity for unavailable/missing/advisory-only inputs",
             unit="capacity rows",
@@ -6101,7 +6090,7 @@ def _build_checks(
             layer_or_source="geospatial_output",
             feature_class="geojson",
             check="capacity_geospatial_crs",
-            status=STATUS_VALIDATED,
+            status=Value.VALIDATED,
             observed_value=4326,
             expected_or_threshold="EPSG:4326 web GeoJSON; EPSG:5514 analytical GeoParquet",
             unit="EPSG",
@@ -6181,9 +6170,9 @@ def _build_evidence(
     add_finding(
         "DEP-SPATIAL-8A",
         "dependency",
-        STATUS_VALIDATED
-        if spatial_info.get("checkpoint", {}).get("state") == "complete"
-        else STATUS_LIMITED,
+        Value.VALIDATED
+        if spatial_info.get("checkpoint", {}).get("state") == RunState.COMPLETE
+        else Value.VALIDATED_WITH_LIMITATIONS,
         spatial_info.get("analytical_fingerprint"),
         "sources.json",
         "dependency:spatial_8a",
@@ -6195,7 +6184,7 @@ def _build_evidence(
     add_finding(
         "DEP-SPATIAL-PLANNING",
         "dependency",
-        STATUS_VALIDATED if planning_info.get("state") == "complete" else STATUS_LIMITED,
+        Value.VALIDATED if planning_info.get("state") == RunState.COMPLETE else Value.VALIDATED_WITH_LIMITATIONS,
         planning_info.get("analytical_fingerprint"),
         "sources.json",
         "dependency:spatial_planning",
@@ -6208,7 +6197,7 @@ def _build_evidence(
         add_finding(
             "DEP-HOUSING-DEMAND",
             "dependency",
-            STATUS_UNAVAILABLE,
+            Value.UNAVAILABLE,
             None,
             "sources.json",
             "dependency:housing_demand",
@@ -6222,7 +6211,7 @@ def _build_evidence(
         add_finding(
             "DEP-HOUSING-DEMAND",
             "dependency",
-            STATUS_VALIDATED if demand_info.get("state") == "complete" else STATUS_LIMITED,
+            Value.VALIDATED if demand_info.get("state") == RunState.COMPLETE else Value.VALIDATED_WITH_LIMITATIONS,
             demand_info.get("analytical_fingerprint"),
             "sources.json",
             "dependency:housing_demand",
@@ -6248,12 +6237,12 @@ def _build_evidence(
         add_finding(
             f"INV-CATEGORY-{category.upper()}",
             "residential_area_inventory",
-            STATUS_LIMITED if category in {
+            Value.VALIDATED_WITH_LIMITATIONS if category in {
                 "unknown_residential_eligibility",
                 "conditional_restriction_not_modelled",
                 "other_residential_designation",
                 "excluded_not_effective_plan",
-            } else STATUS_VALIDATED,
+            } else Value.VALIDATED,
             counts.get(category, 0),
             "residential_area_inventory.csv",
             f"category:{category}",
@@ -6272,7 +6261,7 @@ def _build_evidence(
         add_finding(
             f"INV-CATEGORY-{category.upper()}-GROSS-AREA-KNOWN-COUNT",
             "residential_area_inventory",
-            STATUS_VALIDATED,
+            Value.VALIDATED,
             len(known_gross),
             "residential_area_inventory.csv",
             f"category:{category}",
@@ -6285,11 +6274,11 @@ def _build_evidence(
             f"INV-CATEGORY-{category.upper()}-GROSS-AREA",
             "residential_area_inventory",
             (
-                STATUS_UNAVAILABLE
+                Value.UNAVAILABLE
                 if category_rows and not known_gross
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
                 if len(known_gross) < len(category_rows)
-                else STATUS_VALIDATED
+                else Value.VALIDATED
             ),
             (sum(known_gross) if known_gross or not category_rows else None),
             "residential_area_inventory.csv",
@@ -6308,11 +6297,11 @@ def _build_evidence(
                 f"INV-CATEGORY-{category.upper()}-UNIQUE-AREA",
                 "residential_area_inventory",
                 (
-                    STATUS_UNAVAILABLE
+                    Value.UNAVAILABLE
                     if not known_unique
-                    else STATUS_LIMITED
+                    else Value.VALIDATED_WITH_LIMITATIONS
                     if len(known_unique) < len(category_rows)
-                    else STATUS_VALIDATED
+                    else Value.VALIDATED
                 ),
                 sum(known_unique) if known_unique else None,
                 "residential_area_inventory.csv",
@@ -6347,11 +6336,11 @@ def _build_evidence(
         capacity_row = central_by_area.get(key, {})
         row_status = str(capacity_row.get("capacity_status") or "")
         if row_status.startswith("conditional_capacity"):
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         elif row_status.startswith("unavailable"):
-            status = STATUS_UNAVAILABLE
+            status = Value.UNAVAILABLE
         else:
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         source_ids = [
             area.get("source_id"),
             "spatial_planning_run",
@@ -6408,7 +6397,7 @@ def _build_evidence(
             add_finding(
                 f"RES-AREA-{index:05d}-{suffix}",
                 "area_capacity",
-                STATUS_UNAVAILABLE if value in (None, "") else STATUS_LIMITED,
+                Value.UNAVAILABLE if value in (None, "") else Value.VALIDATED_WITH_LIMITATIONS,
                 None if value in (None, "") else value,
                 "residential_area_inventory.csv",
                 row_key,
@@ -6427,10 +6416,10 @@ def _build_evidence(
                 f"RES-AREA-{index:05d}-GROSS-NEW-STOCK-{scenario_name.upper()}",
                 "area_capacity",
                 (
-                    STATUS_UNAVAILABLE
+                    Value.UNAVAILABLE
                     if scenario_value is None
                     or scenario_status_text.startswith("unavailable")
-                    else STATUS_LIMITED
+                    else Value.VALIDATED_WITH_LIMITATIONS
                 ),
                 None
                 if scenario_value is None or scenario_status_text.startswith("unavailable")
@@ -6563,7 +6552,7 @@ def _build_evidence(
         ):
             value = capacity_row.get(field)
             if value is None:
-                finding_status = STATUS_UNAVAILABLE if status == STATUS_UNAVAILABLE else STATUS_UNAVAILABLE
+                finding_status = Value.UNAVAILABLE if status == Value.UNAVAILABLE else Value.UNAVAILABLE
             else:
                 finding_status = status
             add_finding(
@@ -6701,11 +6690,11 @@ def _build_evidence(
         ):
             value = summary.get(field)
             if suffix in {"EVALUATED-COUNT", "UNAVAILABLE-COUNT"}:
-                status = STATUS_LIMITED if summary.get("status") != STATUS_UNAVAILABLE else STATUS_UNAVAILABLE
+                status = Value.VALIDATED_WITH_LIMITATIONS if summary.get("status") != Value.UNAVAILABLE else Value.UNAVAILABLE
             elif field == "rule_conditionality_status":
-                status = STATUS_LIMITED
+                status = Value.VALIDATED_WITH_LIMITATIONS
             else:
-                status = STATUS_LIMITED if value is not None else STATUS_UNAVAILABLE
+                status = Value.VALIDATED_WITH_LIMITATIONS if value is not None else Value.UNAVAILABLE
             add_finding(
                 f"CAP-SUMMARY-{scenario_name.upper()}-{suffix}",
                 "capacity_summary",
@@ -6726,9 +6715,9 @@ def _build_evidence(
         add_finding(
             "EXISTING-ASSIGNMENT-RECONCILIATION",
             "existing_dwellings",
-            STATUS_LIMITED
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
-            else STATUS_UNAVAILABLE,
+            Value.VALIDATED_WITH_LIMITATIONS
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
+            else Value.UNAVAILABLE,
             existing_assignment_summary.get("assigned_dwelling_count"),
             "residential_area_inventory.csv",
             "existing_assignment",
@@ -6746,9 +6735,9 @@ def _build_evidence(
         add_finding(
             "EXISTING-ASSIGNED-BUILDING-COUNT",
             "existing_dwellings",
-            STATUS_LIMITED
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
-            else STATUS_UNAVAILABLE,
+            Value.VALIDATED_WITH_LIMITATIONS
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
+            else Value.UNAVAILABLE,
             existing_assignment_summary.get("assigned_building_count"),
             "residential_area_inventory.csv",
             "existing_assignment",
@@ -6761,9 +6750,9 @@ def _build_evidence(
         add_finding(
             "EXISTING-CAPACITY-ASSIGNED-BUILDINGS",
             "existing_dwellings",
-            STATUS_LIMITED
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
-            else STATUS_UNAVAILABLE,
+            Value.VALIDATED_WITH_LIMITATIONS
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
+            else Value.UNAVAILABLE,
             existing_assignment_summary.get("capacity_relevant_assigned_building_count"),
             "residential_area_inventory.csv",
             "existing_assignment",
@@ -6776,9 +6765,9 @@ def _build_evidence(
         add_finding(
             "EXISTING-CAPACITY-ASSIGNED-DWELLINGS",
             "existing_dwellings",
-            STATUS_LIMITED
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
-            else STATUS_UNAVAILABLE,
+            Value.VALIDATED_WITH_LIMITATIONS
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
+            else Value.UNAVAILABLE,
             existing_assignment_summary.get("capacity_relevant_assigned_dwelling_count"),
             "residential_area_inventory.csv",
             "existing_assignment",
@@ -6878,13 +6867,13 @@ def _build_evidence(
         ):
             value = summary.get(field)
             if isinstance(value, str):
-                finding_status = STATUS_LIMITED
+                finding_status = Value.VALIDATED_WITH_LIMITATIONS
             elif value is None:
-                finding_status = STATUS_UNAVAILABLE
+                finding_status = Value.UNAVAILABLE
             elif field == "existing_dwelling_data_complete" and not value:
-                finding_status = STATUS_LIMITED
+                finding_status = Value.VALIDATED_WITH_LIMITATIONS
             else:
-                finding_status = STATUS_LIMITED
+                finding_status = Value.VALIDATED_WITH_LIMITATIONS
             add_finding(
                 f"CAP-SUMMARY-{scenario_name.upper()}-{suffix}",
                 "capacity_coverage_and_stock",
@@ -6910,7 +6899,7 @@ def _build_evidence(
         add_finding(
             f"OPP-COVERAGE-{index:05d}",
             "opportunity_coverage",
-            STATUS_LIMITED,
+            Value.VALIDATED_WITH_LIMITATIONS,
             _int_or_none(coverage_row.get("count")),
             "opportunity_coverage.csv",
             group_label,
@@ -6937,7 +6926,7 @@ def _build_evidence(
         add_finding(
             f"CONDITION-AREA-SPECIFIC-{index:04d}",
             "development_conditions",
-            STATUS_LIMITED,
+            Value.VALIDATED_WITH_LIMITATIONS,
             str(condition.get("condition_text") or ""),
             "development_conditions.csv",
             f"{condition.get('plan_id')}::{condition.get('area_id')}::{condition.get('condition_identifier') or condition.get('condition_type')}",
@@ -6962,7 +6951,7 @@ def _build_evidence(
     add_finding(
         "CONDITIONS-COUNT",
         "development_conditions",
-        STATUS_LIMITED,
+        Value.VALIDATED_WITH_LIMITATIONS,
         len(condition_rows),
         "development_conditions.csv",
         "conditions",
@@ -6976,7 +6965,7 @@ def _build_evidence(
         scenario_name = str(comparison.get("capacity_scenario_id") or "")
         status_value = str(comparison.get("comparison_status") or "")
         compatible_row = status_value.startswith("conditional_demand_comparison")
-        comparison_status = STATUS_LIMITED if compatible_row else STATUS_UNAVAILABLE
+        comparison_status = Value.VALIDATED_WITH_LIMITATIONS if compatible_row else Value.UNAVAILABLE
         demand_row_key = (
             f"scenario:{scenario_name}|demand:{comparison.get('demand_scenario_id')}"
         )
@@ -7049,9 +7038,9 @@ def _build_evidence(
                 comparison_status
                 if value is not None
                 else (
-                    STATUS_UNAVAILABLE
+                    Value.UNAVAILABLE
                     if not compatible_row
-                    else STATUS_UNAVAILABLE
+                    else Value.UNAVAILABLE
                 ),
                 value,
                 "capacity_demand_comparison.csv",
@@ -7065,7 +7054,7 @@ def _build_evidence(
     add_finding(
         "DEMAND-COMPARISON-ROWS",
         "capacity_demand_comparison",
-        STATUS_LIMITED if compatible_comparisons else STATUS_UNAVAILABLE,
+        Value.VALIDATED_WITH_LIMITATIONS if compatible_comparisons else Value.UNAVAILABLE,
         len(compatible_comparisons) if compatible_comparisons else None,
         "capacity_demand_comparison.csv",
         "demand_comparison",
@@ -7116,7 +7105,7 @@ def _build_evidence(
         "No residential capacity guarantee, legally available land determination, ownership availability, infrastructure capacity, economic viability, developer interest, construction readiness, strategic recommendation, composition integration or web publication is produced.",
     ]
     contract = consumption_contract or {
-        "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+        "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
         "rule": "Consumers must ignore rejected/unavailable findings and values; limited values stay limited and conditional; unavailable capacity or demand is never zero.",
     }
     return {
@@ -7153,7 +7142,7 @@ def _validate_evidence_source_references(evidence, valid_source_ids, municipalit
         layer_or_source="evidence",
         feature_class="evidence",
         check="evidence_source_reference_integrity",
-        status=STATUS_VALIDATED if not missing else STATUS_REJECTED,
+        status=Value.VALIDATED if not missing else Value.REJECTED,
         observed_value=len(referenced),
         expected_or_threshold="every evidence source_id resolves to an actual normalized source or dependency entry",
         unit="source IDs",
@@ -7169,23 +7158,23 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures, scenario_ver
         sorted({str(item.get("check")) for item in hard_failures})
     )
     for row in tables.get("area_capacity.csv", []):
-        row["capacity_status"] = "validation_failed"
-        row["status"] = STATUS_REJECTED
+        row["capacity_status"] = RunState.VALIDATION_FAILED
+        row["status"] = Value.REJECTED
         row["conditionality"] = reason
         for field in TERMINAL_CLEAR_FIELDS:
             if field in row:
                 row[field] = None
         row["limitations"] = f"{row.get('limitations', '')}; {reason}".strip("; ")
     for row in tables.get("residential_area_inventory.csv", []):
-        row["status"] = STATUS_REJECTED
+        row["status"] = Value.REJECTED
         row["limitations"] = f"{row.get('limitations', '')}; {reason}".strip("; ")
     for row in tables.get("development_conditions.csv", []):
-        row["status"] = STATUS_REJECTED
+        row["status"] = Value.REJECTED
         row["condition_status"] = "terminal_validation_failed"
         row["verification_note"] = f"{row.get('verification_note', '')}; {reason}".strip("; ")
     for row in tables.get("capacity_summary.csv", []):
-        row["status"] = STATUS_REJECTED
-        row["capacity_status"] = "validation_failed"
+        row["status"] = Value.REJECTED
+        row["capacity_status"] = RunState.VALIDATION_FAILED
         row["limitations"] = f"{row.get('limitations', '')}; {reason}".strip("; ")
         for field in list(row):
             if field.endswith(
@@ -7199,7 +7188,7 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures, scenario_ver
                 }:
                     row[field] = None
     for row in tables.get("capacity_demand_comparison.csv", []):
-        row["comparison_status"] = "validation_failed"
+        row["comparison_status"] = RunState.VALIDATION_FAILED
         row["comparison_reason"] = reason
         row["conditionality"] = reason
         for field in TERMINAL_CLEAR_FIELDS:
@@ -7212,7 +7201,7 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures, scenario_ver
     for row in tables.get("capacity_assumptions.csv", []):
         if row.get("status") not in {"analytical_assumption_not_legal_determination"}:
             row["status"] = "terminal_validation_failed"
-    evidence["status"] = "validation_failed"
+    evidence["status"] = RunState.VALIDATION_FAILED
     evidence["consumption_contract"] = {
         "authoritative_statuses": [],
         "rule": "Terminal validation failure: every finding is rejected and unusable.",
@@ -7221,7 +7210,7 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures, scenario_ver
         {*evidence.get("limitations", []), "terminal_validation_failure"}
     )
     for finding in evidence.get("findings", []):
-        finding["status"] = STATUS_REJECTED
+        finding["status"] = Value.REJECTED
         finding["value"] = None
         finding["reason"] = reason
     return tables, evidence
@@ -7455,7 +7444,7 @@ def _build_source_index(planning_info, demand_info):
         "spatial_8a_run": {
             "source_id": "spatial_8a_run",
             "family": "analytical_dependency",
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "provider": "validated phase 8A spatial run",
             "analytical_fingerprint": None,
             "contract_version": None,
@@ -7463,7 +7452,7 @@ def _build_source_index(planning_info, demand_info):
         "spatial_planning_run": {
             "source_id": "spatial_planning_run",
             "family": "analytical_dependency",
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "provider": "validated phase 8B spatial-planning run",
             "analytical_fingerprint": planning_info.get("analytical_fingerprint"),
             "contract_version": planning_info.get("contract_version"),
@@ -7471,7 +7460,7 @@ def _build_source_index(planning_info, demand_info):
         "housing_demand_run": {
             "source_id": "housing_demand_run",
             "family": "analytical_dependency",
-            "status": "available" if demand_info is not None else "unavailable",
+            "status": Coverage.AVAILABLE if demand_info is not None else Coverage.UNAVAILABLE,
             "provider": "validated housing-demand run",
             "analytical_fingerprint": (
                 demand_info.get("analytical_fingerprint") if demand_info is not None else None
@@ -7721,7 +7710,7 @@ def _write_report(
             or "not_supplied_unverified"
         )
         for row in inventory_rows
-        if str(row.get("plan_status") or "") == "effective"
+        if str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
         and _bool(row.get("analysis_included"))
     )
     not_supplied_capacity_ids = sorted(
@@ -7884,7 +7873,7 @@ def _geospatial_contract_payload(municipality):
             for name, fields in sorted(CSV_FIELDS.items())
         },
         "consumption_contract": {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Conditional capacity and demand comparisons are limited/conditional; unavailable/rejected values are null and unusable; terminal validation failure rejects every finding and clears values.",
             "forbidden_interpretations": [
                 "designated development area as legally available or buildable land",
@@ -8216,29 +8205,29 @@ def run(
     hard_failures = [
         row
         for row in checks
-        if row.get("status") == "rejected" and row.get("check") in HARD_FAILURE_CHECKS
+        if row.get("status") == Value.REJECTED and row.get("check") in HARD_FAILURE_CHECKS
     ]
     if hard_failures:
-        validation_status = "validation_failed"
+        validation_status = RunState.VALIDATION_FAILED
         for row in hard_failures:
             limitation = f"hard_validation_failure:{row.get('check')}"
             if limitation not in limitations:
                 limitations.append(limitation)
     else:
         validation_status = (
-            "complete"
-            if all(row.get("status") == "passed" for row in checks)
+            RunState.COMPLETE
+            if all(row.get("status") == Check.PASSED for row in checks)
             and not limitations
-            else "complete_with_limitations"
+            else RunState.COMPLETE_WITH_LIMITATIONS
         )
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         consumption_contract = {
             "authoritative_statuses": [],
             "rule": "Terminal validation failure: every finding is rejected and unusable.",
         }
     else:
         consumption_contract = {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Consumers must ignore rejected/unavailable findings and values; limited values stay limited and conditional; unavailable capacity or demand is never zero.",
         }
     evidence = _build_evidence(
@@ -8275,9 +8264,9 @@ def run(
     )
     for index, row in enumerate(checks, start=1):
         row["check_id"] = f"SCP-{index:04d}"
-    if evidence_reference_check.get("status") == "rejected":
-        validation_status = "validation_failed"
-        evidence["status"] = "validation_failed"
+    if evidence_reference_check.get("status") == Value.REJECTED:
+        validation_status = RunState.VALIDATION_FAILED
+        evidence["status"] = RunState.VALIDATION_FAILED
         hard_failures.append(evidence_reference_check)
         limitation = "hard_validation_failure:evidence_source_reference_integrity"
         if limitation not in limitations:
@@ -8310,7 +8299,7 @@ def run(
     }
     # Remove accidental planning_summary alias; only declared outputs are written.
     tables.pop("planning_summary.csv", None)
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         tables, evidence = _apply_terminal_failure_gating(
             tables, evidence, hard_failures, scenario_version
         )
@@ -8391,7 +8380,7 @@ def run(
     reused = run_store.reuse_recorded(
         out,
         digest,
-        states={"complete", "complete_with_limitations"},
+        states=ACCEPTED_RUN_STATES,
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -8420,7 +8409,7 @@ def run(
         "publication_approval": "pending",
         "web_publication": "not_implemented",
     }
-    if validation_status != "validation_failed" and regulation_review["assertions"]:
+    if validation_status != RunState.VALIDATION_FAILED and regulation_review["assertions"]:
         validation["regulation_review"] = regulation_review
     parameters = {
         "municipality": parameters_identity["municipality"],
@@ -8478,7 +8467,7 @@ def run(
         limitations,
         validation_status,
         opportunity_coverage_rows=opportunity_coverage_rows,
-        regulation_review=regulation_review if validation_status != "validation_failed" else None,
+        regulation_review=regulation_review if validation_status != RunState.VALIDATION_FAILED else None,
     )
     checkpoint = run_store.record(
         destination,

@@ -15,6 +15,7 @@ from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import as_int, display_path, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Coverage, RunState
 
 INVENTORY = "development_area_inventory.csv"
 NO_GEOMETRY = "no_effective_machine_readable_plan_geometry"
@@ -56,7 +57,7 @@ def _dependency_minimum(candidate, spatial):
         "required_upstream_spatial_fingerprint": required,
         "actual_upstream_spatial_fingerprint": actual,
         "purpose": "spatial_geometry_base_dependency",
-        "status": "satisfied" if satisfied else "not_satisfied",
+        "status": Check.SATISFIED if satisfied else Check.NOT_SATISFIED,
     }
 
 
@@ -72,7 +73,7 @@ class SpatialPlanning(SpatialDomain):
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial",),
         "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Effective land-use plan inventory, plan/regulation adapters and verified "
             "spatial constraint overlay analysis."
@@ -146,7 +147,7 @@ class SpatialPlanning(SpatialDomain):
         summary = candidate.get("planning_summary") or {}
         areas = as_int(summary.get("effective_plan_area_count")) or 0
         return (
-            1 if candidate["state"] == "complete" else 0,
+            1 if candidate["state"] == RunState.COMPLETE else 0,
             1 if areas > 0 else 0,
             str(candidate.get("as_of") or ""),
             str(candidate.get("analytical_fingerprint")),
@@ -179,7 +180,7 @@ class SpatialPlanning(SpatialDomain):
             "upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
             **values,
             "effective_plan_gross_area_m2": values["effective_plan_gross_area_sum_m2"],
-            "effective_plan_geometry_status": "available" if mapped else unmapped,
+            "effective_plan_geometry_status": Coverage.AVAILABLE if mapped else unmapped,
             "planning_summary_row_status": summary.get("status"),
             "planning_summary_row_usable": usable,
         }
@@ -192,7 +193,9 @@ class SpatialPlanning(SpatialDomain):
             "planning_as_of_differs_from_requested": _differs_in_date(candidate, request),
             "requested_planning_adapter_identity_differs": different,
             NO_GEOMETRY: not mapped,
-            "planning_domain_partial_or_limited": candidate.get("validation_status") != "complete",
+            "planning_domain_partial_or_limited": (
+                candidate.get("validation_status") != RunState.COMPLETE
+            ),
             "constraint_coverage_partial_or_unavailable": any(
                 (as_int(summary.get(key)) or 0) > 0 for key in incomplete
             ),

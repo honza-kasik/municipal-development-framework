@@ -6,6 +6,7 @@ from municipal_framework.composition_checks.base import check, verdict
 from municipal_framework.domains import capacity_comparison, capacity_values
 from municipal_framework.evidence_policy import gate_row_value, has_usable_status
 from municipal_framework.run_values import as_int, is_close
+from municipal_framework.status_rules import Check, RunState
 
 GROSS_NEW = "gross_new_stock_capacity_dwellings"
 CONDITIONAL_GROSS = "conditional_gross_capacity_dwellings"
@@ -155,7 +156,7 @@ def arithmetic(inputs):
         violations.append("opportunity_coverage non-modelled count differs from capacity summary")
     bounded = sorted({account.scenario for account in accounts if account.bounded})
     no_geometry = any(account.lacks_plan_geometry for account in accounts)
-    incomplete = inputs.selected["spatial-capacity"].get("validation_status") != "complete"
+    incomplete = inputs.selected["spatial-capacity"].get("validation_status") != RunState.COMPLETE
     return check(
         "spatial_capacity_stock_flow_and_bounds",
         ["spatial-capacity"],
@@ -313,7 +314,7 @@ def demand_comparison(inputs):
         inputs.present("spatial-capacity", "housing-demand"),
         "capacity-demand comparison scenario ID, profile, stock, opening/effective horizon, units, "
         "annual-slice, evidence status and optional selected housing-demand dependency",
-        "limited" if main_reason else "consistent",
+        "limited" if main_reason else Check.CONSISTENT,
         reference_dates=f"planning cutoff={next((date for date in cutoffs if date), None)}",
         policy="capacity-demand comparisons are consumed only when the selected validated "
         "housing-demand dependency matches the capacity run recorded identity and the exact "

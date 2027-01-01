@@ -8,6 +8,7 @@ from municipal_framework.evidence_policy import (
     status_entry,
 )
 from municipal_framework.run_values import as_int
+from municipal_framework.status_rules import Value
 
 
 def population_summary_matches_period(finding, year, baseline_year=None):
@@ -52,7 +53,7 @@ def _observed_change(policy, data, start, end):
         "observed_start_population": first,
         "observed_end_population": last,
         "observed_population_change": gated(
-            "POP-CHANGE", change, end, start, raw_status=None if known else "unavailable"
+            "POP-CHANGE", change, end, start, raw_status=None if known else Value.UNAVAILABLE
         ),
     }
 
@@ -61,10 +62,10 @@ def _scenario_gate(policy, data, scenario, horizon):
     endpoint = data["projection"].get((scenario, horizon))
     finding_id = scoped_finding_id(policy, "demography", f"SCENARIO-{scenario.upper()}", horizon)
     if endpoint is not None:
-        status = endpoint.get("status") or "conditional_scenario"
+        status = endpoint.get("status") or Value.CONDITIONAL_SCENARIO
         value = endpoint.get("closing_population")
         return gate_scenario_value(policy, "demography", value, status, finding_id)
-    gate = gate_scenario_value(policy, "demography", None, "unavailable", finding_id)
+    gate = gate_scenario_value(policy, "demography", None, Value.UNAVAILABLE, finding_id)
     gate["reason"] = gate.get("reason") or "missing_requested_projection_endpoint"
     return gate
 
@@ -156,7 +157,7 @@ def indicators(highlight):
             "scenario": scenario,
             "reference_file": "projection.csv",
             "original_id": f"SCENARIO-{scenario.upper()}",
-            "status": info.get("status") or "conditional_scenario",
+            "status": info.get("status") or Value.CONDITIONAL_SCENARIO,
             "consumption_status": info.get("consumption_status"),
             "usable": info.get("usable"),
             "metric_status_key": f"scenario:{scenario}",

@@ -11,6 +11,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from municipal_framework.ingest import download, restore
+from municipal_framework.status_rules import Value
 
 LOG = logging.getLogger(__name__)
 
@@ -194,7 +195,7 @@ def acquire_mobility(code, years, cache, *, offline=False, refresh=False, acquir
             reason = f"Invalid Mobilita TimeInfo: {error}"
             missing[timeinfo_name] = reason
             entry = dict(manifest.get(timeinfo_name) or {})
-            entry["validation_status"] = "rejected"
+            entry["validation_status"] = Value.REJECTED
             entry["rejection_reason"] = reason
             manifest[timeinfo_name] = entry
     requested = sorted(set(years))

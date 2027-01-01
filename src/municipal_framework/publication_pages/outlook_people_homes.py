@@ -12,6 +12,7 @@ from municipal_framework import publication_outlook as outlook
 from municipal_framework.publication_common import _number, _year_from_value, scenario_label
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 LINKAGE = "composition:scenario_linkage:"
 PEOPLE, DWELLINGS = "Obyvatelé", "Obydlené byty"
@@ -55,7 +56,7 @@ def _counts(context, section, demographic, housing, ends):
         opening = ends[label][0]
         defer_derived(
             context, "index", section, f"{label} ({ends['year']})", opening, unit,
-            f"{LINKAGE}{demographic}:{domain}", status="calculated",
+            f"{LINKAGE}{demographic}:{domain}", status=Value.CALCULATED,
         )
         found.append((label, {ends["year"]: opening, **values}))
     return found
@@ -80,7 +81,7 @@ def build_people_homes(context, section, demographic, housing):
     ):
         defer_derived(
             context, "index", section, label, value, unit, f"{LINKAGE}{demographic}",
-            status="conditional",
+            status=Value.CONDITIONAL,
         )
     name = scenario_label(demographic)
     years = sorted(set.union(*(set(values) for _label, values in counts)))

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from municipal_framework.claim_candidates import candidates
 from municipal_framework.document_text import clean_page, page_texts, sha256_file, units
+from municipal_framework.status_rules import RunState
 
 
 def audit(document: Path, ident: str, expected_hash: str, out: Path) -> None:
@@ -285,8 +286,7 @@ def main(argv=None):
     housing.add_argument("--peer-max", type=int, help="Upper population band")
     housing.add_argument("--period", action="append", dest="periods",
                          help="Cumulative period START-END; repeatable")
-    housing.add_argument("--offline", action="store_true",
-                         help="Use verified cached objects only")
+    housing.add_argument("--offline", action="store_true", help="Use verified cached objects only")
     housing.add_argument("--refresh", action="store_true",
                          help="Fetch new source vintages")
     services = commands.add_parser(
@@ -1223,7 +1223,7 @@ def main(argv=None):
         except (ValueError, KeyError, OSError, json.JSONDecodeError) as error:
             parser.exit(2, f"{error}\n")
         print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
-        if result.get("state") == "validation_failed":
+        if result.get("state") == RunState.VALIDATION_FAILED:
             parser.exit(1, "spatial-planning validation_failed: hard validation checks failed\n")
     elif args.command == "spatial-capacity":
         from municipal_framework.spatial_capacity_workflow import run as spatial_capacity_run
@@ -1244,7 +1244,7 @@ def main(argv=None):
         except (ValueError, KeyError, OSError, json.JSONDecodeError) as error:
             parser.exit(2, f"{error}\n")
         print(json.dumps({**result, "reused": reused}, ensure_ascii=False))
-        if result.get("state") == "validation_failed":
+        if result.get("state") == RunState.VALIDATION_FAILED:
             parser.exit(1, "spatial-capacity validation_failed: hard validation checks failed\n")
     elif args.command == "housing-demand":
         from municipal_framework.housing_demand import run as housing_demand_run

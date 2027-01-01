@@ -7,6 +7,8 @@ import pandas as pd
 import shapely
 from pyproj import CRS
 
+from municipal_framework.status_rules import Coverage, Value
+
 METRIC_CRS = CRS.from_epsg(5514)
 WEB_CRS = CRS.from_epsg(4326)
 HECTARE = 10_000
@@ -69,7 +71,7 @@ def validate_layer(
                     issues,
                     "missing_key_excluded",
                     name,
-                    "rejected",
+                    Value.REJECTED,
                     int(missing_keys.sum()),
                     f"Records with missing {key} excluded from analysis",
                 )
@@ -82,7 +84,7 @@ def validate_layer(
                     issues,
                     "duplicate_key_quarantined",
                     name,
-                    "rejected",
+                    Value.REJECTED,
                     int(duplicated.sum()),
                     f"All records with duplicate {key} quarantined",
                     distinct_keys=int(key_values.loc[duplicated].nunique()),
@@ -126,7 +128,7 @@ def validate_layer(
                 issues,
                 "geometry_excluded",
                 name,
-                "rejected",
+                Value.REJECTED,
                 excluded_geometry_count,
                 "Missing, empty or unrepairable geometries excluded from analysis",
                 missing_or_empty_count=missing_count,
@@ -137,7 +139,7 @@ def validate_layer(
                 issues,
                 "geometry_repaired",
                 name,
-                "limited",
+                Value.LIMITED,
                 repaired_count,
                 "Invalid geometry repaired with shapely.make_valid and documented",
                 original_area_m2=repaired_original_area,
@@ -154,7 +156,7 @@ def validate_layer(
                 issues,
                 "geometry_type_excluded",
                 name,
-                "rejected",
+                Value.REJECTED,
                 count,
                 "Unsupported geometry type excluded from analysis",
             )
@@ -347,7 +349,7 @@ def ruian_layers(path, code, *, repair=False, quarantine=False, issues=None):
             issues,
             "duplicate_key_quarantined",
             "SO_B",
-            "rejected",
+            Value.REJECTED,
             int(bad_buildings.sum()),
             "RÚIAN building records with missing KOD/KNRUIAN_ID or duplicate pair quarantined",
             distinct_keys=int(raw_buildings.loc[bad_buildings, "KOD"].nunique(dropna=True)),
@@ -373,9 +375,7 @@ def ruian_layers(path, code, *, repair=False, quarantine=False, issues=None):
             buildings["KNRUIAN_ID"].astype(str).str.strip() != ""
         )
         if (missing_kod_after | pair_duplicates).any():
-            raise ValueError(
-                f"RÚIAN building object and part identifiers conflict for {code}"
-            )
+            raise ValueError(f"RÚIAN building object and part identifiers conflict for {code}")
     for layer in (cadastral, settlements, points["CO_B"], points["ADRM_B"]):
         if not layer["OBEC_KOD"].astype(str).eq(str(code)).all():
             raise ValueError(f"RÚIAN layer contains records outside municipality {code}")
@@ -466,7 +466,7 @@ def _district_audit(row, code, source_id, parcels):
     return {
         "source_id": source_id,
         "cadastral_code": code,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "records": len(parcels),
         "coverage_of_ruian_district_pct": 100
         * footprint.intersection(row.geometry).area
@@ -517,7 +517,7 @@ def _rejected_geometry_audit(
     return {
         "source_id": source_id,
         "cadastral_code": code,
-        "status": "rejected",
+        "status": Value.REJECTED,
         "failure_class": reason
         or (
             "coordinate_extent_invalid"
@@ -568,7 +568,7 @@ def parcel_layers(
             audit_by_code[code] = {
                 "source_id": source_id,
                 "cadastral_code": code,
-                "status": "unavailable",
+                "status": Value.UNAVAILABLE,
                 "records": None,
                 "records_raw": None,
                 "raw_geometry_record_count": None,
@@ -594,7 +594,7 @@ def parcel_layers(
                 {
                     "check": "cadastre_source_rejected",
                     "layer": source_id,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "detail": error.__class__.__name__,
                 }
             )
@@ -633,7 +633,7 @@ def parcel_layers(
                 issues,
                 "duplicate_key_quarantined",
                 source_id,
-                "rejected",
+                Value.REJECTED,
                 cross_count,
                 "Parcel ID_2 conflicts detected in original source inventories "
                 "across cadastral districts; all conflicting records quarantined "
@@ -688,7 +688,7 @@ def parcel_layers(
                     issues,
                     "parcel_membership_excluded",
                     source_id,
-                    "rejected",
+                    Value.REJECTED,
                     membership_excluded,
                     "Parcels outside declared municipality/cadastre excluded",
                 )
@@ -722,7 +722,7 @@ def parcel_layers(
                     if "coordinate extent invalid" in str(error)
                     else "cadastre_source_rejected",
                     "layer": source_id,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "detail": error.__class__.__name__,
                 }
             )
@@ -753,7 +753,7 @@ def parcel_layers(
                 issues,
                 "duplicate_key_quarantined",
                 f"cadastre_{district_code}",
-                "rejected",
+                Value.REJECTED,
                 count,
                 "Residual parcels with ID_2 duplicated across cadastral districts quarantined",
                 distinct_keys=int(
@@ -783,7 +783,7 @@ def parcel_layers(
             issues,
             "parcel_cross_district_overlap",
             "PARCELY_KN_P",
-            "limited",
+            Value.LIMITED,
             overlap_matrix["cross_group_pairs"],
             "Parcels in different cadastral districts overlap above sliver threshold",
             overlap_area_m2=overlap_matrix["cross_group_m2"],
@@ -849,7 +849,7 @@ def parcel_layers(
                 {
                     "source_id": f"cadastre_{code}",
                     "cadastral_code": code,
-                    "status": "unavailable",
+                    "status": Value.UNAVAILABLE,
                     "records": None,
                     "raw_geometry_record_count": None,
                     "accepted_geometry_record_count": None,
@@ -908,7 +908,7 @@ def parcel_attributes(
             issues,
             "attribute_membership_excluded",
             f"cadastre_{district_code}_attributes",
-            "rejected",
+            Value.REJECTED,
             int((~membership).sum()),
             "Attribute records outside declared cadastral district excluded",
         )

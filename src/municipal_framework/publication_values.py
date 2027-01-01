@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 
+from municipal_framework.status_rules import Coverage, Value
+
 
 def number(value, *, decimal_comma=False):
     """Finite number, or ``None``. A decimal comma is read only where the source writes it."""
@@ -72,7 +74,7 @@ def sum_cells(cells):
     return {
         "value": sum(cell["value"] for cell in cells),
         "ids": [evidence_id for cell in cells for evidence_id in cell["ids"]],
-        "status": statuses.pop() if len(statuses) == 1 else "limited",
+        "status": statuses.pop() if len(statuses) == 1 else Value.LIMITED,
     }
 
 
@@ -139,5 +141,5 @@ def csv_export(data, fields, rows):
 
     ``rows`` arranges the rows from ``data``.
     """
-    exported = rows(data) if data.get("status") == "available" else None
+    exported = rows(data) if data.get("status") == Coverage.AVAILABLE else None
     return (list(fields), exported) if exported else None

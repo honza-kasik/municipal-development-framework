@@ -5,6 +5,7 @@ from datetime import date
 from municipal_framework.domains.demography_runs import requested_years
 from municipal_framework.evidence_policy import gate_finding_fields
 from municipal_framework.run_values import as_float, as_int
+from municipal_framework.status_rules import RunState, Value
 
 COMPARISON_FIELDS = ("focus_value", "peer_p25", "peer_median", "peer_p75")
 SELECTION_FIELDS = (
@@ -68,10 +69,10 @@ def summary(candidate):
 def _gated_selection(policy, candidate, domain):
     """The peer selection; without a usable peer count nothing about the peers is usable."""
     selection = dict(candidate.get("peer_selection") or {})
-    complete = candidate.get("state") == "complete"
+    complete = candidate.get("state") == RunState.COMPLETE
     row = {
         "peer_count": selection.get("peer_count"),
-        "status": "validated" if complete else "validated_with_limitations",
+        "status": Value.VALIDATED if complete else Value.VALIDATED_WITH_LIMITATIONS,
     }
     gated = gate_finding_fields(
         policy,

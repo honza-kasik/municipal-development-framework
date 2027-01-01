@@ -15,12 +15,13 @@ from municipal_framework.composition_scenarios import LINKAGE_FIELDS
 from municipal_framework.composition_selection import Selection
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains.spatial_runs import SPATIAL_DOMAINS, map_outputs
+from municipal_framework.evidence_policy import BEYOND_HORIZON
 from municipal_framework.run_values import json_ready
+from municipal_framework.status_rules import Check, Consumption, RunState
 
 # Parts of the scope that the manifest repeats for each domain.
 SCOPE_PARTS = ("requested_scope", "actual_scope", "coverage", "dependency_minimum_scope")
-NOT_VALIDATED = ("conditional", "rejected", "unavailable")
-BEYOND_HORIZON = "excluded_upstream_beyond_effective_horizon"
+NOT_VALIDATED = (Consumption.CONDITIONAL, Consumption.REJECTED, Consumption.UNAVAILABLE)
 NESTED_RUNS = (
     "internal nested workflow runs are excluded from independent analytical dependency discovery "
     "and diagnostics; actual excluded paths are recorded only in execution.json"
@@ -125,7 +126,7 @@ def _finding_integrity(composition):
         and str(finding.get("original_id") or "").startswith("AGE-")
     ]
     return {
-        "status": "passed" if is_traceable else "failed",
+        "status": Check.PASSED if is_traceable else Check.FAILED,
         "findings_count": len(findings),
         "unique_ids": len({finding.get("id") for finding in findings}),
         "duplicate_ids": sorted(set(evidence.duplicates)),
@@ -139,12 +140,12 @@ def _finding_integrity(composition):
         "per_domain_status_counts": evidence.counts,
         "unclassified_evidence_statuses": evaluation.policy["unclassified"],
         "age_composition_provenance": {
-            "status": "failed" if evaluation.age_problems else "passed",
+            "status": Check.FAILED if evaluation.age_problems else Check.PASSED,
             "checked_findings": len(about_age),
             "problems": evaluation.age_problems,
         },
         "fiscal_sensitivity_aggregation": {
-            "status": "failed" if evaluation.sensitivity_problems else "passed",
+            "status": Check.FAILED if evaluation.sensitivity_problems else Check.PASSED,
             "problems": evaluation.sensitivity_problems,
         },
         "out_of_composition_scope_findings": sorted(
@@ -152,7 +153,9 @@ def _finding_integrity(composition):
             for finding in findings
             if finding.get("composition_scope_status") == BEYOND_HORIZON
         ),
-        "all_findings_rejected_on_validation_failure": evaluation.status == "validation_failed",
+        "all_findings_rejected_on_validation_failure": (
+            evaluation.status == RunState.VALIDATION_FAILED
+        ),
     }
 
 
@@ -160,7 +163,7 @@ def _source_integrity(evaluation):
     sources, unresolved = evaluation.sources, evaluation.evidence.unresolved
     problems = [*unresolved, *evaluation.age_problems, *evaluation.sensitivity_problems]
     return {
-        "status": "failed" if problems else "passed",
+        "status": Check.FAILED if problems else Check.PASSED,
         "consolidated_source_objects": len(sources.objects),
         "dependency_references": len(sources.references),
         "source_aliases": len(sources.aliases),
@@ -406,7 +409,7 @@ def manifest_payload(composition):
             "checks": checks,
             "contradictions": [check["check_id"] for check in evaluation.contradictions],
             "legitimate_methodological_differences": checks_with(
-                "legitimate_methodological_difference"
+                Check.METHOD_DIFFERENCE
             ),
             "limited_checks": checks_with("limited"),
         },

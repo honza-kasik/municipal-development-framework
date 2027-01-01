@@ -17,6 +17,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about, cz_number, cz_period
 from municipal_framework.publication_values import defer_derived, finding_or_reference
+from municipal_framework.status_rules import Value
 
 CHART_TITLE = "Počet obyvatel: skutečný vývoj a podmíněné scénáře"
 CHANGE_SECTION = "Proč se počet obyvatel mění"
@@ -52,7 +53,7 @@ def _claim_history(context, history):
         reference = f"upstream:demography:annual.csv:year={year}:field=population"
         context.add_claim(
             "index", CHART_TITLE, f"Skutečný počet obyvatel ({year})", value=value, unit="osob",
-            status="observed", **finding_or_reference(context, evidence_ids, value, reference),
+            status=Value.OBSERVED, **finding_or_reference(context, evidence_ids, value, reference),
         )
 
 
@@ -127,7 +128,7 @@ def _claim_balance(context, balance, source):
     def claim(label, value, name):
         defer_derived(
             context, "index", CHANGE_SECTION, label, value, "osob", f"{source}:{name}",
-            status="conditional",
+            status=Value.CONDITIONAL,
         )
 
     total, natural, migration = (balance[key] for key in ("total", "natural", "migration"))

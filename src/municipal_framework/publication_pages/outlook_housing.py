@@ -30,6 +30,7 @@ from municipal_framework.publication_pages.outlook_people_homes import build_peo
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION = "Kolik bytů může být potřeba a proč"
 CAPACITY_SECTION = "Kolik bytů by se mohlo postavit"
@@ -84,7 +85,7 @@ def _census_occupancy(context):
         return None
     context.add_claim(
         "index", SECTION, "Osoby na obydlený byt při sčítání", value=value,
-        evidence_ids=[finding["id"]], unit="osob/byt", status="observed",
+        evidence_ids=[finding["id"]], unit="osob/byt", status=Value.OBSERVED,
     )
     return {"year": year, "value": value}
 
@@ -124,7 +125,7 @@ def build_outlook_capacity(context):
     if answer is None:
         return render_body("outlook_capacity.html", answer=None)
     claim_answer(context, "index", CAPACITY_SECTION, answer, brief=True)
-    coverage = capacity_coverage_publication_data(context).get("status") == "available"
+    coverage = capacity_coverage_publication_data(context).get("status") == Coverage.AVAILABLE
     return render_body(
         "outlook_capacity.html",
         answer=answer,
@@ -186,12 +187,12 @@ def build_outlook_housing(context):
             build_construction_range(context, "index", SECTION, heading=False)
             if demographic == (construction_range(context) or {}).get("scenario") else ""
         ),
-        census_anchor=CENSUS_ANCHOR if census_data["status"] == "available" else None,
+        census_anchor=CENSUS_ANCHOR if census_data["status"] == Coverage.AVAILABLE else None,
         capacity=Markup(build_outlook_capacity(context)),
     )
 
 
 def _claim_derived(context, label, value, unit, reference):
     defer_derived(
-        context, "index", SECTION, label, value, unit, reference, status="conditional"
+        context, "index", SECTION, label, value, unit, reference, status=Value.CONDITIONAL
     )

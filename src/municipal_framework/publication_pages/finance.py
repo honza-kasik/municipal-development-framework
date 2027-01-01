@@ -14,6 +14,7 @@ from municipal_framework import (
     chart_components,
     publication_series,
 )
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
     PublicationContext,
@@ -34,6 +35,7 @@ from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import band_limits
+from municipal_framework.status_rules import Coverage, Value
 
 FUNCTIONAL_EXPORT = "data/vydaje-podle-oblasti.csv"
 FUNCTIONAL_SECTION = "Na co obec vydává peníze?"
@@ -153,7 +155,7 @@ PEER_COHORT_CS = {
     "adaptive": "adaptivní kohorta podle velikosti",
 }
 PEER_SELECTION_CS = {
-    "ok": "výběr vrstevníků je v pořádku",
+    PeerSelection.OK: "výběr vrstevníků je v pořádku",
     "limited": "výběr vrstevníků je omezený",
 }
 
@@ -218,7 +220,7 @@ def _functional_table_rows(context, slug, section, year, rows):
                     evidence_ids=[row["ids"][key]],
                     value=value,
                     unit=unit,
-                    status="validated",
+                    status=Value.VALIDATED,
                 )
         table.append(cells)
     return table
@@ -253,7 +255,7 @@ def _functional_summary(context, slug, year, block):
             evidence_ids=[row["ids"]["total"]],
             value=row["total"],
             unit="CZK",
-            status="validated",
+            status=Value.VALIDATED,
         )
     context.add_claim(
         slug,
@@ -262,7 +264,7 @@ def _functional_summary(context, slug, year, block):
         evidence_ids=[reconciliation["id"]],
         value=reconciliation["value"],
         unit="CZK",
-        status="validated",
+        status=Value.VALIDATED,
     )
     difference = reconciliation.get("difference_vs_total_expenditure_czk")
     excluded = reconciliation.get("excluded_financing_czk")
@@ -287,7 +289,7 @@ def functional_expenditure(context, slug) -> dict:
         "base_year": data.get("price_base_year") or "—",
         "export": FUNCTIONAL_EXPORT,
     }
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return {**page, "years": []}
     latest = max(data["years"])
     summary = _functional_summary(context, slug, latest, data["years"][latest])
@@ -434,7 +436,7 @@ def _claim_benchmark(context, slug, item, focus, median):
             evidence_ids=[item["evidence_id"]],
             value=focus,
             unit=unit,
-            status=item.get("focus_status") or "observed",
+            status=item.get("focus_status") or Value.OBSERVED,
             kind="derived_scenario_linkage",
             source_reference=f"composition:finance:peer_comparison:{item.get('metric')}",
             numeric_check=False,

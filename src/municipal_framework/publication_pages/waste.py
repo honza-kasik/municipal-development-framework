@@ -19,6 +19,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import band_limits, claim_cell
+from municipal_framework.status_rules import Coverage
 
 AMOUNTS_SECTION = "Množství odpadu"
 SORTED_SECTION = "Co se vytřídí"
@@ -316,7 +317,7 @@ def _notes(context, data):
 def waste_page(context: PublicationContext) -> dict:
     """Values for the waste template; every published value is registered as a claim."""
     data = waste_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return {"available": False}
     return {
         "available": True,

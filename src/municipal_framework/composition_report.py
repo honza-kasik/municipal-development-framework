@@ -16,6 +16,7 @@ from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
 from municipal_framework.domains.spatial_runs import SPATIAL_DOMAINS
 from municipal_framework.run_values import as_float, json_ready
+from municipal_framework.status_rules import Check, Consumption
 
 # Main values kept as lists of scenarios, each with its own status.
 SCENARIO_LISTS = ("horizon_summary", "reference_profile_horizon_summary")
@@ -176,7 +177,7 @@ def _scope_row(kind, plan):
 def _check(check):
     """The check with a note: what does not agree, or the rule of the comparison."""
     note = check.get("policy") or ""
-    if check["status"] == "mismatch":
+    if check["status"] == Check.MISMATCH:
         note = _json(check.get("detail") or {})[:500]
     return {**check, "note": note.replace("|", "/")}
 
@@ -234,7 +235,7 @@ def render_report(validation, sources, findings, selected, decisions, highlights
         findings={
             "total": len(findings),
             "unusable": sum(not finding.get("usable") for finding in findings),
-            "conditional": consumption["conditional"],
+            "conditional": consumption[Consumption.CONDITIONAL],
         },
         limitations=validation.get("limitations") or [],
         unavailable_areas=validation.get("unavailable_areas") or [],

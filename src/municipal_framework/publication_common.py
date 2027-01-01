@@ -19,7 +19,6 @@ from municipal_framework import (
     commuting_publication,
     population_peers_publication,
     services_publication,
-    status_rules,
     transport_publication,
     waste_publication,
 )
@@ -41,6 +40,14 @@ from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
 from municipal_framework.publication_render import cz_compact, cz_day, cz_number
 from municipal_framework.publication_values import defer_derived, number, whole_number
+from municipal_framework.status_rules import (
+    Consumption,
+    Coverage,
+    RunState,
+    Value,
+    finding_usable,
+    is_usable,
+)
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
 )
@@ -139,7 +146,6 @@ STATUS_CS = {
     "conditional_assumption": "podmíněný předpoklad",
     "conditional_sensitivity": "podmíněná citlivost",
     "bounded": "intervalová mez",
-    "bounded_estimate": "intervalový odhad",
     "uncertain_raw_area": "nejistá hrubá výměra",
     "unavailable": "nedostupné",
     "rejected": "odmítnuto",
@@ -190,11 +196,11 @@ STATUS_CS = {
 }
 
 DOMAIN_STATUS_CS = {
-    "complete": "dokončeno",
-    "complete_with_limitations": "dokončeno s omezeními",
-    "complete_with_projection_limitations": "dokončeno s omezeními projekce",
-    "partial_failure": "částečně dokončeno (některé domény nejsou dostupné)",
-    "validation_failed": "ověření selhalo",
+    RunState.COMPLETE: "dokončeno",
+    RunState.COMPLETE_WITH_LIMITATIONS: "dokončeno s omezeními",
+    RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS: "dokončeno s omezeními projekce",
+    RunState.PARTIAL_FAILURE: "částečně dokončeno (některé domény nejsou dostupné)",
+    RunState.VALIDATION_FAILED: "ověření selhalo",
 }
 
 
@@ -275,7 +281,7 @@ SCOPE_ISSUE_CS = {
 }
 
 SOIL_PROTECTION_CLASSES = ("I", "II", "III", "IV", "V")
-RESIDENTIAL_ACCEPTED_STATUSES = {"validated", "validated_with_limitations"}
+RESIDENTIAL_ACCEPTED_STATUSES = {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS}
 
 
 def cz_number_or_dash(value, digits=0):
@@ -332,7 +338,7 @@ def _status_label(status, consumption=None):
         return "—"
     text = status_cs(status or consumption)
     if consumption and status and consumption != status and status_cs(status) != status_cs(consumption):
-        if consumption == "limited" and "omezen" in text:
+        if consumption == Consumption.LIMITED and "omezen" in text:
             # "ověřeno s omezeními" already says the value is usable with limitations.
             return text
         if status_cs(consumption)[:7] in text:
@@ -476,7 +482,7 @@ class PublicationContext:
         self.usable_findings = [
             finding
             for finding in self.findings
-            if status_rules.finding_usable(finding)
+            if finding_usable(finding)
             and not _finding_beyond_effective_horizon(
                 self.effective_horizon, finding.get("domain"), finding
             )
@@ -484,7 +490,7 @@ class PublicationContext:
         self.beyond_effective_horizon_finding_ids = {
             finding.get("id")
             for finding in self.findings
-            if status_rules.finding_usable(finding)
+            if finding_usable(finding)
             and _finding_beyond_effective_horizon(
                 self.effective_horizon, finding.get("domain"), finding
             )
@@ -529,7 +535,7 @@ class PublicationContext:
         for row in _read_csv(path):
             if (
                 str(row.get("usable")).casefold() in {"true", "1"}
-                and status_rules.is_usable(row.get("consumption_status"))
+                and is_usable(row.get("consumption_status"))
                 and not _indicator_beyond_effective_horizon(self.effective_horizon, row)
             ):
                 if row.get("domain") == "demography" and row.get("metric") == "population":
@@ -570,7 +576,7 @@ class PublicationContext:
     def usable_original(self, domain, original_id):
         for finding in self._by_original.get((domain, original_id), ()):
             if (
-                status_rules.finding_usable(finding)
+                finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, domain, finding
                 )
@@ -586,7 +592,7 @@ class PublicationContext:
             finding = self.all_findings.get(str(item))
             if (
                 finding
-                and status_rules.finding_usable(finding)
+                and finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, finding.get("domain"), finding
                 )
@@ -600,7 +606,7 @@ class PublicationContext:
             if finding.get("domain") != domain:
                 continue
             if usable and not (
-                status_rules.finding_usable(finding)
+                finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, domain, finding
                 )
@@ -653,8 +659,8 @@ class PublicationContext:
                 "value": None,
                 "display": "—",
                 "usable": False,
-                "status": entry.get("status") or "unavailable",
-                "consumption_status": entry.get("consumption_status") or "unavailable",
+                "status": entry.get("status") or Value.UNAVAILABLE,
+                "consumption_status": entry.get("consumption_status") or Consumption.UNAVAILABLE,
                 "evidence_id": entry.get("evidence_id"),
                 "reason": entry.get("reason"),
                 "metric": metric,
@@ -680,9 +686,9 @@ class PublicationContext:
             "value": used_value,
             "display": display,
             "usable": raw is not None and entry.get("usable") is not False,
-            "status": entry.get("status") or ("validated" if raw is not None else "unavailable"),
+            "status": entry.get("status") or (Value.VALIDATED if raw is not None else Value.UNAVAILABLE),
             "consumption_status": entry.get("consumption_status")
-            or ("validated" if raw is not None else "unavailable"),
+            or (Consumption.VALIDATED if raw is not None else Consumption.UNAVAILABLE),
             "evidence_id": evidence_id,
             "reason": entry.get("reason"),
             "metric": metric,
@@ -942,7 +948,7 @@ def _value_bars(caption, unit, values):
         else:
             text = f"{cz_number(lower, 0)}–{cz_number(upper, 0)}"
             marks = [(lower, upper, "range")]
-            note = status_cs(status or "bounded")
+            note = status_cs(status or Value.BOUNDED)
         longest = max(longest, len(text))
         items.append(
             chart_components.bar_row(label, chart_components.bar_line(marks, text, domain), note)
@@ -1303,8 +1309,8 @@ def demographic_scenario_catalogue(context):
             "result_cs": result_text,
             "result_value": result_value if info.get("usable") is not False else None,
             "result_year": info.get("year") or effective,
-            "result_status": info.get("status") or "conditional_scenario",
-            "result_consumption_status": info.get("consumption_status") or "conditional",
+            "result_status": info.get("status") or Value.CONDITIONAL_SCENARIO,
+            "result_consumption_status": info.get("consumption_status") or Consumption.CONDITIONAL,
             "result_evidence_id": info.get("evidence_id"),
         }
         entries.append(entry)
@@ -1346,7 +1352,7 @@ def housing_scenario_catalogue(context):
         rows = []
         for key, value in sorted((options or {}).items()):
             if key in HOUSING_OPTION_LABELS_CS:
-                rows.append([HOUSING_OPTION_LABELS_CS[key], _format_param_value(value), status_cs("conditional_assumption")])
+                rows.append([HOUSING_OPTION_LABELS_CS[key], _format_param_value(value), status_cs(Value.CONDITIONAL_ASSUMPTION)])
         return rows
 
     def scenario_option_table(collection, label_map):
@@ -1511,7 +1517,7 @@ def _capacity_status_text(status):
         return "pozorovaný kontext (není zákonný limit ani kalibrace)"
     if "analytical_assumption" in text or "conditional_assumption" in text:
         return "podmíněný analytický předpoklad, nikoli zákonný požadavek"
-    return status_cs(text or "conditional_assumption")
+    return status_cs(text or Value.CONDITIONAL_ASSUMPTION)
 
 
 def capacity_scenario_catalogue(context):
@@ -1733,7 +1739,7 @@ def _peer_claim(context, page, label, value, unit, source_reference):
         return
     defer_derived(
         context, page, "Kdo jsou podobně velké obce", label, value, unit, source_reference,
-        status="validated",
+        status=Value.VALIDATED,
     )
 
 
@@ -1920,8 +1926,7 @@ def demography_migration_data(context):
     if len(present) != len(MIGRATION_FILES):
         raise ValueError(
             "Incomplete domestic migration outputs in the composition demography domain: "
-            "domestic_migration.csv and domestic_migration_coverage.csv are required "
-            "together"
+            "domestic_migration.csv and domestic_migration_coverage.csv are required together"
         )
     if not context.upstream_available("demography"):
         data = {"status": "upstream_unavailable"}
@@ -1940,12 +1945,8 @@ def demography_migration_data(context):
         )
     sources = context.upstream_object("demography", "sources.json") or {}
     verified_sources = set((sources.get("verified_objects") or {}).keys())
-    flows = [
-        row for row in raw_flows if _migration_year_allowed(context, row.get("year"))
-    ]
-    coverage = [
-        row for row in raw_coverage if _migration_year_allowed(context, row.get("year"))
-    ]
+    flows = [row for row in raw_flows if _migration_year_allowed(context, row.get("year"))]
+    coverage = [row for row in raw_coverage if _migration_year_allowed(context, row.get("year"))]
     validate_migration_inputs(flows, coverage, verified_sources, code=context.code)
     data = {
         "status": "present",
@@ -2005,7 +2006,7 @@ def functional_expenditure_data(context):
         )
         published[year] = {"rows": rows, "reconciliation": reconciliation[year]}
     result = {
-        "status": "available" if published else "unavailable",
+        "status": Coverage.AVAILABLE if published else Coverage.UNAVAILABLE,
         "years": published,
         "price_base_year": price_base_year,
     }
@@ -2072,7 +2073,7 @@ def domain_data(context, domain, cache, arrange):
     """Data of one domain for the website, arranged once and kept on the context."""
     data = getattr(context, cache, None)
     if data is None:
-        data = arrange() if domain in context.domains else {"status": "unavailable"}
+        data = arrange() if domain in context.domains else {"status": Value.UNAVAILABLE}
         setattr(context, cache, data)
     return data
 
@@ -2111,7 +2112,7 @@ def services_publication_data(context):
     """Registered schools, doctors and pharmacies by municipality part (#47)."""
     def arrange():
         data = services_publication.services_data(context.highlights.get("services"))
-        if data.get("status") == "available":
+        if data.get("status") == Coverage.AVAILABLE:
             town = str(context.town or "").casefold()
             data["parts"].sort(
                 key=lambda unit: (unit["name"].casefold() != town, _cz_sort_key(unit["name"]))
@@ -2133,9 +2134,7 @@ def population_peers_publication_data(context):
     """Population comparison with similar-sized municipalities (#41)."""
     return domain_data(
         context, "population-peers", "_population_peers_cache",
-        lambda: population_peers_publication.peers_data(
-            context.highlights.get("population-peers")
-        ),
+        lambda: population_peers_publication.peers_data(context.highlights.get("population-peers")),
     )
 
 

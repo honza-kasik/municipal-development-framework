@@ -33,6 +33,7 @@ from municipal_framework.publication_outlook import CONTRASTING_SCENARIOS
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import claim_cell
+from municipal_framework.status_rules import Coverage
 
 SECTION = "Školy, ordinace a lékárny podle částí obce"
 FULL_LABELS = {key: label for key, _column, label, _family in services_publication.SERVICE_TYPES}
@@ -157,7 +158,7 @@ def _children(context, data):
     years = [
         year for year in presentation.get("years") or [] if horizon is None or year <= horizon
     ]
-    if presentation.get("status") != "available" or not years:
+    if presentation.get("status") != Coverage.AVAILABLE or not years:
         return None
     capacities, groups = [], []
     for key, group in SERVICES_CHILD_GROUPS.items():
@@ -287,7 +288,7 @@ def _has_map(context):
 def services_page(context: PublicationContext) -> dict:
     """Values for the services template; every published value is registered as a claim."""
     data = services_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return {"available": False}
     parts, municipality = data["parts"], data["municipality"]
     counts = _municipality_counts(context, municipality)

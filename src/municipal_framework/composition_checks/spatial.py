@@ -2,6 +2,7 @@
 
 from municipal_framework import dependencies
 from municipal_framework.composition_checks.base import check, verdict
+from municipal_framework.domain_statuses import PlanStatus
 from municipal_framework.domains import local_inputs
 from municipal_framework.domains.spatial_runs import (
     SPATIAL_DOMAINS,
@@ -10,6 +11,7 @@ from municipal_framework.domains.spatial_runs import (
 )
 from municipal_framework.run_candidates import same_inventory
 from municipal_framework.run_values import as_int
+from municipal_framework.status_rules import RunState
 
 ONLY_THE_COMPARISON = "capacity_demand_comparison_only_static_capacity_preserved"
 # Notes about the optional demand run. They limit the comparison, not the capacity itself.
@@ -157,7 +159,7 @@ def _last_effective_date(inputs):
     dates = [
         str(row["effective_date"])
         for row in inputs.data.get("spatial-planning", {}).get("inventory", [])
-        if row.get("plan_status") == "effective"
+        if row.get("plan_status") == PlanStatus.EFFECTIVE
         and row.get("applicable_as_of") in {"True", "true", "1"}
         and row.get("effective_date")
     ]
@@ -260,7 +262,7 @@ def _dates_are_limited(inputs, compatibility):
     incomplete = [
         kind
         for kind in inputs.present(*SPATIAL_DOMAINS)
-        if inputs.selected[kind].get("validation_status") != "complete"
+        if inputs.selected[kind].get("validation_status") != RunState.COMPLETE
     ]
     return bool(incomplete or (inputs.has("spatial") and mixed))
 

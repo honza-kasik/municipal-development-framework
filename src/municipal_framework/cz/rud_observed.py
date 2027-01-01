@@ -8,11 +8,12 @@ import duckdb
 
 from municipal_framework import finance_metrics
 from municipal_framework.cz import finance_ingest
+from municipal_framework.status_rules import Value
 
 SHARED_ITEMS = ("1111", "1112", "1113", "1121", "1211")
 
 
-def empty_observed(status="unavailable", reason=None):
+def empty_observed(status=Value.UNAVAILABLE, reason=None):
     return {
         "shared_items_czk": {item: None for item in SHARED_ITEMS},
         "item_statuses": {item: "missing_row" for item in SHARED_ITEMS},
@@ -131,7 +132,7 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
             reasons = diagnose_finm_archive(path, year, entity_id, ico)
             reason_text = "; ".join(reasons)
             status = (
-                "rejected"
+                Value.REJECTED
                 if any(
                     key in reason_text
                     for key in (
@@ -139,7 +140,7 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                         "entity_identity_mismatch",
                     )
                 )
-                else "unavailable"
+                else Value.UNAVAILABLE
             )
             result["errors"] = reasons
             result["validation_status"] = status
@@ -163,7 +164,7 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
             result["other_table_errors"] = other_errors
 
         if errors_201:
-            result["shared_status"] = "rejected"
+            result["shared_status"] = Value.REJECTED
             result["shared_reason"] = "; ".join(errors_201)
         else:
             rows = db.execute(
@@ -203,8 +204,8 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                         any_usable = True
                         partial_values.append(total_actual)
                 else:
-                    detail["status"] = "observed"
-                    result["item_statuses"][item] = "observed"
+                    detail["status"] = Value.OBSERVED
+                    result["item_statuses"][item] = Value.OBSERVED
                     result["shared_items_czk"][item] = total_actual
                     partial_values.append(total_actual)
                     observed_items.append(item)
@@ -217,10 +218,10 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                     result["shared_items_czk"][item] for item in SHARED_ITEMS
                 )
                 result["partial_shared_receipts_czk"] = result["shared_receipts_czk"]
-                result["shared_status"] = "observed"
+                result["shared_status"] = Value.OBSERVED
             elif any_usable:
                 result["partial_shared_receipts_czk"] = sum(partial_values)
-                result["shared_status"] = "partial"
+                result["shared_status"] = Value.PARTIAL
                 result["shared_reason"] = (
                     "missing_or_null_shared_items:"
                     + ",".join(
@@ -231,7 +232,7 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                     )
                 )
             else:
-                result["shared_status"] = "unavailable"
+                result["shared_status"] = Value.UNAVAILABLE
                 if result["null_shared_items"]:
                     result["shared_reason"] = "null_contributing_lines"
                 elif result["missing_shared_items"]:
@@ -240,7 +241,7 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                     result["shared_reason"] = "no_shared_tax_rows_for_entity"
 
         if errors_203:
-            result["tax_revenue_status"] = "rejected"
+            result["tax_revenue_status"] = Value.REJECTED
             result["tax_revenue_reason"] = "; ".join(errors_203)
         else:
             rows = db.execute(
@@ -262,9 +263,9 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                 "null_row_count": null_count,
             }
             if row_count == 0:
-                result["tax_revenue_status"] = "unavailable"
+                result["tax_revenue_status"] = Value.UNAVAILABLE
                 result["tax_revenue_reason"] = "missing_4010"
-                result["tax_revenue_detail"]["status"] = "unavailable"
+                result["tax_revenue_detail"]["status"] = Value.UNAVAILABLE
             elif null_count:
                 result["tax_revenue_status"] = "incomplete_null_contributing_lines"
                 result["tax_revenue_reason"] = "null_contributing_lines"
@@ -273,22 +274,21 @@ def observed_tax_revenue(path, year, municipality_code, entity_id, ico):
                 )
             else:
                 result["tax_revenue_czk"] = total_actual
-                result["tax_revenue_status"] = "observed"
-                result["tax_revenue_detail"]["status"] = "observed"
-        if result["shared_status"] == "rejected" or result["tax_revenue_status"] == "rejected":
-            result["validation_status"] = "rejected"
-        elif result["shared_status"] == "observed" and result["tax_revenue_status"] == "observed":
-            result["validation_status"] = "validated"
+                result["tax_revenue_status"] = Value.OBSERVED
+                result["tax_revenue_detail"]["status"] = Value.OBSERVED
+        statuses = {result["shared_status"], result["tax_revenue_status"]}
+        if Value.REJECTED in statuses:
+            result["validation_status"] = Value.REJECTED
+        elif statuses == {Value.OBSERVED}:
+            result["validation_status"] = Value.VALIDATED
         else:
-            result["validation_status"] = "validated_with_limitations"
-        result["reason"] = result.get("shared_reason") or result.get(
-            "tax_revenue_reason"
-        )
+            result["validation_status"] = Value.VALIDATED_WITH_LIMITATIONS
+        result["reason"] = result.get("shared_reason") or result.get("tax_revenue_reason")
         return result
     except (ValueError, OSError, zipfile.BadZipFile, duckdb.Error) as error:
         result["errors"] = [str(error)]
-        result["validation_status"] = "rejected"
-        return _empty_reason("rejected", str(error), result)
+        result["validation_status"] = Value.REJECTED
+        return _empty_reason(Value.REJECTED, str(error), result)
     finally:
         if db is not None:
             db.close()

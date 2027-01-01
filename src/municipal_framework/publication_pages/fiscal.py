@@ -22,6 +22,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.fiscal_yearly import build_fiscal_course
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_values import defer_derived, usable_number
+from municipal_framework.status_rules import Consumption, Coverage, Value
 
 EFFECT = "cumulative_demographic_effect_czk"
 REVENUE = "cumulative_revenue_czk"
@@ -74,7 +75,7 @@ def _claim_scenario(context, slug, row, label, values):
             context, slug, "Podmíněné fiskální scénáře", f"{field_label} – {label}",
             values[field], unit,
             f"composition:manifest.highlights:fiscal:horizon_summary:{row.get('scenario')}:{field}",
-            status=row.get("consumption_status") or "conditional",
+            status=row.get("consumption_status") or Consumption.CONDITIONAL,
         )
     return ids if claimed else []
 
@@ -105,7 +106,7 @@ def _scenarios(context, slug, summary):
         )
         evidence_ids.extend(_claim_scenario(context, slug, row, label, values))
         if values[EFFECT] is not None:
-            effects.append((label, values[EFFECT], None, None, "conditional", ""))
+            effects.append((label, values[EFFECT], None, None, Value.CONDITIONAL, ""))
     return {"scenarios": rows, "effects": effects, "evidence_ids": evidence_ids}
 
 
@@ -138,7 +139,7 @@ def build_fiscal_page(context: PublicationContext):
     highlights = context.highlights.get("fiscal") or {}
     scenarios = _scenarios(context, slug, highlights.get("horizon_summary") or [])
     sensitivity = build_fiscal_sensitivity_section(context, slug)
-    if fiscal_sensitivity_data(context).get("status") == "available":
+    if fiscal_sensitivity_data(context).get("status") == Coverage.AVAILABLE:
         context.page_datasets.setdefault(slug, {})["fiskalni_citlivosti"] = (
             fiscal_sensitivity_public_payload(context)
         )

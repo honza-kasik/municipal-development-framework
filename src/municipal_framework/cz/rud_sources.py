@@ -20,6 +20,7 @@ import duckdb
 import xlrd
 
 from municipal_framework.cz import demography_sources, finance_sources
+from municipal_framework.domain_statuses import TaxBaseComparison
 from municipal_framework.ingest import checksum, restore
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -41,9 +42,7 @@ def _source_schema():
 def catalogue(years):
     """Return the static RUD source inventory, reusing finance source definitions."""
     years = sorted(set(years))
-    base = finance_sources.catalogue(
-        years[0] if years else 2024, years[-1] if years else 2024
-    )
+    base = finance_sources.catalogue(years[0] if years else 2024, years[-1] if years else 2024)
     keys = ["municipal_territories", "monitor_ucjed", "csu_population"]
     keys.extend(f"monitor_finm_{year}" for year in years)
     sources = {key: base[key] for key in keys}
@@ -1101,7 +1100,7 @@ def compare_tax_bases(legacy_million_czk, statutory):
         if str(item.get("resolution", "")).startswith("unresolved")
     ]
     if unresolved:
-        status = "unresolved_mismatch"
+        status = TaxBaseComparison.UNRESOLVED
         resolution = (
             "unresolved tax-base scope mismatch; authoritative statutory gross-revenue "
             "dataset retained but comparison is not verified"
@@ -1122,14 +1121,14 @@ def compare_tax_bases(legacy_million_czk, statutory):
         )
         comparison_checked = False
     elif missing_statutory_years:
-        status = "partial_documented_scope_differences"
+        status = TaxBaseComparison.PARTIAL
         resolution = (
             "use_fa_statutory_gross_revenue_categories_as_authoritative; compared only "
             "years present in both datasets; missing statutory years are not verified"
         )
         comparison_checked = True
     else:
-        status = "resolved_documented_scope_differences"
+        status = TaxBaseComparison.RESOLVED
         resolution = (
             "use_fa_statutory_gross_revenue_categories_as_authoritative; "
             "legacy Inkasa DPH and DPPO/withholding presentation differences are "

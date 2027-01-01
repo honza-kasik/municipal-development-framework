@@ -39,6 +39,7 @@ from municipal_framework.publication_pages.housing_sensitivity import (
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import finding_or_reference, usable_number, usable_rows
+from municipal_framework.status_rules import Consumption, Coverage, Value
 
 REQUIREMENT_SECTION = "Kolik bytů bude obydlených?"
 DATASET = "potreba_bydleni"
@@ -83,7 +84,7 @@ def _opening(context, slug, highlights):
         if value is None:
             continue
         evidence_id = entry.get("evidence_id")
-        status = status_cs(entry.get("status") or "observed")
+        status = status_cs(entry.get("status") or Value.OBSERVED)
         rows.append([label, cz_number(value, digits), unit, status])
         evidence_ids.append(evidence_id)
         reference = f"composition:manifest.housing-demand:baseline_observed:{key}"
@@ -94,7 +95,7 @@ def _opening(context, slug, highlights):
             evidence_ids=[evidence_id] if evidence_id else [],
             value=value,
             unit=unit,
-            status=entry.get("consumption_status") or "observed",
+            status=entry.get("consumption_status") or Value.OBSERVED,
             source_reference="" if evidence_id else reference,
         )
     return {"rows": rows, "evidence_ids": evidence_ids}
@@ -147,7 +148,7 @@ def _claim_horizon(context, slug, row, scenario, values):
             f"{label} – scénář {scenario} ({row.get('horizon_year')})",
             value=values[key],
             unit=unit,
-            status=entry.get("consumption_status") or "conditional",
+            status=entry.get("consumption_status") or Consumption.CONDITIONAL,
             **origin,
         )
 
@@ -162,14 +163,14 @@ def _claim_other(context, slug, row, scenario, cell):
         evidence_ids=[cell["ids"]["additional"]],
         value=cell["additional"],
         unit="bytů",
-        status="conditional",
+        status=Value.CONDITIONAL,
     )
 
 
 def _requirement(context, slug, horizon_rows, horizon_label):
     """Requirement of every scenario at the horizon, also in the other household variants."""
     data = housing_profile_data(context)
-    others = other_profiles(data) if data["status"] == "available" else []
+    others = other_profiles(data) if data["status"] == Coverage.AVAILABLE else []
     rows, results, evidence_ids = [], [], []
     for row in horizon_rows:
         name = str(row.get("demographic_scenario") or row.get("scenario_id") or "—")
@@ -212,7 +213,7 @@ def _requirement(context, slug, horizon_rows, horizon_label):
             HOUSING_PROFILE_SHORT_CS.get(name) or scenario_label(name, "profile")
             for name in others
         ],
-        "export": HOUSING_PROFILE_EXPORT if data["status"] == "available" else None,
+        "export": HOUSING_PROFILE_EXPORT if data["status"] == Coverage.AVAILABLE else None,
         "notes": Markup(build_change_notes(context, data, changes, horizon_label)),
         "evidence_ids": [evidence_id for evidence_id in evidence_ids if evidence_id],
     }
@@ -220,7 +221,7 @@ def _requirement(context, slug, horizon_rows, horizon_label):
 
 def build_change_notes(context, data, changes, horizon):
     """How to read the main result: pressure on dwellings and the assumptions behind it (#39)."""
-    available, published = data["status"] == "available", data["published"]
+    available, published = data["status"] == Coverage.AVAILABLE, data["published"]
     base = data["cells"].get((data["preferred"], published)) or {}
     return render_body(
         "housing_change.html",
@@ -251,7 +252,7 @@ def _annual_series(context, highlights, horizon_rows):
     expected = {
         "assumption_profile": profile,
         "stock_scenario": stock,
-        "status": "conditional_scenario",
+        "status": Value.CONDITIONAL_SCENARIO,
     }
     horizon = _year_from_value(context.effective_horizon)
     series = defaultdict(dict)

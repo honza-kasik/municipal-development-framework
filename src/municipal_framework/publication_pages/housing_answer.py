@@ -16,6 +16,7 @@ from municipal_framework.publication_pages.housing_construction import construct
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about, cz_period
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 SECTION = "Kolik bytů může obec potřebovat?"
 OTHERS = "ostatní scénáře vývoje obyvatel"
@@ -30,7 +31,7 @@ def main_result(results, main):
 
 
 def _claim(context, slug, label, value, reference):
-    defer_derived(context, slug, SECTION, label, value, "bytů", reference, status="conditional")
+    defer_derived(context, slug, SECTION, label, value, "bytů", reference, status=Value.CONDITIONAL)
 
 
 def _span(context, slug, results, year):

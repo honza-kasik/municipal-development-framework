@@ -37,13 +37,12 @@ from municipal_framework import (
 )
 from municipal_framework.age_composition_publication import age_csv_export
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
+from municipal_framework.evidence_policy import BEYOND_HORIZON
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
 from municipal_framework.fiscal_sensitivity_publication import (
     CSV_PATH as FISCAL_SENSITIVITY_CSV_PATH,
 )
-from municipal_framework.fiscal_sensitivity_publication import (
-    fiscal_sensitivity_csv_export,
-)
+from municipal_framework.fiscal_sensitivity_publication import fiscal_sensitivity_csv_export
 from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets
@@ -144,6 +143,7 @@ from municipal_framework.publication_pages.waste import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_readability import page_readability_problems
 from municipal_framework.publication_values import matches_findings
+from municipal_framework.status_rules import Check, Coverage, Value
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -249,7 +249,7 @@ def _verify_analytical_fingerprints(
     if validation.get("web_publication") != "not_implemented":
         raise ValueError("Composition run unexpectedly claims web publication")
     integrity = validation.get("evidence_integrity") or {}
-    if integrity.get("status") != "passed":
+    if integrity.get("status") != Check.PASSED:
         raise ValueError("Composition evidence integrity did not pass")
     if integrity.get("unresolved_source_references"):
         raise ValueError("Composition evidence contains unresolved source references")
@@ -263,7 +263,7 @@ def _verify_analytical_fingerprints(
         raise ValueError("Composition evidence contains duplicate finding identifiers")
     for finding in findings:
         consumption = finding.get("consumption_status")
-        if consumption not in status_rules.CONSUMPTION_STATUSES:
+        if consumption not in status_rules.Consumption:
             raise ValueError(f"Finding {finding.get('id')} has unknown status {consumption!r}")
         if not status_rules.is_usable(consumption):
             if finding.get("usable") is True or finding.get("value") is not None:
@@ -293,7 +293,7 @@ def _verify_analytical_fingerprints(
     if any(check.get("is_contradiction") for check in validation.get("consistency_checks") or []):
         raise ValueError("Composition contains a hard cross-domain contradiction")
     if any(
-        check.get("status") == "mismatch" for check in validation.get("consistency_checks") or []
+        check.get("status") == Check.MISMATCH for check in validation.get("consistency_checks") or []
     ):
         raise ValueError("Composition contains a mismatched cross-domain consistency check")
 
@@ -611,7 +611,7 @@ FUNCTIONAL_EXPORT_FIELDS = [
 
 def functional_expenditure_csv_export(context):
     data = functional_expenditure_data(context)
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return None
     rows = []
     for year, block in data["years"].items():
@@ -675,11 +675,11 @@ def _scenario_series(context):
             continue
         is_usable = (
             finding.get("usable") is True
-            and finding.get("consumption_status") in {"conditional", "limited", "bounded"}
+            and finding.get("consumption_status") in status_rules.SCENARIO_CONSUMPTION
         )
         is_clipped = (
-            finding.get("composition_scope_status") == "excluded_upstream_beyond_effective_horizon"
-            and (finding.get("original_status") in {"validated", "validated_with_limitations", "exact"}
+            finding.get("composition_scope_status") == BEYOND_HORIZON
+            and (finding.get("original_status") in {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS, Value.EXACT}
                  or status_rules.has_only_bounds(finding.get("original_status")))
             and (_year_from_value(finding.get("year")) or 0) > horizon
         )
@@ -698,7 +698,7 @@ def _scenario_series(context):
     fingerprints = context.manifest.get("domains") or {}
 
     def add(domain, filename, scenario, year, metric, value, unit, *,
-            status="conditional", lower=None, upper=None, evidence=None, **dimensions):
+            status=Value.CONDITIONAL, lower=None, upper=None, evidence=None, **dimensions):
         if value is None and (lower is None or upper is None or lower > upper):
             return
         key = (domain, scenario, year, metric)
@@ -747,7 +747,7 @@ def _scenario_series(context):
         if (
             demographic not in scenarios | {"constant_population"} or not profile or not stock
             or scenario != f"{demographic}|{profile}|{stock}"
-            or row.get("status") != "conditional_scenario" or year is None or year > horizon
+            or row.get("status") != Value.CONDITIONAL_SCENARIO or year is None or year > horizon
         ):
             continue
         values = {metric: _number(row.get(metric)) for metric in HOUSING_SERIES_FIELDS}
@@ -783,18 +783,18 @@ def _scenario_series(context):
             continue
         for metric, status_field in FISCAL_SERIES_FIELDS.items():
             status = row.get(status_field)
-            if status != "exact" and not status_rules.has_only_bounds(status):
+            if status != Value.EXACT and not status_rules.has_only_bounds(status):
                 continue
-            value = _number(row.get(metric)) if status == "exact" else None
-            if status == "exact" and value is None:
+            value = _number(row.get(metric)) if status == Value.EXACT else None
+            if status == Value.EXACT and value is None:
                 continue
-            lower = _number(row.get(metric.replace("_czk", "_lower_czk"))) if status != "exact" else None
-            upper = _number(row.get(metric.replace("_czk", "_upper_czk"))) if status != "exact" else None
+            lower = _number(row.get(metric.replace("_czk", "_lower_czk"))) if status != Value.EXACT else None
+            upper = _number(row.get(metric.replace("_czk", "_upper_czk"))) if status != Value.EXACT else None
             add(
                 "fiscal", "annual.csv", scenario, year, metric, value, "CZK",
                 status=status, lower=lower, upper=upper, demographic_scenario=scenario,
                 price_base_year=price_year, reference_date=row.get("population_reference_date"),
-                evidence=evidence if status == "exact" and status_field == "cumulative_status" else None,
+                evidence=evidence if status == Value.EXACT and status_field == "cumulative_status" else None,
             )
     return sorted(series, key=lambda row: (row["domain"], row["scenario"], row["year"], row["metric"]))
 
@@ -985,9 +985,9 @@ def _public_data_exports(context):
                         "scenario": scenario,
                         "metric": field,
                         "value": "" if value is None else value,
-                        "status": entry.get("status") or ("unavailable" if value is None else ""),
+                        "status": entry.get("status") or (Value.UNAVAILABLE if value is None else ""),
                         "consumption_status": entry.get("consumption_status")
-                        or ("unavailable" if value is None else ""),
+                        or (status_rules.Consumption.UNAVAILABLE if value is None else ""),
                         "evidence_id": entry.get("evidence_id") or "",
                     }
                 )
@@ -997,8 +997,8 @@ def _public_data_exports(context):
                 "scenario": "central",
                 "metric": "static_gross_capacity_minus_model_requirement_dwellings",
                 "value": static_req["static_difference"],
-                "status": "conditional",
-                "consumption_status": "conditional",
+                "status": Value.CONDITIONAL,
+                "consumption_status": status_rules.Consumption.CONDITIONAL,
                 "evidence_id": ";".join(static_req.get("difference_evidence_ids") or []),
             })
         out["data/capacity-scenarios.csv"] = (
@@ -1352,9 +1352,7 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
         note="Raw upstream GeoJSON/Parquet files are not distributed; only simplified local presentation paths and safe descriptive properties.",
     )
     migration = demography_migration_data(context)
-    migration_present = (
-        migration.get("status") == "present" and bool(migration.get("coverage"))
-    )
+    migration_present = (migration.get("status") == "present" and bool(migration.get("coverage")))
     if migration_present:
         add_component(
             "demography-migration-extracts",
@@ -2262,7 +2260,7 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
         checks.append(
             {
                 "check_id": check_id,
-                "status": "passed" if not problems else "failed",
+                "status": Check.PASSED if not problems else Check.FAILED,
                 "problems": problems[:50],
                 "problem_count": len(problems),
                 "detail": detail,
@@ -2491,7 +2489,7 @@ def publish_composition(
     )
     checks = _publication_checks(context, out, forbidden_paths, context.map_data)
     validation_payload = {
-        "status": "passed",
+        "status": Check.PASSED,
         "publication_contract_version": PUBLICATION_CONTRACT_VERSION,
         "composition_contract_version": COMPOSITION_CONTRACT_VERSION,
         "analytical_fingerprint": composition["digest"],
@@ -2647,12 +2645,12 @@ def publish_composition(
             else "component_inventory_complete"
         ),
         "validation": {
-            "status": "passed",
+            "status": Check.PASSED,
             "report": "publication-validation.json",
             "sha256": sha256(out / "publication-validation.json"),
             "checks": [check["check_id"] for check in checks],
         },
-        "validation_status": "passed",
+        "validation_status": Check.PASSED,
         "distribution_inventory": "distribution-inventory.json",
         "distribution_inventory_sha256": sha256(out / "distribution-inventory.json"),
         "validation_report": "publication-validation.json",

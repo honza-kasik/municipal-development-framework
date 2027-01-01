@@ -18,6 +18,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_key_figures import gated_figure
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 SECTION = "Kolik lidí tu žije a jak se to může změnit?"
 CAUSES = {
@@ -77,7 +78,7 @@ def _causes(context, slug, change, first, last, breaks):
             defer_derived(
                 context, slug, SECTION, f"{label} ({first + 1}–{last})", sums[field], "osob",
                 f"upstream:demography:annual.csv:year={first + 1}-{last}:field={field}",
-                status="derived",
+                status=Value.DERIVED,
             )
     return {
         "change": change,
@@ -108,7 +109,8 @@ def _outlook(context, slug, scenarios):
         defer_derived(
             context, slug, SECTION,
             f"Obyvatelé ve scénáři {scenario_label(name)} ({main['year']})", value, "osob",
-            f"composition:manifest.highlights:demography:scenarios:{name}", status="conditional",
+            f"composition:manifest.highlights:demography:scenarios:{name}",
+            status=Value.CONDITIONAL,
         )
     return {
         "year": main["year"],

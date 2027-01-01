@@ -24,6 +24,7 @@ from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_compact, cz_number
 from municipal_framework.publication_values import csv_export
+from municipal_framework.status_rules import Consumption, Coverage
 
 SECTION_TITLE = "Jak výsledek závisí na předpokladech?"
 SECTION_ANCHOR = "jak-vysledek-zavisi-na-predpokladech"
@@ -358,7 +359,7 @@ def _explanation(context, slug, presentation):
             evidence_ids=[finding_id],
             value=float(value),
             unit="CZK",
-            status=entry.get("consumption_status") or entry.get("status") or "conditional",
+            status=entry.get("consumption_status") or entry.get("status") or Consumption.CONDITIONAL,
             source_reference=entry.get("source_reference")
             or f"upstream:fiscal:sensitivity.csv:scenario={scenario_id}:assumption={entry.get('assumption_value')}",
             note=(
@@ -415,7 +416,7 @@ def _explanation(context, slug, presentation):
 
 def build_fiscal_sensitivity_section(context, slug="fiskalni-scenare"):
     presentation = fiscal_sensitivity_data(context)
-    if presentation.get("status") != "available":
+    if presentation.get("status") != Coverage.AVAILABLE:
         return render_body(
             "fiscal_sensitivity.html",
             available=False,
@@ -488,7 +489,7 @@ def build_fiscal_sensitivity_section(context, slug="fiskalni-scenare"):
                     evidence_ids=[finding_id],
                     value=float(value),
                     unit="CZK",
-                    status=entry.get("consumption_status") or entry.get("status") or "bounded",
+                    status=entry.get("consumption_status") or entry.get("status") or Consumption.BOUNDED,
                     kind="bounded_value",
                     source_reference=entry.get("source_reference") or CSV_PATH,
                     note=(
@@ -507,7 +508,7 @@ def build_fiscal_sensitivity_section(context, slug="fiskalni-scenare"):
                 evidence_ids=[finding_id],
                 value=float(value),
                 unit="CZK",
-                status=entry.get("consumption_status") or entry.get("status") or "conditional",
+                status=entry.get("consumption_status") or entry.get("status") or Consumption.CONDITIONAL,
                 kind="finding_value",
                 source_reference=entry.get("source_reference") or CSV_PATH,
                 note=(
@@ -540,6 +541,6 @@ def build_fiscal_sensitivity_section(context, slug="fiskalni-scenare"):
 
 def build_fiscal_sensitivity_overview_card(context, index_slug="index"):
     presentation = fiscal_sensitivity_data(context)
-    if presentation.get("status") != "available":
+    if presentation.get("status") != Coverage.AVAILABLE:
         return ""
     return part("fiscal_sensitivity", SECTION_ANCHOR, source="overview_cards.html")
