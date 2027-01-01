@@ -17,7 +17,7 @@ import yaml
 from municipal_framework import finance_metrics as metrics
 from municipal_framework import finance_peers as peer_analysis
 from municipal_framework import run_store
-from municipal_framework.cz import finance_ingest
+from municipal_framework.cz import finance_ingest, published_years
 from municipal_framework.cz.demography_sources import acquire, write_json
 from municipal_framework.cz.finance_sources import (
     FIRST_MONITOR_YEAR,
@@ -1076,6 +1076,8 @@ def run(
     peer_min=None,
     peer_max=None,
 ):
+    if last is None:
+        last = published_years.last_budget_year(cache, offline=offline, acquire_func=acquire)
     if not FIRST_MONITOR_YEAR <= first <= last < date.today().year:
         raise ValueError(
             "Historical window must cover complete calendar years from "
@@ -1100,9 +1102,7 @@ def run(
         raise ValueError(f"Cannot identify municipality: {missing[territory_key]}")
     municipality = identify_municipality(paths[territory_key], query, district, last)
     LOG.info("Obec %s (%s)", municipality["name"], municipality["code"])
-    rest, other_manifest, other_missing = acquire(
-        config, cache, offline=offline, refresh=refresh
-    )
+    rest, other_manifest, other_missing = acquire(config, cache, offline=offline, refresh=refresh)
     paths.update(rest)
     manifest.update(other_manifest)
     missing.update(other_missing)

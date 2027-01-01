@@ -77,9 +77,8 @@ def main(argv=None):
     demo.add_argument(
         "--through",
         type=int,
-        default=date.today().year - 1,
         dest="last",
-        help="Last requested observation (default: last complete calendar year)",
+        help="Last requested observation (default: last published year)",
     )
     demo.add_argument("--to", type=int, help="Optional projection endpoint year")
     demo.add_argument(
@@ -119,9 +118,8 @@ def main(argv=None):
     fin.add_argument(
         "--through",
         type=int,
-        default=date.today().year - 1,
         dest="last",
-        help="Last complete observation year (default: last complete calendar year)",
+        help="Last complete observation year (default: last published year)",
     )
     fin.add_argument(
         "--out",
@@ -340,7 +338,7 @@ def main(argv=None):
     )
     peers.add_argument(
         "--through", type=int, dest="last",
-        help="Last observation year (default: last complete calendar year)",
+        help="Last observation year (default: last published year)",
     )
     peers.add_argument("--radius-km", type=float, help="Starting radius (default: 30)")
     peers.add_argument("--radius-step-km", type=float, help="Radius growth step (default: 10)")

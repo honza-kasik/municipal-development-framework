@@ -11,7 +11,7 @@ from polars.exceptions import PolarsError
 from municipal_framework import run_store
 from municipal_framework.analyze import make_panel
 from municipal_framework.cz import international_migration as international
-from municipal_framework.cz import normalize
+from municipal_framework.cz import normalize, published_years
 from municipal_framework.cz.demographic_sources import count, select, unique_map
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
 from municipal_framework.cz.demography_model import calculate
@@ -646,6 +646,8 @@ def run(
 ):
     """Population study.  ``abroad=False`` leaves out moves from and to abroad, which need
     the sources of the whole district."""
+    if last is None:
+        last = published_years.last_demographic_year(cache, offline=offline, acquire_func=acquire)
     if not 2000 <= first <= last < date.today().year:
         raise ValueError("Historical window must cover complete calendar years from 2000")
     config = catalogue(first, last)

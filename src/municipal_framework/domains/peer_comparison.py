@@ -19,6 +19,11 @@ SELECTION_FIELDS = (
 )
 
 
+def last_year_is_requested(options, selected):
+    """Whether the comparison has to end in a given year, or in the newest published one."""
+    return "demography" in selected or options.get("through") is not None
+
+
 def requested_window(options, selected):
     """The comparison window: the selected demographic history, else the request."""
     demography = selected.get("demography")

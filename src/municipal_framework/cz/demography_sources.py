@@ -14,6 +14,7 @@ from municipal_framework.ingest import download, restore
 from municipal_framework.status_rules import Value
 
 LOG = logging.getLogger(__name__)
+NOT_CACHED = "Source has no verified cached object"
 
 
 def write_json(path, value):
@@ -67,7 +68,7 @@ def acquire(sources, cache, *, offline=False, refresh=False):
                     if offline:
                         return name, None, None, str(error)
             if offline:
-                return name, None, None, "Source has no verified cached object"
+                return name, None, None, NOT_CACHED
             LOG.info("Stahuji %s", name)
             manifest_path = download(config, cache)
             record, paths = restore(config, cache, manifest_path)
