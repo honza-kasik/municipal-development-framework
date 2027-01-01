@@ -2065,13 +2065,12 @@ def _page_contents(body, *, compact=False):
     if not closing:
         return contents + updated
     intro = updated[:len(updated) - len(rest)]
-    if rest.startswith('<p class="lead">'):
-        lead, closing, rest = rest.partition("</p>")
-        intro += lead + closing
-    if rest.startswith('<div class="page-intro'):
-        block, closing, rest = rest.partition("</div>")
-        intro += block + closing
-    return intro + contents + rest
+    # A page that answers its question with numbers shows them before the contents.
+    lead = re.match(
+        r'(<p class="lead">.*?</p>)?(<div class="page-intro.*?</div>)?'
+        r'(<section class="page-result".*?</section>)?', rest, flags=re.DOTALL,
+    )
+    return intro + lead[0] + contents + rest[lead.end():]
 
 
 def _with_plain_intro(body, slug, *, after_marker=None):

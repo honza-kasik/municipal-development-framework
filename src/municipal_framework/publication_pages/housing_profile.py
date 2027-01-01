@@ -12,7 +12,6 @@ from markupsafe import Markup
 from municipal_framework import chart_components, household_pace, publication_series
 from municipal_framework.publication_common import (
     HOUSING_PROFILE_SHORT_CS,
-    _format_cell,
     _number,
     _year_from_value,
     cz_number_or_dash,
@@ -34,13 +33,6 @@ SIBLING_SUFFIXES = (
     ("gross", "GROSS-CONSTRUCTION"),
     ("losses", "CUMULATIVE-LOSSES"),
 )
-# Label and unit of the values, in the order of the exact table.
-FIELDS = {
-    "size": ("Obyvatel na domácnost", "osob/domácnost"),
-    "households": ("Domácnosti", "domácností"),
-    "additional": ("Změna potřeby obydlených bytů", "bytů"),
-    "gross": ("Hrubá nová výstavba", "bytů"),
-}
 
 
 def demand_findings(context, prefix):
@@ -119,6 +111,8 @@ def housing_profile_data(context):
     horizon = _year_from_value(context.effective_horizon)
     cells, opening_year = _cells(context, stock, horizon)
     scenarios = _scenario_order(highlights, cells)
+    # ``preferred`` may fall back to another scenario; ``main`` never does.
+    main = preferred
     if scenarios and preferred not in scenarios:
         preferred = scenarios[0]
     sizes = {
@@ -135,6 +129,7 @@ def housing_profile_data(context):
         "profiles": profiles,
         "published": published,
         "preferred": preferred,
+        "main": main,
         "stock": stock,
         "horizon": horizon,
         "opening_year": opening_year,
@@ -199,18 +194,20 @@ def _yearly_change(parameters, name):
     return _number((profile.get("effective_options") or {}).get(household_pace.OPTION))
 
 
-def _claim(context, slug, data, cell, keys, note=""):
-    """Register values of a cell; ``note`` tells apart places that show the same value."""
+def _claim_change(context, slug, data, cell):
     scenario = scenario_label(cell["scenario"], "demography")
     profile = scenario_label(cell["profile"], "profile")
-    for key in keys:
-        if cell.get(key) is None:
-            continue
-        label, unit = FIELDS[key]
-        context.add_claim(
-            slug, SECTION, f"{label} – {scenario}, {profile} ({data['horizon']}){note}",
-            evidence_ids=[cell["ids"][key]], value=cell[key], unit=unit, status="conditional",
-        )
+    context.add_claim(
+        slug, SECTION,
+        f"Změna potřeby obydlených bytů – {scenario}, {profile} ({data['horizon']})",
+        evidence_ids=[cell["ids"]["additional"]], value=cell["additional"], unit="bytů",
+        status="conditional",
+    )
+
+
+def main_household_change(context, data):
+    """Yearly change of household size behind the main numbers; ``None`` when unknown."""
+    return _yearly_change(_parameters(context), data["published"])
 
 
 def _variant(parameters, data, name):
@@ -263,7 +260,9 @@ def _annual(context, slug, data):
     ]
     title = "Kolik obydlených bytů by bylo potřeba podle velikosti domácností"
     return {
-        "chart": Markup(chart_components.line_chart(title, lines)),
+        "chart": Markup(chart_components.line_chart(
+            title, lines, main=names[f"{data['preferred']}|{data['published']}|{data['stock']}"]
+        )),
         "title": title,
         "columns": [("Rok", "text"), *((label, "num") for label, _values in lines)],
         "rows": [
@@ -296,23 +295,6 @@ def _census(context, slug):
     }
 
 
-def _exact_rows(context, slug, data):
-    rows = []
-    for scenario in data["scenarios"]:
-        for name in data["profiles"]:
-            cell = data["cells"].get((scenario, name))
-            if not cell:
-                continue
-            main = " (hlavní výsledek)" if name == data["published"] else ""
-            rows.append([
-                scenario_label(scenario, "demography"),
-                scenario_label(name, "profile") + main,
-                *(_format_cell(cell.get(key), 2 if key == "size" else 0) for key in FIELDS),
-            ])
-            _claim(context, slug, data, cell, FIELDS, " – tabulka")
-    return rows
-
-
 def _household_variants(context, slug, data):
     """Values for the template. Claims are registered in the order of the section."""
     parameters = _parameters(context)
@@ -320,7 +302,7 @@ def _household_variants(context, slug, data):
     census = _census(context, slug)
     cells = {name: data["cells"][data["preferred"], name] for name in data["profiles"]}
     for name in data["profiles"]:
-        _claim(context, slug, data, cells[name], ("additional",), " – vysvětlení")
+        _claim_change(context, slug, data, cells[name])
     main = cells[data["published"]]
     annual = _annual(context, slug, data)
     return {
@@ -339,8 +321,6 @@ def _household_variants(context, slug, data):
             for name, cell in cells.items() if cell["size"] < household_pace.LOWEST_OBSERVED_SIZE
         ],
         "lowest_observed": household_pace.LOWEST_OBSERVED_SIZE,
-        "rows": _exact_rows(context, slug, data),
-        "export": HOUSING_PROFILE_EXPORT,
         "evidence_ids": [cell["ids"]["additional"] for cell in cells.values()]
         + (census["evidence_ids"] if census else []),
     }

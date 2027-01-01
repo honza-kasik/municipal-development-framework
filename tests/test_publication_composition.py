@@ -428,7 +428,7 @@ def test_publication_composition_withholds_longer_horizon_comparison(tmp_path):
     demography_html = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
     housing_demand_html = (site / "potreba-bydleni.html").read_text(encoding="utf-8")
     assert "Roční průběh demografických scénářů do efektivního horizontu 2030" in demography_html
-    assert "Roční průběh scénářů bydlení do efektivního horizontu 2030" in housing_demand_html
+    assert "Roční průběh scénářů bydlení do roku 2030" in housing_demand_html
     overview = (site / "index.html").read_text(encoding="utf-8")
     assert f'<h1 id="vyhled">{ct.NAME} do roku 2030</h1>' in overview
     assert overview.index("Jak se může změnit počet obyvatel") < overview.index(
@@ -641,6 +641,10 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
     ):
         assert phrase in capacity
     method = pages["zdroje-metodika-a-omezeni.html"]
+    # The charts of the housing need link here for the meaning of every scenario they show.
+    assert 'href="zdroje-metodika-a-omezeni.html#scenare-demografie"' in housing_demand
+    catalogue = method.split('id="scenare-demografie"')[1].split('id="scenare-bydleni"')[0]
+    assert scenario_label("constant_population", "demography") in catalogue
     for anchor in (
         'id="rozsah"',
         'id="scenare"',

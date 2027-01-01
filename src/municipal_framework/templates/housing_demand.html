@@ -1,4 +1,4 @@
-{% from "parts.html" import caveat, exact_values, glossary_link, in_section, note, unavailable %}
+{% from "parts.html" import caveat, exact_values, folded_section, glossary_link, in_section, note, unavailable %}
 {% macro variants(heading, caption, columns, rows) %}
 {% if rows %}
 <h3>{{ heading }}</h3>
@@ -9,42 +9,54 @@
 <p class="lead">Podmíněné požadavky na bydlení a vývoj zásoby bytů podle
 demografických scénářů. Domácnosti, obydlené byty a obyvatelé jsou odlišné jednotky.</p>
 {{ scope }}
+{{ answer }}
+{% if requirement.rows %}
+{% call in_section("Kolik bytů bude obydlených?", "obydlene-byty") %}
+<p>Grafy ukazují, v kolika bytech bude někdo bydlet
+{%- if household_change %}, když se domácnosti budou postupně <a href="#velikost-domacnosti">{{ "zmenšovat" if household_change < 0 else "zvětšovat" }}</a>
+{%- elif household_change == 0 %}, když domácnosti zůstanou <a href="#velikost-domacnosti">stejně velké</a>{% endif %}.
+{%- if construction %} Kolik bytů postavit, ukazuje <a href="#potreba-vystavby">další část</a>.{% endif %}</p>
+<div class="line-chart-pair">{{ charts.course or "" }}{{ charts.changes or "" }}</div>
+{% if not charts.course %}
+{% call unavailable() %}Hodnoty pro jednotlivé roky nejsou v tomto výpočtu k dispozici.{% endcall %}
+{% endif %}
+<p><a href="zdroje-metodika-a-omezeni.html#scenare-demografie">Co jednotlivé scénáře znamenají?</a>
+{%- if charts.course and annual %} · <a href="#vyvoj-scenaru">Hodnoty všech scénářů po letech</a>{% endif %}</p>
+{{ requirement.notes }}
+{% set other_columns = [] %}
+{% for name in requirement.others %}{% set _ = other_columns.append(("Změna: " ~ name | lower, "num")) %}{% endfor %}
+{% call exact_values("Zobrazit tabulku všech scénářů") %}
+{{ table("Potřeba bytů podle scénářů vývoje obyvatel",
+         [("Scénář", "text"), ("Rok", "num"), ("Obyvatelé", "num"), ("Domácnosti", "num"),
+          ("Obydlené byty", "num"), ("Změna proti roku " ~ (opening_year or "výchozímu"), "num")]
+         + other_columns + [("Postavit, když žádný byt nezanikne" if no_loss else "Kolik bytů postavit", "num"), ("Stav", "text")],
+         requirement.rows) }}
+{% endcall %}
+{% if requirement.export %}<p class="method-note"><a href="{{ requirement.export }}">Data (CSV)</a></p>{% endif %}
+{{ evidence_note(requirement.evidence_ids) }}
+{% call caveat() %}
+Jde o výpočet za zadaných předpokladů, ne o zájem kupujících, ekonomicky proveditelnou výstavbu
+ani o počet bytů, které územní plán dovolí postavit.
+{% endcall %}
+{% endcall %}
+{% endif %}
+{{ construction }}
 {{ household_profiles }}
 {% if opening.rows %}
-{% call in_section("Výchozí stav (Census 2021)") %}
+{% call folded_section("Výchozí stav podle sčítání 2021", "vychozi-stav", "Zobrazit domácnosti a byty při sčítání") %}
 {{ table("Výchozí stav domácností a bytů (Census 2021)",
          [("Ukazatel", "text"), ("Hodnota", "num"), ("Jednotka", "text"), ("Stav", "text")],
          opening.rows) }}
 {{ evidence_note(opening.evidence_ids) }}
 {% call caveat() %}
-Census 2021 je datován 26. 3. 2021; nejde o roční stav k 31. 12.
+Sčítání 2021 zachycuje stav k 26. 3. 2021, ne ke konci roku.
 Domácnosti nejsou byty a obyvatelé nejsou domácnosti. Neobydlené byty
 se automaticky nepovažují za volné.
 {% endcall %}
 {% endcall %}
 {% endif %}
-{% if requirement.rows %}
-{% call in_section("Podmíněné požadavky na efektivním horizontu") %}
-{{ value_bars("Změna počtu potřebných obydlených bytů podle demografických scénářů na horizontu " ~ horizon_label ~ " (byty).", "bytů", requirement.bars) }}
-{% set other_columns = [] %}
-{% for name in requirement.others %}{% set _ = other_columns.append((name ~ " (byty)", "num")) %}{% endfor %}
-{{ table("Podmíněné požadavky na bydlení podle scénářů",
-         [("Scénář", "text"), ("Horizont", "num"), ("Populace", "num"), ("Domácnosti", "num"),
-          ("Obydlené byty", "num"), ("Změna počtu potřebných obydlených bytů", "num")]
-         + other_columns + [("Hrubá nová výstavba (byty)", "num"), ("Stav", "text")],
-         requirement.rows) }}
-{{ requirement.notes }}
-{{ evidence_note(requirement.evidence_ids) }}
-{% call caveat() %}
-Hodnoty jsou podmíněné požadavky modelu při zadaných předpokladech;
-nejsou tržní poptávkou, finančně proveditelnou výstavbou ani právně
-dostupnou rozvojovou kapacitou.
-{% endcall %}
-{% endcall %}
-{% endif %}
-{{ construction }}
 {{ sensitivity }}
-{% call in_section("Předpoklady scénářů bydlení", "predpoklady-bydleni") %}
+{% call folded_section("Předpoklady scénářů bydlení", "predpoklady-bydleni", "Zobrazit všechny předpoklady a varianty") %}
 {{ glossary_link("scenare-bydleni") }}
 <p class="scenario-family">Rodina scénářů: <strong>{{ catalogue.family }}</strong>.
 Vybraný profil domácností: <strong>{{ catalogue.profile_label }}</strong>;
@@ -78,17 +90,16 @@ nepovažují za volné. Chybějící hodnoty nejsou nahrazovány nulou.
 {% endcall %}
 {% endcall %}
 {% if annual %}
-{% call in_section("Vývoj scénářů v čase") %}
+{% call folded_section("Vývoj scénářů v čase", "vyvoj-scenaru", "Zobrazit interaktivní graf a hodnoty po letech") %}
 {{ annual.explorer }}
 {% call note() %}
 Zobrazeny jsou pouze scénáře vybraného profilu domácností „{{ catalogue.profile_label }}“
-a zásoby bytů „{{ catalogue.stock_label }}“ do efektivního horizontu {{ horizon_label }};
-jiné kombinace nejsou zaměňovány a hodnoty za horizontem nejsou publikovány.
+a zásoby bytů „{{ catalogue.stock_label }}“ do roku {{ horizon_label }}.
 {% endcall %}
 {% call exact_values() %}
-{{ table("Roční průběh scénářů bydlení do efektivního horizontu " ~ horizon_label,
+{{ table("Roční průběh scénářů bydlení do roku " ~ horizon_label,
          [("Scénář", "text"), ("Rok", "num"), ("Počet obyvatel", "num"), ("Domácnosti", "num"),
-          ("Obydlené byty", "num"), ("Kumulativní hrubá nová výstavba", "num")], annual.rows) }}
+          ("Obydlené byty", "num"), ("Nové byty celkem od výchozího roku", "num")], annual.rows) }}
 {% endcall %}
 {% endcall %}
 {% endif %}

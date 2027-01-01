@@ -1,0 +1,44 @@
+{# The answer to the question of the page: occupied dwellings and dwellings to build. #}
+{% from "parts.html" import unavailable %}
+{% macro change(value) %}{% if value | abs < 0.5 %}beze změny{% elif value > 0 %}o {{ value | about }} více{% else %}o {{ value | about }} méně{% endif %}{% endmacro %}
+{% macro span(low, high, year) %}
+{% if low | abs < 0.5 %}zůstat stejný jako v roce {{ year }}, nebo být až o {{ high | about }} vyšší
+{%- elif high | abs < 0.5 %}zůstat stejný jako v roce {{ year }}, nebo být až o {{ low | about }} nižší
+{%- else %}být {{ change(low) }} až {{ change(high) }} než v roce {{ year }}{% endif %}
+{% endmacro %}
+<section class="page-result" aria-label="Hlavní výsledek">
+{% if occupied or construction %}
+<div class="kpi-grid">
+{% if occupied %}
+<div class="kpi"><span class="kpi-label">Kolik bytů bude obydlených v roce {{ occupied.year }}</span>
+<span class="kpi-value"><span class="kpi-number">asi {{ occupied.occupied | about }}</span> <span class="unit">bytů</span></span>
+{% if occupied.opening is not none %}<p class="kpi-status">V roce {{ opening_year }} to bylo asi {{ occupied.opening | about }}{% if occupied.change | abs >= 0.5 %}, tedy {{ change(occupied.change) }}{% endif %}.</p>{% endif %}</div>
+{% endif %}
+{% if construction %}
+{% set least, most = construction.least, construction.most %}
+<div class="kpi"><span class="kpi-label">Kolik bytů by bylo potřeba postavit{{ " za " ~ construction.period if construction.period }}</span>
+<span class="kpi-value"><span class="kpi-number">asi {% if least.dwellings | about == most.dwellings | about %}{{ most.dwellings | about }}{% else %}{{ least.dwellings | about }} až {{ most.dwellings | about }}{% endif %}</span> <span class="unit">bytů</span></span>
+<p class="kpi-status">Platí pro scénář „{{ construction.scenario }}“, když zanikne {{ least.loss | percent }} až {{ most.loss | percent }} bytů ročně. Při jiném vývoji obyvatel nebo velikosti domácností vyjde jiný počet.</p></div>
+{% endif %}
+</div>
+{% endif %}
+{% if not occupied %}
+{% call unavailable() %}Počet obydlených bytů v hlavním scénáři není v tomto výpočtu k dispozici; nedopočítáváme ho.{% endcall %}
+{% endif %}
+{% if not construction %}
+{% call unavailable() %}Kolik bytů by bylo potřeba postavit, z tohoto výpočtu nejde spolehlivě určit.{% endcall %}
+{% endif %}
+{% set both = construction and occupied and construction.name == occupied.name %}
+{% if occupied %}
+<p class="outlook-answer"><strong>Jak moc je to jisté?</strong>
+{{ "Obě čísla vycházejí" if both else "Počet obydlených bytů vychází" }} z hlavního scénáře „{{ occupied.scenario }}“ a {{ "nejsou" if both else "není" }} předpovědí.
+{% if occupied.span %}
+Hodně záleží na vývoji počtu obyvatel: podle různých scénářů by počet obydlených bytů v roce {{ occupied.year }}
+mohl {{ span(occupied.span[0], occupied.span[1], opening_year) | trim }}.
+{% endif %}
+{% if construction %}
+Kolik bytů postavit, záleží na počtu obyvatel, velikosti domácností i na tom, kolik bytů zanikne.
+Jak moc, ukazuje <a href="#potreba-vystavby">Kolik bytů by bylo potřeba postavit?</a>
+{% endif %}</p>
+{% endif %}
+</section>

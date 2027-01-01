@@ -2,8 +2,8 @@
 {% if negative %}
 <p>Záporné číslo znamená, že by v roce {{ horizon }} stačilo méně obydlených bytů než
 {% if opening_year %}v roce {{ opening_year }}{% else %}ve výchozím roce{% endif -%}
-: tolik dnes obydlených bytů by při daném počtu obyvatel zůstalo bez
-obyvatel, pokud se nic jiného nepřizpůsobí. Model ale nepočítá s tím, že by přebytek
+: tolik dnes obydlených bytů by zůstalo bez obyvatel, pokud se nic jiného nezmění.
+Model ale nepočítá s tím, že by přebytek
 bytů zlevnil bydlení, přilákal nové obyvatele nebo vedl k tomu, že lidé budou bydlet
 prostorněji; ve skutečnosti se část přebytku takto nejspíš vyrovná. Číslo proto
 ukazuje tlak na bytový fond, ne počet prázdných bytů v roce {{ horizon }}.</p>
@@ -15,12 +15,10 @@ jinak; viz <a href="#velikost-domacnosti">Proč potřeba bytů závisí na velik
 {% endif %}
 {% if loss_rate is not none %}
 {% if loss_rate == 0 %}
-<p>Model zároveň předpokládá, že žádný byt nezanikne (roční úbytek 0 %; jde
-o předpoklad, ne o pozorování). Záporné číslo proto neznamená bourání, ale méně
-obydlených bytů než ve výchozím roce.
+<p>Počítá se také s tím, že žádný byt nezanikne (roční úbytek 0 %; jde
+o předpoklad, ne o pozorování). Záporné číslo proto neznamená bourání.
 {% if no_construction %}
-Z tohoto předpokladu vyplývá i nulová hrubá nová výstavba ve scénářích, kde počet
-obydlených bytů neroste.
+Kde počet obydlených bytů neroste, není pak podle modelu potřeba stavět.
 {% endif %}
 Jak by výsledek změnil zánik bytů, ukazuje <a href="#citlivost-bydleni">Jak výsledek závisí
 na dalších předpokladech?</a></p>

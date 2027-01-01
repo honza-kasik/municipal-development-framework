@@ -22,6 +22,11 @@ kde vstup v běhu není k dispozici, je to výslovně uvedeno.
 {% else %}
 {% call unavailable() %}Podrobné definice demografických scénářů nejsou v ověřených vstupech k dispozici.{% endcall %}
 {% endif %}
+{% if scenarios.housing %}
+<p>Potřeba bytů navíc používá srovnávací scénář <strong>Konstantní populace (referenční základna)</strong>:
+počet obyvatel i jejich věk zůstanou po celou dobu stejné jako na začátku. Ukazuje, co by výsledek změnilo
+i bez změny počtu obyvatel; není to očekávaný vývoj.</p>
+{% endif %}
 </section>
 {% endif %}
 {% if scenarios.housing %}
