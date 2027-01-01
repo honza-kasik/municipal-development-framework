@@ -740,7 +740,7 @@ def report(
         incomplete_debt_years = [
             row["year"]
             for row in actual
-            if row.get("debt_balance_status") == Reconciliation.INCOMPLETE
+            if row.get("debt_balance_status") == metrics.DEBT_INCOMPLETE
         ]
         if incomplete_debt_years:
             years_text = ", ".join(map(str, incomplete_debt_years))

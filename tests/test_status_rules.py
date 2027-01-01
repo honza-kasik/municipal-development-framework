@@ -5,8 +5,9 @@ import json
 import pytest
 
 from municipal_framework import composition, publication_composition, status_rules
+from municipal_framework.domain_statuses import MissingTaxData
 from municipal_framework.domains import DOMAINS
-from municipal_framework.status_rules import Consumption, Metric, Value
+from municipal_framework.status_rules import Consumption, Value
 from tests import test_composition as ct
 from tests import test_composition_spatial as cst
 
@@ -28,11 +29,11 @@ def _read(result, name):
 
 
 def test_every_listed_status_is_consistent():
-    for status in [*Value, *Metric]:
+    for status in Value:
         assert status == status.casefold()
         assert status.consumption in Consumption
-        assert status.display in [*Value, *Metric]
-    assert not set(Metric) & set(Value)
+        assert status.display in Value
+    assert not set(MissingTaxData) & set(Value)
     assert status_rules.ACCEPTED_COMPOSITION_STATES <= set(status_rules.RunState)
 
 

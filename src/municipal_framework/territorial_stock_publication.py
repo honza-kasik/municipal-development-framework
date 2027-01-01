@@ -18,8 +18,9 @@ households or residents.
 # ruff: noqa: E501
 from __future__ import annotations
 
+from municipal_framework.domain_statuses import Reconciliation
 from municipal_framework.publication_values import gated_cell, number, sum_cells
-from municipal_framework.status_rules import Check, Coverage, Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION_ANCHOR = "budovy-podle-casti-obce"
 CSV_PATH = "data/budovy-a-byty-podle-casti-obce.csv"
@@ -132,7 +133,10 @@ def territorial_stock_data(municipal_rows, part_rows, attribute_coverage=None):
             return {"status": Value.UNAVAILABLE, "parts_sum": None, "total": expected}
         parts_sum = sum(cell["value"] for cell in cells)
         return {
-            "status": Check.CONSISTENT if abs(parts_sum - expected) < 0.5 else "inconsistent",
+            "status": (
+                Reconciliation.RECONCILED if abs(parts_sum - expected) < 0.5
+                else Reconciliation.NOT_RECONCILED
+            ),
             "parts_sum": parts_sum,
             "total": expected,
         }
@@ -141,7 +145,7 @@ def territorial_stock_data(municipal_rows, part_rows, attribute_coverage=None):
     # Shares are only meaningful when the parts add up to the municipal total.
     dwellings_total = (
         total["dwellings"]["value"]
-        if total and reconciliation["dwellings"]["status"] == Check.CONSISTENT
+        if total and reconciliation["dwellings"]["status"] == Reconciliation.RECONCILED
         else None
     )
     for unit in units:

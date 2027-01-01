@@ -12,7 +12,6 @@ from municipal_framework.status_rules import (
     Check,
     Consumption,
     Coverage,
-    Metric,
     RunState,
     Value,
 )
@@ -28,12 +27,9 @@ VALUE_NAME = rf"^(?!.*({DATA}|land_|regulation)).*status(es)?$"
 KINDS = {
     Consumption: "consumption",
     Value: VALUE_NAME,
-    Metric: VALUE_NAME,
     Coverage: rf"^(?!.*({NOT_A_STATUS})).*({DATA})",
     RunState: r"^(state|states|validation_status)$",
 }
-# A check says "passed" or "failed", which is not the status of a value.
-NOT_VALUES = {Value.FAILED}
 DOMAIN_KINDS = [
     kind for kind in vars(domain_statuses).values()
     if inspect.isclass(kind) and kind.__module__ == domain_statuses.__name__
@@ -113,12 +109,12 @@ def plain_statuses(source, statuses, names):
     return sorted(
         {text for name, value in _pairs(ast.parse(source))
          if re.search(names, _name(name).casefold())
-         for text in _texts(value) & (set(statuses) - NOT_VALUES)}
+         for text in _texts(value) & set(statuses)}
     )
 
 
 @pytest.mark.parametrize(
-    ("statuses", "names"), [*KINDS.items(), (DISTINCT, r"status(es)?$")]
+    ("statuses", "names"), [*KINDS.items(), (DISTINCT, r"(status(es)?|reason)$")]
 )
 def test_shared_statuses_are_not_written_as_text(statuses, names):
     found = {
@@ -207,6 +203,16 @@ def test_every_status_has_its_meaning_below_it(kind):
     for member, meaning in zip(members, meanings, strict=True):
         assert isinstance(member, ast.Assign)
         assert isinstance(meaning, ast.Expr) and meaning.value.value.endswith(".")
+
+
+def test_every_status_is_used():
+    used = {
+        f"{getattr(node.value, 'id', '')}.{node.attr}"
+        for path in PACKAGE.rglob("*.py") for node in ast.walk(ast.parse(path.read_text("utf-8")))
+        if isinstance(node, ast.Attribute)
+    }
+    kinds = [*KINDS, Check, *DOMAIN_KINDS]
+    assert {f"{kind.__name__}.{status.name}" for kind in kinds for status in kind} <= used
 
 
 def test_the_constants_are_written_to_files_as_their_text():

@@ -11,7 +11,7 @@ from statistics import median
 
 from municipal_framework.publication_common import _year_from_value
 from municipal_framework.publication_values import number
-from municipal_framework.status_rules import Metric, Value
+from municipal_framework.status_rules import Value
 
 EXPORT = "data/peer-migration-comparison.csv"
 EXPORT_COLUMNS = (
@@ -24,7 +24,7 @@ PERIOD_YEARS = 3
 FLOWS = ("immigration", "emigration", "net_migration")
 RATES = tuple(f"{flow}_per_1000" for flow in FLOWS)
 ACCEPTED = {
-    Metric.VERIFIED, Value.LIMITED, Value.DERIVED, Value.DERIVED_WITH_LIMITATIONS,
+    Value.VERIFIED, Value.LIMITED, Value.DERIVED, Value.DERIVED_WITH_LIMITATIONS,
     Value.OBSERVED, Value.VALIDATED,
 }
 BREAKS = ("territorial_break", "census_break")

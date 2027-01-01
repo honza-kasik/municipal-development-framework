@@ -10,13 +10,13 @@ from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, status_entry
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, is_true, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, RunState, Value
 
 FIRST_YEAR = 2010
 EARLIEST_YEAR = 2000
 LAST_PUBLISHED_YEAR = 2025
 CENSUS_YEAR = 2021
-OBSERVED = {Metric.VERIFIED, Value.LIMITED, Value.OBSERVED}
+OBSERVED = {Value.VERIFIED, Value.LIMITED, Value.OBSERVED}
 # Occupancy in the census of dwellings: the name in the highlights and the category code.
 OCCUPANCY = {"total": "", "occupied": "1", "unoccupied": "52"}
 INTERPRETATION_BOUNDARY = (

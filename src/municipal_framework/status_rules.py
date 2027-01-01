@@ -3,7 +3,7 @@
 
 Five different things carry a status:
 
-- a *value* says how it was obtained (``Value``, or ``Metric`` in a table),
+- a *value* says how it was obtained (``Value``),
 - its *consumption status* says how readers may use it (``Consumption``),
 - the *data* behind the values say how complete they are (``Coverage``),
 - a *run* says how it ended (``RunState``),
@@ -15,6 +15,8 @@ A status that is not listed here never makes a value usable.
 """
 
 from enum import StrEnum
+
+from municipal_framework.domain_statuses import MissingTaxData
 
 
 class Consumption(StrEnum):
@@ -81,7 +83,10 @@ ACCEPTED_COMPOSITION_STATES = ACCEPTED_RUN_STATES | {RunState.PARTIAL_FAILURE}
 
 
 class Check(StrEnum):
-    """What a check of a run or a comparison of two runs found."""
+    """What a check found: whether a rule holds, or two separate results agree.
+
+    Whether one total equals the sum of its parts is ``domain_statuses.Reconciliation``.
+    """
 
     PASSED = "passed"
     """The rule holds."""
@@ -117,6 +122,8 @@ class Value(_Classified):
 
     VALIDATED = "validated", Consumption.VALIDATED
     """The value passed all checks. Give it to a value that a step has verified."""
+    VERIFIED = "verified", Consumption.VALIDATED, "validated"
+    """The value in a table of a domain passed the checks of its source."""
     OBSERVED = "observed", Consumption.VALIDATED
     """The value was taken from an official source as published."""
     OBSERVED_ZERO = "observed_zero", Consumption.VALIDATED
@@ -125,8 +132,6 @@ class Value(_Classified):
     """The value was calculated from observed values."""
     DERIVED = "derived", Consumption.VALIDATED
     """The value was derived from verified values, such as a share or a difference."""
-    SUPPORTED = "supported", Consumption.VALIDATED, "validated"
-    """Verified evidence supports the value."""
     VALIDATED_WITH_LIMITATIONS = "validated_with_limitations", Consumption.LIMITED
     """The value passed the checks, but has a documented limitation. Show both."""
     DERIVED_WITH_LIMITATIONS = (
@@ -135,6 +140,8 @@ class Value(_Classified):
     """The value was derived from values of which at least one has a documented limitation."""
     LIMITED = "limited", Consumption.LIMITED
     """The value has a documented limitation. Domains use it for rows of their tables."""
+    INCOMPARABLE_METHOD_BREAK = "incomparable_method_break", Consumption.LIMITED
+    """The method changed between the years. Do not calculate the change between them."""
     PARTIAL = "partial", Consumption.LIMITED
     """The value covers only a part of the scope. Say which part; it is not the total."""
     CONDITIONAL_SCENARIO = "conditional_scenario", Consumption.CONDITIONAL
@@ -152,22 +159,14 @@ class Value(_Classified):
     a value known only by its bounds."""
     BOUNDED = "bounded", Consumption.BOUNDED
     """The value lies between known bounds."""
-    BOUNDED_ESTIMATE = "bounded_estimate", Consumption.BOUNDED, "bounded"
-    """The value is an estimate between known bounds."""
     BOUNDED_UNCERTAIN_RAW_AREA = "bounded_uncertain_raw_area", Consumption.BOUNDED, "bounded"
     """The value is bounded because the raw cadastral area is uncertain."""
     UNCERTAIN_RAW_AREA = "uncertain_raw_area", Consumption.BOUNDED, "bounded"
     """The raw cadastral area itself is uncertain."""
-    CONTEXTUAL = "contextual", Consumption.CONTEXTUAL
-    """The value describes the context."""
-    CONTEXTUAL_ONLY = "contextual_only", Consumption.CONTEXTUAL, "contextual"
-    """The value describes the context and must not enter a calculation."""
     REJECTED = "rejected", Consumption.REJECTED
     """The value failed a check."""
     INVALID = "invalid", Consumption.REJECTED, "rejected"
     """The value has an invalid form or content."""
-    FAILED = "failed", Consumption.REJECTED, "rejected"
-    """The calculation or the check of the value failed."""
     UNAVAILABLE = "unavailable", Consumption.UNAVAILABLE
     """The value is not known, for any reason that has no status of its own."""
     PARTIAL_UNAVAILABLE = "partial_unavailable", Consumption.UNAVAILABLE
@@ -178,36 +177,6 @@ class Value(_Classified):
     """No evidence supports the value."""
     MISSING = "missing", Consumption.UNAVAILABLE, "unavailable"
     """The source should contain the value, but does not."""
-
-
-class Metric(_Classified):
-    """Statuses that domains give only to rows and single metrics of their tables. A finding
-    never carries them."""
-
-    VERIFIED = "verified", Consumption.VALIDATED, "validated"
-    """The value passed the checks of its source."""
-    INCOMPARABLE_METHOD_BREAK = "incomparable_method_break", Consumption.LIMITED
-    """The method changed between the years. Do not calculate the change between them."""
-    INCOMPLETE_NOT_FINAL = "incomplete_not_final", Consumption.LIMITED
-    """The period has not ended yet and the value will still change."""
-    INCOMPLETE_NATIONAL_TAX_COLLECTIONS_YEAR_NOT_FINAL = (
-        "incomplete_national_tax_collections_year_not_final", Consumption.UNAVAILABLE, "unavailable"
-    )
-    """The national tax collections of the year are not final."""
-    NATIONAL_TAX_COLLECTIONS_NOT_AVAILABLE_FOR_YEAR = (
-        "national_tax_collections_not_available_for_year", Consumption.UNAVAILABLE, "unavailable"
-    )
-    """The national tax collections of the year are not published."""
-    NATIONAL_TAX_COLLECTIONS_UNAVAILABLE = (
-        "national_tax_collections_unavailable", Consumption.UNAVAILABLE, "unavailable"
-    )
-    """The national tax collections are not known."""
-    ACT_VERSION_NOT_VALIDATED = "act_version_not_validated", Consumption.UNAVAILABLE, "unavailable"
-    """The version of the tax act was not verified."""
-    TAX_YEAR_REGIME_NOT_CONFIGURED = (
-        "tax_year_regime_not_configured", Consumption.UNAVAILABLE, "unavailable"
-    )
-    """The tax rules of the year are not covered."""
 
 
 def _key(status):
@@ -240,24 +209,16 @@ def finding_usable(finding):
     return finding.get("usable") is True and is_usable(finding.get("consumption_status"))
 
 
-def _metric_status(key):
-    """Find a metric status. Of several reasons joined by a semicolon, one that forbids
-    use decides."""
-    parts = key.split("; ")
-    if not all(part in Metric for part in parts):
-        return None
-    parts = [Metric(part) for part in parts]
-    return next((part for part in parts if not is_usable(part.consumption)), parts[0])
-
-
 def classify_metric(status, *, default_consumption=Consumption.VALIDATED):
     """Return the consumption status, the status to display and a problem, if any."""
     key = _key(status)
     if not key:
         return default_consumption, None, None
-    known = known_value(key) or _metric_status(key)
+    known = known_value(key)
     if known is not None:
         return known.consumption, known.display, None
+    if all(reason in MissingTaxData for reason in key.split("; ")):
+        return Consumption.UNAVAILABLE, Value.UNAVAILABLE, None
     return Consumption.UNAVAILABLE, Value.UNAVAILABLE, f"unrecognized_metric_status:{status}"
 
 

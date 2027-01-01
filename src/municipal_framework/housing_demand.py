@@ -33,7 +33,6 @@ from municipal_framework.status_rules import (
     ACCEPTED_RUN_STATES,
     Check,
     Coverage,
-    Metric,
     RunState,
     Value,
 )
@@ -602,7 +601,7 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
         except ValueError:
             completed = None
         accepted_completion = (
-            completed_status in {Metric.VERIFIED, Value.LIMITED}
+            completed_status in {Value.VERIFIED, Value.LIMITED}
             and completed is not None
             and row.get("status") != Value.REJECTED
         )
@@ -617,7 +616,7 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
         population_status = row.get("population_status") or row.get("status", Value.UNAVAILABLE)
         if (
             raw not in (None, "")
-            and population_status in {Metric.VERIFIED, Value.LIMITED}
+            and population_status in {Value.VERIFIED, Value.LIMITED}
             and row.get("status") != Value.REJECTED
         ):
             try:
@@ -1859,7 +1858,7 @@ def _extract_baseline(
         method_break = _is_true(row.get("housing_method_break"))
         territorial_break = _is_true(row.get("territorial_break"))
         accepted_completion = (
-            completion_status in {Metric.VERIFIED, Value.LIMITED}
+            completion_status in {Value.VERIFIED, Value.LIMITED}
             and completed is not None
             and row.get("status") != Value.REJECTED
             and completed >= 0
@@ -1867,7 +1866,7 @@ def _extract_baseline(
         accepted_exposure = (
             exposure is not None
             and exposure > 0
-            and exposure_status in {Metric.VERIFIED, Value.LIMITED}
+            and exposure_status in {Value.VERIFIED, Value.LIMITED}
             and row.get("status") != Value.REJECTED
         )
         if completion_status == Value.REJECTED:
@@ -1894,7 +1893,7 @@ def _extract_baseline(
             completion_exclusion = ""
         if exposure_status == Value.REJECTED:
             exposure_exclusion = "exposure_status_rejected"
-        elif exposure_status not in {Metric.VERIFIED, Value.LIMITED}:
+        elif exposure_status not in {Value.VERIFIED, Value.LIMITED}:
             exposure_exclusion = f"exposure_status_{exposure_status}"
         elif exposure is None or exposure <= 0:
             exposure_exclusion = "exposure_missing_or_nonpositive"
@@ -2154,7 +2153,7 @@ def _extract_baseline(
         item = annual_by_year.get(year_value)
         if item is not None:
             accepted = (
-                item["completion_status"] in {Metric.VERIFIED, Value.LIMITED}
+                item["completion_status"] in {Value.VERIFIED, Value.LIMITED}
                 and item["completed_dwellings"] is not None
                 and item["status"] != Value.REJECTED
             )

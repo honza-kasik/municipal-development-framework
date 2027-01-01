@@ -21,9 +21,9 @@ from municipal_framework.cz import (
 )
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
-from municipal_framework.domain_statuses import TaxBaseComparison
+from municipal_framework.domain_statuses import MissingTaxData, TaxBaseComparison
 from municipal_framework.profile import sha256
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, RunState, Value
 
 LOG = logging.getLogger(__name__)
 PARAMETERS_PATH = files("municipal_framework").joinpath("config/rud_parameters.yaml")
@@ -921,7 +921,7 @@ def _model_basis(period, config, act_validation, fa_data):
         year_config = config["tax_year_regimes"].get(year)
         if year_config is None:
             segment["status"] = Value.UNAVAILABLE
-            segment["reason"] = "tax_year_regime_not_configured"
+            segment["reason"] = MissingTaxData.NO_RULES
             available = False
             reasons.append(segment["reason"])
         else:
@@ -929,17 +929,17 @@ def _model_basis(period, config, act_validation, fa_data):
             act = act_validation.get(act_id)
             if not act or act["status"] != Value.VALIDATED:
                 segment["status"] = Value.UNAVAILABLE
-                segment["reason"] = "act_version_not_validated"
+                segment["reason"] = MissingTaxData.UNVERIFIED_ACT
                 available = False
                 reasons.append(segment["reason"])
             elif fa_data is None or year not in fa_data:
                 segment["status"] = Value.UNAVAILABLE
-                segment["reason"] = "national_tax_collections_not_available_for_year"
+                segment["reason"] = MissingTaxData.NOT_PUBLISHED
                 available = False
                 reasons.append(segment["reason"])
             elif fa_data[year].get("complete") is False:
                 segment["status"] = Value.UNAVAILABLE
-                segment["reason"] = "incomplete_national_tax_collections_year_not_final"
+                segment["reason"] = MissingTaxData.NOT_FINAL
                 available = False
                 reasons.append(segment["reason"])
             else:
@@ -975,7 +975,7 @@ def _model_basis(period, config, act_validation, fa_data):
         segments.append(segment)
     if not available:
         status = Value.UNAVAILABLE
-        reason = "; ".join(sorted(set(reasons))) or "national_tax_collections_unavailable"
+        reason = "; ".join(sorted(set(reasons))) or MissingTaxData.UNKNOWN
         weighted_main = weighted_employment = None
     else:
         status, reason = Value.MODELLED, None
@@ -1397,7 +1397,7 @@ def _marginal_row(period, code, delta, sensitivity, model):
             else (
                 "modelled_bounded"
                 if available and sensitivity["status"] == Value.UNCERTAIN_RAW_AREA
-                else model["reason"] or Metric.NATIONAL_TAX_COLLECTIONS_UNAVAILABLE
+                else model["reason"] or MissingTaxData.UNKNOWN
             )
         ),
         "modelled_revenue_scope": MODEL_SCOPE,

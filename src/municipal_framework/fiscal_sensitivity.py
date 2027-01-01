@@ -17,7 +17,7 @@ from collections import defaultdict
 
 from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
-from municipal_framework.status_rules import Consumption, Coverage, Metric, Value
+from municipal_framework.status_rules import Consumption, Coverage, Value
 
 VOLATILE_TOLERANCE = 1e-4
 DEFAULT_PRICE_BASIS = "constant_real_czk_tax_base_year"
@@ -1121,7 +1121,7 @@ def derive_horizon_sensitivity_findings(
             "row_keys": row_keys,
             "source_row_numbers": row_numbers,
             "source_file": "sensitivity.csv",
-            "status": Metric.VERIFIED if aggregation_verified else "partial_or_unavailable",
+            "status": Value.VERIFIED if aggregation_verified else "partial_or_unavailable",
         }
         finding = {
             "id": finding_id,

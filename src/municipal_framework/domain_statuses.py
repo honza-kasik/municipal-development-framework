@@ -23,14 +23,18 @@ class PeerSelection(StrEnum):
 
 
 class Reconciliation(StrEnum):
-    """Whether the parts add up to the total, in a municipal budget or a population balance."""
+    """Whether one total equals the sum of its parts, such as spending by area and all spending.
+
+    It describes a number. Whether a rule holds, or two separate results agree, is the result
+    of a check: use ``Check``.
+    """
 
     RECONCILED = "reconciled"
-    """The sums agree."""
+    """The parts add up to the total."""
     NOT_RECONCILED = "not_reconciled"
-    """The sums differ and nothing explains it. Do not use the breakdown."""
+    """The parts do not add up and nothing explains it. Do not use the breakdown."""
     INCOMPLETE = "incomplete"
-    """Some items are missing, so the sums cannot be compared."""
+    """Some parts are missing, so they cannot be added up."""
     NOT_CHECKED = "not_checked"
     """There is no total to compare with. It is not a confirmation."""
 
@@ -44,6 +48,22 @@ class TaxBaseComparison(StrEnum):
     """As above, but some years are missing in one source and were not verified."""
     UNRESOLVED = "unresolved_mismatch"
     """Some difference has no explanation. The calculated revenue must not be used."""
+
+
+class MissingTaxData(StrEnum):
+    """Why the shared tax revenue of a year is not known. Several reasons are joined by a
+    semicolon, and a table gives them as the status of the value."""
+
+    NO_RULES = "tax_year_regime_not_configured"
+    """The framework does not cover the tax rules of the year."""
+    UNVERIFIED_ACT = "act_version_not_validated"
+    """The version of the tax act was not verified."""
+    NOT_PUBLISHED = "national_tax_collections_not_available_for_year"
+    """The national tax collections of the year are not published."""
+    NOT_FINAL = "incomplete_national_tax_collections_year_not_final"
+    """The national tax collections of the year are not final."""
+    UNKNOWN = "national_tax_collections_unavailable"
+    """The national tax collections are not known for another reason."""
 
 
 class DateMatch(StrEnum):

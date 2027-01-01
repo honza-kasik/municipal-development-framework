@@ -146,7 +146,6 @@ STATUS_CS = {
     "conditional_assumption": "podmíněný předpoklad",
     "conditional_sensitivity": "podmíněná citlivost",
     "bounded": "intervalová mez",
-    "bounded_estimate": "intervalový odhad",
     "uncertain_raw_area": "nejistá hrubá výměra",
     "unavailable": "nedostupné",
     "rejected": "odmítnuto",

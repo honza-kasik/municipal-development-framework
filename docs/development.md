@@ -148,6 +148,9 @@ A status that several modules decide by is a member of a `StrEnum`, such as `Con
   nobody has are `Coverage.UNAVAILABLE`, and a value that must not be shown is
   `Consumption.UNAVAILABLE`.
 - A member is written to JSON and CSV files as its text.
+- Before you add a kind, look for one that answers the same question. Write in both kinds where
+  the boundary is: `Reconciliation` says whether one total equals the sum of its parts, `Check`
+  whether a rule holds or two separate results agree.
 
 `tests/test_status_constants.py` checks that shared statuses are not written as text and that every
 status in a condition is written somewhere. Add a new general kind to its `KINDS`; kinds in

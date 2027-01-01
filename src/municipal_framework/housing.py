@@ -19,7 +19,7 @@ from municipal_framework.cz import housing_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, identify, write_json
 from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.profile import sha256
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -359,7 +359,7 @@ def _annual_row(row):
     apartment = row.get("completed_dwellings_apartment_mos")
     other = None
     reason_parts = []
-    completion_status = Metric.VERIFIED
+    completion_status = Value.VERIFIED
     if completion_rejected:
         total = family = apartment = None
         completion_status = Value.REJECTED
@@ -377,10 +377,10 @@ def _annual_row(row):
             total = family = apartment = None
             completion_status = Value.REJECTED
             reason_parts.append("building_type_components_exceed_total")
-    if completion_status == Metric.VERIFIED and row.get("housing_method_break"):
+    if completion_status == Value.VERIFIED and row.get("housing_method_break"):
         completion_status = Value.LIMITED
         reason_parts.append("housing_method_break_2025_ruian")
-    if completion_status == Metric.VERIFIED and row.get("territorial_break"):
+    if completion_status == Value.VERIFIED and row.get("territorial_break"):
         completion_status = Value.LIMITED
         reason_parts.append("territorial_break")
     exposure = None if exposure_rejected else row.get("rate_population")
@@ -404,7 +404,7 @@ def _annual_row(row):
     elif exposure is None or exposure <= 0:
         exposure_status = Value.UNAVAILABLE
     else:
-        exposure_status = Value.LIMITED if row.get("territorial_break") else Metric.VERIFIED
+        exposure_status = Value.LIMITED if row.get("territorial_break") else Value.VERIFIED
     if population_rejected:
         population_value = None
         population_change = None
@@ -415,8 +415,8 @@ def _annual_row(row):
         population_value = row.get("population")
         population_change = row.get("population_change")
         population_growth_pct = row.get("population_growth_pct")
-        population_status = Metric.VERIFIED if population_value is not None else Value.UNAVAILABLE
-    if row.get("territorial_break") and population_status == Metric.VERIFIED:
+        population_status = Value.VERIFIED if population_value is not None else Value.UNAVAILABLE
+    if row.get("territorial_break") and population_status == Value.VERIFIED:
         population_status = Value.LIMITED
     if migration_rejected:
         net_migration = immigration = emigration = migration_per_1000 = None
@@ -427,7 +427,7 @@ def _annual_row(row):
         net_migration = row.get("net_migration")
         immigration = row.get("immigration")
         emigration = row.get("emigration")
-        migration_status = Metric.VERIFIED if net_migration is not None else Value.UNAVAILABLE
+        migration_status = Value.VERIFIED if net_migration is not None else Value.UNAVAILABLE
         if net_migration is None:
             migration_per_1000 = None
             migration_per_1000_status = Value.UNAVAILABLE
@@ -437,7 +437,7 @@ def _annual_row(row):
             reason_parts.append("population_exposure_unavailable")
         else:
             migration_per_1000 = net_migration * 1000 / exposure
-            migration_per_1000_status = Value.LIMITED if migration_status == Value.LIMITED else Metric.VERIFIED
+            migration_per_1000_status = Value.LIMITED if migration_status == Value.LIMITED else Value.VERIFIED
     statuses = [
         completion_status,
         intensity_status,
@@ -453,7 +453,7 @@ def _annual_row(row):
     elif any(item in {Value.LIMITED, Value.UNAVAILABLE, Value.DERIVED_WITH_LIMITATIONS} for item in statuses):
         overall = Value.LIMITED
     else:
-        overall = Metric.VERIFIED
+        overall = Value.VERIFIED
     return {
         "municipality_code": row["municipality_code"],
         "year": row["year"],
@@ -496,8 +496,8 @@ def _distribution(rows):
 def _comparison_rows(level, year, cohort, members, values, metric, unit, definition, focus_code):
     def unpack(item):
         if isinstance(item, dict):
-            return item.get("value"), item.get("status", Metric.VERIFIED), item.get("reason")
-        return item, (Metric.VERIFIED if item is not None else Value.UNAVAILABLE), None
+            return item.get("value"), item.get("status", Value.VERIFIED), item.get("reason")
+        return item, (Value.VERIFIED if item is not None else Value.UNAVAILABLE), None
 
     focus_raw = values.get(focus_code)
     focus_value, focus_status, focus_reason = unpack(focus_raw)
@@ -1778,7 +1778,7 @@ def run(
                 row.get("status", Value.REJECTED),
                 row.get("rejection_reason") or row.get("status"),
             )
-        status = Value.LIMITED if _row_limited(row) else Metric.VERIFIED
+        status = Value.LIMITED if _row_limited(row) else Value.VERIFIED
         return row.get("value"), status, row.get("rejection_reason")
 
     def add_metric(target, key, value, status, unit, definition, source_ids, denominator=None):
@@ -1832,7 +1832,7 @@ def run(
             ["sldb21_byty_obydlenost"],
         )
         if dw_total[0] is not None and dw_occ[0] is not None and dw_total[0] > 0:
-            status = Metric.VERIFIED if dw_total[1] == dw_occ[1] == Metric.VERIFIED else Value.LIMITED
+            status = Value.VERIFIED if dw_total[1] == dw_occ[1] == Value.VERIFIED else Value.LIMITED
             add_metric(
                 mv,
                 "occupancy_rate_pct",
@@ -1858,7 +1858,7 @@ def run(
                     mv,
                     "dwellings_per_1000_census",
                     dw_total[0] * 1000 / pop_census,
-                    Metric.VERIFIED if dw_total[1] == Metric.VERIFIED else Value.LIMITED,
+                    Value.VERIFIED if dw_total[1] == Value.VERIFIED else Value.LIMITED,
                     "dwellings per 1,000 inhabitants",
                     "Total Census 2021 dwellings per 1,000 usual-residence population at 2021-03-26",
                     ["sldb21_byty_obydlenost", "csu_census_history_rso06"],
@@ -1868,7 +1868,7 @@ def run(
                     mv,
                     "occupied_dwellings_per_1000_census",
                     dw_occ[0] * 1000 / pop_census,
-                    Metric.VERIFIED if dw_occ[1] == Metric.VERIFIED else Value.LIMITED,
+                    Value.VERIFIED if dw_occ[1] == Value.VERIFIED else Value.LIMITED,
                     "occupied dwellings per 1,000 inhabitants",
                     "Usually occupied Census 2021 dwellings per 1,000 usual-residence population",
                     ["sldb21_byty_obydlenost", "csu_census_history_rso06"],
@@ -1929,7 +1929,7 @@ def run(
                 mv,
                 "house_occupancy_rate_pct",
                 h_occ[0] * 100 / h_total[0],
-                Metric.VERIFIED if h_total[1] == h_occ[1] == Metric.VERIFIED else Value.LIMITED,
+                Value.VERIFIED if h_total[1] == h_occ[1] == Value.VERIFIED else Value.LIMITED,
                 "percent",
                 "100 * usually occupied houses / total houses",
                 ["sldb21_domy_obydlen_druh"],
@@ -2015,8 +2015,8 @@ def run(
                 mv,
                 "household_one_complete_family_no_dependent_children_share_pct",
                 hh_type14_0[0] * 100 / hh_total[0],
-                Metric.VERIFIED
-                if hh_total[1] == Metric.VERIFIED and hh_type14_0[1] == Metric.VERIFIED
+                Value.VERIFIED
+                if hh_total[1] == Value.VERIFIED and hh_type14_0[1] == Value.VERIFIED
                 else Value.LIMITED,
                 "percent of households",
                 "One complete family household without dependent children / all housekeeping households at 2021-03-26",
@@ -2080,7 +2080,7 @@ def run(
                     mv,
                     key,
                     value * 100 / denominator,
-                    Metric.VERIFIED if status == Metric.VERIFIED else Value.LIMITED,
+                    Value.VERIFIED if status == Value.VERIFIED else Value.LIMITED,
                     "percent",
                     f"Share of occupied houses by construction/reconstruction period {label} at 2021-03-26",
                     ["sldb21_obydomy_druh_obdobi"],
@@ -2146,8 +2146,8 @@ def run(
                 )
                 return
             status = (
-                Metric.VERIFIED
-                if denom_status == Metric.VERIFIED and all(v[1] == Metric.VERIFIED for v in vals)
+                Value.VERIFIED
+                if denom_status == Value.VERIFIED and all(v[1] == Value.VERIFIED for v in vals)
                 else Value.LIMITED
             )
             add_metric(
@@ -2479,7 +2479,7 @@ def run(
                 completion_component_status = Value.REJECTED
                 reason_parts.append("rejected_year")
             elif method_break:
-                completion_component_status = Metric.INCOMPARABLE_METHOD_BREAK
+                completion_component_status = Value.INCOMPARABLE_METHOD_BREAK
                 reason_parts.append("housing_method_break_in_period")
             elif any(s == Value.UNAVAILABLE for s in completion_statuses):
                 completion_component_status = Value.UNAVAILABLE
@@ -2487,7 +2487,7 @@ def run(
             elif any(s == Value.LIMITED for s in completion_statuses) or territorial_break:
                 completion_component_status = Value.LIMITED
             else:
-                completion_component_status = Metric.VERIFIED
+                completion_component_status = Value.VERIFIED
             rejected_chains = []
             if any(s == Value.REJECTED for s in population_statuses):
                 rejected_chains.append("population")
@@ -2502,16 +2502,16 @@ def run(
             elif rejected_chains:
                 status = Value.REJECTED
                 reason_parts.extend(f"{chain}_rejected" for chain in rejected_chains)
-            elif completion_component_status == Metric.INCOMPARABLE_METHOD_BREAK:
-                status = Metric.INCOMPARABLE_METHOD_BREAK
+            elif completion_component_status == Value.INCOMPARABLE_METHOD_BREAK:
+                status = Value.INCOMPARABLE_METHOD_BREAK
             elif completion_component_status == Value.UNAVAILABLE:
                 status = Value.UNAVAILABLE
             elif completion_component_status == Value.LIMITED:
                 status = Value.LIMITED
             else:
-                status = Metric.VERIFIED
+                status = Value.VERIFIED
             totals = [r.get("completed_dwellings") for r in period_annual if r]
-            completion_usable = completion_component_status in {Metric.VERIFIED, Value.LIMITED}
+            completion_usable = completion_component_status in {Value.VERIFIED, Value.LIMITED}
             components_ok = (
                 all(
                     r.get("completed_dwellings_family") is not None
@@ -2543,10 +2543,10 @@ def run(
                 else None
             )
             if total is not None and not components_available:
-                if completion_component_status == Metric.VERIFIED:
+                if completion_component_status == Value.VERIFIED:
                     completion_component_status = Value.LIMITED
                     reason_parts.append("building_type_components_unavailable")
-                if status == Metric.VERIFIED:
+                if status == Value.VERIFIED:
                     status = Value.LIMITED
             exposures = [r.get("population_exposure") for r in period_annual if r]
             if any(s == Value.REJECTED for s in exposure_statuses):
@@ -2564,23 +2564,23 @@ def run(
             elif territorial_break or any(s == Value.LIMITED for s in exposure_statuses):
                 period_exposure_status = Value.LIMITED
             else:
-                period_exposure_status = Metric.VERIFIED
+                period_exposure_status = Value.VERIFIED
             exposure = (
-                float(sum(exposures)) if period_exposure_status in {Metric.VERIFIED, Value.LIMITED} else None
+                float(sum(exposures)) if period_exposure_status in {Value.VERIFIED, Value.LIMITED} else None
             )
             if period_exposure_status == Value.REJECTED:
                 status = Value.REJECTED
             elif (
                 period_exposure_status == Value.UNAVAILABLE
                 and total is not None
-                and status == Metric.VERIFIED
+                and status == Value.VERIFIED
             ):
                 status = Value.LIMITED
-            if territorial_break and status == Metric.VERIFIED:
+            if territorial_break and status == Value.VERIFIED:
                 status = Value.LIMITED
                 reason_parts.append("territorial_break_in_period")
             if (
-                completion_component_status in {Metric.VERIFIED, Value.LIMITED}
+                completion_component_status in {Value.VERIFIED, Value.LIMITED}
                 and total is not None
                 and exposure is not None
                 and exposure > 0
@@ -2590,7 +2590,7 @@ def run(
                     Value.LIMITED
                     if completion_component_status == Value.LIMITED
                     or period_exposure_status == Value.LIMITED
-                    else Metric.VERIFIED
+                    else Value.VERIFIED
                 )
             else:
                 intensity = None
@@ -2625,7 +2625,7 @@ def run(
                 population_change_status = (
                     Value.LIMITED
                     if opening_row.get("territorial_break") or closing_row.get("territorial_break")
-                    else Metric.VERIFIED
+                    else Value.VERIFIED
                 )
             if any(s == Value.REJECTED for s in migration_statuses):
                 net_mig = None
@@ -2644,7 +2644,7 @@ def run(
                 period_migration_status = (
                     Value.LIMITED
                     if territorial_break or any(s == Value.LIMITED for s in migration_statuses)
-                    else Metric.VERIFIED
+                    else Value.VERIFIED
                 )
             period_rows.append(
                 {
@@ -2678,13 +2678,13 @@ def run(
         item = annual_by_code.get(code, {}).get(year_value)
         if (
             not item
-            or item.get("completion_status") not in {Metric.VERIFIED, Value.LIMITED}
+            or item.get("completion_status") not in {Value.VERIFIED, Value.LIMITED}
             or item.get("completed_dwellings") is None
         ):
             continue
-        if item.get("population_status") not in {Metric.VERIFIED, Value.LIMITED} or item.get(
+        if item.get("population_status") not in {Value.VERIFIED, Value.LIMITED} or item.get(
             "population_exposure_status"
-        ) not in {Metric.VERIFIED, Value.LIMITED}:
+        ) not in {Value.VERIFIED, Value.LIMITED}:
             continue
         if item.get("housing_method_break") or not item.get("population_midyear"):
             continue
@@ -2698,7 +2698,7 @@ def run(
     for year_value in range(first, last + 1):
         row = annual_by_code.get(code, {}).get(year_value, {})
         if (
-            row.get("migration_status") in {Metric.VERIFIED, Value.LIMITED}
+            row.get("migration_status") in {Value.VERIFIED, Value.LIMITED}
             and row.get("immigration") is not None
             and row.get("emigration") is not None
         ):
@@ -3211,7 +3211,7 @@ def run(
         row
         for row in annual_rows
         if row["municipality_code"] == code
-        and row.get("completion_status") in {Metric.VERIFIED, Value.LIMITED}
+        and row.get("completion_status") in {Value.VERIFIED, Value.LIMITED}
         and row.get("completed_dwellings") is not None
     ]
     focus_census_usable = [
@@ -3325,7 +3325,7 @@ def run(
                 period_sources.add(annual_item["source_id"])
         finding_state = (
             Value.VALIDATED_WITH_LIMITATIONS
-            if row["status"] == Metric.INCOMPARABLE_METHOD_BREAK
+            if row["status"] == Value.INCOMPARABLE_METHOD_BREAK
             else finding_status(row["status"])
         )
         value = None if finding_state == Value.REJECTED else row.get("completed_dwellings")
