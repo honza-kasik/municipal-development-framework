@@ -7,6 +7,7 @@ from municipal_framework.domains.base import indicator_status
 from municipal_framework.domains.spatial_runs import map_outputs
 from municipal_framework.evidence_policy import gate_row_value, status_entry
 from municipal_framework.run_values import as_float
+from municipal_framework.status_rules import Consumption
 
 KIND = "spatial"
 TERRITORY = "territorial_structure.csv"
@@ -204,7 +205,7 @@ def _density_median(policy, rows):
         KIND,
         row,
         as_float(row.get("value") if raw in (None, "") else raw),
-        default_consumption="contextual",
+        default_consumption=Consumption.CONTEXTUAL,
         original_id=_density_finding_id(row),
         dataset="residential_density.csv",
         field=row["metric"],
@@ -320,7 +321,7 @@ def _land_indicator(category):
         "scenario": f"{category.get('category_code')}:{category.get('category_name')}",
         "reference_file": "land_categories.csv",
         "status": entry.get("status") or "unavailable",
-        "consumption_status": entry.get("consumption_status") or "unavailable",
+        "consumption_status": entry.get("consumption_status") or Consumption.UNAVAILABLE,
         "usable": usable,
         "evidence_id": entry.get("evidence_id"),
     }

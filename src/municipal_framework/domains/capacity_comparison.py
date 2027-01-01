@@ -8,6 +8,7 @@ from municipal_framework.domains import spatial_runs
 from municipal_framework.evidence_policy import gate_value, has_usable_status
 from municipal_framework.run_candidates import same_inventory
 from municipal_framework.run_values import as_float, as_int, is_true
+from municipal_framework.status_rules import Consumption
 
 COMPARISON = "capacity_demand_comparison.csv"
 CONDITIONAL = "conditional_demand_comparison"
@@ -217,7 +218,7 @@ def gated_row(policy, context, row, scenario=None):
             "spatial-capacity",
             as_float(row.get(field)),
             raw_status="conditional",
-            default_consumption="conditional",
+            default_consumption=Consumption.CONDITIONAL,
             default_status=CONDITIONAL,
             dataset=COMPARISON,
             field=field,

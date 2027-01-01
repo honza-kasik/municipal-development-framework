@@ -5,12 +5,13 @@ from types import ModuleType
 from municipal_framework import run_candidates, run_store, status_rules
 from municipal_framework.domains.base import Domain, Scope
 from municipal_framework.run_values import as_int, display_path, run_directory
+from municipal_framework.status_rules import Consumption
 
 
 def is_usable_row(row):
     """Whether the status of a scenario row allows its values to be used."""
     consumption, _display, error = status_rules.classify_metric(
-        row.get("status"), default_consumption="conditional"
+        row.get("status"), default_consumption=Consumption.CONDITIONAL
     )
     return not error and status_rules.is_usable(consumption)
 

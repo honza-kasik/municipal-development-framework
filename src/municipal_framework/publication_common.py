@@ -19,7 +19,6 @@ from municipal_framework import (
     commuting_publication,
     population_peers_publication,
     services_publication,
-    status_rules,
     transport_publication,
     waste_publication,
 )
@@ -41,6 +40,7 @@ from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
 from municipal_framework.publication_render import cz_compact, cz_day, cz_number
 from municipal_framework.publication_values import defer_derived, number, whole_number
+from municipal_framework.status_rules import Consumption, finding_usable, is_usable
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
 )
@@ -332,7 +332,7 @@ def _status_label(status, consumption=None):
         return "—"
     text = status_cs(status or consumption)
     if consumption and status and consumption != status and status_cs(status) != status_cs(consumption):
-        if consumption == "limited" and "omezen" in text:
+        if consumption == Consumption.LIMITED and "omezen" in text:
             # "ověřeno s omezeními" already says the value is usable with limitations.
             return text
         if status_cs(consumption)[:7] in text:
@@ -476,7 +476,7 @@ class PublicationContext:
         self.usable_findings = [
             finding
             for finding in self.findings
-            if status_rules.finding_usable(finding)
+            if finding_usable(finding)
             and not _finding_beyond_effective_horizon(
                 self.effective_horizon, finding.get("domain"), finding
             )
@@ -484,7 +484,7 @@ class PublicationContext:
         self.beyond_effective_horizon_finding_ids = {
             finding.get("id")
             for finding in self.findings
-            if status_rules.finding_usable(finding)
+            if finding_usable(finding)
             and _finding_beyond_effective_horizon(
                 self.effective_horizon, finding.get("domain"), finding
             )
@@ -529,7 +529,7 @@ class PublicationContext:
         for row in _read_csv(path):
             if (
                 str(row.get("usable")).casefold() in {"true", "1"}
-                and status_rules.is_usable(row.get("consumption_status"))
+                and is_usable(row.get("consumption_status"))
                 and not _indicator_beyond_effective_horizon(self.effective_horizon, row)
             ):
                 if row.get("domain") == "demography" and row.get("metric") == "population":
@@ -570,7 +570,7 @@ class PublicationContext:
     def usable_original(self, domain, original_id):
         for finding in self._by_original.get((domain, original_id), ()):
             if (
-                status_rules.finding_usable(finding)
+                finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, domain, finding
                 )
@@ -586,7 +586,7 @@ class PublicationContext:
             finding = self.all_findings.get(str(item))
             if (
                 finding
-                and status_rules.finding_usable(finding)
+                and finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, finding.get("domain"), finding
                 )
@@ -600,7 +600,7 @@ class PublicationContext:
             if finding.get("domain") != domain:
                 continue
             if usable and not (
-                status_rules.finding_usable(finding)
+                finding_usable(finding)
                 and not _finding_beyond_effective_horizon(
                     self.effective_horizon, domain, finding
                 )
@@ -654,7 +654,7 @@ class PublicationContext:
                 "display": "—",
                 "usable": False,
                 "status": entry.get("status") or "unavailable",
-                "consumption_status": entry.get("consumption_status") or "unavailable",
+                "consumption_status": entry.get("consumption_status") or Consumption.UNAVAILABLE,
                 "evidence_id": entry.get("evidence_id"),
                 "reason": entry.get("reason"),
                 "metric": metric,
@@ -682,7 +682,7 @@ class PublicationContext:
             "usable": raw is not None and entry.get("usable") is not False,
             "status": entry.get("status") or ("validated" if raw is not None else "unavailable"),
             "consumption_status": entry.get("consumption_status")
-            or ("validated" if raw is not None else "unavailable"),
+            or (Consumption.VALIDATED if raw is not None else Consumption.UNAVAILABLE),
             "evidence_id": evidence_id,
             "reason": entry.get("reason"),
             "metric": metric,
@@ -1304,7 +1304,7 @@ def demographic_scenario_catalogue(context):
             "result_value": result_value if info.get("usable") is not False else None,
             "result_year": info.get("year") or effective,
             "result_status": info.get("status") or "conditional_scenario",
-            "result_consumption_status": info.get("consumption_status") or "conditional",
+            "result_consumption_status": info.get("consumption_status") or Consumption.CONDITIONAL,
             "result_evidence_id": info.get("evidence_id"),
         }
         entries.append(entry)

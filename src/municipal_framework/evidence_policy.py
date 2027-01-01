@@ -2,9 +2,12 @@
 
 from municipal_framework import status_rules
 from municipal_framework.run_values import as_float, as_int
+from municipal_framework.status_rules import Consumption
 
 # From the strictest; a value without a reservation is not listed.
-STRICTNESS = ("bounded", "conditional", "limited", "contextual")
+STRICTNESS = (
+    Consumption.BOUNDED, Consumption.CONDITIONAL, Consumption.LIMITED, Consumption.CONTEXTUAL,
+)
 
 
 def build_policy(findings, *, terminal=False):
@@ -79,9 +82,10 @@ def _combined_status(finding, consumption, display, raw_status, default_status):
     evidence = finding.get("consumption_status")
     original = finding.get("original_status")
     strictest = next((item for item in STRICTNESS if item in (consumption, evidence)), consumption)
-    if evidence == "bounded":
+    if evidence == Consumption.BOUNDED:
         return strictest, "bounded"
-    if evidence in {"conditional", "limited"} and consumption == "validated":
+    reserved = evidence in {Consumption.CONDITIONAL, Consumption.LIMITED}
+    if reserved and consumption == Consumption.VALIDATED:
         return strictest, str(original) if original else strictest
     if raw_status in (None, ""):
         return strictest, str(original) if original else strictest
@@ -95,7 +99,7 @@ def gate_value(
     *,
     original_id=None,
     raw_status=None,
-    default_consumption="validated",
+    default_consumption=Consumption.VALIDATED,
     default_status="validated",
     dataset=None,
     field=None,
@@ -107,9 +111,10 @@ def gate_value(
     )
     evidence_id = finding.get("id") if finding else None
     evidence = finding.get("consumption_status") if finding else None
+    refused = evidence in {Consumption.REJECTED, Consumption.UNAVAILABLE}
     if policy.get("terminal"):
-        status = evidence if evidence in {"rejected", "unavailable"} else "validation_failed"
-        return _refused(status, "composition_validation_failed", evidence_id, "rejected")
+        status = evidence if refused else "validation_failed"
+        return _refused(status, "composition_validation_failed", evidence_id, Consumption.REJECTED)
     consumption, display, error = status_rules.classify_and_report(
         policy["unclassified"],
         domain,
@@ -121,10 +126,11 @@ def gate_value(
         return _refused(consumption, status_rules.refusal_reason(raw_status, error), evidence_id)
     if finding is not None and not finding.get("usable"):
         reason = finding.get("classification_error") or finding.get("rejection_reason")
-        return _refused(evidence or "unavailable", reason or "evidence_not_usable", evidence_id)
+        status = evidence or Consumption.UNAVAILABLE
+        return _refused(status, reason or "evidence_not_usable", evidence_id)
     if value is None:
-        return _refused("unavailable", "missing_metric_value_or_endpoint", evidence_id)
-    if evidence in {"rejected", "unavailable"}:
+        return _refused(Consumption.UNAVAILABLE, "missing_metric_value_or_endpoint", evidence_id)
+    if refused:
         return _refused(evidence, "evidence_not_usable", evidence_id)
     if finding is not None:
         consumption, display = _combined_status(
@@ -148,7 +154,7 @@ def gate_scenario_value(policy, domain, value, status, original_id=None):
         value,
         original_id=original_id,
         raw_status=status,
-        default_consumption="conditional",
+        default_consumption=Consumption.CONDITIONAL,
         default_status="conditional_scenario",
     )
 
@@ -162,12 +168,14 @@ def row_status(row):
 def has_usable_status(row):
     """Whether the row states a status that lets its values be used."""
     consumption, _display, error = status_rules.classify_metric(
-        row_status(row), default_consumption="limited"
+        row_status(row), default_consumption=Consumption.LIMITED
     )
     return not error and status_rules.is_usable(consumption)
 
 
-def gate_row_value(policy, domain, row, value, *, default_consumption="limited", **evidence):
+def gate_row_value(
+    policy, domain, row, value, *, default_consumption=Consumption.LIMITED, **evidence
+):
     """One value of a table row, checked against the status of the row and its evidence."""
     status = row_status(row)
     return gate_value(
@@ -228,7 +236,7 @@ def gate_rows(
             domain,
             as_float(raw) if raw not in (None, "") else None,
             raw_status=status,
-            default_consumption="limited",
+            default_consumption=Consumption.LIMITED,
             default_status=status,
             dataset=dataset,
             field=field,

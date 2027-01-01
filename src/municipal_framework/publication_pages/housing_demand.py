@@ -39,6 +39,7 @@ from municipal_framework.publication_pages.housing_sensitivity import (
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import finding_or_reference, usable_number, usable_rows
+from municipal_framework.status_rules import Consumption
 
 REQUIREMENT_SECTION = "Kolik bytů bude obydlených?"
 DATASET = "potreba_bydleni"
@@ -147,7 +148,7 @@ def _claim_horizon(context, slug, row, scenario, values):
             f"{label} – scénář {scenario} ({row.get('horizon_year')})",
             value=values[key],
             unit=unit,
-            status=entry.get("consumption_status") or "conditional",
+            status=entry.get("consumption_status") or Consumption.CONDITIONAL,
             **origin,
         )
 

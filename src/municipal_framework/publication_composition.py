@@ -263,7 +263,7 @@ def _verify_analytical_fingerprints(
         raise ValueError("Composition evidence contains duplicate finding identifiers")
     for finding in findings:
         consumption = finding.get("consumption_status")
-        if consumption not in status_rules.CONSUMPTION_STATUSES:
+        if consumption not in status_rules.Consumption:
             raise ValueError(f"Finding {finding.get('id')} has unknown status {consumption!r}")
         if not status_rules.is_usable(consumption):
             if finding.get("usable") is True or finding.get("value") is not None:
@@ -675,7 +675,7 @@ def _scenario_series(context):
             continue
         is_usable = (
             finding.get("usable") is True
-            and finding.get("consumption_status") in {"conditional", "limited", "bounded"}
+            and finding.get("consumption_status") in status_rules.SCENARIO_CONSUMPTION
         )
         is_clipped = (
             finding.get("composition_scope_status") == "excluded_upstream_beyond_effective_horizon"
@@ -987,7 +987,7 @@ def _public_data_exports(context):
                         "value": "" if value is None else value,
                         "status": entry.get("status") or ("unavailable" if value is None else ""),
                         "consumption_status": entry.get("consumption_status")
-                        or ("unavailable" if value is None else ""),
+                        or (status_rules.Consumption.UNAVAILABLE if value is None else ""),
                         "evidence_id": entry.get("evidence_id") or "",
                     }
                 )
@@ -998,7 +998,7 @@ def _public_data_exports(context):
                 "metric": "static_gross_capacity_minus_model_requirement_dwellings",
                 "value": static_req["static_difference"],
                 "status": "conditional",
-                "consumption_status": "conditional",
+                "consumption_status": status_rules.Consumption.CONDITIONAL,
                 "evidence_id": ";".join(static_req.get("difference_evidence_ids") or []),
             })
         out["data/capacity-scenarios.csv"] = (

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from municipal_framework import status_rules
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
+from municipal_framework.status_rules import Consumption
 
 SOURCE_FIELDS = (
     "source_id",
@@ -19,12 +20,12 @@ SOURCE_FIELDS = (
     "demography_dependency_ids",
 )
 USAGE_SCOPES = {
-    "rejected": "none_not_usable",
-    "unavailable": "none_not_usable",
-    "conditional": "conditional_scenario_assumptions_only_not_observed_statistic",
-    "bounded": "bounded_conditional_not_exact",
-    "contextual": "contextual_context_only",
-    "limited": "validated_with_documented_limitations",
+    Consumption.REJECTED: "none_not_usable",
+    Consumption.UNAVAILABLE: "none_not_usable",
+    Consumption.CONDITIONAL: "conditional_scenario_assumptions_only_not_observed_statistic",
+    Consumption.BOUNDED: "bounded_conditional_not_exact",
+    Consumption.CONTEXTUAL: "contextual_context_only",
+    Consumption.LIMITED: "validated_with_documented_limitations",
 }
 CONDITIONAL_KINDS = {"conditional_scenario", "conditional_assumption", "modelled"}
 
@@ -54,23 +55,24 @@ def _stated_statuses(finding):
 def classify(domain, finding, state):
     """The consumption status of a finding and the problem with its own status, if any."""
     if state == "validation_failed":
-        return "rejected", "validation_failed"
+        return Consumption.REJECTED, "validation_failed"
     stated, consumptions = _stated_statuses(finding), []
     for name, value in stated.items():
         known = status_rules.VALUE_STATUSES.get(str(value).strip().casefold())
         if known is None:
-            return "unavailable", f"unrecognized_{name}:{value}"
+            return Consumption.UNAVAILABLE, f"unrecognized_{name}:{value}"
         if not status_rules.is_usable(known.consumption):
             return known.consumption, None
         consumptions.append(known.consumption)
     if "status" not in stated and domain.findings_need_status:
-        return "unavailable", "missing_contract_evidence_status"
-    consumption = consumptions[0] if consumptions else "validated"
+        return Consumption.UNAVAILABLE, "missing_contract_evidence_status"
+    consumption = consumptions[0] if consumptions else Consumption.VALIDATED
     kind = str(finding.get("kind") or "").strip().casefold()
-    if (kind in CONDITIONAL_KINDS or "conditional" in kind) and consumption != "bounded":
-        return "conditional", None
-    if consumption == "validated" and "context" in kind:
-        return "contextual", None
+    conditional = kind in CONDITIONAL_KINDS or "conditional" in kind
+    if conditional and consumption != Consumption.BOUNDED:
+        return Consumption.CONDITIONAL, None
+    if consumption == Consumption.VALIDATED and "context" in kind:
+        return Consumption.CONTEXTUAL, None
     return consumption, None
 
 
@@ -90,13 +92,14 @@ def _refused_row(status):
     if not status:
         return None, None
     consumption, _display, problem = status_rules.classify_metric(
-        status, default_consumption="limited"
+        status, default_consumption=Consumption.LIMITED
     )
     if not problem and status_rules.is_usable(consumption):
         return None, None
     refused = {
         "source_row_status": status,
-        "consumption_status": "rejected" if consumption == "rejected" else "unavailable",
+        "consumption_status": consumption if consumption == Consumption.REJECTED
+        else Consumption.UNAVAILABLE,
         "reason": "source_csv_row_status_not_usable",
     }
     return refused, problem
@@ -145,10 +148,10 @@ class _DomainEvidence:
         if refused:
             explanation["source_row_status_gate"] = refused
             problem = row_problem
-            if consumption != "rejected":
+            if consumption != Consumption.REJECTED:
                 consumption = refused["consumption_status"]
         if excluded := self.exclusion(finding):
-            consumption, problem = "unavailable", None
+            consumption, problem = Consumption.UNAVAILABLE, None
             explanation["composition_scope_status"], explanation["scope_exclusion_reason"] = (
                 excluded
             )

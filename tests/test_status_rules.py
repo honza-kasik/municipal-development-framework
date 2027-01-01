@@ -29,7 +29,7 @@ def _read(result, name):
 def test_every_listed_status_is_consistent():
     for name, status in status_rules.VALUE_STATUSES.items():
         assert name == name.casefold()
-        assert status.consumption in status_rules.CONSUMPTION_STATUSES
+        assert status.consumption in status_rules.Consumption
         assert status.display in status_rules.VALUE_STATUSES
         assert status.meaning
     assert not set(status_rules.METRIC_STATUSES) & set(status_rules.VALUE_STATUSES)
@@ -80,7 +80,7 @@ def test_composed_outputs_contain_only_listed_statuses(tmp_path):
     findings = _read(result, "evidence.json")["findings"]
     assert findings
     for finding in findings:
-        assert finding["consumption_status"] in status_rules.CONSUMPTION_STATUSES
+        assert finding["consumption_status"] in status_rules.Consumption
         for field in ("status", "original_status"):
             status = finding.get(field)
             assert not status or status.casefold() in status_rules.VALUE_STATUSES, finding["id"]

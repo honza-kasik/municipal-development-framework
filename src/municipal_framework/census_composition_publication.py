@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 
-from municipal_framework import status_rules
+from municipal_framework.status_rules import Consumption, finding_usable
 
 REFERENCE_DATE_2021 = "2021-03-26"
 REFERENCE_DATE_2011 = "2011-03-26"
@@ -203,7 +203,7 @@ def _code(finding, key="category"):
 
 
 def _usable(finding):
-    return status_rules.finding_usable(finding) and _number(finding.get("value")) is not None
+    return finding_usable(finding) and _number(finding.get("value")) is not None
 
 
 def _close(left, right):
@@ -251,20 +251,18 @@ def _cell(finding):
     return {
         "value": _number(finding.get("value")),
         "ids": [finding.get("id")],
-        "status": finding.get("consumption_status") or finding.get("status") or "validated",
+        "status": finding.get("consumption_status") or finding.get("status") or Consumption.VALIDATED,
         "unknown": finding.get("category_status") == "unknown_or_unspecified",
     }
 
 
 def _sum_cell(findings):
+    statuses = {item.get("consumption_status") for item in findings}
     return {
         "value": sum(_number(item.get("value")) for item in findings),
         "ids": [item.get("id") for item in findings],
-        "status": (
-            "validated"
-            if all((item.get("consumption_status") or "validated") == "validated" for item in findings)
-            else "limited"
-        ),
+        "status": Consumption.VALIDATED if statuses <= {None, "", Consumption.VALIDATED}
+        else Consumption.LIMITED,
         "unknown": False,
     }
 

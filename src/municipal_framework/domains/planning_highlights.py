@@ -6,6 +6,7 @@ from municipal_framework.domains.base import indicator_status
 from municipal_framework.domains.spatial_runs import map_outputs
 from municipal_framework.evidence_policy import gate_row_value, status_entry
 from municipal_framework.run_values import as_float, as_int, is_true
+from municipal_framework.status_rules import Consumption
 
 SUMMARY = "planning_summary.csv"
 # Values that have a finding of their own, with its identifier, file and row.
@@ -89,7 +90,8 @@ def _geometry_status(gate):
         return "unavailable"
     if gate["usable"]:
         return "available" if gate["value"] > 0 else "unavailable"
-    return "unavailable_rejected" if gate["consumption_status"] == "rejected" else "unavailable"
+    rejected = gate["consumption_status"] == Consumption.REJECTED
+    return "unavailable_rejected" if rejected else "unavailable"
 
 
 def highlights(policy, candidate, data):

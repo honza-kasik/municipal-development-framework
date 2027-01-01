@@ -4,13 +4,43 @@
 Three different things carry a status:
 
 - a *value* says how it was obtained (``VALUE_STATUSES``),
-- its *consumption status* says how readers may use it (``CONSUMPTION_STATUSES``),
+- its *consumption status* says how readers may use it (``Consumption``),
 - a *run* says how it ended (``RUN_STATES``).
 
 A status that is not listed here never makes a value usable.
 """
 
+from enum import StrEnum
 from typing import NamedTuple
+
+
+class Consumption(StrEnum):
+    """How readers may use a value. Decide with :func:`is_usable` whether to show it."""
+
+    VALIDATED = "validated"
+    """The value may be used as a fact, without any reservation."""
+    LIMITED = "limited"
+    """The value may be used only together with its documented limitation, such as
+    incomplete coverage."""
+    CONDITIONAL = "conditional"
+    """The value holds only under stated assumptions. Use it for scenarios and models, and name
+    the assumptions next to the value."""
+    BOUNDED = "bounded"
+    """Only the bounds are known. Show the range, never a single number."""
+    CONTEXTUAL = "contextual"
+    """The value describes the context and does not support a conclusion."""
+    UNAVAILABLE = "unavailable"
+    """The value is not known and must not be shown. Say that it is missing; it is not zero."""
+    REJECTED = "rejected"
+    """The value exists, but failed a check and must not be shown."""
+
+
+USABLE_CONSUMPTION = frozenset(Consumption) - {Consumption.UNAVAILABLE, Consumption.REJECTED}
+
+# What a usable result of a scenario can have; it is never a plain fact.
+SCENARIO_CONSUMPTION = frozenset(
+    {Consumption.CONDITIONAL, Consumption.LIMITED, Consumption.BOUNDED}
+)
 
 
 class ValueStatus(NamedTuple):
@@ -19,92 +49,97 @@ class ValueStatus(NamedTuple):
     meaning: str
 
 
-CONSUMPTION_STATUSES = {
-    "validated": "The value may be used as a fact.",
-    "limited": "The value may be used together with its documented limitation.",
-    "conditional": "The value holds only under the stated assumptions.",
-    "bounded": "Only the stated bounds are known, not the exact value.",
-    "contextual": "The value describes the context and does not support a conclusion.",
-    "unavailable": "The value is not known and must not be shown.",
-    "rejected": "The value failed a check and must not be shown.",
-}
-USABLE_CONSUMPTION = frozenset(CONSUMPTION_STATUSES) - {"unavailable", "rejected"}
-
 _LIMITED = "validated_with_limitations"
 VALUE_STATUSES = {
-    "validated": ValueStatus("validated", "validated", "Passed all checks."),
-    "observed": ValueStatus("validated", "observed", "Taken from an official source."),
+    "validated": ValueStatus(Consumption.VALIDATED, "validated", "Passed all checks."),
+    "observed": ValueStatus(Consumption.VALIDATED, "observed", "Taken from an official source."),
     "observed_zero": ValueStatus(
-        "validated", "observed_zero", "The source reports zero; the value is not missing."
+        Consumption.VALIDATED, "observed_zero", "The source reports zero; the value is not missing."
     ),
-    "calculated": ValueStatus("validated", "calculated", "Calculated from observed values."),
-    "derived": ValueStatus("validated", "derived", "Derived from verified values."),
-    "supported": ValueStatus("validated", "validated", "Supported by verified evidence."),
+    "calculated": ValueStatus(
+        Consumption.VALIDATED, "calculated", "Calculated from observed values."
+    ),
+    "derived": ValueStatus(Consumption.VALIDATED, "derived", "Derived from verified values."),
+    "supported": ValueStatus(Consumption.VALIDATED, "validated", "Supported by verified evidence."),
     "validated_with_limitations": ValueStatus(
-        "limited", _LIMITED, "Passed the checks, with a documented limitation."
+        Consumption.LIMITED, _LIMITED, "Passed the checks, with a documented limitation."
     ),
     "derived_with_limitations": ValueStatus(
-        "limited", _LIMITED, "Derived from values with a documented limitation."
+        Consumption.LIMITED, _LIMITED, "Derived from values with a documented limitation."
     ),
-    "limited": ValueStatus("limited", "limited", "Has a documented limitation."),
-    "partial": ValueStatus("limited", "partial", "Covers only a part of the scope."),
+    "limited": ValueStatus(Consumption.LIMITED, "limited", "Has a documented limitation."),
+    "partial": ValueStatus(Consumption.LIMITED, "partial", "Covers only a part of the scope."),
     "conditional_scenario": ValueStatus(
-        "conditional", "conditional_scenario", "Result of a scenario."
+        Consumption.CONDITIONAL, "conditional_scenario", "Result of a scenario."
     ),
     "conditional_assumption": ValueStatus(
-        "conditional", "conditional_assumption", "Input chosen for a scenario."
+        Consumption.CONDITIONAL, "conditional_assumption", "Input chosen for a scenario."
     ),
-    "conditional": ValueStatus("conditional", "conditional", "Depends on assumptions."),
+    "conditional": ValueStatus(Consumption.CONDITIONAL, "conditional", "Depends on assumptions."),
     "conditional_user_definition": ValueStatus(
-        "conditional", "conditional_user_definition", "Depends on a definition the user chose."
+        Consumption.CONDITIONAL,
+        "conditional_user_definition",
+        "Depends on a definition the user chose.",
     ),
-    "modelled": ValueStatus("conditional", "modelled", "Result of a model."),
-    "exact": ValueStatus("conditional", "exact", "Exact result under a scenario's assumptions."),
-    "bounded": ValueStatus("bounded", "bounded", "Lies between known bounds."),
-    "bounded_estimate": ValueStatus("bounded", "bounded", "Estimate between known bounds."),
+    "modelled": ValueStatus(Consumption.CONDITIONAL, "modelled", "Result of a model."),
+    "exact": ValueStatus(
+        Consumption.CONDITIONAL, "exact", "Exact result under a scenario's assumptions."
+    ),
+    "bounded": ValueStatus(Consumption.BOUNDED, "bounded", "Lies between known bounds."),
+    "bounded_estimate": ValueStatus(
+        Consumption.BOUNDED, "bounded", "Estimate between known bounds."
+    ),
     "bounded_uncertain_raw_area": ValueStatus(
-        "bounded", "bounded", "Bounded because the raw cadastral area is uncertain."
+        Consumption.BOUNDED, "bounded", "Bounded because the raw cadastral area is uncertain."
     ),
     "uncertain_raw_area": ValueStatus(
-        "bounded", "bounded", "Uncertain because of the raw cadastral area."
+        Consumption.BOUNDED, "bounded", "Uncertain because of the raw cadastral area."
     ),
-    "contextual": ValueStatus("contextual", "contextual", "Describes the context."),
-    "contextual_only": ValueStatus("contextual", "contextual", "Describes the context only."),
-    "rejected": ValueStatus("rejected", "rejected", "Failed a check."),
-    "invalid": ValueStatus("rejected", "rejected", "Has an invalid form or content."),
-    "failed": ValueStatus("rejected", "rejected", "The calculation or check failed."),
-    "unavailable": ValueStatus("unavailable", "unavailable", "Is not known."),
+    "contextual": ValueStatus(Consumption.CONTEXTUAL, "contextual", "Describes the context."),
+    "contextual_only": ValueStatus(
+        Consumption.CONTEXTUAL, "contextual", "Describes the context only."
+    ),
+    "rejected": ValueStatus(Consumption.REJECTED, "rejected", "Failed a check."),
+    "invalid": ValueStatus(Consumption.REJECTED, "rejected", "Has an invalid form or content."),
+    "failed": ValueStatus(Consumption.REJECTED, "rejected", "The calculation or check failed."),
+    "unavailable": ValueStatus(Consumption.UNAVAILABLE, "unavailable", "Is not known."),
     "partial_unavailable": ValueStatus(
-        "unavailable", "partial_unavailable", "A necessary part is not known."
+        Consumption.UNAVAILABLE, "partial_unavailable", "A necessary part is not known."
     ),
-    "suppressed": ValueStatus("unavailable", "suppressed", "Withheld by the source."),
-    "unsupported": ValueStatus("unavailable", "unavailable", "Has no supporting evidence."),
-    "missing": ValueStatus("unavailable", "unavailable", "Is missing in the source."),
+    "suppressed": ValueStatus(Consumption.UNAVAILABLE, "suppressed", "Withheld by the source."),
+    "unsupported": ValueStatus(
+        Consumption.UNAVAILABLE, "unavailable", "Has no supporting evidence."
+    ),
+    "missing": ValueStatus(Consumption.UNAVAILABLE, "unavailable", "Is missing in the source."),
 }
 # Statuses that domains give to rows and single metrics of their tables. A finding never
 # carries them.
 METRIC_STATUSES = {
-    "verified": ValueStatus("validated", "validated", "Passed the checks of its source."),
+    "verified": ValueStatus(Consumption.VALIDATED, "validated", "Passed the checks of its source."),
     "incomparable_method_break": ValueStatus(
-        "limited", "incomparable_method_break", "The method changed between the years."
+        Consumption.LIMITED, "incomparable_method_break", "The method changed between the years."
     ),
     "incomplete_not_final": ValueStatus(
-        "limited", "incomplete_not_final", "The period has not ended yet."
+        Consumption.LIMITED, "incomplete_not_final", "The period has not ended yet."
     ),
     "incomplete_national_tax_collections_year_not_final": ValueStatus(
-        "unavailable", "unavailable", "National tax collections of the year are not final."
+        Consumption.UNAVAILABLE,
+        "unavailable",
+        "National tax collections of the year are not final.",
     ),
     "national_tax_collections_not_available_for_year": ValueStatus(
-        "unavailable", "unavailable", "National tax collections of the year are not published."
+        Consumption.UNAVAILABLE,
+        "unavailable",
+        "National tax collections of the year are not published.",
     ),
     "national_tax_collections_unavailable": ValueStatus(
-        "unavailable", "unavailable", "National tax collections are not known."
+        Consumption.UNAVAILABLE, "unavailable", "National tax collections are not known."
     ),
     "act_version_not_validated": ValueStatus(
-        "unavailable", "unavailable", "The version of the tax act was not verified."
+        Consumption.UNAVAILABLE, "unavailable", "The version of the tax act was not verified."
     ),
     "tax_year_regime_not_configured": ValueStatus(
-        "unavailable", "unavailable", "The tax rules of the year are not covered."
+        Consumption.UNAVAILABLE, "unavailable", "The tax rules of the year are not covered."
     ),
 }
 
@@ -132,7 +167,7 @@ def is_usable(consumption):
 def has_only_bounds(status):
     """Tell whether a value with this status is known only by its bounds."""
     known = VALUE_STATUSES.get(_key(status))
-    return known is not None and known.consumption == "bounded"
+    return known is not None and known.consumption == Consumption.BOUNDED
 
 
 def forbids_use(consumption):
@@ -153,7 +188,7 @@ def _metric_status(key):
     return next((part for part in parts if not is_usable(part.consumption)), parts[0])
 
 
-def classify_metric(status, *, default_consumption="validated"):
+def classify_metric(status, *, default_consumption=Consumption.VALIDATED):
     """Return the consumption status, the status to display and a problem, if any."""
     key = _key(status)
     if not key:
@@ -161,10 +196,12 @@ def classify_metric(status, *, default_consumption="validated"):
     known = VALUE_STATUSES.get(key) or _metric_status(key)
     if known is not None:
         return known.consumption, known.display, None
-    return "unavailable", "unavailable", f"unrecognized_metric_status:{status}"
+    return Consumption.UNAVAILABLE, "unavailable", f"unrecognized_metric_status:{status}"
 
 
-def classify_and_report(record, domain, evidence_id, status, *, default_consumption="validated"):
+def classify_and_report(
+    record, domain, evidence_id, status, *, default_consumption=Consumption.VALIDATED
+):
     """Classify a metric status and add an unknown one to the validation record."""
     result = classify_metric(status, default_consumption=default_consumption)
     if result[2]:
@@ -191,7 +228,7 @@ def status_policy(status):
     """Return whether a required status allows use, its consumption status and a reason."""
     known = VALUE_STATUSES.get(_key(status))
     if known is None:
-        return False, "unavailable", f"unrecognized_status:{status}"
+        return False, Consumption.UNAVAILABLE, f"unrecognized_status:{status}"
     if not is_usable(known.consumption):
         return False, known.consumption, f"status_not_usable:{known.display}"
     return True, known.consumption, None
@@ -200,7 +237,7 @@ def status_policy(status):
 def settle(status, consumption=None, usable=None):
     """Return the consumption status and usability of a value from what is known about it."""
     if status == "validation_failed":
-        return "rejected", False
+        return Consumption.REJECTED, False
     classified = classify_metric(status)[0]
     if not is_usable(classified):
         return classified, False
@@ -214,6 +251,5 @@ def unrecognized(rows):
     return [
         {"indicator_id": row["indicator_id"], "domain": row["domain"], "error": error}
         for row in rows
-        if row["status"] != "validation_failed"
-        and (error := classify_metric(row["status"])[2])
+        if row["status"] != "validation_failed" and (error := classify_metric(row["status"])[2])
     ]

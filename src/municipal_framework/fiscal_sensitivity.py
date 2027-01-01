@@ -15,8 +15,8 @@ import math
 import re
 from collections import defaultdict
 
-from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
+from municipal_framework.status_rules import Consumption, forbids_use, is_usable, status_policy
 
 VOLATILE_TOLERANCE = 1e-4
 DEFAULT_PRICE_BASIS = "constant_real_czk_tax_base_year"
@@ -269,15 +269,15 @@ def _gate_effect(finding):
     raw_status = str(finding.get("status") or "").strip()
     usable_flag = finding.get("usable")
     consumption_field = str(finding.get("consumption_status") or "").strip()
-    if usable_flag is False or status_rules.forbids_use(consumption_field):
+    if usable_flag is False or forbids_use(consumption_field):
         return (
             False,
             None,
             None,
             None,
             False,
-            raw_status or consumption_field or "unavailable",
-            consumption_field or "unavailable",
+            raw_status or consumption_field or Consumption.UNAVAILABLE,
+            consumption_field or Consumption.UNAVAILABLE,
             finding.get("classification_error")
             or finding.get("reason")
             or "finding_not_usable",
@@ -286,10 +286,10 @@ def _gate_effect(finding):
     lower = _finite_number(finding.get("value_lower"))
     upper = _finite_number(finding.get("value_upper"))
     if not raw_status:
-        raw_status = consumption_field or "unavailable"
-    policy_usable, consumption, reason = status_rules.status_policy(raw_status)
+        raw_status = consumption_field or Consumption.UNAVAILABLE
+    policy_usable, consumption, reason = status_policy(raw_status)
     if usable_flag is True and not consumption_field:
-        if not status_rules.is_usable(consumption):
+        if not is_usable(consumption):
             usable_flag = False
     if usable_flag is False or not policy_usable:
         return (
@@ -303,7 +303,7 @@ def _gate_effect(finding):
             reason or finding.get("reason") or "finding_not_usable",
         )
     wrapped = finding.get("source_row_status_gate") or {}
-    if status_rules.forbids_use(wrapped.get("consumption_status")):
+    if forbids_use(wrapped.get("consumption_status")):
         return (
             False,
             None,
@@ -311,10 +311,10 @@ def _gate_effect(finding):
             None,
             False,
             wrapped.get("source_row_status") or "unavailable",
-            wrapped.get("consumption_status") or "unavailable",
+            wrapped.get("consumption_status") or Consumption.UNAVAILABLE,
             wrapped.get("reason") or "source_status_not_usable",
         )
-    if not status_rules.is_usable(consumption):
+    if not is_usable(consumption):
         return (
             False,
             None,
@@ -325,7 +325,7 @@ def _gate_effect(finding):
             consumption,
             reason or "finding_not_usable",
         )
-    if consumption == "bounded" or raw_status.casefold() in {
+    if consumption == Consumption.BOUNDED or raw_status.casefold() in {
         "bounded",
         "bounded_uncertain_raw_area",
         "uncertain_raw_area",
@@ -793,10 +793,10 @@ def parse_sensitivity_rows(rows, *, horizon=None):
         lower = _finite_number(row.get("effect_vs_core_lower_czk"))
         upper = _finite_number(row.get("effect_vs_core_upper_czk"))
         core_total = _finite_number(row.get("core_total_revenue_czk"))
-        usable, consumption, reason = status_rules.status_policy(status)
+        usable, consumption, reason = status_policy(status)
         bounded = False
         if usable and (
-            consumption == "bounded"
+            consumption == Consumption.BOUNDED
             or status.casefold() == "bounded_uncertain_raw_area"
         ):
             bounded = True
@@ -1255,7 +1255,7 @@ def fiscal_sensitivity_integrity_problems(findings):
         complete_result = (
             finding.get("coverage_status") == "complete"
             and status in {"exact", "bounded", "bounded_uncertain_raw_area"}
-            and not status_rules.forbids_use(finding.get("consumption_status"))
+            and not forbids_use(finding.get("consumption_status"))
         )
         if complete_result:
             if len(annuals) != len(years) or set(annual_years) != set(years):
@@ -1285,7 +1285,7 @@ def fiscal_sensitivity_integrity_problems(findings):
             problems.append(f"{fid}:missing_price_basis")
         if not complete_result:
             continue
-        if status_rules.forbids_use(finding.get("consumption_status")):
+        if forbids_use(finding.get("consumption_status")):
             continue
         if status == "exact":
             values = [_finite_number(annual.get("value")) for annual in annuals]

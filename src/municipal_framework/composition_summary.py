@@ -8,6 +8,7 @@ from municipal_framework.composition_contract import DEFAULT_LIMITATIONS
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
 from municipal_framework.domains.spatial_runs import map_outputs
+from municipal_framework.status_rules import Consumption
 
 # Where a run states its limitations.
 LIMITATIONS = (
@@ -49,7 +50,8 @@ def _follow_finding(row, finding):
     if row["consumption_status"] is None:
         row["consumption_status"] = finding.get("consumption_status")
     if not finding.get("usable"):
-        row.update(value=None, status=finding.get("consumption_status") or "unavailable")
+        row["value"] = None
+        row["status"] = finding.get("consumption_status") or Consumption.UNAVAILABLE
 
 
 def _follow_status(row, entry):
@@ -257,8 +259,8 @@ def domain_row(kind, role, candidate, plan, highlight, findings, limits, unavail
         "dependency_fingerprints": dependencies.recorded_runs(candidate),
         "findings_count": len(own),
         "usable_findings_count": sum(bool(finding.get("usable")) for finding in own),
-        "rejected_findings_count": consumption["rejected"],
-        "unavailable_findings_count": consumption["unavailable"],
+        "rejected_findings_count": consumption[Consumption.REJECTED],
+        "unavailable_findings_count": consumption[Consumption.UNAVAILABLE],
         "issues_count": len((candidate.get("validation") or {}).get("issues") or []),
         "limitations_count": len(limits),
         "unavailable_areas": unavailable,

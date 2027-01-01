@@ -22,6 +22,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.fiscal_yearly import build_fiscal_course
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_values import defer_derived, usable_number
+from municipal_framework.status_rules import Consumption
 
 EFFECT = "cumulative_demographic_effect_czk"
 REVENUE = "cumulative_revenue_czk"
@@ -74,7 +75,7 @@ def _claim_scenario(context, slug, row, label, values):
             context, slug, "Podmíněné fiskální scénáře", f"{field_label} – {label}",
             values[field], unit,
             f"composition:manifest.highlights:fiscal:horizon_summary:{row.get('scenario')}:{field}",
-            status=row.get("consumption_status") or "conditional",
+            status=row.get("consumption_status") or Consumption.CONDITIONAL,
         )
     return ids if claimed else []
 

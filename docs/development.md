@@ -136,6 +136,17 @@ as a line in `BOUNDARIES`, and a check whose result is also a finding to `REPORT
 A value that holds only under the assumptions of a scenario goes through
 `gate_scenario_value()`.
 
+## Statuses
+
+A status that several modules decide by is a member of a `StrEnum`, such as `Consumption` in
+`status_rules.py`. Compare and assign the member, never its text, so that a typo fails at once.
+
+- Write below each member what the status means and how to treat a value that has it.
+- Give each kind of status its own class. The same word can be a member of two kinds.
+- A member is written to JSON and CSV files as its text.
+
+`tests/test_status_constants.py` checks the kinds listed in its `KINDS`; add a new kind there.
+
 ## Reuse
 
 Build from the bottom up. First find or write the general building block, such as a gated

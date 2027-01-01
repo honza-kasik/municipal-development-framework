@@ -15,6 +15,7 @@ from municipal_framework.composition_summary import integrated_indicators
 from municipal_framework.domains import DOMAINS, demography_findings
 from municipal_framework.evidence_policy import build_policy
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
+from municipal_framework.status_rules import Consumption
 
 LIMITING = frozenset({"limited", "legitimate_methodological_difference"})
 WITHOUT_LIMITS = frozenset({"validated", "conditional", "contextual"})
@@ -150,7 +151,7 @@ def _refuse(finding):
     finding.update(
         prior_consumption_status=finding.get("consumption_status"),
         status="rejected",
-        consumption_status="rejected",
+        consumption_status=Consumption.REJECTED,
         usable=False,
         usage_scope=usage_scope("rejected"),
         value=None,
