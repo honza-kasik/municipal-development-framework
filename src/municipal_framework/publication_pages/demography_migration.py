@@ -15,6 +15,7 @@ from municipal_framework.migration_publication import (
 )
 from municipal_framework.page_templates import part
 from municipal_framework.publication_common import METHOD_PAGE, demography_migration_data
+from municipal_framework.status_rules import Value
 
 UPSTREAM_UNAVAILABLE = (
     "Upstream demografický běh není v této publikaci k dispozici, proto nelze "
@@ -102,7 +103,7 @@ def _missing_section(context, page_slug, label, message, reference, unit=""):
         evidence_ids=[],
         value=None,
         unit=unit,
-        status="unavailable",
+        status=Value.UNAVAILABLE,
         source_reference=reference,
         note=message,
         numeric_check=False,
@@ -141,7 +142,7 @@ def _claim_files(context, page_slug, data):
     flows = {
         flow_finding_id(_year(row), row.get("origin_code", ""), row.get("destination_code", ""))
         for row in data["flows"]
-        if row.get("status") in {"observed", "observed_zero"}
+        if row.get("status") in {Value.OBSERVED, Value.OBSERVED_ZERO}
     }
     coverage = {
         coverage_finding_id(_year(row), row.get("direction", ""))

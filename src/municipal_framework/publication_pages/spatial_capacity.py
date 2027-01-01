@@ -36,6 +36,7 @@ from municipal_framework.publication_pages.housing_construction import (
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import finding_or_reference, usable_number
+from municipal_framework.status_rules import Value
 
 SCENARIOS = ("low", "central", "high")
 PROFILE = "kapacitni_scenare"
@@ -194,11 +195,12 @@ def _bars(scenarios):
         name, values = scenario["label"], scenario["values"]
         lower, upper = _bounds(values, "additional_capacity")
         if values.get(GROSS) is not None:
-            bars.append((f"{name}: hrubá nová kapacita", values[GROSS], None, None, "limited", ""))
+            gross = f"{name}: hrubá nová kapacita"
+        bars.append((gross, values[GROSS], None, None, Value.LIMITED, ""))
         if values.get(EXACT) is not None:
-            bars.append((f"{name}: přesné dodatečné", values[EXACT], None, None, "exact", ""))
+            bars.append((f"{name}: přesné dodatečné", values[EXACT], None, None, Value.EXACT, ""))
         elif lower is not None and upper is not None:
-            bars.append((f"{name}: dodatečné (meze)", None, lower, upper, "bounded", ""))
+            bars.append((f"{name}: dodatečné (meze)", None, lower, upper, Value.BOUNDED, ""))
     return bars
 
 
@@ -237,7 +239,7 @@ def _joint_reading(context, slug, static):
             "Hrubá kapacita minus požadavek (statická kapacita, střední varianta)",
             value=difference,
             unit="bytů",
-            status="conditional",
+            status=Value.CONDITIONAL,
             **finding_or_reference(
                 context,
                 context.usable_evidence_ids(static.get("difference_evidence_ids") or []),
@@ -272,7 +274,7 @@ def _claim_comparison(context, slug, row, label, values):
             f"{metric} – {label}",
             value=values[column],
             unit=unit,
-            status="conditional",
+            status=Value.CONDITIONAL,
             **finding_or_reference(
                 context,
                 context.usable_evidence_ids([evidence_id]),
@@ -331,7 +333,7 @@ def _profile_row(scenario):
             entry = statuses.get(field) or {}
             row[field] = {
                 "value": values[field],
-                "status": entry.get("status") or "limited",
+                "status": entry.get("status") or Value.LIMITED,
                 "evidence_id": entry.get("evidence_id") or "",
             }
     for metric in BOUNDED:
@@ -342,7 +344,7 @@ def _profile_row(scenario):
         row[f"{metric}_lower_bound"] = {
             "lower": lower,
             "upper": upper,
-            "status": entries[0].get("status") or entries[1].get("status") or "bounded",
+            "status": entries[0].get("status") or entries[1].get("status") or Value.BOUNDED,
             "evidence_id": entries[0].get("evidence_id") or entries[1].get("evidence_id") or "",
         }
     return row

@@ -9,6 +9,7 @@ import duckdb
 import pytest
 
 from municipal_framework import run_store, waste
+from municipal_framework.status_rules import Value
 
 FOCUS = "100001"
 WHO = (FOCUS, "Testov", "focus")
@@ -61,8 +62,8 @@ def test_reported_quantity_is_the_adjusted_one_plus_the_listed_difference(tmp_pa
     total = rows["municipal_waste"]
     assert (total["reported_t"], total["adjusted_t"]) == (485, 400)
     assert total["adjusted_kg_per_resident"] == 400 and total["adjustment"] == "estimated;removed"
-    assert total["status"] == waste.STATUS_LIMITED
-    assert rows["mixed_waste"]["status"] == waste.STATUS_VALIDATED
+    assert total["status"] == Value.VALIDATED_WITH_LIMITATIONS
+    assert rows["mixed_waste"]["status"] == Value.VALIDATED
 
 
 def test_missing_rejected_and_zero_reports_are_unavailable_not_zero(tmp_path):
@@ -84,7 +85,7 @@ def test_missing_rejected_and_zero_reports_are_unavailable_not_zero(tmp_path):
     assert zero["mixed_waste"]["reason"] == "zero_report_is_not_plausible"
     for row in (absent, rejected["municipal_waste"], zero["municipal_waste"]):
         assert row["adjusted_kg_per_resident"] is None and row["reported_t"] is None
-        assert row["status"] == waste.STATUS_UNAVAILABLE
+        assert row["status"] == Value.UNAVAILABLE
     # A single component can really be zero.
     assert zero["textile"]["adjusted_kg_per_resident"] == 0
     # The source gives a rate even for a zero report; it must not be used.
@@ -137,7 +138,7 @@ def test_net_contribution_counts_every_fee_item_and_leaves_investment_out(fee_it
     assert row["net_contribution_czk_per_resident"] == 4
     assert row["purchased_services_czk"] == 1000
     assert row["purchased_services_share_pct"] == pytest.approx(100 * 1000 / 1200)
-    assert row["status"] == waste.STATUS_VALIDATED
+    assert row["status"] == Value.VALIDATED
 
 
 def test_costs_in_a_service_organisation_are_flagged_and_missing_costs_are_not_zero():
@@ -146,13 +147,13 @@ def test_costs_in_a_service_organisation_are_flagged_and_missing_costs_are_not_z
     )[FOCUS]
     row = waste.finance_row(WHO, 2024, 100, hidden, None)
     assert waste.COSTS_INCOMPLETE in row["limitations"]
-    assert row["status"] == waste.STATUS_LIMITED and row["net_contribution_czk"] == 100
+    assert row["status"] == Value.VALIDATED_WITH_LIMITATIONS and row["net_contribution_czk"] == 100
     only_fee = _accounts([(FOCUS, "000100", "0000", "1345", 500)])[FOCUS]
     row = waste.finance_row(WHO, 2024, 100, only_fee, None)
     assert row["net_contribution_czk"] is None and row["current_expenditure_czk"] is None
-    assert row["fees_czk_per_resident"] == 5 and row["status"] == waste.STATUS_LIMITED
+    assert row["fees_czk_per_resident"] == 5 and row["status"] == Value.VALIDATED_WITH_LIMITATIONS
     row = waste.finance_row(WHO, 2024, 100, None, None)
-    assert row["fees_czk"] is None and row["status"] == waste.STATUS_UNAVAILABLE
+    assert row["fees_czk"] is None and row["status"] == Value.UNAVAILABLE
 
 
 def test_costs_below_revenue_are_unavailable_only_with_a_service_organisation():
@@ -167,7 +168,7 @@ def test_costs_below_revenue_are_unavailable_only_with_a_service_organisation():
     row = waste.finance_row(WHO, 2024, 100, hidden, None)
     assert waste.COSTS_NOT_VISIBLE in row["limitations"]
     assert row["net_contribution_czk"] is None and row["current_expenditure_czk"] is None
-    assert row["fees_czk"] == 500 and row["status"] == waste.STATUS_LIMITED
+    assert row["fees_czk"] == 500 and row["status"] == Value.VALIDATED_WITH_LIMITATIONS
     assert row["purchased_services_czk"] is None and row["purchased_services_share_pct"] is None
 
 
@@ -192,7 +193,7 @@ def test_blank_amount_makes_the_measure_unavailable_not_zero():
     assert row["fees_czk"] is None and row["net_contribution_czk"] is None
     assert row["current_expenditure_czk"] == 1000 and row["other_revenue_czk"] == 0
     assert "budget_amount_missing" in row["limitations"]
-    assert row["status"] == waste.STATUS_LIMITED
+    assert row["status"] == Value.VALIDATED_WITH_LIMITATIONS
 
 
 def _load_accounts(monkeypatch, registry, lines):
@@ -326,7 +327,7 @@ def test_missing_budget_year_and_missing_report_keep_the_rest(tmp_path, monkeypa
     _result, _reused, folder, table = _run(
         tmp_path, monkeypatch, fail_year=2021, focus=empty
     )
-    assert table["net_contribution_czk", 2021]["status"] == waste.STATUS_UNAVAILABLE
+    assert table["net_contribution_czk", 2021]["status"] == Value.UNAVAILABLE
     assert table["net_contribution_czk", 2022]["focus_value"] == "0.5"
     mixed = table["mixed_waste_kg", 2022]
     assert mixed["focus_value"] == "" and mixed["peer_median"] == "200.0"
@@ -336,7 +337,7 @@ def test_missing_budget_year_and_missing_report_keep_the_rest(tmp_path, monkeypa
 
 def test_territorial_change_of_the_municipality_is_reported(tmp_path, monkeypatch):
     _result, _reused, folder, table = _run(tmp_path, monkeypatch, area=8.0)
-    assert {row["status"] for row in table.values()} == {waste.STATUS_LIMITED}
+    assert {row["status"] for row in table.values()} == {Value.VALIDATED_WITH_LIMITATIONS}
     issues = json.loads((folder / "validation.json").read_text())["issues"]
     assert [i["detail"] for i in issues if i["check"] == "focus_territory"] == [
         "territorial_change_in_window (2022)"

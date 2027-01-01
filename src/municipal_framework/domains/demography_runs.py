@@ -12,14 +12,15 @@ from municipal_framework.run_candidates import (
     same_municipality,
 )
 from municipal_framework.run_values import as_int, is_true
+from municipal_framework.status_rules import RunState
 
 CONTRACT = {
     "analytical_contract_version": "1.0.0",
     "dependencies": (),
     "accepted_states": {
-        "complete",
-        "complete_with_limitations",
-        "complete_with_projection_limitations",
+        RunState.COMPLETE,
+        RunState.COMPLETE_WITH_LIMITATIONS,
+        RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS,
     },
     "description": "Observed population series, reconstruction and cohort projection scenarios.",
 }

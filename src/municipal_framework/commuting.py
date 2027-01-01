@@ -28,14 +28,12 @@ from pathlib import Path
 from municipal_framework import run_store
 from municipal_framework.cz import normalize, spatial_sources
 from municipal_framework.cz.demography_sources import identify
+from municipal_framework.status_rules import RunState, Value
 
 KIND = "commuting"
 CONTRACT_VERSION = "1.0.0"
 DEFAULT_OUT = Path("runs/commuting")
 DEFAULT_CACHE = Path(".municipal-cache/cz-commuting")
-STATUS_VALIDATED = "validated"
-STATUS_LIMITED = "validated_with_limitations"
-STATUS_UNAVAILABLE = "unavailable"
 CENSUS_DATE = "2021-03-26"
 CENSUS_YEAR = 2021
 
@@ -301,14 +299,14 @@ def analyse(code, outbound, inbound, names, census_totals=None):
         limitations = []
         if key in DAILY_UNDEFINED:
             limitations.append("daily_not_defined_for_category")
-        status = STATUS_VALIDATED
+        status = Value.VALIDATED
         if key not in present:
             if _confirmed_zero(key, census_totals):
                 limitations.append("absent_from_flows_zero_confirmed_by_census_totals")
             else:
                 by_category[key] = {purpose: None for purpose in PURPOSES}
                 limitations.append("category_absent_from_census_flows")
-                status = STATUS_UNAVAILABLE
+                status = Value.UNAVAILABLE
         values = by_category[key]
         summary.append(
             {
@@ -331,7 +329,7 @@ def analyse(code, outbound, inbound, names, census_totals=None):
             "category": "all",
             "category_label": "Zaměstnaní, žáci a studenti celkem",
             **total,
-            "status": STATUS_VALIDATED if complete else STATUS_UNAVAILABLE,
+            "status": Value.VALIDATED if complete else Value.UNAVAILABLE,
             "limitations": "" if complete else "a_category_is_unavailable",
         }
     )
@@ -342,7 +340,7 @@ def analyse(code, outbound, inbound, names, census_totals=None):
             "category": "other_municipality",
             "category_label": "Z jiných obcí Česka",
             **inbound_total,
-            "status": STATUS_LIMITED,
+            "status": Value.VALIDATED_WITH_LIMITATIONS,
             "limitations": "inbound_commuters_living_abroad_not_in_census",
         }
     )
@@ -357,7 +355,7 @@ def analyse(code, outbound, inbound, names, census_totals=None):
                 purpose: inbound_total[purpose] - leaving[purpose] if known else None
                 for purpose in PURPOSES
             },
-            "status": STATUS_LIMITED if known else STATUS_UNAVAILABLE,
+            "status": Value.VALIDATED_WITH_LIMITATIONS if known else Value.UNAVAILABLE,
             "limitations": "inbound_commuters_living_abroad_not_in_census",
         }
     )
@@ -378,7 +376,7 @@ def analyse(code, outbound, inbound, names, census_totals=None):
                     "orp": official["orp_name"] if official else row[f"{prefix}_orp"],
                     **{purpose: row[purpose] for purpose in PURPOSES},
                     "name_source": "territory_register" if official else "census_uppercase",
-                    "status": STATUS_VALIDATED,
+                    "status": Value.VALIDATED,
                 }
             )
     flows.sort(
@@ -394,7 +392,7 @@ def reconcile(summary, census_totals):
         return [
             {
                 "check": "census_totals_reconciliation",
-                "status": STATUS_UNAVAILABLE,
+                "status": Value.UNAVAILABLE,
                 "detail": "municipality not present in the census totals table",
             }
         ]
@@ -410,7 +408,7 @@ def reconcile(summary, census_totals):
                 {
                     "check": "census_totals_reconciliation",
                     "category": key,
-                    "status": STATUS_LIMITED,
+                    "status": Value.VALIDATED_WITH_LIMITATIONS,
                     "detail": f"flows {actual}, census table {expected}",
                 }
             )
@@ -420,7 +418,7 @@ def reconcile(summary, census_totals):
             {
                 "check": "census_totals_reconciliation",
                 "category": "all",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "detail": f"flows {by_category['all']['total']}, census table {total}",
             }
         )
@@ -493,7 +491,7 @@ def build_evidence(municipality, summary, flows, source_ids):
         raise ValueError("Duplicate commuting evidence identifiers")
     return {
         "municipality": municipality,
-        "status": "complete_with_limitations",
+        "status": RunState.COMPLETE_WITH_LIMITATIONS,
         "findings": findings,
         "limitations": list(LIMITATIONS),
     }
@@ -632,7 +630,7 @@ def run(
         issues.append(
             {
                 "check": "territory_since_census",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "detail": territory_change,
             }
         )
@@ -640,7 +638,7 @@ def run(
         issues.append(
             {
                 "check": "row_validity",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "detail": f"{invalid} rows with missing, negative or inconsistent values excluded",
             }
         )
@@ -650,15 +648,15 @@ def run(
         issues.append(
             {
                 "check": "census_totals_reconciliation",
-                "status": STATUS_UNAVAILABLE,
+                "status": Value.UNAVAILABLE,
                 "detail": failures["csu_commuting_totals_2021"]["reason_class"],
             }
         )
     reconciled = not any(issue["check"] == "census_totals_reconciliation" for issue in issues)
     if not reconciled or invalid or territory_change:
         for row in summary:
-            if row["status"] != STATUS_UNAVAILABLE:
-                row["status"] = STATUS_LIMITED
+            if row["status"] != Value.UNAVAILABLE:
+                row["status"] = Value.VALIDATED_WITH_LIMITATIONS
     unnamed = sorted(
         {row["municipality_code"] for row in flows if row["name_source"] != "territory_register"}
     )
@@ -666,7 +664,7 @@ def run(
         issues.append(
             {
                 "check": "official_names",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "detail": f"{len(unnamed)} municipalities not in the current territory register",
             }
         )
@@ -676,7 +674,7 @@ def run(
     specs[territory_name] = territory_spec
     source_ids = [name for name in records if name != "csu_commuting_flows_2021_schema"]
     evidence = build_evidence(municipality, summary, flows, source_ids)
-    state = "complete_with_limitations"
+    state = RunState.COMPLETE_WITH_LIMITATIONS
     validation = {
         "municipality": municipality,
         "status": state,

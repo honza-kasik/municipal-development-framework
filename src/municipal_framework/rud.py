@@ -22,6 +22,7 @@ from municipal_framework.cz import (
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
 from municipal_framework.profile import sha256
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
 
 LOG = logging.getLogger(__name__)
 PARAMETERS_PATH = files("municipal_framework").joinpath("config/rud_parameters.yaml")
@@ -39,7 +40,6 @@ REQUIRED_OUTPUT_FILES = {
     "parameters.json",
     "report.md",
 }
-ACCEPTED_STATES = {"complete", "complete_with_limitations"}
 WEIGHT_KEYS = ("area", "population", "pupils", "progressive")
 SHARE_TOLERANCE = Decimal("0.00000101")
 CADASTRAL_TOLERANCE = Decimal("0.00011")
@@ -198,9 +198,7 @@ def _normalize_regime(regime, act_ids):
         regime["decree_effective_from"], f"{regime['id']}.decree_effective_from"
     )
     if effective_from != valid_from:
-        raise ValueError(
-            f"RUD regime {regime['id']} validity must begin at its effective date"
-        )
+        raise ValueError(f"RUD regime {regime['id']} validity must begin at its effective date")
     if not (
         valid_from <= date(annex_year, 12, 31)
         and (valid_to is None or valid_to >= date(annex_year, 1, 1))
@@ -769,7 +767,7 @@ def _termination_check(regime, parsed_by_number):
             "detail": "Terminating decree does not explicitly repeal this regime",
         }
     return {
-        "status": "validated",
+        "status": Value.VALIDATED,
         "terminating_decree": terminator,
         "checks": [
             "terminating_decree_effective_date_matches",
@@ -783,7 +781,7 @@ def _validate_acts(config, paths):
     for act in config["legal_framework"]["act_versions"]:
         result = {
             "id": act["id"],
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "curated": {
                 "weights": act["expected_weights"],
                 "main_tax_share_rate": act["expected_main_tax_share_rate"],
@@ -806,7 +804,7 @@ def _validate_acts(config, paths):
         try:
             parsed = rud_sources.parse_act_document(path)
         except (ValueError, OSError, KeyError) as error:
-            result["status"] = "rejected"
+            result["status"] = Value.REJECTED
             result["errors"].append(str(error))
             results[act["id"]] = result
             continue
@@ -872,7 +870,7 @@ def _validate_acts(config, paths):
                 checks.append("transitional_first_decree_dates_match_curated")
         result.update(
             {
-                "status": "validated" if not result["errors"] else "rejected",
+                "status": Value.VALIDATED if not result["errors"] else Value.REJECTED,
                 "checks": checks,
                 "extracted": {
                     "weights": parsed["weights"],
@@ -910,7 +908,7 @@ def _model_basis(period, config, act_validation, fa_data):
             "segment_end": seg_end,
             "days_in_segment": days,
             "days_in_year": total_days,
-            "status": "modelled",
+            "status": Value.MODELLED,
             "reason": None,
             "main_tax_share_rate": None,
             "main_tax_base_czk": None,
@@ -923,25 +921,25 @@ def _model_basis(period, config, act_validation, fa_data):
         }
         year_config = config["tax_year_regimes"].get(year)
         if year_config is None:
-            segment["status"] = "unavailable"
+            segment["status"] = Value.UNAVAILABLE
             segment["reason"] = "tax_year_regime_not_configured"
             available = False
             reasons.append(segment["reason"])
         else:
             act_id = year_config["act_version_id"]
             act = act_validation.get(act_id)
-            if not act or act["status"] != "validated":
-                segment["status"] = "unavailable"
+            if not act or act["status"] != Value.VALIDATED:
+                segment["status"] = Value.UNAVAILABLE
                 segment["reason"] = "act_version_not_validated"
                 available = False
                 reasons.append(segment["reason"])
             elif fa_data is None or year not in fa_data:
-                segment["status"] = "unavailable"
+                segment["status"] = Value.UNAVAILABLE
                 segment["reason"] = "national_tax_collections_not_available_for_year"
                 available = False
                 reasons.append(segment["reason"])
             elif fa_data[year].get("complete") is False:
-                segment["status"] = "unavailable"
+                segment["status"] = Value.UNAVAILABLE
                 segment["reason"] = "incomplete_national_tax_collections_year_not_final"
                 available = False
                 reasons.append(segment["reason"])
@@ -977,11 +975,11 @@ def _model_basis(period, config, act_validation, fa_data):
                 weighted_employment += employment_pool * fraction
         segments.append(segment)
     if not available:
-        status = "unavailable"
+        status = Value.UNAVAILABLE
         reason = "; ".join(sorted(set(reasons))) or "national_tax_collections_unavailable"
         weighted_main = weighted_employment = None
     else:
-        status, reason = "modelled", None
+        status, reason = Value.MODELLED, None
     return {
         "status": status,
         "reason": reason,
@@ -995,7 +993,7 @@ def _model_basis(period, config, act_validation, fa_data):
 def _population_crosscheck(records, code, year, opening_population):
     if opening_population is None:
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "reason": "csu_population_source_unavailable_or_not_loaded",
             "focus_opening_population_csu": None,
             "annex_municipalities": len(records),
@@ -1060,7 +1058,7 @@ def _cadastral_baseline(
         "selected_source_year": selected_year,
         "declared_reference_date": period["reference_dates"]["area"].isoformat(),
         "declared_source_year": declared_year,
-        "status": "unavailable",
+        "status": Value.UNAVAILABLE,
         "municipalities_checked": 0,
         "cap_binding_count": 0,
         "matched_count": 0,
@@ -1068,7 +1066,7 @@ def _cadastral_baseline(
         "missing_count": 0,
         "max_abs_difference_ha": None,
         "focus_raw_area_options_ha": [],
-        "focus_baseline_status": "unavailable",
+        "focus_baseline_status": Value.UNAVAILABLE,
         "declared_year_check": None,
         "declaration_discrepancy": False,
     }
@@ -1134,7 +1132,7 @@ def _cadastral_baseline(
     elif selected_result["mismatch_count"]:
         result["status"] = "validated_with_source_discrepancies"
     else:
-        result["status"] = "validated"
+        result["status"] = Value.VALIDATED
     if declared_year != selected_year:
         declared_areas = cadastral_table.get(declared_year)
         if declared_areas is not None:
@@ -1192,13 +1190,13 @@ def _period_row(
 
     main_modelled = (
         None
-        if model["status"] != "modelled"
+        if model["status"] != Value.MODELLED
         else components["main_pct"] / Decimal(100)
         * model["weighted_main_tax_pool_czk"]
     )
     employment_modelled = (
         None
-        if model["status"] != "modelled" or components["employment_pct"] is None
+        if model["status"] != Value.MODELLED or components["employment_pct"] is None
         else components["employment_pct"] / Decimal(100)
         * model["weighted_employment_tax_pool_czk"]
     )
@@ -1213,7 +1211,7 @@ def _period_row(
         opening_population is None
         or opening_population.get(code, {}).get(population_year) is None
     ):
-        crosscheck_status = "unavailable" if opening_population is None else "missing"
+        crosscheck_status = Value.UNAVAILABLE if opening_population is None else Value.MISSING
     elif Decimal(focus_csu) == annex.population:
         crosscheck_status = "matched"
     else:
@@ -1284,23 +1282,23 @@ def _period_row(
         ],
         "modelled_main_shared_tax_revenue_czk": main_modelled,
         "modelled_main_shared_tax_revenue_status": (
-            "modelled"
+            Value.MODELLED
             if main_modelled is not None
-            else status_reason or "unavailable"
+            else status_reason or Value.UNAVAILABLE
         ),
         "modelled_employment_shared_tax_revenue_czk": employment_modelled,
         "modelled_employment_shared_tax_revenue_status": (
-            "modelled"
+            Value.MODELLED
             if employment_modelled is not None
             else (
                 "unavailable_employment_share_missing"
                 if components["employment_pct"] is None
-                else status_reason or "unavailable"
+                else status_reason or Value.UNAVAILABLE
             )
         ),
         "modelled_total_shared_tax_revenue_czk": total_modelled,
         "modelled_total_shared_tax_revenue_status": (
-            "modelled" if total_modelled is not None else status_reason or "unavailable"
+            Value.MODELLED if total_modelled is not None else status_reason or Value.UNAVAILABLE
         ),
         "population_csu_opening": focus_csu,
         "population_crosscheck_status": crosscheck_status,
@@ -1347,7 +1345,7 @@ def _period_row(
 
 
 def _marginal_row(period, code, delta, sensitivity, model):
-    available = model["status"] == "modelled"
+    available = model["status"] == Value.MODELLED
     return {
         "municipality_code": code,
         "period_id": period["period_id"],
@@ -1395,11 +1393,12 @@ def _marginal_row(period, code, delta, sensitivity, model):
             "modelled_revenue_delta_czk_upper"
         ],
         "modelled_revenue_delta_status": (
-            "modelled" if available and sensitivity.get("modelled_revenue_delta_czk") is not None
+            Value.MODELLED
+            if available and sensitivity.get("modelled_revenue_delta_czk") is not None
             else (
                 "modelled_bounded"
-                if available and sensitivity["status"] == "uncertain_raw_area"
-                else model["reason"] or "national_tax_collections_unavailable"
+                if available and sensitivity["status"] == Value.UNCERTAIN_RAW_AREA
+                else model["reason"] or Metric.NATIONAL_TAX_COLLECTIONS_UNAVAILABLE
             )
         ),
         "modelled_revenue_scope": MODEL_SCOPE,
@@ -1478,20 +1477,20 @@ def _evidence(
             item for item in period_limitations if item != "modelled_revenue_unavailable"
         ]
         period_status = (
-            "rejected"
-            if overall_status == "validation_failed"
+            Value.REJECTED
+            if overall_status == RunState.VALIDATION_FAILED
             else (
-                "validated_with_limitations"
+                Value.VALIDATED_WITH_LIMITATIONS
                 if share_limitations
-                else "validated"
+                else Value.VALIDATED
             )
         )
         model_meta = validation.get("model_tax_base") or {}
         comparison_usable = bool(model_meta.get("comparison_covers_model_years"))
         monetary_status = (
-            "validated_with_limitations"
-            if overall_status != "validation_failed" and comparison_usable
-            else "rejected"
+            Value.VALIDATED_WITH_LIMITATIONS
+            if overall_status != RunState.VALIDATION_FAILED and comparison_usable
+            else Value.REJECTED
         )
         monetary_comparison_extra = {
             "tax_base_comparison_status": (
@@ -1691,13 +1690,13 @@ def _evidence(
             "period_end": None,
         }
         status = (
-            "rejected"
-            if overall_status == "validation_failed"
+            Value.REJECTED
+            if overall_status == RunState.VALIDATION_FAILED
             else (
-                "validated"
-                if observed["observed_shared_tax_revenue_status"] == "observed"
-                and observed["observed_total_tax_revenue_status"] == "observed"
-                else "validated_with_limitations"
+                Value.VALIDATED
+                if observed["observed_shared_tax_revenue_status"] == Value.OBSERVED
+                and observed["observed_total_tax_revenue_status"] == Value.OBSERVED
+                else Value.VALIDATED_WITH_LIMITATIONS
             )
         )
         if observed["observed_shared_tax_revenue_czk"] is not None:
@@ -1735,10 +1734,10 @@ def _evidence(
                 )
             )
     for finding in findings:
-        if finding["period_start"] is not None:
-            finding["period_start"] = json_ready(finding["period_start"])
-        if finding["period_end"] is not None:
-            finding["period_end"] = json_ready(finding["period_end"])
+        for edge in ("period_start", "period_end"):
+            if finding[edge] is not None:
+                finding[edge] = json_ready(finding[edge])
+    authoritative = [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS]
     return {
         "municipality": municipality,
         "evidence_status": validation["status"],
@@ -1750,8 +1749,8 @@ def _evidence(
             "periods_used": [row["period_id"] for row in rows],
         },
         "consumption_contract": {
-            "finding_status_values": ["validated", "validated_with_limitations", "rejected"],
-            "authoritative_statuses": ["validated", "validated_with_limitations"],
+            "finding_status_values": [*authoritative, Value.REJECTED],
+            "authoritative_statuses": authoritative,
             "rule": (
                 "Consumers must ignore findings with status 'rejected'. Share-only findings "
                 "have empty monetary_source_ids and remain usable when no tax base exists. "
@@ -1829,7 +1828,7 @@ def _comparison_report_text(validation):
         )
     return (
         "Porovnání se starším souborem Inkasa daní nebylo ověřeno ("
-        f"stav `{status or 'unavailable'}`); statutární hrubý výnos je použit jako "
+        f"stav `{status or Value.UNAVAILABLE}`); statutární hrubý výnos je použit jako "
         "autoritativní základ bez nároku na ověřené srovnání a monetární nálezy jsou "
         "použitelné pouze při pokrytí modelových základních let. "
     )
@@ -2068,7 +2067,7 @@ def fingerprint(parameters, manifest, missing):
 def reusable_checkpoint(out, digest):
     """Verified earlier run with at least one usable year or period, or ``None``."""
     checkpoint = run_store.verify_existing(
-        out, digest, states=ACCEPTED_STATES, required=REQUIRED_OUTPUT_FILES
+        out, digest, states=ACCEPTED_RUN_STATES, required=REQUIRED_OUTPUT_FILES
     )
     if checkpoint is None or not checkpoint.get("usable_periods"):
         return None
@@ -2253,7 +2252,7 @@ def run(
         if item.get("parsed") is not None
     }
     for act_id, item in act_validation.items():
-        if item["status"] != "validated":
+        if item["status"] != Value.VALIDATED:
             issues.append(
                 {
                     "check": f"act_version_{item['status']}",
@@ -2513,21 +2512,21 @@ def run(
             y_issues = []
             if entity is None:
                 observed = rud_observed.empty_observed(
-                    "unavailable", "accounting_entity_unavailable"
+                    Value.UNAVAILABLE, "accounting_entity_unavailable"
                 )
-                result_status = "unavailable"
+                result_status = Value.UNAVAILABLE
             elif finm_name not in paths:
                 observed = rud_observed.empty_observed(
-                    "unavailable",
+                    Value.UNAVAILABLE,
                     missing.get(finm_name, "monitor_finm_source_unavailable"),
                 )
-                result_status = "unavailable"
+                result_status = Value.UNAVAILABLE
             else:
                 observed = rud_observed.observed_tax_revenue(
                     paths[finm_name], year, code, entity["entity"], entity["ico"]
                 )
                 result_status = observed["validation_status"]
-            if result_status == "rejected":
+            if result_status == Value.REJECTED:
                 y_issues.append(
                     {
                         "check": "observed_revenue_rejected",
@@ -2536,8 +2535,8 @@ def run(
                     }
                 )
                 limitations.add("observed_revenue_rejected")
-            elif result_status != "validated":
-                if observed["shared_status"] != "observed":
+            elif result_status != Value.VALIDATED:
+                if observed["shared_status"] != Value.OBSERVED:
                     y_issues.append(
                         {
                             "check": "observed_shared_tax_not_complete",
@@ -2549,7 +2548,7 @@ def run(
                         }
                     )
                     limitations.add("observed_revenue_incomplete")
-                if observed["tax_revenue_status"] != "observed":
+                if observed["tax_revenue_status"] != Value.OBSERVED:
                     y_issues.append(
                         {
                             "check": "observed_total_tax_unavailable",
@@ -2659,7 +2658,7 @@ def run(
             limitations.add("decree_source_unavailable")
             continue
         act_id = period["act_version_id"]
-        if act_id not in act_parsed or act_validation[act_id]["status"] != "validated":
+        if act_id not in act_parsed or act_validation[act_id]["status"] != Value.VALIDATED:
             reason = "regime_act_version_not_validated"
             y_issues.append(
                 {
@@ -2690,7 +2689,7 @@ def run(
             continue
         termination_check = _termination_check(period, parsed_decrees)
         if termination_check["status"] not in {
-            "validated",
+            Value.VALIDATED,
             "not_applicable_open_ended_as_of_date",
         }:
             reason = termination_check.get("detail") or termination_check["status"]
@@ -2780,7 +2779,7 @@ def run(
                 }
             )
             y_limitations.add("population_crosscheck_mismatch")
-        elif csu_check["status"] in {"incomplete", "unavailable"}:
+        elif csu_check["status"] in {"incomplete", Value.UNAVAILABLE}:
             y_issues.append(
                 {
                     "check": f"population_crosscheck_{csu_check['status']}",
@@ -2798,7 +2797,7 @@ def run(
             cadastral_table,
             declared_area_year,
         )
-        if cadastral_check["status"] != "validated":
+        if cadastral_check["status"] != Value.VALIDATED:
             y_issues.append(
                 {
                     "check": "cadastral_area_baseline_limitation",
@@ -2818,7 +2817,7 @@ def run(
         model = _model_basis(period, config, act_validation, fa_data)
         for segment in model["segments"]:
             model_basis_rows.append(segment)
-        if model["status"] != "modelled":
+        if model["status"] != Value.MODELLED:
             y_issues.append(
                 {
                     "check": "modelled_revenue_unavailable",
@@ -2844,7 +2843,7 @@ def run(
                     raw_area_options=raw_options or None,
                     main_tax_pool_czk=(
                         model["weighted_main_tax_pool_czk"]
-                        if model["status"] == "modelled"
+                        if model["status"] == Value.MODELLED
                         else None
                     ),
                 )
@@ -2859,7 +2858,7 @@ def run(
                 )
                 y_limitations.add("marginal_effect_unavailable")
         if any(
-            item["status"] == "uncertain_raw_area" for item in sensitivity.values()
+            item["status"] == Value.UNCERTAIN_RAW_AREA for item in sensitivity.values()
         ):
             y_limitations.add("marginal_effect_bounded_uncertain_raw_area")
         for delta, item in sensitivity.items():
@@ -2926,19 +2925,19 @@ def run(
                 "terminating_decree_source_id": termination_source_id,
             },
             "annex_reconciliation": {
-                "status": "validated",
+                "status": Value.VALIDATED,
                 **reconciliation,
-                "statutory_input_validation_status": "validated",
+                "statutory_input_validation_status": Value.VALIDATED,
             },
             "focus_published_share": {
-                "status": "validated" if focus_share_ok else "failed",
+                "status": Value.VALIDATED if focus_share_ok else "failed",
                 "published_share_main_pct": row.share_pct,
                 "recomputed_share_main_pct": components["main_pct"],
                 "difference_pct_points": main_difference,
                 "tolerance_pct_points": SHARE_TOLERANCE,
             },
             "focus_employment_share": {
-                "status": "validated"
+                "status": Value.VALIDATED
                 if employment_ok
                 else ("not_checked" if employment_difference is None else "failed"),
                 "published_share_employment_pct": row.employment_share_pct,
@@ -2947,7 +2946,7 @@ def run(
                 "tolerance_pct_points": SHARE_TOLERANCE,
             },
             "statutory_input_validation": {
-                "status": "validated",
+                "status": Value.VALIDATED,
                 "annex_municipalities_validated": len(decree["records"]),
                 "focus_population": row.population,
                 "focus_counted_area_ha": row.area,
@@ -2970,7 +2969,7 @@ def run(
                 ],
             },
             "marginal_effects": {
-                "status": "validated" if len(sensitivity) == 2 else "incomplete",
+                "status": Value.VALIDATED if len(sensitivity) == 2 else "incomplete",
                 "deltas": sorted(sensitivity),
                 "counterfactual_status": {
                     str(delta): item["status"] for delta, item in sensitivity.items()
@@ -3013,7 +3012,7 @@ def run(
         {
             int(segment["year"])
             for segment in model_basis_rows
-            if segment.get("status") == "modelled" and segment.get("year") is not None
+            if segment.get("status") == Value.MODELLED and segment.get("year") is not None
         }
     )
     comparison_status = (tax_base_comparison or {}).get("status")
@@ -3068,11 +3067,11 @@ def run(
         write_json(checkpoint_path, checkpoint)
         raise ValueError("No usable RUD legal period for the requested window")
     if material_failure:
-        status = "validation_failed"
+        status = RunState.VALIDATION_FAILED
     elif issues or missing or limitations:
-        status = "complete_with_limitations"
+        status = RunState.COMPLETE_WITH_LIMITATIONS
     else:
-        status = "complete"
+        status = RunState.COMPLETE
     gap_map = {
         (gap["start"], gap["end"]): gap for gap in window["unverified_gaps"]
     }
@@ -3349,7 +3348,7 @@ def run(
         files=run_store.inventory(destination),
     )
     write_json(checkpoint_path, checkpoint)
-    if status == "validation_failed":
+    if status == RunState.VALIDATION_FAILED:
         raise ValueError(
             "RUD validation failed: official share reconciliation or parameter "
             "validation failed; see validation.json"

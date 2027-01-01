@@ -8,6 +8,7 @@ from municipal_framework.domains.spatial_sources import SpatialDomain
 from municipal_framework.run_candidates import read_csv_optional
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import display_path, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState
 
 SETTINGS = (
     "grid_size_m",
@@ -58,7 +59,7 @@ class Spatial(SpatialDomain):
         "analytical_contract_version": "1.2.0",
         "dependencies": (),
         "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Existing municipal territory, cadastral parcels, registered land categories, "
             "settlement and building structure with validated geospatial outputs."
@@ -111,7 +112,7 @@ class Spatial(SpatialDomain):
     def rank(self, candidate, request):
         dates = _known_dates(candidate.get("spatial_reference_dates") or {})
         return (
-            1 if candidate["state"] == "complete" else 0,
+            1 if candidate["state"] == RunState.COMPLETE else 0,
             1 if dates else 0,
             dates[-1] if dates else "",
             str(candidate.get("analytical_fingerprint")),
@@ -153,7 +154,9 @@ class Spatial(SpatialDomain):
                 f"requested_spatial_setting_differs:{key}": settings.get(key) != expected
                 for key, expected in requested["density_settings"].items()
             },
-            "spatial_domain_partial_or_limited": candidate.get("validation_status") != "complete",
+            "spatial_domain_partial_or_limited": (
+                candidate.get("validation_status") != RunState.COMPLETE
+            ),
             "spatial_sources_unavailable_or_rejected": bool(
                 {"unavailable", "rejected"} & statuses.keys()
             ),

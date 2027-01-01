@@ -6,6 +6,8 @@ size in every run, whatever the last year of the run is.
 
 from math import isfinite, log
 
+from municipal_framework.status_rules import Value
+
 OPTION = "household_size_change_per_year"
 CENSUS_YEAR = 2021
 AS_IN_CENSUS = "households_as_in_2021"
@@ -79,7 +81,7 @@ def _observed(rows, code, year, **expected):
         if (
             str(row.get("municipality_code")) == str(code)
             and str(row.get("census_year")) == str(year)
-            and row.get("status") == "observed"
+            and row.get("status") == Value.OBSERVED
             and all(row.get(key) == value for key, value in expected.items())
         ):
             value = float(row.get("value") or 0)
@@ -155,7 +157,7 @@ def baseline_rows(change):
             "value": change[f"residents_per_occupied_dwelling_{year}"],
             "unit": "residents per occupied dwelling",
             "kind": "observed_census",
-            "status": "observed",
+            "status": Value.OBSERVED,
             "source_ids": source_ids,
             "definition": "Census residents divided by usually occupied dwellings",
             "reference_date": f"{year}-03-26",

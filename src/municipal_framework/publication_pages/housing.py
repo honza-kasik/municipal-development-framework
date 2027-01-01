@@ -27,6 +27,7 @@ from municipal_framework.publication_pages.housing_census import (
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import band_limits, defer_derived, usable_number
+from municipal_framework.status_rules import Value
 
 PEER_SECTION = "Srovnání s podobně velkými obcemi"
 HOUSING_METRIC_LABELS_CS = {
@@ -113,7 +114,7 @@ def _households(context, slug):
         entry, value = statuses.get(key) or {}, usable_number(observed, statuses, key)
         if value is None:
             continue
-        status = status_cs(entry.get("status") or "observed")
+        status = status_cs(entry.get("status") or Value.OBSERVED)
         rows.append([label, cz_number(value, digits), unit, status])
         if entry.get("evidence_id"):
             evidence_ids.append(entry["evidence_id"])
@@ -124,7 +125,7 @@ def _households(context, slug):
                 evidence_ids=[entry["evidence_id"]],
                 value=value,
                 unit=unit,
-                status=entry.get("consumption_status") or "observed",
+                status=entry.get("consumption_status") or Value.OBSERVED,
             )
     return {"rows": rows, "evidence_ids": evidence_ids} if rows else None
 
@@ -181,7 +182,7 @@ def _construction(context, slug, series, years, evidence_ids):
     )
     publication_series.defer_annual_claims(
         context, slug, "Roční dokončené byty", ANNUAL_FIELDS, series, dataset,
-        reference="upstream:housing", status="observed",
+        reference="upstream:housing", status=Value.OBSERVED,
     )
     tables = _dataset_exact_tables(
         dataset,
@@ -204,7 +205,7 @@ def _building_ages(context, slug):
         if value is None:
             continue
         bars.append((label, value, None, None, status, ""))
-        rows.append([label, cz_number(value, 1), status_cs(status or "derived")])
+        rows.append([label, cz_number(value, 1), status_cs(status or Value.DERIVED)])
         evidence_ids.append(finding.get("id"))
         context.add_claim(
             slug,
@@ -253,7 +254,7 @@ def _claim_comparison(context, slug, item, label, value, spread):
             context, slug, PEER_SECTION,
             f"{name} podobně velkých obcí: {label} ({item.get('year') or '—'})",
             number, unit, f"housing:peer_comparison:{item.get('id')}:{key}",
-            status="validated", evidence_ids=[item.get("id")] if item.get("id") else [],
+            status=Value.VALIDATED, evidence_ids=[item.get("id")] if item.get("id") else [],
         )
 
 

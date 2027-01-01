@@ -17,6 +17,7 @@ from municipal_framework.domains import demography_runs
 from municipal_framework.profile import sha256
 from municipal_framework.rud import json_ready
 from municipal_framework.run_values import stable_slug
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -35,7 +36,6 @@ ANALYTICAL_OUTPUT_FILES = {
     "report.md",
 }
 REQUIRED_OUTPUT_FILES = ANALYTICAL_OUTPUT_FILES | {EXECUTION_METADATA_FILE}
-ACCEPTED_STATES = {"complete", "complete_with_limitations"}
 DEFAULT_TAX_BASE_GROWTH_SENSITIVITIES = (-1.0, 1.0)
 ZERO = Decimal(0)
 ONE = Decimal(1)
@@ -143,12 +143,12 @@ def _municipality_of(kind, result_dir):
 
 ACCEPTED_STATES_BY_KIND = {
     "demography": {
-        "complete",
-        "complete_with_limitations",
-        "complete_with_projection_limitations",
+        RunState.COMPLETE,
+        RunState.COMPLETE_WITH_LIMITATIONS,
+        RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS,
     },
-    "finance": ACCEPTED_STATES,
-    "rud": ACCEPTED_STATES,
+    "finance": ACCEPTED_RUN_STATES,
+    "rud": ACCEPTED_RUN_STATES,
 }
 RUD_VERIFICATION_STATUSES = {
     "resolved_documented_scope_differences",
@@ -550,9 +550,9 @@ def _candidate_summary(candidate):
 
 def _demography_rank(candidate, requested_to):
     state_priority = {
-        "complete": 2,
-        "complete_with_limitations": 1,
-        "complete_with_projection_limitations": 0,
+        RunState.COMPLETE: 2,
+        RunState.COMPLETE_WITH_LIMITATIONS: 1,
+        RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS: 0,
     }.get(candidate["state"], 0)
     horizon_rank = -candidate["end_year"] if requested_to is not None else candidate[
         "end_year"
@@ -568,7 +568,7 @@ def _demography_rank(candidate, requested_to):
 
 
 def _finance_rank(candidate):
-    state_priority = 1 if candidate["state"] == "complete" else 0
+    state_priority = 1 if candidate["state"] == RunState.COMPLETE else 0
     return (
         candidate["contract_score"],
         candidate["request_last"],
@@ -1138,11 +1138,11 @@ def _load_rud_context(candidate, cache):
     check = validation.get("checks", {}).get(period_id)
     if check is None:
         raise ValueError(f"RUD validation lacks selected period check {period_id}")
-    if (check.get("act_validation") or {}).get("status") != "validated":
+    if (check.get("act_validation") or {}).get("status") != Value.VALIDATED:
         raise ValueError("Selected RUD period has unvalidated Act evidence")
-    if (check.get("annex_reconciliation") or {}).get("status") != "validated":
+    if (check.get("annex_reconciliation") or {}).get("status") != Value.VALIDATED:
         raise ValueError("Selected RUD period annex reconciliation is not validated")
-    if (check.get("focus_published_share") or {}).get("status") != "validated":
+    if (check.get("focus_published_share") or {}).get("status") != Value.VALIDATED:
         raise ValueError("Selected RUD period focus published share is not validated")
     records, annex_source_id = _load_decree_records(result_dir, check, manifest, cache)
     raw_regimes = {item["id"]: item for item in parameters.get("regimes", []) if "id" in item}
@@ -2258,12 +2258,12 @@ def run(
                 ),
                 "cumulative_revenue_czk_lower": json_ready(cumulative_baseline_low),
                 "cumulative_revenue_czk_upper": json_ready(cumulative_baseline_high),
-                "status": "exact"
+                "status": Value.EXACT
                 if baseline_base_revenue["exact"]
-                else "bounded_uncertain_raw_area",
-                "cumulative_status": "exact"
+                else Value.BOUNDED_UNCERTAIN_RAW_AREA,
+                "cumulative_status": Value.EXACT
                 if cumulative_baseline_exact
-                else "bounded_uncertain_raw_area",
+                else Value.BOUNDED_UNCERTAIN_RAW_AREA,
                 "tax_base_year": tax_base_year,
                 "tax_base_real_growth_pct": 0.0,
             }
@@ -2321,9 +2321,9 @@ def run(
             row = {
                 "scenario": scenario,
                 "year": year,
-                "status": "exact" if exact else "bounded_uncertain_raw_area",
+                "status": Value.EXACT if exact else Value.BOUNDED_UNCERTAIN_RAW_AREA,
                 "cumulative_status": (
-                    "exact" if cumulative_exact else "bounded_uncertain_raw_area"
+                    Value.EXACT if cumulative_exact else Value.BOUNDED_UNCERTAIN_RAW_AREA
                 ),
                 "population_input": json_ready(population),
                 "population_reference_date": f"{year}-01-01",
@@ -2417,7 +2417,7 @@ def run(
         alt_revenue,
         core,
         alt_inputs,
-        status="exact",
+        status=Value.EXACT,
         note=None,
         engine_status=None,
     ):
@@ -2458,7 +2458,7 @@ def run(
                 "sensitivity_dimension": dimension,
                 "effect_type": effect_type,
                 "assumption_value": assumption_value,
-                "status": "exact" if alt_exact else "bounded_uncertain_raw_area",
+                "status": Value.EXACT if alt_exact else Value.BOUNDED_UNCERTAIN_RAW_AREA,
                 "engine_status": engine_status or status,
                 "note": note,
                 "population_input": json_ready(alt_inputs["population"]),
@@ -2660,8 +2660,8 @@ def run(
                     "sensitivity_dimension": "employment",
                     "effect_type": "employment_assumption_sensitivity",
                     "assumption_value": "working_age_15_64_proportional",
-                    "status": "unavailable",
-                    "engine_status": "unavailable",
+                    "status": Value.UNAVAILABLE,
+                    "engine_status": Value.UNAVAILABLE,
                     "note": "Projected working-age group or baseline is unavailable.",
                     "population_input": json_ready(core["population"]),
                     "school_input": json_ready(core["school"]),
@@ -2767,7 +2767,7 @@ def run(
                     "years_bounded": ";".join(
                         str(row["year"])
                         for row in rows
-                        if row["status"] != "exact"
+                        if row["status"] != Value.EXACT
                     ),
                     "coverage_status": "complete",
                     "cumulative_status": cumulative_status,
@@ -2783,7 +2783,7 @@ def run(
                     ),
                     "cumulative_effect_czk": (
                         last.get("cumulative_difference_vs_constant_population_czk")
-                        if cumulative_status == "exact"
+                        if cumulative_status == Value.EXACT
                         else None
                     ),
                     "cumulative_effect_lower_czk": last.get(
@@ -2821,14 +2821,14 @@ def run(
                 item = by_year.get(year)
                 if (
                     item is None
-                    or item.get("status") == "unavailable"
+                    or item.get("status") == Value.UNAVAILABLE
                     or item.get("effect_vs_core_lower_czk") in (None, "")
                     or item.get("effect_vs_core_upper_czk") in (None, "")
                 ):
                     unavailable_years.append(year)
                     continue
                 available_years.append(year)
-                if item.get("status") != "exact":
+                if item.get("status") != Value.EXACT:
                     bounded_years.append(year)
             available_items = [by_year[year] for year in available_years]
             complete_coverage = len(available_years) == len(all_years)
@@ -2861,11 +2861,11 @@ def run(
                 cumulative_lower = json_ready(partial_low)
                 cumulative_upper = json_ready(partial_high)
                 cumulative_status = (
-                    "exact"
-                    if all(item.get("status") == "exact" for item in available_items)
-                    else "bounded_uncertain_raw_area"
+                    Value.EXACT
+                    if all(item.get("status") == Value.EXACT for item in available_items)
+                    else Value.BOUNDED_UNCERTAIN_RAW_AREA
                 )
-                cumulative_effect = partial_point if cumulative_status == "exact" else None
+                cumulative_effect = partial_point if cumulative_status == Value.EXACT else None
                 coverage_status = "complete"
             else:
                 cumulative_lower = None
@@ -2873,20 +2873,20 @@ def run(
                 cumulative_effect = None
                 coverage_status = "unavailable" if not available_years else "partial"
                 cumulative_status = (
-                    "unavailable" if not available_years else "partial_unavailable"
+                    Value.UNAVAILABLE if not available_years else Value.PARTIAL_UNAVAILABLE
                 )
             last_year = all_years[-1]
             last_item = by_year.get(last_year)
             last_available = (
                 last_item is not None
-                and last_item.get("status") != "unavailable"
+                and last_item.get("status") != Value.UNAVAILABLE
                 and last_item.get("effect_vs_core_lower_czk") not in (None, "")
                 and last_item.get("effect_vs_core_upper_czk") not in (None, "")
             )
             final_status = (
                 last_item.get("status", "unavailable")
                 if last_item is not None
-                else "unavailable"
+                else Value.UNAVAILABLE
             )
             note = next(
                 (item.get("note") for item in items if item.get("note")), None
@@ -2974,7 +2974,7 @@ def run(
         "efektu jednoho obyvatele.",
     ]
     # Validation and output files.
-    status = "validation_failed" if material_failure else "complete_with_limitations"
+    status = RunState.VALIDATION_FAILED if material_failure else RunState.COMPLETE_WITH_LIMITATIONS
     validation = json_ready(
         {
             "status": status,
@@ -2991,7 +2991,7 @@ def run(
             "horizon_clipped_to_requested_to": demography["horizon_clipped"],
             "years": demography["years"],
             "tax_base_source_verification": tax_base_comparison
-            or {"status": "unavailable", "reason": legacy_error},
+            or {"status": Value.UNAVAILABLE, "reason": legacy_error},
             "baseline": {
                 "baseline_population": baseline_population,
                 "opening_school_age_6_14": demography["opening_school"],
@@ -3128,16 +3128,16 @@ def run(
                 },
             }
         )
-    evidence_usable = status != "validation_failed" and not material_failure
+    evidence_usable = status != RunState.VALIDATION_FAILED and not material_failure
     if not evidence_usable:
         for finding in evidence_findings:
             finding["numeric_status"] = finding.get("status")
-            finding["status"] = "rejected"
+            finding["status"] = Value.REJECTED
     consumption_contract = (
         {
             "evidence_status": status,
             "usable": True,
-            "accepted_validation_statuses": ["complete", "complete_with_limitations"],
+            "accepted_validation_statuses": [RunState.COMPLETE, RunState.COMPLETE_WITH_LIMITATIONS],
             "rule": (
                 "Findings with status 'rejected' must be ignored. Findings with "
                 "'partial_unavailable' or 'unavailable' cumulative status are not "
@@ -3225,7 +3225,7 @@ def run(
     reused = run_store.reuse_recorded(
         out,
         digest,
-        states=ACCEPTED_STATES,
+        states=ACCEPTED_RUN_STATES,
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -3492,7 +3492,7 @@ def run(
         usable_years=demography["years"],
         identity_contract=_identity_contract(),
     )
-    if status == "validation_failed":
+    if status == RunState.VALIDATION_FAILED:
         raise ValueError(
             "Fiscal scenario validation failed: unresolved tax-base or baseline "
             "RUD validation; see validation.json"

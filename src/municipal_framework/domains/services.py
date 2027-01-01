@@ -6,6 +6,7 @@ from municipal_framework.domains.base import Domain, Scope
 from municipal_framework.evidence_policy import gate_rows, row_key
 from municipal_framework.run_candidates import same_inventory
 from municipal_framework.run_values import display_path, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES
 
 INTERPRETATION_BOUNDARY = (
     "registered places are not physicians, opening hours or free capacity; "
@@ -27,7 +28,7 @@ class Services(Domain):
         "analytical_contract_version": "1.0.0",
         "dependencies": ("spatial",),
         "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Registered schools, doctors and pharmacies, school capacities and straight-line "
             "distances from municipality parts."

@@ -4,13 +4,14 @@ import re
 
 from municipal_framework import dependencies
 from municipal_framework.composition_checks.base import check, verdict
+from municipal_framework.status_rules import RunState, Value
 
 # Housing is not here: it is compared with demography by population, not by the run.
 MADE_FROM_SELECTED_RUNS = ("fiscal", "housing-demand", "spatial-planning", "spatial-capacity")
 ISOLATED = {
-    "rejected": {"rejected", "invalid"},
-    "unavailable": {"unavailable", "unsupported"},
-    "limited": {"limited", "validated_with_limitations"},
+    "rejected": {Value.REJECTED, Value.INVALID},
+    "unavailable": {Value.UNAVAILABLE, Value.UNSUPPORTED},
+    "limited": {Value.LIMITED, Value.VALIDATED_WITH_LIMITATIONS},
 }
 
 
@@ -24,7 +25,7 @@ def municipality_identity(inputs):
     }
     same = len(codes) == 1 and len(names - {""}) <= 1 and len(districts) <= 1
     valid = all(re.fullmatch(r"[0-9]{6}", code or "") for code in codes)
-    status = "unavailable"
+    status = Value.UNAVAILABLE
     if inputs.selected:
         status = "consistent" if same and valid else "mismatch"
     return check(
@@ -146,7 +147,7 @@ def _count_findings(run, statuses):
 
 def _failed_validation(run):
     states = ((run.get("validation") or {}).get("status"), run.get("state"))
-    return "validation_failed" in states
+    return RunState.VALIDATION_FAILED in states
 
 
 def isolated_observations(inputs):

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from municipal_framework.cz.normalize import valid_code
+from municipal_framework.status_rules import Value
 
 DIRECTIONS = ("in", "out")
 MOVES = ("dojizdejiciPocet", "vyjizdejiciPocet")
@@ -68,16 +69,16 @@ def parse_mobility(path, code):
         published = [value for value in values if value is not None]
         if any(value is None for value in values):
             if sum(published) > totals[position]:
-                status = "rejected"
+                status = Value.REJECTED
                 reason = "direction_published_sum_exceeds_total"
             elif published:
-                status = "partial"
+                status = Value.PARTIAL
                 reason = "direction_sum_incomplete_due_to_suppressed_values"
             else:
-                status = "suppressed"
+                status = Value.SUPPRESSED
                 reason = "suppressed_values_in_source_response"
         elif sum(values) != totals[position]:
-            status = "rejected"
+            status = Value.REJECTED
             reason = "direction_total_mismatch"
         else:
             status = "accepted"

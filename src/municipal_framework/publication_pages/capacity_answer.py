@@ -22,6 +22,7 @@ from municipal_framework.publication_render import (
     cz_percent,
 )
 from municipal_framework.publication_values import defer_derived, number, usable_number
+from municipal_framework.status_rules import Value
 
 VARIANTS = ("low", "central", "high")
 GROSS = "gross_new_stock_capacity_dwellings"
@@ -142,7 +143,7 @@ def claim_answer(context, page, section, answer, *, brief=False):
         row = answer[name]
         defer_derived(
             context, page, section, f"Nové byty na plochách – {scenario_label(name, 'capacity')}",
-            row["gross"], "bytů", f"{SUMMARY}{name}:{GROSS}", status="conditional",
+            row["gross"], "bytů", f"{SUMMARY}{name}:{GROSS}", status=Value.CONDITIONAL,
             evidence_ids=context.usable_evidence_ids([row["evidence_id"]]),
         )
     need = answer["need"]
@@ -154,20 +155,20 @@ def claim_answer(context, page, section, answer, *, brief=False):
     for label, row in ends:
         defer_derived(
             context, page, section, f"Potřeba nových bytů – {label}", row["dwellings"], "bytů",
-            row["source"], status="conditional", evidence_ids=row["evidence_ids"],
+            row["source"], status=Value.CONDITIONAL, evidence_ids=row["evidence_ids"],
         )
     if brief:
         return
     if other := need["population"]:
         defer_derived(
             context, page, section, "Potřeba nových bytů při jiném vývoji obyvatel",
-            other["dwellings"], "bytů", other["source"], status="conditional",
+            other["dwellings"], "bytů", other["source"], status=Value.CONDITIONAL,
         )
     if "households" in answer["doubts"]:
         defer_derived(
             context, page, section, "Potřeba nových bytů při jiné velikosti domácností",
             need["households"]["dwellings"], "bytů", "upstream:housing-demand:horizon_summary.csv",
-            status="conditional", evidence_ids=need["households"]["evidence_ids"],
+            status=Value.CONDITIONAL, evidence_ids=need["households"]["evidence_ids"],
         )
 
 
@@ -272,7 +273,7 @@ def _pace(context, page, section, answer):
          f"{SUMMARY}central:{GROSS} × {REALISED} / {PERIOD}", []),
     ):
         defer_derived(
-            context, page, section, label, value, unit, source, status="conditional",
+            context, page, section, label, value, unit, source, status=Value.CONDITIONAL,
             evidence_ids=evidence_ids,
         )
     return {**real, "model": model, "total": total, "share": share, "model_years": model_years}

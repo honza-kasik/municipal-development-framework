@@ -1,6 +1,7 @@
 """Domains that answer for themselves, and the direction of imports between the layers."""
 
 import ast
+import importlib
 from pathlib import Path
 
 import pytest
@@ -327,3 +328,15 @@ def test_capacity_from_another_plan_does_not_fit(tmp_path):
     assert "spatial-planning dependency fingerprint 'old' differs" in reason
     plan["fingerprint"] = "old"
     assert not capacity.mismatches(candidate, Request({}, selected))
+
+
+@pytest.mark.parametrize(
+    "name",
+    sorted(
+        path.stem for path in PACKAGE.glob("*.py")
+        if "def _code_hashes(" in path.read_text(encoding="utf-8")
+    ),
+)
+def test_a_change_of_the_status_rules_starts_a_new_run(name):
+    module = importlib.import_module(f"municipal_framework.{name}")
+    assert "status_rules.py" in module._code_hashes()

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from municipal_framework import status_rules
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, RunState
 
 SOURCE_FIELDS = (
     "source_id",
@@ -54,11 +54,11 @@ def _stated_statuses(finding):
 
 def classify(domain, finding, state):
     """The consumption status of a finding and the problem with its own status, if any."""
-    if state == "validation_failed":
-        return Consumption.REJECTED, "validation_failed"
+    if state == RunState.VALIDATION_FAILED:
+        return Consumption.REJECTED, RunState.VALIDATION_FAILED
     stated, consumptions = _stated_statuses(finding), []
     for name, value in stated.items():
-        known = status_rules.VALUE_STATUSES.get(str(value).strip().casefold())
+        known = status_rules.known_value(value)
         if known is None:
             return Consumption.UNAVAILABLE, f"unrecognized_{name}:{value}"
         if not status_rules.is_usable(known.consumption):

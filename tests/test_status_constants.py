@@ -2,16 +2,29 @@
 
 import ast
 import inspect
+import re
 from pathlib import Path
 
 import pytest
 
 from municipal_framework import status_rules
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, Metric, RunState, Value
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "municipal_framework"
-# Each kind of status, and the part of a name that holds it.
-KINDS = {Consumption: "consumption"}
+# Each kind of status, and the names that hold it.
+COVERAGE = "cover|inventor|footprint|point|denominator|parcel|geometry|building|dwelling_data"
+OTHER_NAMES = f"{COVERAGE}|land_|attribute|intersection|regulation|source_status"
+VALUE_NAME = rf"^(?!.*({OTHER_NAMES})).*status(es)?$"
+KINDS = {
+    Consumption: "consumption",
+    Value: VALUE_NAME,
+    Metric: VALUE_NAME,
+    RunState: r"^(state|states|validation_status)$",
+}
+# A check says "passed" or "failed", which is not the status of a value.
+NOT_VALUES = {Value.FAILED}
+# Modules with statuses of their own, which a person gives to claims of a strategy.
+OTHER_STATUSES = {"strategy_audit.py", "strategy_audit_evidence.py"}
 
 
 def _name(node):
@@ -61,19 +74,21 @@ def _pairs(tree):
             yield from ((ast.Name(a.arg), d) for a, d in zip(named, defaults) if d)
 
 
-def plain_statuses(source, kind, part):
+def plain_statuses(source, kind, names):
     return sorted(
-        {text for name, value in _pairs(ast.parse(source)) if part in _name(name).casefold()
-         for text in _texts(value) & set(kind)}
+        {text for name, value in _pairs(ast.parse(source))
+         if re.search(names, _name(name).casefold())
+         for text in _texts(value) & (set(kind) - NOT_VALUES)}
     )
 
 
-@pytest.mark.parametrize(("kind", "part"), KINDS.items())
-def test_shared_statuses_are_not_written_as_text(kind, part):
+@pytest.mark.parametrize(("kind", "names"), KINDS.items())
+def test_shared_statuses_are_not_written_as_text(kind, names):
     found = {
         str(path.relative_to(PACKAGE)): texts
         for path in sorted(PACKAGE.rglob("*.py"))
-        if (texts := plain_statuses(path.read_text("utf-8"), kind, part))
+        if path.name not in OTHER_STATUSES
+        if (texts := plain_statuses(path.read_text("utf-8"), kind, names))
     }
     assert found == {}
 

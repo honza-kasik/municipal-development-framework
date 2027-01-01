@@ -16,6 +16,7 @@ school (IZO) and is never split between its places of education or parts.
 from __future__ import annotations
 
 from municipal_framework.publication_values import gated_cell, number
+from municipal_framework.status_rules import Value
 
 SECTION_ANCHOR = "skoly-lekari-lekarny"
 CSV_PATH = "data/skoly-lekari-lekarny-podle-casti-obce.csv"
@@ -147,7 +148,7 @@ def services_data(highlight):
         capacity_totals[key] = {
             "value": sum(cell["value"] for cell in cells) if complete else None,
             "ids": [evidence for cell in cells for evidence in cell["ids"]] if complete else [],
-            "status": "validated" if complete else None,
+            "status": Value.VALIDATED if complete else None,
             "facility_count": len(cells),
         }
     units = [parts[code] for code in order]
@@ -165,12 +166,12 @@ def services_data(highlight):
                 municipality[key],
                 *(unit["counts"][key] for unit in units),
             )
-            if cell["value"] is not None and cell["status"] not in (None, "validated")
+            if cell["value"] is not None and cell["status"] not in (None, Value.VALIDATED)
         }
     )
     return {
         "counts_lower_bound": counts_lower_bound,
-        "status": "available" if available else "unavailable",
+        "status": "available" if available else Value.UNAVAILABLE,
         "parts": units,
         "municipality": municipality,
         "facilities": facilities,
@@ -189,7 +190,7 @@ def csv_rows(data):
                 "record_type": "municipality_count",
                 "service_type": key,
                 "registered_places": cell["value"],
-                "status": cell["status"] or "unavailable",
+                "status": cell["status"] or Value.UNAVAILABLE,
                 "evidence_ids": ";".join(cell["ids"]),
             }
         )
@@ -208,7 +209,7 @@ def csv_rows(data):
                     "nearest_in_municipality": (
                         None if unit["outside"][key] is None else not unit["outside"][key]
                     ),
-                    "status": distance["status"] or count["status"] or "unavailable",
+                    "status": distance["status"] or count["status"] or Value.UNAVAILABLE,
                     "evidence_ids": ";".join([*count["ids"], *distance["ids"]]),
                 }
             )
@@ -222,7 +223,7 @@ def csv_rows(data):
                 "facility_name": item["name"],
                 "capacity": item["capacity"]["value"],
                 "capacity_unit": item["unit"],
-                "status": item["capacity"]["status"] or "unavailable",
+                "status": item["capacity"]["status"] or Value.UNAVAILABLE,
                 "evidence_ids": ";".join(item["capacity"]["ids"]),
             }
         )

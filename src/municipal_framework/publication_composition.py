@@ -41,9 +41,7 @@ from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_
 from municipal_framework.fiscal_sensitivity_publication import (
     CSV_PATH as FISCAL_SENSITIVITY_CSV_PATH,
 )
-from municipal_framework.fiscal_sensitivity_publication import (
-    fiscal_sensitivity_csv_export,
-)
+from municipal_framework.fiscal_sensitivity_publication import fiscal_sensitivity_csv_export
 from municipal_framework.page_templates import part
 from municipal_framework.profile import sha256
 from municipal_framework.publication import copy_publication_assets
@@ -144,6 +142,7 @@ from municipal_framework.publication_pages.waste import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_readability import page_readability_problems
 from municipal_framework.publication_values import matches_findings
+from municipal_framework.status_rules import Value
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -679,7 +678,7 @@ def _scenario_series(context):
         )
         is_clipped = (
             finding.get("composition_scope_status") == "excluded_upstream_beyond_effective_horizon"
-            and (finding.get("original_status") in {"validated", "validated_with_limitations", "exact"}
+            and (finding.get("original_status") in {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS, Value.EXACT}
                  or status_rules.has_only_bounds(finding.get("original_status")))
             and (_year_from_value(finding.get("year")) or 0) > horizon
         )
@@ -698,7 +697,7 @@ def _scenario_series(context):
     fingerprints = context.manifest.get("domains") or {}
 
     def add(domain, filename, scenario, year, metric, value, unit, *,
-            status="conditional", lower=None, upper=None, evidence=None, **dimensions):
+            status=Value.CONDITIONAL, lower=None, upper=None, evidence=None, **dimensions):
         if value is None and (lower is None or upper is None or lower > upper):
             return
         key = (domain, scenario, year, metric)
@@ -747,7 +746,7 @@ def _scenario_series(context):
         if (
             demographic not in scenarios | {"constant_population"} or not profile or not stock
             or scenario != f"{demographic}|{profile}|{stock}"
-            or row.get("status") != "conditional_scenario" or year is None or year > horizon
+            or row.get("status") != Value.CONDITIONAL_SCENARIO or year is None or year > horizon
         ):
             continue
         values = {metric: _number(row.get(metric)) for metric in HOUSING_SERIES_FIELDS}
@@ -783,18 +782,18 @@ def _scenario_series(context):
             continue
         for metric, status_field in FISCAL_SERIES_FIELDS.items():
             status = row.get(status_field)
-            if status != "exact" and not status_rules.has_only_bounds(status):
+            if status != Value.EXACT and not status_rules.has_only_bounds(status):
                 continue
-            value = _number(row.get(metric)) if status == "exact" else None
-            if status == "exact" and value is None:
+            value = _number(row.get(metric)) if status == Value.EXACT else None
+            if status == Value.EXACT and value is None:
                 continue
-            lower = _number(row.get(metric.replace("_czk", "_lower_czk"))) if status != "exact" else None
-            upper = _number(row.get(metric.replace("_czk", "_upper_czk"))) if status != "exact" else None
+            lower = _number(row.get(metric.replace("_czk", "_lower_czk"))) if status != Value.EXACT else None
+            upper = _number(row.get(metric.replace("_czk", "_upper_czk"))) if status != Value.EXACT else None
             add(
                 "fiscal", "annual.csv", scenario, year, metric, value, "CZK",
                 status=status, lower=lower, upper=upper, demographic_scenario=scenario,
                 price_base_year=price_year, reference_date=row.get("population_reference_date"),
-                evidence=evidence if status == "exact" and status_field == "cumulative_status" else None,
+                evidence=evidence if status == Value.EXACT and status_field == "cumulative_status" else None,
             )
     return sorted(series, key=lambda row: (row["domain"], row["scenario"], row["year"], row["metric"]))
 
@@ -985,7 +984,7 @@ def _public_data_exports(context):
                         "scenario": scenario,
                         "metric": field,
                         "value": "" if value is None else value,
-                        "status": entry.get("status") or ("unavailable" if value is None else ""),
+                        "status": entry.get("status") or (Value.UNAVAILABLE if value is None else ""),
                         "consumption_status": entry.get("consumption_status")
                         or (status_rules.Consumption.UNAVAILABLE if value is None else ""),
                         "evidence_id": entry.get("evidence_id") or "",
@@ -997,7 +996,7 @@ def _public_data_exports(context):
                 "scenario": "central",
                 "metric": "static_gross_capacity_minus_model_requirement_dwellings",
                 "value": static_req["static_difference"],
-                "status": "conditional",
+                "status": Value.CONDITIONAL,
                 "consumption_status": status_rules.Consumption.CONDITIONAL,
                 "evidence_id": ";".join(static_req.get("difference_evidence_ids") or []),
             })

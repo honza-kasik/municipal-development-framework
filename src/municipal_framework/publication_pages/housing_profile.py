@@ -18,6 +18,7 @@ from municipal_framework.publication_common import (
     scenario_label,
 )
 from municipal_framework.publication_parts import render_body
+from municipal_framework.status_rules import Value
 
 HOUSING_PROFILE_EXPORT = "data/potreba-bytu-podle-domacnosti.csv"
 SECTION = "Proč potřeba bytů závisí na velikosti domácností?"
@@ -123,7 +124,7 @@ def housing_profile_data(context):
     # Larger households first: from fewer to more required dwellings.
     profiles = sorted(sizes, key=lambda name: (-sizes[name], name != published, name))
     context._housing_profile_data = {
-        "status": "available" if published in profiles else "unavailable",
+        "status": "available" if published in profiles else Value.UNAVAILABLE,
         "cells": cells,
         "scenarios": scenarios,
         "profiles": profiles,
@@ -201,7 +202,7 @@ def _claim_change(context, slug, data, cell):
         slug, SECTION,
         f"Změna potřeby obydlených bytů – {scenario}, {profile} ({data['horizon']})",
         evidence_ids=[cell["ids"]["additional"]], value=cell["additional"], unit="bytů",
-        status="conditional",
+        status=Value.CONDITIONAL,
     )
 
 
@@ -237,7 +238,7 @@ def _annual_occupied(context, data):
             scenario in names
             and year is not None
             and year <= data["horizon"]
-            and row.get("status") == "conditional_scenario"
+            and row.get("status") == Value.CONDITIONAL_SCENARIO
         ):
             opening_population = _number(row.get("model_opening_population"))
             series[scenario][year] = {key: _number(row.get(key)) for key in OCCUPIED}
@@ -286,7 +287,7 @@ def _census(context, slug):
     for year, (value, evidence_id) in values.items():
         context.add_claim(
             slug, SECTION, f"Obyvatel na obydlený byt při sčítání {year}",
-            evidence_ids=[evidence_id], value=value, unit="osob/byt", status="observed",
+            evidence_ids=[evidence_id], value=value, unit="osob/byt", status=Value.OBSERVED,
         )
     return {
         "opening": values[2011][0],

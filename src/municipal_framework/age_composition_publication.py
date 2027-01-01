@@ -27,6 +27,7 @@ from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about, cz_number
 from municipal_framework.publication_values import csv_export
+from municipal_framework.status_rules import Value
 
 SECTION_TITLE = "Jak se změní věk obyvatel?"
 SECTION_ANCHOR = "vekove-slozeni"
@@ -119,7 +120,7 @@ def _public_payload(presentation):
         "available_group_count": presentation.get("available_group_count") or 0,
         "available_scenario_count": presentation.get("available_scenario_count") or 0,
         "unit": presentation.get("unit") or "osob",
-        "status_label": presentation.get("status_label") or "conditional_scenario",
+        "status_label": presentation.get("status_label") or Value.CONDITIONAL_SCENARIO,
         "effective_horizon": presentation.get("effective_horizon"),
         "reference_dates": list(presentation.get("reference_dates") or []),
         "groups": [
@@ -265,7 +266,7 @@ def _claim_finding(context, slug, label, finding, value):
         value=float(value),
         unit="osob",
         status=finding.get("consumption_status") or finding.get("status")
-        or "conditional_scenario",
+        or Value.CONDITIONAL_SCENARIO,
         source_reference=finding.get("source_reference")
         or (
             "upstream:demography:projection_groups.csv:"
@@ -383,7 +384,7 @@ def build_age_composition_section(context, slug="obyvatelstvo", opening=None):
                 unit=units,
                 status=finding.get("consumption_status")
                 or finding.get("status")
-                or "conditional_scenario",
+                or Value.CONDITIONAL_SCENARIO,
                 kind="finding_value",
                 source_reference=finding.get("source_reference")
                 or (
@@ -463,7 +464,7 @@ def build_age_overview_card(context, index_slug="index"):
                     unit="osob",
                     status=finding.get("consumption_status")
                     or finding.get("status")
-                    or "conditional_scenario",
+                    or Value.CONDITIONAL_SCENARIO,
                     source_reference=finding.get("source_reference")
                     or (
                         "upstream:demography:projection_groups.csv:"

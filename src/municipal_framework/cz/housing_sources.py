@@ -10,6 +10,8 @@ from importlib.resources import files
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
+from municipal_framework.status_rules import Value
+
 CENSUS_2021_YEAR = 2021
 CENSUS_2021_DATE = "2021-03-26"
 CENSUS_2011_DATE = "2011-03-26"
@@ -271,11 +273,10 @@ def _base_row(
         "raw_value": raw,
         "status": status,
         "evidence_status": {
-            "observed": "validated",
-            "limited": "validated_with_limitations",
-            "unavailable": "unavailable",
-            "rejected": "rejected",
-        }.get(status, "unavailable"),
+            Value.OBSERVED: Value.VALIDATED,
+            Value.LIMITED: Value.VALIDATED_WITH_LIMITATIONS,
+            Value.REJECTED: Value.REJECTED,
+        }.get(status, Value.UNAVAILABLE),
         "category_status": category_status,
         "source_record": source_record,
         "rejection_reason": None,
@@ -305,7 +306,7 @@ def parse_coded_dataset(path, source_id, codes):
                         "source_id": source_id,
                         "municipality_code": code,
                         "record": row["idhod"],
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 continue
@@ -346,7 +347,7 @@ def parse_coded_dataset(path, source_id, codes):
                         "source_id": source_id,
                         "municipality_code": code,
                         "record": row["idhod"],
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                         "dimensions": labels,
                         "dimension_codes": cat_codes,
                     }
@@ -366,7 +367,7 @@ def parse_coded_dataset(path, source_id, codes):
                         "record": row["idhod"],
                         "indicator": indicator,
                         "reason": str(error),
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 invalid_groups.add((code, ukaz, *labels.values()))
@@ -382,7 +383,7 @@ def parse_coded_dataset(path, source_id, codes):
                             "municipality_code": code,
                             "record": row["idhod"],
                             "key": labels,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
                 else:
@@ -412,7 +413,7 @@ def parse_coded_dataset(path, source_id, codes):
                 dimension_codes=cat_codes,
                 value=value,
                 raw=raw,
-                status=status if value is not None else "unavailable",
+                status=status if value is not None else Value.UNAVAILABLE,
                 source_record=row["idhod"],
                 category_status="unknown_or_unspecified" if unknown else "reported",
             )
@@ -424,11 +425,11 @@ def parse_coded_dataset(path, source_id, codes):
         labels = row["dimensions"]
         for code, ukaz, *rest in invalid_groups:
             if code == row["municipality_code"] and ukaz == row["indicator_code"]:
-                row["status"], row["evidence_status"] = "rejected", "rejected"
+                row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
                 row["rejection_reason"] = "invalid_value_or_category_in_group"
         for code, ukaz, *rest in duplicate_groups:
             if code == row["municipality_code"] and ukaz == row["indicator_code"]:
-                row["status"], row["evidence_status"] = "rejected", "rejected"
+                row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
                 row["rejection_reason"] = "conflicting_duplicate_group"
     # Additive reconciliation by stable category codes.
     dim_names = list(dims.values())
@@ -451,7 +452,7 @@ def parse_coded_dataset(path, source_id, codes):
                             "total": total,
                             "occupied": occ,
                             "unoccupied": unc,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
             for occ_code in ("", "1", "52"):
@@ -467,13 +468,13 @@ def parse_coded_dataset(path, source_id, codes):
                             "occupancy_code": occ_code,
                             "total": grand,
                             "parts": parts,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
             if mismatch:
                 for row in rows:
                     if row["municipality_code"] == code and row["indicator_code"] == ukaz:
-                        row["status"], row["evidence_status"] = "rejected", "rejected"
+                        row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
                         row["rejection_reason"] = "occupancy_reconciliation_failed"
     elif spec["additive"] == "building_type_total":
         for (code, ukaz), data in values.items():
@@ -487,12 +488,12 @@ def parse_coded_dataset(path, source_id, codes):
                         "municipality_code": code,
                         "total": grand,
                         "parts": parts,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 for row in rows:
                     if row["municipality_code"] == code and row["indicator_code"] == ukaz:
-                        row["status"], row["evidence_status"] = "rejected", "rejected"
+                        row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
                         row["rejection_reason"] = "building_type_total_mismatch"
     elif spec["additive"] == "household_hierarchy":
         for (code, ukaz), data in values.items():
@@ -529,7 +530,7 @@ def parse_coded_dataset(path, source_id, codes):
                                 "other_dimension": other,
                                 "parent": pval,
                                 "children_sum": sum(cvals),
-                                "status": "rejected",
+                                "status": Value.REJECTED,
                             }
                         )
             if mismatch:
@@ -539,7 +540,7 @@ def parse_coded_dataset(path, source_id, codes):
                         and row["indicator_code"] == ukaz
                         and not row["indicator"].startswith("mean_")
                     ):
-                        row["status"], row["evidence_status"] = "rejected", "rejected"
+                        row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
                         row["rejection_reason"] = "household_hierarchy_mismatch"
     return rows, issues
 
@@ -586,7 +587,7 @@ def parse_single_dimensional(
                         "check": "census_invalid_geography",
                         "source_id": source_id,
                         "municipality_code": muni,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 invalid_groups.add((muni, row["ukaz_kod"]))
@@ -606,7 +607,7 @@ def parse_single_dimensional(
                             "municipality_code": muni,
                             "record": row["idhod"],
                             "reason": error.__class__.__name__,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
                     rejected = _base_row(
@@ -624,7 +625,7 @@ def parse_single_dimensional(
                         dimension_codes={"category": ""},
                         value=None,
                         raw=raw,
-                        status="rejected",
+                        status=Value.REJECTED,
                         source_record=row["idhod"],
                     )
                     rejected["rejection_reason"] = "invalid_or_nonfinite_value"
@@ -646,7 +647,7 @@ def parse_single_dimensional(
                         dimension_codes={"category": ""},
                         value=value,
                         raw=raw,
-                        status=status if value is not None else "unavailable",
+                        status=status if value is not None else Value.UNAVAILABLE,
                         source_record=row["idhod"],
                     )
                 )
@@ -685,7 +686,7 @@ def parse_single_dimensional(
                         "municipality_code": muni,
                         "category": label,
                         "category_code": cat_code,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 invalid_groups.add((muni, ukaz))
@@ -702,7 +703,7 @@ def parse_single_dimensional(
                         "municipality_code": muni,
                         "record": row["idhod"],
                         "reason": str(error),
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 invalid_groups.add((muni, ukaz))
@@ -715,7 +716,7 @@ def parse_single_dimensional(
                             "source_id": source_id,
                             "municipality_code": muni,
                             "key": label,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
                     invalid_groups.add((muni, ukaz))
@@ -746,7 +747,7 @@ def parse_single_dimensional(
                 dimension_codes={"category": cat_code},
                 value=value,
                 raw=raw,
-                status=status if value is not None else "unavailable",
+                status=status if value is not None else Value.UNAVAILABLE,
                 source_record=row["idhod"],
                 category_status="unknown_or_unspecified" if _unknown(label) else "reported",
             )
@@ -758,7 +759,7 @@ def parse_single_dimensional(
                     "check": "census_total_missing",
                     "source_id": source_id,
                     "municipality_code": muni,
-                    "status": "limited",
+                    "status": Value.LIMITED,
                 }
             )
             incomplete_groups.add(muni)
@@ -772,7 +773,7 @@ def parse_single_dimensional(
                     "source_id": source_id,
                     "municipality_code": muni,
                     "indicator": indicator,
-                    "status": "limited",
+                    "status": Value.LIMITED,
                 }
             )
             incomplete_groups.add(muni)
@@ -785,7 +786,7 @@ def parse_single_dimensional(
                     "indicator": indicator,
                     "reported_total": total,
                     "category_sum": sum(details),
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
             invalid_groups.add((muni, indicator))
@@ -796,11 +797,11 @@ def parse_single_dimensional(
             (row["municipality_code"], row["indicator_code"]) in invalid_groups
             or row["municipality_code"] in {g[0] for g in invalid_groups}
         ):
-            row["status"], row["evidence_status"] = "rejected", "rejected"
+            row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
             row["rejection_reason"] = "category_total_or_value_validation_failed"
-        elif row["municipality_code"] in incomplete_groups and row["status"] == "observed":
-            row["status"] = "limited"
-            row["evidence_status"] = "validated_with_limitations"
+        elif row["municipality_code"] in incomplete_groups and row["status"] == Value.OBSERVED:
+            row["status"] = Value.LIMITED
+            row["evidence_status"] = Value.VALIDATED_WITH_LIMITATIONS
     return output, issues
 
 
@@ -838,7 +839,7 @@ def parse_simple_indicator(
                         "check": "census_conflicting_duplicate",
                         "source_id": source_id,
                         "municipality_code": muni,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 continue
@@ -854,7 +855,7 @@ def parse_simple_indicator(
                         "municipality_code": muni,
                         "record": row["idhod"],
                         "reason": str(error),
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 output.append(
@@ -873,7 +874,7 @@ def parse_simple_indicator(
                         dimension_codes={"category": ""},
                         value=None,
                         raw=raw,
-                        status="rejected",
+                        status=Value.REJECTED,
                         source_record=row["idhod"],
                     )
                 )
@@ -895,7 +896,7 @@ def parse_simple_indicator(
                     dimension_codes={"category": ""},
                     value=value,
                     raw=raw,
-                    status=status if value is not None else "unavailable",
+                    status=status if value is not None else Value.UNAVAILABLE,
                     source_record=row["idhod"],
                 )
             )
@@ -944,7 +945,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                         "check": "census_invalid_geography",
                         "source_id": source_id,
                         "municipality_code": muni,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 continue
@@ -960,7 +961,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                         "municipality_code": muni,
                         "period_code": period_code,
                         "period_label": row["obdobi_txt"],
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 type_guess = (row.get(code_field) or "").strip()
@@ -975,7 +976,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                         "source_id": source_id,
                         "municipality_code": muni,
                         "building_type_code": type_code,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 continue
@@ -990,7 +991,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                         "municipality_code": muni,
                         "record": row["idhod"],
                         "reason": str(error),
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 grouped.setdefault((muni, type_code), {})[period_code] = None
@@ -1004,7 +1005,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                         "source_id": source_id,
                         "municipality_code": muni,
                         "key": key,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 grouped[(muni, type_code)][period_code] = None
@@ -1035,7 +1036,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                     },
                     value=value,
                     raw=raw,
-                    status=status if value is not None else "unavailable",
+                    status=status if value is not None else Value.UNAVAILABLE,
                     source_record=row["idhod"],
                     category_status="unknown_or_unspecified" if period_code == "99" else "reported",
                 )
@@ -1044,7 +1045,7 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
         bt = row["dimension_codes"]["building_type"]
         group = grouped.get((row["municipality_code"], bt), {})
         if (row["municipality_code"], bt) in rejected_groups:
-            row["status"], row["evidence_status"] = "rejected", "rejected"
+            row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
             row["value"] = None
             row["denominator"] = None
             row["rejection_reason"] = "age_group_validation_failed"
@@ -1060,14 +1061,14 @@ def parse_age_dataset(path, source_id, codes, *, buildings):
                 ):
                     item["denominator"] = denominator
         else:
-            row["status"], row["evidence_status"] = "limited", "validated_with_limitations"
+            row["status"], row["evidence_status"] = Value.LIMITED, Value.VALIDATED_WITH_LIMITATIONS
             issues.append(
                 {
                     "check": "census_incomplete_age_periods",
                     "source_id": source_id,
                     "municipality_code": row["municipality_code"],
                     "building_type_code": bt,
-                    "status": "limited",
+                    "status": Value.LIMITED,
                 }
             )
     # Deduplicate issue entries per group.
@@ -1146,7 +1147,7 @@ def parse_households_2011(path, codes):
                     "municipality_code": code,
                     "line": items[0][0],
                     "reason": f"duplicate_municipality_rows:{len(items)}",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     for line, code, row in rows:
@@ -1158,7 +1159,7 @@ def parse_households_2011(path, codes):
                     "check": "census_invalid_geography",
                     "source_id": "csu_sldb_2011_domacnosti",
                     "municipality_code": code,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
             continue
@@ -1175,7 +1176,7 @@ def parse_households_2011(path, codes):
                         "source_id": "csu_sldb_2011_domacnosti",
                         "municipality_code": code,
                         "field": field,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 invalid = True
@@ -1209,16 +1210,16 @@ def parse_households_2011(path, codes):
                         "check": check,
                         "source_id": "csu_sldb_2011_domacnosti",
                         "municipality_code": code,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
         for field, (category, label) in HOUSEHOLDS_2011.items():
             if invalid:
-                value, status, raw = None, "rejected", ""
+                value, status, raw = None, Value.REJECTED, ""
             else:
                 value, status, raw = values[field]
                 if not hierarchy_ok:
-                    status = "rejected"
+                    status = Value.REJECTED
                     value = None
             row_out = _base_row(
                 code=code,
@@ -1235,15 +1236,15 @@ def parse_households_2011(path, codes):
                 dimension_codes={"category": category},
                 value=value,
                 raw=raw,
-                status="rejected"
+                status=Value.REJECTED
                 if not hierarchy_ok
-                else (status if value is not None else "unavailable"),
+                else (status if value is not None else Value.UNAVAILABLE),
                 source_record=f"{members[0]}:{line}:{field}",
             )
             if field != "vse10111":
                 row_out["denominator"] = total if hierarchy_ok else None
             if not hierarchy_ok:
-                row_out["evidence_status"] = "rejected"
+                row_out["evidence_status"] = Value.REJECTED
                 row_out["rejection_reason"] = (
                     "invalid_household_value" if invalid else "household_hierarchy_mismatch"
                 )
@@ -1289,7 +1290,7 @@ def load_census_history(path, codes):
                         "municipality_code": code,
                         "year": census_year,
                         "indicator": indicator[0],
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 continue
@@ -1308,7 +1309,7 @@ def load_census_history(path, codes):
                 value, status = _number(raw)
             except ValueError as error:
                 problems.append(f"invalid_value:{error}")
-                value, status = None, "rejected"
+                value, status = None, Value.REJECTED
             if problems:
                 issues.append(
                     {
@@ -1317,10 +1318,10 @@ def load_census_history(path, codes):
                         "year": census_year,
                         "indicator": indicator[0],
                         "problems": problems,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
-                status = "rejected"
+                status = Value.REJECTED
             output.append(
                 {
                     "municipality_code": code,
@@ -1329,10 +1330,10 @@ def load_census_history(path, codes):
                     "source_id": "csu_census_history_rso06",
                     "indicator": indicator[0],
                     "definition": indicator[1],
-                    "value": value if status != "rejected" else None,
+                    "value": value if status != Value.REJECTED else None,
                     "raw_value": raw,
                     "status": status,
-                    "evidence_status": "rejected" if status == "rejected" else "validated",
+                    "evidence_status": status if status == Value.REJECTED else Value.VALIDATED,
                     "unit": "people" if indicator[0] == "population" else "houses",
                     "source_record": f"RSO06:{line}",
                     "territory_validity": validity,
@@ -1371,20 +1372,19 @@ def load_2025_completions(path, codes):
                 {
                     "check": "completions_invalid_geography",
                     "municipality_code": code,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
             continue
         if code in seen:
-            issues.append(
-                {"check": "completions_duplicate", "municipality_code": code, "status": "rejected"}
-            )
+            issue = {"check": "completions_duplicate", "municipality_code": code}
+            issues.append({**issue, "status": Value.REJECTED})
             # Reject all rows for this code.
             for item in output:
                 if item["municipality_code"] == code:
                     item["status"], item["evidence_status"], item["value"] = (
-                        "rejected",
-                        "rejected",
+                        Value.REJECTED,
+                        Value.REJECTED,
                         None,
                     )
                     item["rejection_reason"] = "duplicate_municipality"
@@ -1396,7 +1396,7 @@ def load_2025_completions(path, codes):
             raw = row[column] if column < len(row) else ""
             text = str(raw).strip()
             if text in {"-", ""}:
-                value, status = 0, "observed"
+                value, status = 0, Value.OBSERVED
             else:
                 try:
                     value, status = _number(text)
@@ -1407,7 +1407,7 @@ def load_2025_completions(path, codes):
                             "municipality_code": code,
                             "year": year,
                             "reason": str(error),
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
                     output.append(
@@ -1417,8 +1417,8 @@ def load_2025_completions(path, codes):
                             "source_id": "csu_bvz_completions_2025",
                             "completed_dwellings": None,
                             "raw_value": text,
-                            "status": "rejected",
-                            "evidence_status": "rejected",
+                            "status": Value.REJECTED,
+                            "evidence_status": Value.REJECTED,
                             "source_record": f"roky:{line}:{column}",
                             "rejection_reason": str(error),
                         }
@@ -1432,7 +1432,7 @@ def load_2025_completions(path, codes):
                     "completed_dwellings": value,
                     "raw_value": text,
                     "status": status,
-                    "evidence_status": "validated",
+                    "evidence_status": Value.VALIDATED,
                     "source_record": f"roky:{line}:{column}",
                 }
             )

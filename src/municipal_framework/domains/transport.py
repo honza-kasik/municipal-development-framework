@@ -5,6 +5,7 @@ from pathlib import Path
 from municipal_framework.domains.base import Domain, Scope
 from municipal_framework.evidence_policy import gate_finding_fields, row_key
 from municipal_framework.run_values import display_path, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES
 
 INTERPRETATION_BOUNDARY = (
     "scheduled supply on one representative working day and one Sunday; not "
@@ -18,7 +19,7 @@ class Transport(Domain):
         "analytical_contract_version": "1.1.0",
         "dependencies": (),
         "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Scheduled public-transport connections from the municipality and its parts on "
             "representative days."

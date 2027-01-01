@@ -2,7 +2,7 @@
 
 from municipal_framework import status_rules
 from municipal_framework.run_values import as_float, as_int
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, RunState, Value
 
 # From the strictest; a value without a reservation is not listed.
 STRICTNESS = (
@@ -83,7 +83,7 @@ def _combined_status(finding, consumption, display, raw_status, default_status):
     original = finding.get("original_status")
     strictest = next((item for item in STRICTNESS if item in (consumption, evidence)), consumption)
     if evidence == Consumption.BOUNDED:
-        return strictest, "bounded"
+        return strictest, Value.BOUNDED
     reserved = evidence in {Consumption.CONDITIONAL, Consumption.LIMITED}
     if reserved and consumption == Consumption.VALIDATED:
         return strictest, str(original) if original else strictest
@@ -100,7 +100,7 @@ def gate_value(
     original_id=None,
     raw_status=None,
     default_consumption=Consumption.VALIDATED,
-    default_status="validated",
+    default_status=Value.VALIDATED,
     dataset=None,
     field=None,
     row_key=None,
@@ -113,7 +113,7 @@ def gate_value(
     evidence = finding.get("consumption_status") if finding else None
     refused = evidence in {Consumption.REJECTED, Consumption.UNAVAILABLE}
     if policy.get("terminal"):
-        status = evidence if refused else "validation_failed"
+        status = evidence if refused else RunState.VALIDATION_FAILED
         return _refused(status, "composition_validation_failed", evidence_id, Consumption.REJECTED)
     consumption, display, error = status_rules.classify_and_report(
         policy["unclassified"],
@@ -155,14 +155,14 @@ def gate_scenario_value(policy, domain, value, status, original_id=None):
         original_id=original_id,
         raw_status=status,
         default_consumption=Consumption.CONDITIONAL,
-        default_status="conditional_scenario",
+        default_status=Value.CONDITIONAL_SCENARIO,
     )
 
 
 def row_status(row):
     """The status that a table row states about its values."""
     status = row.get("status") if isinstance(row, dict) else None
-    return str(status or "").strip() or "unavailable"
+    return str(status or "").strip() or Value.UNAVAILABLE
 
 
 def has_usable_status(row):
@@ -229,7 +229,7 @@ def gate_rows(
     """
     gated_rows = []
     for row in rows or []:
-        status = str(row.get("status") or "").strip() or "unavailable"
+        status = str(row.get("status") or "").strip() or Value.UNAVAILABLE
         raw = row.get(field)
         gate = gate_value(
             policy,

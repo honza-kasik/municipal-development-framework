@@ -11,6 +11,7 @@ from municipal_framework.cohort_projection import stock_rows
 from municipal_framework.diagnostics import write_csv
 from municipal_framework.periods import annual_comparison, comparisons
 from municipal_framework.profile import load, local_path, sha256, verify_inputs
+from municipal_framework.status_rules import Value
 
 METRICS = (
     "population_change",
@@ -68,7 +69,7 @@ def project(code: str, opening: dict, schedules: dict, year: int, end: int, meth
                     **{key: round(value, 8) for key, value in values.items()},
                     "accounting_adjustment": 0,
                     "unit": "people_or_events",
-                    "status": "conditional_scenario",
+                    "status": Value.CONDITIONAL_SCENARIO,
                 },
                 stock,
             )
@@ -132,7 +133,7 @@ def run(profile_path: Path, out: Path | None = None) -> Path:
                 period["scenario"],
                 int(period["reference_date"][:4]),
                 stock,
-                "conditional_scenario",
+                Value.CONDITIONAL_SCENARIO,
             )
         ],
     }

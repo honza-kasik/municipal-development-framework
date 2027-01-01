@@ -22,7 +22,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.fiscal_yearly import build_fiscal_course
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_values import defer_derived, usable_number
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, Value
 
 EFFECT = "cumulative_demographic_effect_czk"
 REVENUE = "cumulative_revenue_czk"
@@ -106,7 +106,7 @@ def _scenarios(context, slug, summary):
         )
         evidence_ids.extend(_claim_scenario(context, slug, row, label, values))
         if values[EFFECT] is not None:
-            effects.append((label, values[EFFECT], None, None, "conditional", ""))
+            effects.append((label, values[EFFECT], None, None, Value.CONDITIONAL, ""))
     return {"scenarios": rows, "effects": effects, "evidence_ids": evidence_ids}
 
 

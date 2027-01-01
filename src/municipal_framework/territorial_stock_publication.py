@@ -19,6 +19,7 @@ households or residents.
 from __future__ import annotations
 
 from municipal_framework.publication_values import gated_cell, number, sum_cells
+from municipal_framework.status_rules import Value
 
 SECTION_ANCHOR = "budovy-podle-casti-obce"
 CSV_PATH = "data/budovy-a-byty-podle-casti-obce.csv"
@@ -109,7 +110,7 @@ def territorial_stock_data(municipal_rows, part_rows, attribute_coverage=None):
             (named if unit["official"] else unofficial).append(unit)
     usable_named = [part for part in named if part["buildings"]["value"] is not None]
     if not usable_named:
-        return {"status": "unavailable", "reason": "no_usable_municipality_part"}
+        return {"status": Value.UNAVAILABLE, "reason": "no_usable_municipality_part"}
 
     def order(part):
         return (
@@ -128,7 +129,7 @@ def territorial_stock_data(municipal_rows, part_rows, attribute_coverage=None):
         cells = [unit[key] for unit in units]
         expected = total[key]["value"] if total else None
         if expected is None or any(cell["value"] is None for cell in cells):
-            return {"status": "unavailable", "parts_sum": None, "total": expected}
+            return {"status": Value.UNAVAILABLE, "parts_sum": None, "total": expected}
         parts_sum = sum(cell["value"] for cell in cells)
         return {
             "status": "consistent" if abs(parts_sum - expected) < 0.5 else "inconsistent",

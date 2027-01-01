@@ -7,12 +7,13 @@ the last year and the composition for an earlier target year.
 from math import fsum
 
 from municipal_framework.run_values import as_float, as_int, stable_slug
+from municipal_framework.status_rules import Value
 
 # Version 2 states the evidence for a whole series of years.
 CONTRACT_VERSION = "2.0.0"
 ANNUAL_FILE = "demand_scenarios_annual.csv"
 SUMMARY_FILE = "horizon_summary.csv"
-CALCULATED = "conditional_scenario"
+CALCULATED = Value.CONDITIONAL_SCENARIO
 PERSONS_PER_HOUSEHOLD = "horizon_population_per_household"
 # The evidence of a scenario: end of the name, column of the summary, unit and definition.
 METRICS = (
@@ -150,7 +151,7 @@ def _construction(rows, years, history):
         "required_intensity_vs_historical_ratio": _ratio(intensity, past_intensity),
         "required_minus_historical_average_annual_construction": _minus(average, past_average),
         "required_minus_historical_intensity_per_1000": _minus(intensity, past_intensity),
-        "historical_comparison_status": past_status or "unavailable",
+        "historical_comparison_status": past_status or Value.UNAVAILABLE,
     }
 
 
@@ -185,11 +186,11 @@ def _earlier(summary, rows, year):
     refused = [row for row in rows if row.get("status") != CALCULATED]
     if not ended or refused:
         same = ("municipality_code", "scenario_id", "demographic_scenario", "assumption_profile")
-        why = refused[-1] if refused else {"status": "unavailable", "reason": "missing_year"}
+        why = refused[-1] if refused else {"status": Value.UNAVAILABLE, "reason": "missing_year"}
         return {
             **{name: summary.get(name) for name in (*same, "stock_scenario", "opening_year")},
             "horizon_year": year,
-            "status": why.get("status") or "unavailable",
+            "status": why.get("status") or Value.UNAVAILABLE,
             "reason": why.get("reason"),
         }
     return summary_to_year(
@@ -243,7 +244,7 @@ def scenario_findings(summary, population_sources, sources):
                 "id": finding_id(name, "UNAVAILABLE"),
                 "kind": CALCULATED,
                 "value": None,
-                "status": "unavailable",
+                "status": Value.UNAVAILABLE,
                 "source_ids": sources,
                 "reason": summary.get("reason"),
                 **_series(summary, "scenario_status"),
@@ -260,7 +261,7 @@ def scenario_findings(summary, population_sources, sources):
             "kind": CALCULATED,
             "value": value,
             "unit": unit,
-            "status": "validated_with_limitations",
+            "status": Value.VALIDATED_WITH_LIMITATIONS,
             "source_ids": population_sources if suffix == "POPULATION" else sources,
             **{field: summary.get(field) for field in same},
             **_series(summary, column),
@@ -284,5 +285,5 @@ def finding_in_year(finding, summaries):
         "year": summary["horizon_year"],
         "last_year": summary["horizon_year"],
         "value": _value(summary, finding["field"]) if usable else None,
-        "status": finding["status"] if usable else "unavailable",
+        "status": finding["status"] if usable else Value.UNAVAILABLE,
     }

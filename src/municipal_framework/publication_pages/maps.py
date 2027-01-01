@@ -13,6 +13,7 @@ from municipal_framework.publication_common import (
     _status_label,
 )
 from municipal_framework.publication_parts import render_body
+from municipal_framework.status_rules import Value
 
 DEFAULT_COLOR = "#1b64be"
 CROSS_LINES = "M-2,8 L8,-2 M-2,2 L8,10"
@@ -110,7 +111,7 @@ def _constraint_catalog_status(row):
             "není to ověřená nepřítomnost jevu",
         )
     if status in {
-        "unavailable",
+        Value.UNAVAILABLE,
         "source_features_rejected",
         "source_geometry_rejected",
         "historical_coverage_unavailable_current_snapshot_only",
@@ -206,7 +207,7 @@ def _map_layer_status_text(layer):
     )
     if statuses:
         return "; ".join(_status_label(status) for status in statuses)
-    return _status_label("validated_with_limitations")
+    return _status_label(Value.VALIDATED_WITH_LIMITATIONS)
 
 
 # General statements that apply to every map layer; on reader pages they are stated

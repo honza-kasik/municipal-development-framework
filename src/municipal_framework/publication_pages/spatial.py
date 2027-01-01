@@ -24,6 +24,7 @@ from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number, cz_share
 from municipal_framework.publication_values import claim_cell, usable_number
+from municipal_framework.status_rules import Value
 from municipal_framework.territorial_stock_publication import (
     BUILDING_TYPES as TERRITORIAL_BUILDING_TYPES,
 )
@@ -182,7 +183,7 @@ def _stock_checks(reconciliation):
                 "what": what, "parts_sum": cz_number(check["parts_sum"], 0),
                 "total": cz_number(check["total"], 0),
             })
-        elif check["status"] == "unavailable":
+        elif check["status"] == Value.UNAVAILABLE:
             problems.append({"what": what, "parts_sum": None})
     return {"consistent": False, "problems": problems}
 

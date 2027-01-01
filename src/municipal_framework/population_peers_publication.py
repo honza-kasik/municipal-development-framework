@@ -9,6 +9,7 @@ one usable finding; a value without evidence is unavailable, never zero.
 from __future__ import annotations
 
 from municipal_framework.publication_values import empty_cell, gated_cell, number, whole_number
+from municipal_framework.status_rules import Value
 
 SECTION_ANCHOR = "srovnani-s-obcemi"
 DATASET = "srovnani_obci"
@@ -76,7 +77,7 @@ def peers_data(highlight):
     window = highlight.get("window") or {}
     first, last = whole_number(window.get("first")), whole_number(window.get("last"))
     if count["value"] is None or first is None or last is None:
-        return {"status": "unavailable"}
+        return {"status": Value.UNAVAILABLE}
     years = list(range(first, last + 1))
     members = peer_members(highlight)
     names = {item["code"]: item["name"] for item in members}
@@ -137,7 +138,7 @@ def peers_data(highlight):
             continue
         metrics.append({"key": key, "label": label, "unit": unit, "digits": digits, "rows": rows})
     if not metrics:
-        return {"status": "unavailable"}
+        return {"status": Value.UNAVAILABLE}
     return {
         "status": "available",
         "years": years,

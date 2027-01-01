@@ -20,6 +20,7 @@ from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional, same_inventory
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import as_float, as_int, display_path, is_true, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState
 
 NO_GEOMETRY = "unavailable_no_effective_plan_geometry"
 # What the capacity run says about each run it was calculated from.
@@ -199,7 +200,7 @@ class SpatialCapacity(SpatialDomain):
         "analytical_contract_version": "1.1.0",
         "dependencies": ("spatial", "spatial-planning"),
         "optional_dependencies": ("housing-demand",),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Conditional residential development capacity stock-flow, coverage and optional "
             "housing-demand comparison."
@@ -283,7 +284,7 @@ class SpatialCapacity(SpatialDomain):
 
     def rank(self, candidate, request):
         return (
-            1 if candidate["state"] == "complete" else 0,
+            1 if candidate["state"] == RunState.COMPLETE else 0,
             1 if _recorded(candidate).get("housing-demand") else 0,
             str(candidate.get("planning_as_of") or ""),
             str(candidate.get("analytical_fingerprint")),
@@ -327,7 +328,9 @@ class SpatialCapacity(SpatialDomain):
             ),
             "capacity_planning_as_of_differs_from_selected_planning": planning is not None
             and str(candidate.get("planning_as_of") or "") != str(planning.get("as_of") or ""),
-            "capacity_domain_partial_or_limited": candidate.get("validation_status") != "complete",
+            "capacity_domain_partial_or_limited": (
+                candidate.get("validation_status") != RunState.COMPLETE
+            ),
             **_comparison_issues(candidate, actual, requested["capacity_demand_comparison"]),
             **_summary_issues(summary),
         }

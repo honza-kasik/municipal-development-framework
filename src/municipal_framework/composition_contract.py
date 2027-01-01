@@ -2,6 +2,7 @@
 # ruff: noqa: E501
 
 from municipal_framework import dependencies
+from municipal_framework.status_rules import RunState
 
 EXECUTION_METADATA_FILE = "execution.json"
 ANALYTICAL_OUTPUT_FILES = {
@@ -166,7 +167,7 @@ DEFINITIONS = {
     ),
 }
 CONSUMPTION_CONTRACT = {
-    "authoritative_statuses": ["complete", "complete_with_limitations", "partial_failure"],
+    "authoritative_statuses": [RunState.COMPLETE, RunState.COMPLETE_WITH_LIMITATIONS, RunState.PARTIAL_FAILURE],
     "rejected_rule": (
         "Findings with consumption_status rejected or unavailable, or usable=false, must not be "
         "used for interpretation, aggregation or decisions even after composition. Rejected "

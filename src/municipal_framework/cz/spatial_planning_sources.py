@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from municipal_framework.ingest import checksum
+from municipal_framework.status_rules import Value
 
 LOG = logging.getLogger(__name__)
 USER_AGENT = "MunicipalDevelopmentFramework/0.2"
@@ -294,7 +295,7 @@ def acquire_arcgis_layer(kind, municipality_code, bbox, cache, *, offline=False,
     if failure:
         return {
             "kind": kind,
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "failure": failure,
             "features": [],
             "metadata": None,
@@ -318,7 +319,7 @@ def acquire_arcgis_layer(kind, municipality_code, bbox, cache, *, offline=False,
         failure = _failure("source_invalid", "Layer metadata lacks object ID field")
         return {
             "kind": kind,
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "failure": failure,
             "features": [],
             "metadata": metadata,
@@ -399,7 +400,7 @@ def acquire_arcgis_layer(kind, municipality_code, bbox, cache, *, offline=False,
     if failure:
         return {
             "kind": kind,
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "failure": failure,
             "features": [],
             "metadata": metadata,
@@ -628,9 +629,7 @@ def classify_ngup_documents(raw_documents, *, code, municipality_name, as_of):
             elif row["effective_date"] > as_of.isoformat():
                 row["plan_status"] = "not_yet_effective"
             elif not row["is_amendment"]:
-                row["plan_status"] = (
-                    "effective" if row is current_full else "superseded"
-                )
+                row["plan_status"] = "effective" if row is current_full else "superseded"
             elif current_full is None:
                 row["plan_status"] = "effective"
             elif row["effective_date"] < current_full["effective_date"]:
@@ -702,7 +701,7 @@ def classify_ngup_documents(raw_documents, *, code, municipality_name, as_of):
                 "document_url": row["detail_url"],
                 "source_reference_date": row["effective_date"],
                 "temporal_compatibility": "not_applicable_document_effective_date",
-                "status": "validated_with_limitations",
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "limitations": limitations,
             }
         )
@@ -775,14 +774,14 @@ def discover_ngup(
         "license": spec["license"],
         "license_url": spec["license_url"],
         "limitations": spec["limitations"],
-        "status": "available" if failure is None else "unavailable",
+        "status": "available" if failure is None else Value.UNAVAILABLE,
     }
     if failure is not None:
         analytical["failure_class"] = failure["reason_class"]
         analytical["sha256"] = None
         analytical["raw_document_count"] = None
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "failure": failure,
             "documents": [],
             "records": records,
@@ -802,12 +801,12 @@ def discover_ngup(
         )
     except (OSError, ValueError) as error:
         failure = _failure(_failure_class(error), error)
-        analytical["status"] = "unavailable"
+        analytical["status"] = Value.UNAVAILABLE
         analytical["failure_class"] = failure["reason_class"]
         analytical["sha256"] = None
         analytical["raw_document_count"] = None
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "failure": failure,
             "documents": [],
             "records": records,
@@ -898,13 +897,13 @@ def bpej_feature_class(feature, mapping, as_of):
     if from_status == "malformed_date" or to_status == "malformed_date":
         validity_status = "malformed_date"
         valid_as_of = False
-    elif from_status == "missing":
+    elif from_status == Value.MISSING:
         validity_status = "missing_start_date"
         valid_as_of = False
     elif valid_to is not None and valid_to < valid_from:
         validity_status = "inverted_interval"
         valid_as_of = False
-    elif to_status == "missing":
+    elif to_status == Value.MISSING:
         validity_status = (
             "valid_open_ended_interval"
             if valid_from <= as_of

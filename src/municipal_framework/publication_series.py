@@ -9,6 +9,7 @@ from __future__ import annotations
 from municipal_framework.publication_common import _format_cell, _number
 from municipal_framework.publication_edition_interactive import _variant
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 
 def indicator(label, values, years, unit, digits, *, zero):
@@ -114,6 +115,6 @@ def scenario_rows(context, slug, section, names, series, fields, years, *, file)
             for field, (label, unit, _digits) in fields.items():
                 defer_derived(
                     context, slug, section, f"{label} – {scenario} ({year})", values[field], unit,
-                    f"{file}:scenario={name}:year={year}:field={field}", status="conditional",
+                    f"{file}:scenario={name}:year={year}:field={field}", status=Value.CONDITIONAL,
                 )
     return rows

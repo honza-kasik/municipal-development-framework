@@ -39,7 +39,7 @@ from municipal_framework.publication_pages.housing_sensitivity import (
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import finding_or_reference, usable_number, usable_rows
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, Value
 
 REQUIREMENT_SECTION = "Kolik bytů bude obydlených?"
 DATASET = "potreba_bydleni"
@@ -84,7 +84,7 @@ def _opening(context, slug, highlights):
         if value is None:
             continue
         evidence_id = entry.get("evidence_id")
-        status = status_cs(entry.get("status") or "observed")
+        status = status_cs(entry.get("status") or Value.OBSERVED)
         rows.append([label, cz_number(value, digits), unit, status])
         evidence_ids.append(evidence_id)
         reference = f"composition:manifest.housing-demand:baseline_observed:{key}"
@@ -95,7 +95,7 @@ def _opening(context, slug, highlights):
             evidence_ids=[evidence_id] if evidence_id else [],
             value=value,
             unit=unit,
-            status=entry.get("consumption_status") or "observed",
+            status=entry.get("consumption_status") or Value.OBSERVED,
             source_reference="" if evidence_id else reference,
         )
     return {"rows": rows, "evidence_ids": evidence_ids}
@@ -163,7 +163,7 @@ def _claim_other(context, slug, row, scenario, cell):
         evidence_ids=[cell["ids"]["additional"]],
         value=cell["additional"],
         unit="bytů",
-        status="conditional",
+        status=Value.CONDITIONAL,
     )
 
 
@@ -252,7 +252,7 @@ def _annual_series(context, highlights, horizon_rows):
     expected = {
         "assumption_profile": profile,
         "stock_scenario": stock,
-        "status": "conditional_scenario",
+        "status": Value.CONDITIONAL_SCENARIO,
     }
     horizon = _year_from_value(context.effective_horizon)
     series = defaultdict(dict)

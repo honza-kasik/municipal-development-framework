@@ -34,6 +34,7 @@ from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import band_limits
+from municipal_framework.status_rules import Value
 
 FUNCTIONAL_EXPORT = "data/vydaje-podle-oblasti.csv"
 FUNCTIONAL_SECTION = "Na co obec vydává peníze?"
@@ -218,7 +219,7 @@ def _functional_table_rows(context, slug, section, year, rows):
                     evidence_ids=[row["ids"][key]],
                     value=value,
                     unit=unit,
-                    status="validated",
+                    status=Value.VALIDATED,
                 )
         table.append(cells)
     return table
@@ -253,7 +254,7 @@ def _functional_summary(context, slug, year, block):
             evidence_ids=[row["ids"]["total"]],
             value=row["total"],
             unit="CZK",
-            status="validated",
+            status=Value.VALIDATED,
         )
     context.add_claim(
         slug,
@@ -262,7 +263,7 @@ def _functional_summary(context, slug, year, block):
         evidence_ids=[reconciliation["id"]],
         value=reconciliation["value"],
         unit="CZK",
-        status="validated",
+        status=Value.VALIDATED,
     )
     difference = reconciliation.get("difference_vs_total_expenditure_czk")
     excluded = reconciliation.get("excluded_financing_czk")
@@ -434,7 +435,7 @@ def _claim_benchmark(context, slug, item, focus, median):
             evidence_ids=[item["evidence_id"]],
             value=focus,
             unit=unit,
-            status=item.get("focus_status") or "observed",
+            status=item.get("focus_status") or Value.OBSERVED,
             kind="derived_scenario_linkage",
             source_reference=f"composition:finance:peer_comparison:{item.get('metric')}",
             numeric_check=False,

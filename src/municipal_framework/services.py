@@ -34,15 +34,12 @@ from zipfile import ZipFile
 
 from municipal_framework import dependencies, run_candidates, run_store
 from municipal_framework.cz import spatial_sources
+from municipal_framework.status_rules import RunState, Value
 
 KIND = "services"
 CONTRACT_VERSION = "1.0.0"
 DEFAULT_OUT = Path("runs/services")
 DEFAULT_CACHE = Path(".municipal-cache/cz-services")
-STATUS_VALIDATED = "validated"
-STATUS_LIMITED = "validated_with_limitations"
-STATUS_UNAVAILABLE = "unavailable"
-STATUS_REJECTED = "rejected"
 SUPPORTED_SPATIAL_CONTRACTS = {"1.2.0"}
 
 SCHOOL_REGISTER_URL = (
@@ -561,7 +558,7 @@ def part_centroids(building_points_path, parts):
                     "residential_buildings": 0,
                     "dwellings_weight": None,
                     "method": "dwelling_weighted_building_points",
-                    "status": STATUS_UNAVAILABLE,
+                    "status": Value.UNAVAILABLE,
                     "limitations": "no_registered_dwellings_in_part",
                 }
             )
@@ -575,7 +572,7 @@ def part_centroids(building_points_path, parts):
                 "x_5514": entry[0] / entry[2],
                 "y_5514": entry[1] / entry[2],
                 "method": "dwelling_weighted_building_points",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "limitations": "dwelling_weighted_centroid_is_not_population_weighted",
             }
         )
@@ -590,7 +587,7 @@ def _locate(rows, addresses, municipality_code, parts):
         entry = addresses.get(row["address_code"]) if row["address_code"] else None
         row["address_matched"] = entry is not None
         if entry is None:
-            row["status"] = STATUS_REJECTED
+            row["status"] = Value.REJECTED
             row["limitations"] = (
                 "no_address_code_in_register"
                 if not row["address_code"]
@@ -604,7 +601,7 @@ def _locate(rows, addresses, municipality_code, parts):
         if row["in_municipality"]:
             row["municipality_part_code"] = entry["part_code"]
             row["municipality_part_name"] = parts.get(entry["part_code"], entry["part_name"])
-        row["status"] = STATUS_VALIDATED
+        row["status"] = Value.VALIDATED
         row["limitations"] = "registration_is_not_proof_of_operation"
     return rows
 
@@ -680,7 +677,7 @@ def analyse(municipality, parts, centroids, school_facilities, health_places, ad
                 "service_label": label,
                 "registered_places": len(inside),
                 "unique_addresses": len({row["address_code"] for row in inside}),
-                "status": STATUS_VALIDATED,
+                "status": Value.VALIDATED,
             }
         )
         for part_code, part_name in sorted(parts.items()):
@@ -694,7 +691,7 @@ def analyse(municipality, parts, centroids, school_facilities, health_places, ad
                     "service_label": label,
                     "registered_places": len(in_part),
                     "unique_addresses": len({row["address_code"] for row in in_part}),
-                    "status": STATUS_VALIDATED,
+                    "status": Value.VALIDATED,
                 }
             )
 
@@ -717,16 +714,16 @@ def analyse(municipality, parts, centroids, school_facilities, health_places, ad
                     and row.get("municipality_part_code") == centroid["municipality_part_code"]
                 ),
             }
-            if centroid["status"] == STATUS_UNAVAILABLE:
+            if centroid["status"] == Value.UNAVAILABLE:
                 accessibility.append(
-                    {**base, "status": STATUS_UNAVAILABLE, "limitations": "no_part_centroid"}
+                    {**base, "status": Value.UNAVAILABLE, "limitations": "no_part_centroid"}
                 )
                 continue
             candidates = [row for row in located if row["service_type"] == service_type]
             nearest = _nearest(centroid, candidates)
             if nearest is None:
                 accessibility.append(
-                    {**base, "status": STATUS_UNAVAILABLE, "limitations": "no_located_service"}
+                    {**base, "status": Value.UNAVAILABLE, "limitations": "no_located_service"}
                 )
                 continue
             (distance, _), row = nearest
@@ -738,7 +735,7 @@ def analyse(municipality, parts, centroids, school_facilities, health_places, ad
                     "nearest_municipality_code": row["municipality_code"],
                     "nearest_part_code": row.get("municipality_part_code"),
                     "distance_m": round(distance, 1),
-                    "status": STATUS_LIMITED,
+                    "status": Value.VALIDATED_WITH_LIMITATIONS,
                     "limitations": (
                         "straight_line_distance_is_not_travel_time;"
                         "dwelling_weighted_centroid_is_not_population_weighted"
@@ -762,15 +759,15 @@ def analyse(municipality, parts, centroids, school_facilities, health_places, ad
         spec = SERVICE_TYPES[facility["service_type"]]
         limitations = ["registered_capacity_is_not_free_places_or_demand"]
         if facility["capacity"] is None:
-            status = STATUS_UNAVAILABLE
+            status = Value.UNAVAILABLE
             limitations.append(
                 "capacity_missing" if facility["capacity_entries"] == 0 else "capacity_ambiguous"
             )
         elif outside or unknown:
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
             limitations.append("facility_has_places_outside_municipality_or_unlocated")
         else:
-            status = STATUS_VALIDATED
+            status = Value.VALIDATED
         capacity.append(
             {
                 "facility_id": facility["facility_id"],
@@ -819,7 +816,8 @@ def _coverage(locations, source_id, family, municipality_name):
         "records_unmatched": len(unmatched),
         "records_without_code": len(rows) - len(with_code),
         "unlocated_records_naming_municipality": len(named_here),
-        "status": STATUS_VALIDATED if len(matched) == len(rows) else STATUS_LIMITED,
+        "status": Value.VALIDATED if len(matched) == len(rows)
+        else Value.VALIDATED_WITH_LIMITATIONS,
     }
 
 
@@ -920,7 +918,7 @@ def build_evidence(municipality, counts, accessibility, capacity, centroids, sou
         raise ValueError("Service evidence identifiers are not unique")
     return {
         "municipality": municipality,
-        "status": "complete_with_limitations",
+        "status": RunState.COMPLETE_WITH_LIMITATIONS,
         "definitions": {
             "registered_places": (
                 "Number of registered places of provision or education located in the area."
@@ -934,8 +932,8 @@ def build_evidence(municipality, counts, accessibility, capacity, centroids, sou
         },
         "limitations": list(LIMITATIONS),
         "consumption_contract": {
-            "consumable_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
-            "excluded_statuses": [STATUS_UNAVAILABLE, STATUS_REJECTED],
+            "consumable_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
+            "excluded_statuses": [Value.UNAVAILABLE, Value.REJECTED],
             "missing_values_are_not_zero": True,
         },
         "findings": findings,
@@ -1093,7 +1091,7 @@ def run(
     }
     for row in counts:
         if SERVICE_TYPES[row["service_type"]]["family"] in incomplete_families:
-            row["status"] = STATUS_LIMITED
+            row["status"] = Value.VALIDATED_WITH_LIMITATIONS
 
     source_records = {
         name: record
@@ -1123,7 +1121,7 @@ def run(
         if not families_available[family]:
             row.update(
                 {
-                    "status": STATUS_UNAVAILABLE,
+                    "status": Value.UNAVAILABLE,
                     "registered_places": None,
                     "unique_addresses": None,
                     "distance_m": None,
@@ -1146,7 +1144,7 @@ def run(
                 {
                     "check": "address_match",
                     "source_id": row["source_id"],
-                    "status": STATUS_LIMITED,
+                    "status": Value.VALIDATED_WITH_LIMITATIONS,
                     "detail": (
                         f"{row['records_unmatched']} unmatched, "
                         f"{row['records_without_code']} without code"
@@ -1158,7 +1156,7 @@ def run(
             {
                 "check": "source_available",
                 "source_id": name,
-                "status": STATUS_UNAVAILABLE,
+                "status": Value.UNAVAILABLE,
                 "detail": failures[name]["reason_class"],
             }
         )
@@ -1167,7 +1165,7 @@ def run(
             {
                 "check": "address_coordinates",
                 "source_id": address_name,
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "detail": f"{invalid_addresses} address points without valid coordinates",
             }
         )
@@ -1182,14 +1180,14 @@ def run(
             {
                 "check": "part_inventory",
                 "source_id": address_name,
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "detail": (
                     "spatial parts without RÚIAN address points: "
                     f"{sorted(spatial_parts - in_scope_parts)}"
                 ),
             }
         )
-    state = "complete_with_limitations"
+    state = RunState.COMPLETE_WITH_LIMITATIONS
     validation = {
         "municipality": municipality,
         "status": state,

@@ -15,6 +15,7 @@ from municipal_framework.publication_pages.housing_profile import (
 )
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_change, cz_number, cz_percent
+from municipal_framework.status_rules import Value
 
 HOUSING_SENSITIVITY_EXPORT = "data/citlivost-potreby-bytu.csv"
 SECTION = "Jak výsledek závisí na dalších předpokladech?"
@@ -155,7 +156,7 @@ def housing_sensitivity_data(context):
     horizon = _year_from_value(context.effective_horizon)
     rows = _rows(context, horizon)
     context._housing_sensitivity_data = {
-        "status": "available" if any(row["ids"] for row in rows) else "unavailable",
+        "status": "available" if any(row["ids"] for row in rows) else Value.UNAVAILABLE,
         "rows": rows,
         "baseline": _baseline(context, rows[0], horizon) if rows else {},
         "horizon": horizon,
@@ -232,7 +233,7 @@ def _claim_rows(context, slug, data):
     def claim(label, value, evidence_id):
         context.add_claim(
             slug, SECTION, f"{label} ({data['horizon']})", evidence_ids=[evidence_id],
-            value=value, unit="bytů", status="conditional",
+            value=value, unit="bytů", status=Value.CONDITIONAL,
         )
 
     for row in data["rows"]:

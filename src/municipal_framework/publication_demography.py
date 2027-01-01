@@ -36,13 +36,14 @@ from municipal_framework.publication import copy_publication_assets, read_rows, 
 from municipal_framework.publication_edition import explorer_html, page, table_html
 from municipal_framework.publication_edition_interactive import _variant, write
 from municipal_framework.publication_render import cz_number, markdown_body
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
 
 REQUIRED = {"annual.csv", "evidence.json", "validation.json", "sources.json", "report.md",
             "run_identity.json"}
 OPTIONAL = {"projection.csv", "projection_groups.csv", "opening_stock.csv",
             "scenario_parameters.json", "backtest.csv", "domestic_migration.csv",
             "domestic_migration_coverage.csv"}
-STATES = {"complete", "complete_with_limitations", "complete_with_projection_limitations",
+STATES = {*ACCEPTED_RUN_STATES, RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS,
           "history_only_projection_unavailable"}
 METHOD = "zdroje-metodika-a-omezeni"
 METRICS = {
@@ -268,9 +269,7 @@ def _legacy_migration_claim(spec, findings_by_id, verified_sources):
         for finding_id in finding_ids:
             finding = findings_by_id.get(finding_id)
             if finding is None:
-                raise ValueError(
-                    f"Migration analytical finding is missing: {finding_id}"
-                )
+                raise ValueError(f"Migration analytical finding is missing: {finding_id}")
             if finding_is_usable(finding):
                 selected.append(finding_id)
     source_reference = str(spec.get("source_reference") or "")
@@ -351,7 +350,7 @@ def domestic_migration_section(directory, downloads, code, town, sources, eviden
                 row.get("destination_code", ""),
             )
             for row in flows
-            if row.get("status") in {"observed", "observed_zero"}
+            if row.get("status") in {Value.OBSERVED, Value.OBSERVED_ZERO}
         }
     )
     coverage_findings = sorted(

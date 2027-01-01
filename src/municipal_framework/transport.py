@@ -39,14 +39,13 @@ from zipfile import ZipFile
 from municipal_framework import dependencies, run_store, services
 from municipal_framework.cz import normalize, spatial_sources
 from municipal_framework.cz.demography_sources import identify
+from municipal_framework.status_rules import RunState, Value
 
 LOGGER = logging.getLogger(__name__)
 KIND = "transport"
 CONTRACT_VERSION = "1.1.0"
 DEFAULT_OUT = Path("runs/transport")
 DEFAULT_CACHE = Path(".municipal-cache/cz-transport")
-STATUS_LIMITED = "validated_with_limitations"
-STATUS_UNAVAILABLE = "unavailable"
 
 CISJR_FTP = "ftp://ftp.cisjr.cz"
 JDF_URL = f"{CISJR_FTP}/JDF/JDF.zip"
@@ -1643,7 +1642,7 @@ def run(
     for item in coverage.values():
         item["bus_lines_without_netex"] = sorted(set(missing_netex))
         item["bus_lines_with_unmatched_stop_names"] = sorted(mismatched_calls)
-    rail_status = "available" if rail_base and sr70_path and boundary_path else "unavailable"
+    rail_status = "available" if rail_base and sr70_path and boundary_path else Value.UNAVAILABLE
     station_count = 0
     # Stations that may belong to a relevant municipality, or to a part of this one, but
     # cannot be assigned: never counted, only used to find the counts they would change.
@@ -1883,7 +1882,7 @@ def run(
                         limitations.append(STOPS_WITHOUT_PART_DECISIVE)
                     if not origin_nodes or not dest_nodes:
                         values = dict.fromkeys(METRICS)
-                        status = STATUS_UNAVAILABLE
+                        status = Value.UNAVAILABLE
                         limitations.append(
                             "no_mapped_stop_in_origin"
                             if not origin_nodes
@@ -1892,10 +1891,10 @@ def run(
                     elif (incomplete or partless_decisive) and not journeys:
                         # Not an observed zero: an unassigned station or stop has connections.
                         values = dict.fromkeys(METRICS)
-                        status = STATUS_UNAVAILABLE
+                        status = Value.UNAVAILABLE
                     else:
                         values = summarise(journeys)
-                        status = STATUS_LIMITED
+                        status = Value.VALIDATED_WITH_LIMITATIONS
                     rows.append(
                         {
                             "day_type": day_type,
@@ -1941,7 +1940,7 @@ def run(
         {"station": stop_rows[key]["stop"], "reason": stop_rows[key]["reason"]}
         for key in sorted(served_unassigned)
     ]
-    state = "complete_with_limitations"
+    state = RunState.COMPLETE_WITH_LIMITATIONS
     validation = {
         "municipality": municipality,
         "status": state,
@@ -2063,7 +2062,7 @@ def build_evidence(municipality, rows, source_ids):
         origin = ("M" if row["origin_type"] == "municipality" else "P") + str(row["origin_code"])
         for metric in METRICS:
             value = row[metric]
-            if value is None or row["status"] == STATUS_UNAVAILABLE:
+            if value is None or row["status"] == Value.UNAVAILABLE:
                 continue
             findings.append(
                 {
@@ -2097,7 +2096,7 @@ def build_evidence(municipality, rows, source_ids):
         raise ValueError("Duplicate transport evidence identifiers")
     return {
         "municipality": municipality,
-        "status": "complete_with_limitations",
+        "status": RunState.COMPLETE_WITH_LIMITATIONS,
         "findings": findings,
         "limitations": list(LIMITATIONS),
     }

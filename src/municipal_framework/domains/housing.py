@@ -10,12 +10,13 @@ from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, status_entry
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, is_true, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
 
 FIRST_YEAR = 2010
 EARLIEST_YEAR = 2000
 LAST_PUBLISHED_YEAR = 2025
 CENSUS_YEAR = 2021
-OBSERVED = {"verified", "limited", "observed"}
+OBSERVED = {Metric.VERIFIED, Value.LIMITED, Value.OBSERVED}
 # Occupancy in the census of dwellings: the name in the highlights and the category code.
 OCCUPANCY = {"total": "", "occupied": "1", "unoccupied": "52"}
 INTERPRETATION_BOUNDARY = (
@@ -75,7 +76,7 @@ def _dwellings(policy, rows):
         usable = status_rules.is_usable(consumption)
         if error or not usable:
             statuses[category] = {
-                "status": "unavailable" if usable else consumption,
+                "status": Value.UNAVAILABLE if usable else consumption,
                 "usable": False,
                 "reason": error or "metric_status_not_usable",
             }
@@ -127,7 +128,7 @@ def _comparable_population(by_year):
     for year, row in by_year.items():
         status = row.get("population_status") or row.get("status")
         value = as_float(row.get("population"))
-        if value is None or status not in OBSERVED or row.get("status") == "rejected":
+        if value is None or status not in OBSERVED or row.get("status") == Value.REJECTED:
             continue
         if is_true(row.get("territorial_break")):
             skipped[year] = "territorial_break_reference_not_comparable"
@@ -144,7 +145,7 @@ class Housing(HistoricalDomain):
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": ("demography",),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": "Historical housing construction, Census stock and residential development.",
     }
     workflow_module = "housing"
@@ -167,7 +168,7 @@ class Housing(HistoricalDomain):
         break_lists = ("bridge_territorial_break_years", "bridge_method_break_years")
         return (
             1 if overlap.get("status") == "consistent" else 0,
-            1 if candidate["state"] == "complete" else 0,
+            1 if candidate["state"] == RunState.COMPLETE else 0,
             -sum(len(overlap.get(name) or []) for name in break_lists),
             candidate["last_year"],
             str(candidate["fingerprint"]),

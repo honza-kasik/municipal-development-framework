@@ -8,6 +8,7 @@ from one usable finding; a value without evidence is unavailable, never zero.
 from __future__ import annotations
 
 from municipal_framework.publication_values import gated_cell, sum_cells
+from municipal_framework.status_rules import Value
 
 PAGE_SLUG = "dojizdka"
 SECTION_ANCHOR = "dojizdka-do-prace-a-skol"
@@ -88,7 +89,7 @@ def commuting_data(highlight):
         }
     available = outbound["all"]["total"]["value"] is not None
     return {
-        "status": "available" if available else "unavailable",
+        "status": "available" if available else Value.UNAVAILABLE,
         "census_date": (highlight.get("reference_dates") or {}).get("census"),
         "reconciled": highlight.get("census_totals_reconciled") is True,
         "outbound": outbound,

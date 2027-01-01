@@ -9,6 +9,7 @@ from municipal_framework.evidence_policy import (
 )
 from municipal_framework.housing_summary import finding_id
 from municipal_framework.run_values import as_float, as_int
+from municipal_framework.status_rules import Value
 
 KIND = "housing-demand"
 CENSUS_FINDING = "HDB-BASELINE-census_2021-census_"
@@ -79,7 +80,7 @@ def _gated_row(policy, row, horizon):
     statuses = {}
     for field, suffix in HORIZON_FIELDS.items():
         value = as_float(row.get(field)) if year == horizon else None
-        status = row.get("status") if year == horizon else "unavailable"
+        status = row.get("status") if year == horizon else Value.UNAVAILABLE
         name = scoped_finding_id(policy, KIND, finding_id(scenario, suffix), horizon)
         gate = gate_scenario_value(policy, KIND, value, status, name)
         set_gated(gated, statuses, field, gate)
@@ -217,7 +218,7 @@ def indicators(highlight):
                     "original_id": finding_id(
                         row.get("scenario_id") or "", HORIZON_FIELDS[field]
                     ),
-                    "status": row.get("status") or "conditional_scenario",
+                    "status": row.get("status") or Value.CONDITIONAL_SCENARIO,
                     "consumption_status": row.get("consumption_status"),
                     "usable": row.get("usable"),
                     "metric_status_key": field,

@@ -15,6 +15,7 @@ from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, set_gated
 from municipal_framework.run_candidates import header_line, read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, run_directory
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES
 
 FIRST_YEAR = 2010
 REVENUE_COLUMNS = ("tax_revenue_czk_nominal", "total_revenue_czk_nominal")
@@ -82,7 +83,7 @@ class Finance(HistoricalDomain):
     contract = {
         "analytical_contract_version": "1.0.0",
         "dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": "Historical municipal budget indicators, peer comparisons and validation.",
     }
     workflow_module = "finance"

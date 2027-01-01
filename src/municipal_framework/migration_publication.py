@@ -16,6 +16,7 @@ from municipal_framework.migration_evidence import coverage_finding_id, flow_fin
 from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_render import cz_number
+from municipal_framework.status_rules import Value
 
 MIGRATION_FILES = ("domestic_migration.csv", "domestic_migration_coverage.csv")
 MIGRATION_SECTION = "Odkud se lidé stěhují a kam odcházejí?"
@@ -23,12 +24,11 @@ MIGRATION_SECTION = "Odkud se lidé stěhují a kam odcházejí?"
 CHART_ROWS = 8
 TABLE_ROWS = 15
 ALL_YEARS = "všechny"
-VERIFIED_COVERAGE_STATUSES = frozenset({"observed", "observed_zero"})
-TABLE_COVERED_STATUSES = frozenset({"observed", "observed_zero", "partial"})
-FLOW_STATUSES = frozenset({"observed", "observed_zero", "suppressed", "unavailable", "rejected"})
-COVERAGE_STATUSES = frozenset(
-    {"observed", "observed_zero", "partial", "unavailable", "rejected", "suppressed"}
-)
+VERIFIED_COVERAGE_STATUSES = frozenset({Value.OBSERVED, Value.OBSERVED_ZERO})
+TABLE_COVERED_STATUSES = VERIFIED_COVERAGE_STATUSES | {Value.PARTIAL}
+WITHOUT_VALUE = {Value.SUPPRESSED, Value.UNAVAILABLE, Value.REJECTED}
+FLOW_STATUSES = VERIFIED_COVERAGE_STATUSES | WITHOUT_VALUE
+COVERAGE_STATUSES = TABLE_COVERED_STATUSES | WITHOUT_VALUE
 COVERAGE_NUMERIC_FIELDS = (
     "observed_moves",
     "pairs_reported",
@@ -362,13 +362,13 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
         if status not in COVERAGE_STATUSES:
             raise ValueError(f"Invalid domestic migration coverage status {status!r}")
         coverage_by_key[key] = row
-        if status in {"observed", "observed_zero", "partial"}:
+        if status in {Value.OBSERVED, Value.OBSERVED_ZERO, Value.PARTIAL}:
             values = {
                 field: _nonnegative_int(row.get(field), field)
                 for field in COVERAGE_NUMERIC_FIELDS
             }
             coverage_values[key] = values
-            if status == "observed":
+            if status == Value.OBSERVED:
                 if values["observed_moves"] <= 0:
                     raise ValueError(
                         f"Observed coverage row must have positive observed_moves for "
@@ -378,7 +378,7 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
                     raise ValueError(
                         f"Observed coverage row cannot have suppressed pairs for {direction}/{year}"
                     )
-            elif status == "observed_zero":
+            elif status == Value.OBSERVED_ZERO:
                 if values["observed_moves"] != 0 or values["pairs_with_moves"] != 0:
                     raise ValueError(
                         f"Observed zero coverage row must have zero moves for {direction}/{year}"
@@ -392,7 +392,7 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
                 raise ValueError(
                     f"Partial coverage row must record suppressed pairs for {direction}/{year}"
                 )
-        elif status == "suppressed":
+        elif status == Value.SUPPRESSED:
             suppressed_pairs = _nonnegative_int(row.get("suppressed_pairs"), "suppressed_pairs")
             pairs_reported = _nonnegative_int(row.get("pairs_reported"), "pairs_reported")
             if suppressed_pairs <= 0:
@@ -437,11 +437,11 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
         raw_moves = row.get("moves", "")
         if status in VERIFIED_COVERAGE_STATUSES:
             moves = _nonnegative_int(raw_moves, "moves")
-            if status == "observed" and moves <= 0:
+            if status == Value.OBSERVED and moves <= 0:
                 raise ValueError(
                     f"Observed domestic migration row must have positive moves {raw_moves!r}"
                 )
-            if status == "observed_zero" and moves != 0:
+            if status == Value.OBSERVED_ZERO and moves != 0:
                 raise ValueError(
                     f"Observed zero domestic migration row has non-zero moves {raw_moves!r}"
                 )
@@ -473,7 +473,7 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
                 raise ValueError(
                     f"Domestic migration flow row has no coverage row for {direction}/{year}"
                 )
-            if coverage_row.get("status") not in {"observed", "observed_zero", "partial"}:
+            if coverage_row.get("status") not in TABLE_COVERED_STATUSES:
                 raise ValueError(
                     f"Domestic migration flow row is verified but coverage status is "
                     f"{coverage_row.get('status')!r} for {direction}/{year}"
@@ -489,7 +489,7 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
             status = coverage_row.get("status")
             stats = flow_stats.get(key, {"moves": 0, "flows": 0, "positive": 0, "zeros": 0})
             direction, year = key
-            if status in {"observed", "observed_zero", "partial"}:
+            if status in {Value.OBSERVED, Value.OBSERVED_ZERO, Value.PARTIAL}:
                 values = coverage_values[key]
                 if stats["moves"] != values["observed_moves"]:
                     raise ValueError(

@@ -9,6 +9,7 @@ from municipal_framework.run_candidates import (
     read_json,
     same_municipality,
 )
+from municipal_framework.status_rules import Value
 
 METADATA_FILES = {
     "evidence.json",
@@ -19,7 +20,7 @@ METADATA_FILES = {
     "geospatial_contract.json",
     "report.md",
 }
-AUTHORITATIVE = {"validated", "validated_with_limitations"}
+AUTHORITATIVE = {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS}
 
 # Names under which the runs record their input runs.
 DEPENDENCY_NAMES = {

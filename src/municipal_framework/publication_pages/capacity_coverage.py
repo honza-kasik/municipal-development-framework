@@ -27,6 +27,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import claim_cell
+from municipal_framework.status_rules import Value
 
 SECTION = "Které plochy se do kapacity počítají?"
 CATEGORY_CLAIMS = (
@@ -57,7 +58,7 @@ def _total(values):
 
 
 def _is_partial(cell):
-    return cell["status"] not in ("validated", None)
+    return cell["status"] not in (Value.VALIDATED, None)
 
 
 def _claim_cells(context, slug, name, cells, fields):

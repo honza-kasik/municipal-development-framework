@@ -19,6 +19,7 @@ from municipal_framework.publication_outlook import endpoints
 from municipal_framework.publication_pages.housing_profile import housing_profile_data
 from municipal_framework.publication_render import cz_about, cz_about_range, cz_percent
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 GROSS = "cumulative_gross_new_construction"
 REPLACEMENT = "replacement_maintenance"
@@ -124,7 +125,7 @@ def _empty_dwellings(context, page, section, data):
     for label, row in zip(("bez využití", "s využitím"), rows, strict=True):
         defer_derived(
             context, page, section, f"Nové byty {label} dnes prázdných bytů", row["value"],
-            "bytů", row["source_reference"], status="conditional",
+            "bytů", row["source_reference"], status=Value.CONDITIONAL,
         )
     return {"share": share, "loss": loss, "unused": unused, "used": used}
 
@@ -156,14 +157,14 @@ def construction_influences(context, page, section, rows):
             defer_derived(
                 context, page, section, f"{label} – {name}", value, "bytů",
                 f"upstream:housing-demand:horizon_summary.csv:{GROSS}",
-                status="conditional", evidence_ids=evidence_ids,
+                status=Value.CONDITIONAL, evidence_ids=evidence_ids,
             )
     highest = max(value for _label, ends in influences for value, _ids in ends)
     together = _together(context, data, highest)
     if together:
         defer_derived(
             context, page, section, "Nové byty při dvou změnách najednou",
-            together["dwellings"], "bytů", together["source"], status="conditional",
+            together["dwellings"], "bytů", together["source"], status=Value.CONDITIONAL,
         )
     return {
         "chart": _chart(influences),

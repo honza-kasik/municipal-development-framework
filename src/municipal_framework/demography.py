@@ -30,6 +30,7 @@ from municipal_framework.cz.domestic_migration import (
 from municipal_framework.cz.projection_inputs import AGE_CODES, SEX_CODES
 from municipal_framework.diagnostics import write_csv
 from municipal_framework.migration_evidence import build_migration_findings
+from municipal_framework.status_rules import RunState, Value
 from municipal_framework.workflow import annual_rows
 
 INDICATORS = {
@@ -219,7 +220,7 @@ def annual_coverage(annual):
     }
     return {
         column: {
-            "status": "unavailable" if len(unavailable) == len(annual) else "partial",
+            "status": Value.UNAVAILABLE if len(unavailable) == len(annual) else Value.PARTIAL,
             "unavailable_years": unavailable,
             "reason": derived.get(
                 column,
@@ -301,7 +302,7 @@ def summary(annual, projections, municipality):
     ]
     balance_years = list(range(first["year"] + 1, last["year"] + 1))
     by_year = {row["year"]: row for row in annual}
-    balance = {"status": "unavailable", "years": balance_years}
+    balance = {"status": Value.UNAVAILABLE, "years": balance_years}
     if balance_years:
         fields = ("natural_change", "net_migration")
         values = {field: [by_year.get(y, {}).get(field) for y in balance_years] for field in fields}
@@ -707,12 +708,12 @@ def run(
     coverage = annual_coverage(annual)
     breaks = territorial_breaks(panel, annual, code)
     status = (
-        "complete" if not missing and not notes and not coverage else "complete_with_limitations"
+        RunState.COMPLETE_WITH_LIMITATIONS if missing or notes or coverage else RunState.COMPLETE
     )
     if horizon is not None and not projections:
         status = "history_only_projection_unavailable"
     elif horizon is not None and (parameters["limitations"]):
-        status = "complete_with_projection_limitations"
+        status = RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS
     evidence = summary(annual, projections, municipality)
     evidence["findings"].extend(build_migration_findings(flow_rows, coverage_rows, code))
     evidence.update(

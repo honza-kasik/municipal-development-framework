@@ -8,6 +8,7 @@ from math import gcd
 from statistics import mean, pstdev
 
 from municipal_framework.cz.finance_ingest import AMOUNTS
+from municipal_framework.status_rules import Value
 from municipal_framework.validate import records
 
 ZERO = Decimal(0)
@@ -585,10 +586,10 @@ def data_for_year(
         )
         balance_sheet_errors = local_errors.get(code, {}).get("balance_sheet", [])
         if not balance_sheet_available:
-            balance_sheet_status = "unavailable"
+            balance_sheet_status = Value.UNAVAILABLE
             skip_reason = "balance_sheet_unavailable"
         elif balance_sheet_errors:
-            balance_sheet_status = "rejected"
+            balance_sheet_status = Value.REJECTED
             skip_reason = "balance_sheet_rejected"
         else:
             balance_sheet_status = "used"
@@ -716,7 +717,7 @@ def fiscal_metrics(data, stage):
         observed, missing, null_accounts = [], list(DEBT_ACCOUNTS), []
         partial = None
         summary["debt_balance"] = None
-        summary["debt_balance_status"] = "unavailable"
+        summary["debt_balance_status"] = Value.UNAVAILABLE
     else:
         observed = sorted(account for account in DEBT_ACCOUNTS if account in stock)
         missing = [account for account in DEBT_ACCOUNTS if account not in stock]
@@ -726,9 +727,7 @@ def fiscal_metrics(data, stage):
         if not missing and not null_accounts:
             total = sum(stock[account] for account in DEBT_ACCOUNTS)
             summary["debt_balance"] = total
-            summary["debt_balance_status"] = (
-                "complete_zero_debt" if total == ZERO else "complete"
-            )
+            summary["debt_balance_status"] = "complete_zero_debt" if total == ZERO else "complete"
         else:
             summary["debt_balance"] = None
             summary["debt_balance_status"] = "incomplete"

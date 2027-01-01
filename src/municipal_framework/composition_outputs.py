@@ -16,10 +16,11 @@ from municipal_framework.composition_selection import Selection
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains.spatial_runs import SPATIAL_DOMAINS, map_outputs
 from municipal_framework.run_values import json_ready
+from municipal_framework.status_rules import Consumption, RunState
 
 # Parts of the scope that the manifest repeats for each domain.
 SCOPE_PARTS = ("requested_scope", "actual_scope", "coverage", "dependency_minimum_scope")
-NOT_VALIDATED = ("conditional", "rejected", "unavailable")
+NOT_VALIDATED = (Consumption.CONDITIONAL, Consumption.REJECTED, Consumption.UNAVAILABLE)
 BEYOND_HORIZON = "excluded_upstream_beyond_effective_horizon"
 NESTED_RUNS = (
     "internal nested workflow runs are excluded from independent analytical dependency discovery "
@@ -152,7 +153,9 @@ def _finding_integrity(composition):
             for finding in findings
             if finding.get("composition_scope_status") == BEYOND_HORIZON
         ),
-        "all_findings_rejected_on_validation_failure": evaluation.status == "validation_failed",
+        "all_findings_rejected_on_validation_failure": (
+            evaluation.status == RunState.VALIDATION_FAILED
+        ),
     }
 
 

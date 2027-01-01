@@ -19,6 +19,7 @@ from municipal_framework.composition_selection import select_runs
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains.base import effective_horizon
 from municipal_framework.run_values import display_path, json_ready
+from municipal_framework.status_rules import RunState
 
 PACKAGES = (
     "duckdb",
@@ -115,7 +116,7 @@ def _execution(request, selection, fingerprint):
 
 def _refuse_broken(evaluation):
     """The result is kept for diagnosis, but the caller must not take it for a finished one."""
-    if evaluation.status == "validation_failed":
+    if evaluation.status == RunState.VALIDATION_FAILED:
         problems = [check["check_id"] for check in evaluation.contradictions]
         if evaluation.evidence.unresolved:
             problems.append("unresolved_source_references")

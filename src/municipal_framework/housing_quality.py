@@ -7,6 +7,8 @@ from io import TextIOWrapper
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from municipal_framework.status_rules import Value
+
 
 def number(value):
     if not value or value.strip() in {"-", ".", "x", "X", "NA"}:
@@ -17,7 +19,7 @@ def number(value):
 
 
 def attribute_row(
-    code, source, unit, metric, group, value, *, part="", denominator=None, status="observed"
+    code, source, unit, metric, group, value, *, part="", denominator=None, status=Value.OBSERVED
 ):
     return dict(
         municipality_code=code,
@@ -108,7 +110,7 @@ def census_houses_2011(path, codes, issues=None):
                     "municipality_code": code,
                     "line": line,
                     "reason": reason,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
 
@@ -263,7 +265,7 @@ def census_houses_2011(path, codes, issues=None):
                             period,
                             count,
                             denominator=occupied,
-                            status="calculated" if "residual" in period else "observed",
+                            status=Value.CALCULATED if "residual" in period else Value.OBSERVED,
                         ),
                         "building_type": building_type,
                     }
@@ -455,7 +457,7 @@ def vfr_buildings(path, codes, geometry=False, *, repair=False, quarantine=False
                     {
                         "check": "duplicate_building_id_quarantined",
                         "layer": "vfr_buildings",
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                         "affected_count": removed_duplicates + duplicate_skips,
                         "distinct_keys": len(duplicates),
                         "detail": "VFR buildings with repeated Kod quarantined",
@@ -466,7 +468,7 @@ def vfr_buildings(path, codes, geometry=False, *, repair=False, quarantine=False
                     {
                         "check": "missing_building_id_excluded",
                         "layer": "vfr_buildings",
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                         "affected_count": missing_ids,
                         "detail": "VFR buildings without Kod excluded",
                     }
@@ -505,7 +507,7 @@ def registry_summary(code, buildings, parts=False):
                     len(items) - values[None],
                     part=part,
                     denominator=len(items),
-                    status="calculated",
+                    status=Value.CALCULATED,
                 ),
                 "building_type": form,
             }

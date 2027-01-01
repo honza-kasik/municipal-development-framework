@@ -69,7 +69,7 @@ def json_ready(value):
     """The value as JSON can store it; a number that is not finite becomes null."""
     if isinstance(value, dict):
         return {str(key): json_ready(item) for key, item in value.items()}
-    if isinstance(value, set):
+    if isinstance(value, (set, frozenset)):
         return [json_ready(item) for item in sorted(value)]
     if isinstance(value, (list, tuple)):
         return [json_ready(item) for item in value]

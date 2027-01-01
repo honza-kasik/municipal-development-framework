@@ -29,6 +29,7 @@ from municipal_framework import (
 )
 from municipal_framework.domains import demography_runs
 from municipal_framework.run_values import stable_slug
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -60,8 +61,6 @@ ANALYTICAL_OUTPUT_FILES = {
     "run_identity.json",
     "report.md",
 }
-ACCEPTED_HOUSING_STATES = {"complete", "complete_with_limitations"}
-ACCEPTED_HOUSING_VALIDATION = ACCEPTED_HOUSING_STATES
 FACTOR_KEYS = {household_pace.OPTION}
 STOCK_OPTION_KEYS = {
     "opening_2021_completions_fraction",
@@ -259,20 +258,20 @@ def _row_accepted(row):
         return False
     status = row.get("status")
     value = row.get("value")
-    return status not in {"rejected", "unavailable"} and value not in (None, "")
+    return status not in {Value.REJECTED, Value.UNAVAILABLE} and value not in (None, "")
 
 
 def _row_status(row):
     if not row:
-        return "unavailable"
+        return Value.UNAVAILABLE
     status = row.get("status")
-    if status in {"rejected", "unavailable"}:
+    if status in {Value.REJECTED, Value.UNAVAILABLE}:
         return status
     if row.get("value") in (None, ""):
-        return "unavailable"
-    if status in {"limited", "calculated", "calculated_with_limitations"}:
-        return "limited"
-    return "observed"
+        return Value.UNAVAILABLE
+    if status in {Value.LIMITED, Value.CALCULATED, "calculated_with_limitations"}:
+        return Value.LIMITED
+    return Value.OBSERVED
 
 
 def _clean_sources(manifest):
@@ -285,8 +284,8 @@ def _clean_sources(manifest):
             for key in ("url", "reference_period", "revision_status", "limitations", "sha256")
             if key in entry and entry[key] is not None
         }
-        if entry.get("status") == "unavailable":
-            clean[name]["status"] = "unavailable"
+        if entry.get("status") == Value.UNAVAILABLE:
+            clean[name]["status"] = Value.UNAVAILABLE
     return clean
 
 
@@ -442,10 +441,10 @@ def _validate_housing_candidate(run_dir, runs_root=None):
             f"Housing run checkpoint lacks required outputs {sorted(missing)}: {run_dir}"
         )
     state = checkpoint.get("state")
-    if state not in ACCEPTED_HOUSING_STATES:
+    if state not in ACCEPTED_RUN_STATES:
         raise ValueError(f"Housing run state {state!r} is not reusable: {run_dir}")
     validation = _read_json(result_dir / "validation.json")
-    if validation.get("status") not in ACCEPTED_HOUSING_VALIDATION:
+    if validation.get("status") not in ACCEPTED_RUN_STATES:
         raise ValueError(
             f"Housing run validation status {validation.get('status')!r} is not accepted: {run_dir}"
         )
@@ -596,9 +595,9 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
         except ValueError:
             completed = None
         accepted_completion = (
-            completed_status in {"verified", "limited"}
+            completed_status in {Metric.VERIFIED, Value.LIMITED}
             and completed is not None
-            and row.get("status") != "rejected"
+            and row.get("status") != Value.REJECTED
         )
         if year_value in bridge_years and not accepted_completion:
             bridge_missing.append(year_value)
@@ -611,8 +610,8 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
         population_status = row.get("population_status") or row.get("status", "unavailable")
         if (
             raw not in (None, "")
-            and population_status in {"verified", "limited"}
-            and row.get("status") != "rejected"
+            and population_status in {Metric.VERIFIED, Value.LIMITED}
+            and row.get("status") != Value.REJECTED
         ):
             try:
                 value = _numeric(raw)
@@ -653,7 +652,7 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
     elif comparable:
         status = "consistent"
     else:
-        status = "unavailable"
+        status = Value.UNAVAILABLE
     return {
         "status": status,
         "comparable_years": comparable,
@@ -939,7 +938,7 @@ def resolve_dependencies(
             )
             return (
                 1 if compatibility["status"] == "consistent" else 0,
-                1 if item["state"] == "complete" else 0,
+                1 if item["state"] == RunState.COMPLETE else 0,
                 -breaks,
                 item["last_year"],
                 str(item["fingerprint"]),
@@ -1329,34 +1328,34 @@ def _extract_baseline(
         value = _baseline_number(row)
         status = _row_status(row)
         if row is None:
-            status = "unavailable"
+            status = Value.UNAVAILABLE
             issues.append(
                 {
                     "check": "baseline_missing_observation",
                     "field": field,
                     "source_id": source_id,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": "required baseline observation absent",
                 }
             )
-        elif status == "rejected":
+        elif status == Value.REJECTED:
             issues.append(
                 {
                     "check": "baseline_rejected_observation",
                     "field": field,
                     "source_id": source_id,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": row.get("rejection_reason") or "baseline observation rejected",
                 }
             )
         elif value is None:
-            status = "unavailable"
+            status = Value.UNAVAILABLE
             issues.append(
                 {
                     "check": "baseline_missing_observation",
                     "field": field,
                     "source_id": source_id,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": "required baseline observation unavailable",
                 }
             )
@@ -1373,11 +1372,11 @@ def _extract_baseline(
                         "source_id": source_id,
                         "reference_date": reference,
                         "census_year": census_year,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                         "reason": "not a 2021-03-26 Census 2021 reference observation",
                     }
                 )
-                return None, "rejected", row
+                return None, Value.REJECTED, row
         return value, status, row
 
     dwellings_total, s_total, r_total = lookup(
@@ -1463,7 +1462,7 @@ def _extract_baseline(
                 "source_id": "csu_census_history_rso06",
                 "reference_date": r_pop.get("reference_date"),
                 "census_year": r_pop.get("census_year"),
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": "not a Census 2021 population reference observation",
             }
         )
@@ -1476,29 +1475,29 @@ def _extract_baseline(
                 "check": "baseline_missing_observation",
                 "field": "census_population_2021",
                 "source_id": "csu_census_history_rso06",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": "required census population observation unavailable",
             }
         )
-        s_pop = "unavailable"
-    elif s_pop == "rejected":
+        s_pop = Value.UNAVAILABLE
+    elif s_pop == Value.REJECTED:
         issues.append(
             {
                 "check": "baseline_rejected_observation",
                 "field": "census_population_2021",
                 "source_id": "csu_census_history_rso06",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": r_pop.get("rejection_reason") or "baseline observation rejected",
             }
         )
     elif census_population is None:
-        s_pop = "unavailable"
+        s_pop = Value.UNAVAILABLE
         issues.append(
             {
                 "check": "baseline_missing_observation",
                 "field": "census_population_2021",
                 "source_id": "csu_census_history_rso06",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": "required census population observation unavailable",
             }
         )
@@ -1548,7 +1547,7 @@ def _extract_baseline(
         issues.append(
             {
                 "check": "baseline_reconciliation_failed",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "problems": baseline_problems,
             }
         )
@@ -1642,7 +1641,7 @@ def _extract_baseline(
             value,
             unit,
             "observed_census",
-            status if value is not None else "unavailable",
+            status if value is not None else Value.UNAVAILABLE,
             source_ids,
             definition,
         )
@@ -1653,7 +1652,7 @@ def _extract_baseline(
             households / dwellings_occupied,
             "households per occupied dwelling",
             "derived_from_observed_census",
-            "observed" if None not in (households, dwellings_occupied) else "unavailable",
+            Value.OBSERVED if None not in (households, dwellings_occupied) else Value.UNAVAILABLE,
             ["sldb21_domacnosti_clenu_typ", "sldb21_byty_obydlenost"],
             "Households divided by usually occupied dwellings; households are not equated with dwellings",
         )
@@ -1664,7 +1663,7 @@ def _extract_baseline(
             members / households,
             "members per household",
             "derived_from_observed_census",
-            "observed",
+            Value.OBSERVED,
             ["sldb21_pocty_clenu_typ", "sldb21_domacnosti_clenu_typ"],
             "Census household members divided by households",
         )
@@ -1675,7 +1674,7 @@ def _extract_baseline(
             census_population - members,
             "persons",
             "derived_from_observed_census",
-            "observed",
+            Value.OBSERVED,
             ["csu_census_history_rso06", "sldb21_pocty_clenu_typ"],
             "Census usual-residence population minus household members",
         )
@@ -1685,7 +1684,7 @@ def _extract_baseline(
             members / census_population,
             "fraction",
             "derived_from_observed_census",
-            "observed",
+            Value.OBSERVED,
             ["sldb21_pocty_clenu_typ", "csu_census_history_rso06"],
             "Household members divided by census population",
         )
@@ -1696,7 +1695,7 @@ def _extract_baseline(
             residents_in_dwellings / dwellings_occupied,
             "persons per occupied dwelling",
             "derived_from_observed_census",
-            "observed",
+            Value.OBSERVED,
             ["sldb21_byty_osoby", "sldb21_byty_obydlenost"],
             "Residents living in dwellings divided by occupied dwellings",
         )
@@ -1823,7 +1822,7 @@ def _extract_baseline(
         issues.append(
             {
                 "check": "contextual_building_age_unavailable",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "reason": "mean house age or age distribution unavailable; not used for replacement forecasting",
             }
         )
@@ -1831,7 +1830,7 @@ def _extract_baseline(
         issues.append(
             {
                 "check": "contextual_building_age_structure_unavailable",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "reason": "building age structure unavailable; retained only as contextual evidence",
             }
         )
@@ -1852,46 +1851,46 @@ def _extract_baseline(
         except ValueError:
             completed = exposure = family = apartment = None
         completion_status = row.get("completion_status", row.get("status", "unavailable"))
-        exposure_status = row.get("population_exposure_status", "unavailable") or "unavailable"
+        exposure_status = row.get("population_exposure_status", "unavailable") or Value.UNAVAILABLE
         method_break = _is_true(row.get("housing_method_break"))
         territorial_break = _is_true(row.get("territorial_break"))
         accepted_completion = (
-            completion_status in {"verified", "limited"}
+            completion_status in {Metric.VERIFIED, Value.LIMITED}
             and completed is not None
-            and row.get("status") != "rejected"
+            and row.get("status") != Value.REJECTED
             and completed >= 0
         )
         accepted_exposure = (
             exposure is not None
             and exposure > 0
-            and exposure_status in {"verified", "limited"}
-            and row.get("status") != "rejected"
+            and exposure_status in {Metric.VERIFIED, Value.LIMITED}
+            and row.get("status") != Value.REJECTED
         )
-        if completion_status == "rejected":
-            status = "rejected"
+        if completion_status == Value.REJECTED:
+            status = Value.REJECTED
             completion_exclusion = "rejected_observation"
         elif not accepted_completion:
-            status = "unavailable"
+            status = Value.UNAVAILABLE
             completion_exclusion = (
                 "invalid_negative_completion"
                 if completed is not None and completed < 0
                 else "unavailable_or_missing"
             )
         elif method_break:
-            status = "limited"
+            status = Value.LIMITED
             completion_exclusion = "housing_method_break_ruian"
         elif territorial_break:
-            status = "limited"
+            status = Value.LIMITED
             completion_exclusion = ""
-        elif completion_status == "limited":
-            status = "limited"
+        elif completion_status == Value.LIMITED:
+            status = Value.LIMITED
             completion_exclusion = ""
         else:
-            status = "observed"
+            status = Value.OBSERVED
             completion_exclusion = ""
-        if exposure_status == "rejected":
+        if exposure_status == Value.REJECTED:
             exposure_exclusion = "exposure_status_rejected"
-        elif exposure_status not in {"verified", "limited"}:
+        elif exposure_status not in {Metric.VERIFIED, Value.LIMITED}:
             exposure_exclusion = f"exposure_status_{exposure_status}"
         elif exposure is None or exposure <= 0:
             exposure_exclusion = "exposure_missing_or_nonpositive"
@@ -2007,7 +2006,7 @@ def _extract_baseline(
         | ({demography_reference} if demography_reference and completion_window else set())
     )
     historical_stats = {
-        "status": "unavailable",
+        "status": Value.UNAVAILABLE,
         "years_used": [item["year"] for item in completion_window],
         "window_start": completion_window[0]["year"] if completion_window else None,
         "window_end": window_end_year,
@@ -2032,16 +2031,16 @@ def _extract_baseline(
     }
     if completion_window:
         total_completed = fsum(item["completed_dwellings"] for item in completion_window)
-        any_limited = any(item["status"] == "limited" for item in completion_window)
+        any_limited = any(item["status"] == Value.LIMITED for item in completion_window)
         any_territorial = bool(territorial_break_years)
-        completion_status_value = "limited" if any_limited or any_territorial else "observed"
+        completion_status_value = Value.LIMITED if any_limited or any_territorial else Value.OBSERVED
         if any_territorial:
             historical_stats["limitations"].append("territorial_break_in_historical_window")
         if any_limited:
             historical_stats["limitations"].append("limited_completion_status_in_historical_window")
         total_exposure = None
         intensity = None
-        intensity_status = "unavailable"
+        intensity_status = Value.UNAVAILABLE
         if not exposure_gap_years:
             exposures = [item["population_exposure"] for item in completion_window]
             total_exposure = (
@@ -2052,17 +2051,17 @@ def _extract_baseline(
             intensity = total_completed * 1000 / total_exposure if total_exposure else None
             if intensity is not None:
                 exposure_limited = any(
-                    item["population_exposure_status"] == "limited" for item in completion_window
+                    item["population_exposure_status"] == Value.LIMITED for item in completion_window
                 )
                 intensity_status = (
-                    "limited" if any_limited or any_territorial or exposure_limited else "observed"
+                    Value.LIMITED if any_limited or any_territorial or exposure_limited else Value.OBSERVED
                 )
         else:
             historical_stats["limitations"].append("population_exposure_unavailable_for_intensity")
             issues.append(
                 {
                     "check": "historical_construction_exposure_unavailable",
-                    "status": "limited",
+                    "status": Value.LIMITED,
                     "years": exposure_gap_years,
                     "reason": "population exposure status/value unavailable in selected contiguous historical window; absolute completion counts retained and combined intensity withheld",
                 }
@@ -2070,11 +2069,11 @@ def _extract_baseline(
         historical_stats.update(
             {
                 "status": (
-                    "limited"
+                    Value.LIMITED
                     if historical_stats["limitations"]
-                    or completion_status_value == "limited"
-                    or intensity_status == "limited"
-                    else "observed"
+                    or completion_status_value == Value.LIMITED
+                    or intensity_status == Value.LIMITED
+                    else Value.OBSERVED
                 ),
                 "completion_status": completion_status_value,
                 "total_completed": total_completed,
@@ -2088,7 +2087,7 @@ def _extract_baseline(
         issues.append(
             {
                 "check": "historical_construction_intensity_unavailable",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "reason": "no contiguous accepted historical completion year before opening year after exclusions",
             }
         )
@@ -2151,9 +2150,9 @@ def _extract_baseline(
         item = annual_by_year.get(year_value)
         if item is not None:
             accepted = (
-                item["completion_status"] in {"verified", "limited"}
+                item["completion_status"] in {Metric.VERIFIED, Value.LIMITED}
                 and item["completed_dwellings"] is not None
-                and item["status"] != "rejected"
+                and item["status"] != Value.REJECTED
             )
             completed_value = item["completed_dwellings"] if accepted else None
             if item.get("source_id") and completed_value is not None:
@@ -2167,7 +2166,7 @@ def _extract_baseline(
             panel_adapter[(code, year_value)] = {
                 "completed_dwellings": None,
                 "housing_method_break": False,
-                "status": "unavailable",
+                "status": Value.UNAVAILABLE,
             }
     bridge_years = list(range(2021, opening_year + 1))
     bridge_rows = {item["year"]: item for item in annual_focus if item["year"] in bridge_years}
@@ -2178,7 +2177,7 @@ def _extract_baseline(
         year for year, item in bridge_rows.items() if item["housing_method_break"]
     )
     bridge_limited_completions = sorted(
-        year for year, item in bridge_rows.items() if item["completion_status"] == "limited"
+        year for year, item in bridge_rows.items() if item["completion_status"] == Value.LIMITED
     )
     opening_bridge_info = {
         "bridge_years": bridge_years,
@@ -2206,7 +2205,7 @@ def _extract_baseline(
         issues.append(
             {
                 "check": "opening_stock_bridge_unavailable",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": str(error),
             }
         )
@@ -2231,7 +2230,7 @@ def _extract_baseline(
                 opening[key],
                 unit,
                 "reconstructed_model_input",
-                "modelled",
+                Value.MODELLED,
                 bridge_source_ids,
                 definition,
             )
@@ -2241,7 +2240,7 @@ def _extract_baseline(
             bool(opening["includes_2025_method_change"]),
             "boolean",
             "reconstructed_model_input",
-            "modelled",
+            Value.MODELLED,
             bridge_source_ids,
             "True when the accepted opening-year bridge includes the 2025 BVZ/RÚIAN method break",
         )
@@ -2251,7 +2250,7 @@ def _extract_baseline(
             ";".join(map(str, bridge_territorial_breaks)),
             "years",
             "reconstructed_model_input",
-            "modelled_conditional" if bridge_territorial_breaks else "modelled",
+            "modelled_conditional" if bridge_territorial_breaks else Value.MODELLED,
             bridge_source_ids,
             "Years inside Census 2021-to-opening bridge affected by territorial/reporting break; bridge is conditional bounded, not harmonized",
         )
@@ -2261,7 +2260,7 @@ def _extract_baseline(
             ";".join(map(str, bridge_method_breaks)),
             "years",
             "reconstructed_model_input",
-            "modelled_conditional" if bridge_method_breaks else "modelled",
+            "modelled_conditional" if bridge_method_breaks else Value.MODELLED,
             bridge_source_ids,
             "Years inside opening bridge with explicit housing method break (for example 2025 BVZ/RÚIAN)",
         )
@@ -2271,7 +2270,7 @@ def _extract_baseline(
             ";".join(map(str, bridge_limited_completions)),
             "years",
             "reconstructed_model_input",
-            "modelled_conditional" if bridge_limited_completions else "modelled",
+            "modelled_conditional" if bridge_limited_completions else Value.MODELLED,
             bridge_source_ids,
             "Years inside opening bridge accepted only with limited completion status",
         )
@@ -2279,7 +2278,7 @@ def _extract_baseline(
             issues.append(
                 {
                     "check": "opening_stock_bridge_crosses_territorial_break",
-                    "status": "limited",
+                    "status": Value.LIMITED,
                     "years": bridge_territorial_breaks,
                     "reason": "opening stock bridge crosses a territorial/reporting break; reference sum retained with explicit conditional lower/upper bounds rather than harmonized territory",
                 }
@@ -2493,7 +2492,7 @@ def _load_demography_data(candidate, code, requested_to=None):
         if name in projection_errors or name in group_errors:
             errors = (projection_errors.get(name) or []) + (group_errors.get(name) or [])
             unavailable[name] = {
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": ";".join(sorted(set(errors))[:5]),
             }
             continue
@@ -2501,7 +2500,7 @@ def _load_demography_data(candidate, code, requested_to=None):
         missing_years = [year_value for year_value in years if year_value not in rows_for]
         if missing_years:
             unavailable[name] = {
-                "status": "unavailable",
+                "status": Value.UNAVAILABLE,
                 "reason": f"missing_projection_years:{','.join(map(str, missing_years[:8]))}",
             }
             continue
@@ -2512,7 +2511,7 @@ def _load_demography_data(candidate, code, requested_to=None):
             abs_tol=1e-3,
         ):
             unavailable[name] = {
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": "first_projection_opening_population_differs_from_opening_stock",
             }
             continue
@@ -2550,7 +2549,7 @@ def _load_demography_data(candidate, code, requested_to=None):
             }
             previous_closing = row["closing_population"]
         if scenario_reason is not None:
-            unavailable[name] = {"status": "rejected", "reason": scenario_reason}
+            unavailable[name] = {"status": Value.REJECTED, "reason": scenario_reason}
             continue
         scenarios[name] = {
             "ages": age_by_year,
@@ -2832,7 +2831,7 @@ def _simulate_construction_supply(
                 "assumption_profile": profile_name,
                 "year": year_value,
                 "reference_date": f"{year_value}-12-31",
-                "status": "conditional_scenario",
+                "status": Value.CONDITIONAL_SCENARIO,
                 "conditionality": "conditional_accommodation_capacity_not_predicted_migration",
                 "opening_population": event_opening_population,
                 "closing_population": hh["population"],
@@ -2994,7 +2993,7 @@ def _enrich_annual_row(
 ):
     row = dict(row)
     row["model_status"] = row.get("status")
-    row["status"] = "conditional_scenario"
+    row["status"] = Value.CONDITIONAL_SCENARIO
     row["scenario_id"] = scenario_id
     row["assumption_profile"] = profile_name
     row["stock_scenario"] = stock_name
@@ -3064,7 +3063,7 @@ def _construction_units_resolver(spec, historical_stats, years_projected):
                 "kind": "total_units",
                 "total_units": float(spec["total_units"]),
                 "resolver": None,
-                "status": "unavailable",
+                "status": Value.UNAVAILABLE,
                 "reason": "zero_projection_years",
             }
         value = float(spec["total_units"]) / years_projected
@@ -3083,7 +3082,7 @@ def _construction_units_resolver(spec, historical_stats, years_projected):
             "kind": "historical_factor",
             "historical_factor": factor,
             "resolver": None,
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "reason": "historical_construction_intensity_unavailable",
         }
     value = mean * factor
@@ -3178,14 +3177,14 @@ def _construction_rows_for_combo(
             comparison_rows.append(
                 {
                     **row_base,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": f"simulation_error:{error.__class__.__name__}",
                 }
             )
             continue
         if not supply_rows:
             comparison_rows.append(
-                {**row_base, "status": "unavailable", "reason": "empty_supply_path"}
+                {**row_base, "status": Value.UNAVAILABLE, "reason": "empty_supply_path"}
             )
             continue
         required_last = requirement_rows_by_year.get(horizon)
@@ -3205,7 +3204,7 @@ def _construction_rows_for_combo(
         comparison_rows.append(
             {
                 **row_base,
-                "status": "conditional_scenario",
+                "status": Value.CONDITIONAL_SCENARIO,
                 "reason": "",
                 "required_cumulative_gross_new_construction": required_gross,
                 "specified_cumulative_gross_new_construction": supplied,
@@ -3280,7 +3279,7 @@ def _migration_comparison_rows(
         if row.get("demographic_scenario") == preferred
         and row.get("assumption_profile") == baseline_profile
         and row.get("stock_scenario") == baseline_stock
-        and row.get("status") == "conditional_scenario"
+        and row.get("status") == Value.CONDITIONAL_SCENARIO
     }
     rows = []
     for scenario_name in sorted(
@@ -3289,7 +3288,7 @@ def _migration_comparison_rows(
             for row in annual_rows
             if row.get("assumption_profile") == baseline_profile
             and row.get("stock_scenario") == baseline_stock
-            and row.get("status") == "conditional_scenario"
+            and row.get("status") == Value.CONDITIONAL_SCENARIO
         }
     ):
         for year_value in range(opening_year + 1, horizon + 1):
@@ -3301,7 +3300,7 @@ def _migration_comparison_rows(
                     and row.get("demographic_scenario") == scenario_name
                     and row.get("assumption_profile") == baseline_profile
                     and row.get("stock_scenario") == baseline_stock
-                    and row.get("status") == "conditional_scenario"
+                    and row.get("status") == Value.CONDITIONAL_SCENARIO
                 ),
                 None,
             )
@@ -3315,7 +3314,7 @@ def _migration_comparison_rows(
                         "demographic_scenario": scenario_name,
                         "reference_demographic_scenario": preferred,
                         "year": year_value,
-                        "status": "unavailable",
+                        "status": Value.UNAVAILABLE,
                         "reason": "scenario_not_available",
                         "additive_to_other_scenarios": False,
                     }
@@ -3327,7 +3326,7 @@ def _migration_comparison_rows(
                     "demographic_scenario": scenario_name,
                     "reference_demographic_scenario": preferred,
                     "year": year_value,
-                    "status": "conditional_scenario",
+                    "status": Value.CONDITIONAL_SCENARIO,
                     "population": source.get("population"),
                     "reference_population": reference.get("population") if reference else None,
                     "population_difference_vs_reference": (
@@ -3407,7 +3406,7 @@ def _population_target_rows(
                         "target_population": population,
                         "reference_demographic_scenario": preferred,
                         "year": year_value,
-                        "status": "unavailable",
+                        "status": Value.UNAVAILABLE,
                         "reason": "target_scaling_unavailable",
                     }
                 )
@@ -3435,7 +3434,7 @@ def _population_target_rows(
                         "target_population": population,
                         "reference_demographic_scenario": preferred,
                         "year": year_value,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                         "reason": error.__class__.__name__,
                     }
                 )
@@ -3451,7 +3450,7 @@ def _population_target_rows(
                     "method": scaled["method"],
                     "year": year_value,
                     "reference_date": item.get("reference_date"),
-                    "status": "conditional_scenario",
+                    "status": Value.CONDITIONAL_SCENARIO,
                     "population": item.get("population"),
                     "households": item.get("households"),
                     "occupied_dwellings": item.get("occupied_dwellings"),
@@ -3479,13 +3478,13 @@ def _population_target_rows(
 
 
 def _finding_status_from_baseline(kind, status):
-    if status in {"rejected"}:
-        return "rejected"
-    if status in {"unavailable"}:
-        return "unavailable"
+    if status in {Value.REJECTED}:
+        return Value.REJECTED
+    if status in {Value.UNAVAILABLE}:
+        return Value.UNAVAILABLE
     if kind in {"observed_census", "observed_history", "contextual_observed"}:
-        return "validated"
-    return "validated_with_limitations"
+        return Value.VALIDATED
+    return Value.VALIDATED_WITH_LIMITATIONS
 
 
 def _build_evidence_findings(
@@ -3537,7 +3536,7 @@ def _build_evidence_findings(
                 "field": row["assumption_id"],
                 "value": row.get("value"),
                 "unit": row.get("unit"),
-                "status": "validated_with_limitations",
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": row.get("source_ids") or [],
                 "definition": row.get("definition"),
                 "assumption_status": row.get("status"),
@@ -3552,9 +3551,9 @@ def _build_evidence_findings(
                 "year": 2021,
                 "value": row.get("households"),
                 "unit": "households",
-                "status": "validated"
-                if row.get("status") == "observed"
-                else "validated_with_limitations",
+                "status": Value.VALIDATED
+                if row.get("status") == Value.OBSERVED
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": [row.get("source_id")],
                 "dimensions": {"household_type_code": row.get("household_type_code")},
                 "definition": row.get("definition"),
@@ -3571,9 +3570,9 @@ def _build_evidence_findings(
                 if row.get("period_code") != "mean"
                 else row.get("mean_house_age_years"),
                 "unit": "houses" if row.get("period_code") != "mean" else "years",
-                "status": "validated"
-                if row.get("status") == "observed"
-                else "validated_with_limitations",
+                "status": Value.VALIDATED
+                if row.get("status") == Value.OBSERVED
+                else Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": [row.get("source_id")],
                 "definition": "Building age structure is contextual evidence, not a deterministic replacement forecast or technical condition assessment",
             }
@@ -3588,9 +3587,9 @@ def _build_evidence_findings(
                 "year": hist.get("window_end"),
                 "value": hist.get("mean_annual_completions"),
                 "unit": "dwellings per year",
-                "status": "validated_with_limitations"
-                if hist.get("status") == "limited"
-                else "validated",
+                "status": Value.VALIDATED_WITH_LIMITATIONS
+                if hist.get("status") == Value.LIMITED
+                else Value.VALIDATED,
                 "source_ids": hist.get("source_ids", []),
                 "reference_period": f"{hist.get('window_start')}-{hist.get('window_end')}",
                 "definition": "Observed historical completion intensity after excluding incomplete/method-break years",
@@ -3602,7 +3601,7 @@ def _build_evidence_findings(
         ):
             add(finding)
     for row in construction_rows:
-        if row.get("status") != "conditional_scenario":
+        if row.get("status") != Value.CONDITIONAL_SCENARIO:
             continue
         add(
             {
@@ -3612,14 +3611,14 @@ def _build_evidence_findings(
                 "year": row.get("horizon_year"),
                 "value": row.get("construction_surplus_deficit_units"),
                 "unit": "dwellings",
-                "status": "validated_with_limitations",
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": demo_base_sources,
                 "construction_scenario": row.get("construction_scenario"),
                 "definition": "Specified cumulative gross construction minus conditional required cumulative gross new construction",
             }
         )
     for row in target_rows:
-        if row.get("status") != "conditional_scenario" or not row.get("is_horizon"):
+        if row.get("status") != Value.CONDITIONAL_SCENARIO or not row.get("is_horizon"):
             continue
         add(
             {
@@ -3629,7 +3628,7 @@ def _build_evidence_findings(
                 "year": row.get("year"),
                 "value": row.get("occupied_dwellings"),
                 "unit": "occupied dwellings",
-                "status": "validated_with_limitations",
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": row.get("source_ids") or demo_base_sources,
                 "target_population": row.get("target_population"),
                 "definition": "Conditional occupied dwelling requirement associated with a user-defined population target by scaling the reference age structure; not an independent cohort forecast",
@@ -3654,7 +3653,7 @@ def _build_evidence_findings(
         }
 
     for row in sensitivity_rows:
-        if not row.get("is_horizon") or row.get("status") != "conditional_scenario":
+        if not row.get("is_horizon") or row.get("status") != Value.CONDITIONAL_SCENARIO:
             continue
         add(
             {
@@ -3664,7 +3663,7 @@ def _build_evidence_findings(
                 "year": row.get("year"),
                 "value": row.get("cumulative_gross_new_construction_delta"),
                 "unit": "dwellings",
-                "status": "validated_with_limitations",
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": demo_base_sources,
                 **sensitivity_fields(row),
                 "definition": "Difference from baseline conditional scenario under one changed assumption; not a statistical confidence interval",
@@ -3678,7 +3677,7 @@ def _build_evidence_findings(
                 "year": row.get("year"),
                 "value": row.get("occupied_dwellings_delta"),
                 "unit": "occupied dwellings",
-                "status": "validated_with_limitations",
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "source_ids": demo_base_sources,
                 **sensitivity_fields(row),
                 "definition": "Difference in required occupied dwellings at the horizon from the baseline conditional scenario under one changed assumption",
@@ -3693,10 +3692,10 @@ def _build_evidence_findings(
             item["id"] = f"{base_id}-{suffix}"
             suffix += 1
         used.add(item["id"])
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         for item in findings:
             item["numeric_status"] = item.get("status")
-            item["status"] = "rejected"
+            item["status"] = Value.REJECTED
             item["value"] = None
     return findings
 
@@ -4058,7 +4057,7 @@ def run(
                 "check": "opening_stock_bridge_includes_2025_method_break"
                 if 2025 in bridge_info.get("method_break_years", [])
                 else "opening_stock_bridge_includes_method_break",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "years": bridge_info.get("method_break_years"),
                 "reason": "opening reconstructed stock includes method-break completions (for example 2025 BVZ/RÚIAN); bridge is conditional rather than an unqualified harmonized sum",
             }
@@ -4083,19 +4082,19 @@ def run(
         "status": (
             "contextual_different_reference_dates"
             if baseline.get("population_2021") is not None and mos_2021 is not None
-            else "unavailable"
+            else Value.UNAVAILABLE
         ),
     }
     cross_domain_population = copy.deepcopy(selected["housing"].get("coverage_compatibility") or {})
     cross_domain_population["comparison_role"] = (
         "core_dependency_compatibility_same_date_annual_population"
     )
-    cross_domain_population.setdefault("status", "unavailable")
+    cross_domain_population.setdefault("status", Value.UNAVAILABLE)
     if cross_domain_population["status"] != "consistent":
         baseline["issues"].append(
             {
                 "check": "cross_domain_population_overlap_unavailable",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "reason": "no comparable accepted same-date annual population overlap between selected housing and demography runs; construction counts preserved with limitation",
                 "comparison": cross_domain_population,
             }
@@ -4111,16 +4110,16 @@ def run(
         issues.append(
             {
                 "check": "no_valid_demographic_scenarios",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": "no demography projection scenario passed age-group and population checks",
             }
         )
         limitations.add("no_valid_demographic_scenarios")
-    if selected["demography"]["state"] != "complete":
+    if selected["demography"]["state"] != RunState.COMPLETE:
         issues.append(
             {
                 "check": "demography_dependency_validation_limitations",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "dependency": "demography",
                 "fingerprint": selected["demography"]["fingerprint"],
                 "state": selected["demography"]["state"],
@@ -4128,11 +4127,11 @@ def run(
             }
         )
         limitations.add("demography_dependency_validation_limitations")
-    if selected["housing"]["state"] != "complete":
+    if selected["housing"]["state"] != RunState.COMPLETE:
         issues.append(
             {
                 "check": "housing_dependency_validation_limitations",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "dependency": "housing",
                 "fingerprint": selected["housing"]["fingerprint"],
                 "state": selected["housing"]["state"],
@@ -4144,7 +4143,7 @@ def run(
         issues.append(
             {
                 "check": "stale_demography_opening_year_selected",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "selected_opening_year": resolution["decisions"]["demography"][
                     "selected_opening_year"
                 ],
@@ -4159,9 +4158,9 @@ def run(
         limitations.add("opening_stock_bridge_includes_2025_method_break")
     if (baseline.get("opening_bridge") or {}).get("territorial_break_years"):
         limitations.add("opening_stock_bridge_crosses_territorial_break")
-    if baseline["historical_stats"]["status"] == "unavailable":
+    if baseline["historical_stats"]["status"] == Value.UNAVAILABLE:
         limitations.add("historical_construction_intensity_unavailable")
-    if baseline["historical_stats"]["status"] == "limited":
+    if baseline["historical_stats"]["status"] == Value.LIMITED:
         limitations.add("historical_construction_intensity_limited")
     if not baseline["building_age_structure"]:
         limitations.add("contextual_building_age_unavailable")
@@ -4177,7 +4176,7 @@ def run(
             issues.append(
                 {
                     "check": "baseline_household_anchor_rejected",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": str(error),
                 }
             )
@@ -4194,7 +4193,7 @@ def run(
         issues.append(
             {
                 "check": "baseline_demographic_scenario_unavailable",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "requested": config["baseline_demographic_scenario"],
                 "available": sorted(demo_data["scenarios"]),
                 "reason": "requested baseline demographic scenario is not available or validated",
@@ -4216,7 +4215,7 @@ def run(
                 issues.append(
                     {
                         "check": "opening_need_above_dwelling_stock",
-                        "status": "limited",
+                        "status": Value.LIMITED,
                         "profiles": above_stock,
                         "reason": "the dwellings missing in the opening year are added to the need of the first year",
                     }
@@ -4282,7 +4281,7 @@ def run(
                         "value": value,
                         "unit": unit,
                         "kind": "reconstructed_model_input",
-                        "status": "modelled",
+                        "status": Value.MODELLED,
                         "reference_date": f"{opening_year}-12-31",
                         "source_ids": baseline_source_ids,
                         "definition": definition,
@@ -4297,7 +4296,7 @@ def run(
                     * baseline_options["opening_2021_completions_fraction"],
                     "unit": "dwellings",
                     "kind": "reconstructed_model_input",
-                    "status": "modelled",
+                    "status": Value.MODELLED,
                     "reference_date": f"{opening_year}-12-31",
                     "source_ids": baseline_source_ids,
                     "definition": "Complete calendar additions plus the explicitly assumed post-census share of 2021 completions",
@@ -4312,7 +4311,7 @@ def run(
                     * baseline_options["opening_2021_completions_fraction"],
                     "unit": "dwellings",
                     "kind": "reconstructed_model_input",
-                    "status": "modelled",
+                    "status": Value.MODELLED,
                     "reference_date": f"{opening_year}-12-31",
                     "source_ids": baseline_source_ids,
                     "definition": "Modelled accepted completions since 2021-03-26 included in the reconstructed opening stock; not a net stock change",
@@ -4325,7 +4324,7 @@ def run(
                     "value": None,
                     "unit": "rate",
                     "kind": "unavailable_input",
-                    "status": "unavailable",
+                    "status": Value.UNAVAILABLE,
                     "reference_date": f"{opening_year}-12-31",
                     "source_ids": baseline_source_ids,
                     "definition": "Harmonized annual demolition, conversion and occupancy-change observations are unavailable; explicit assumptions are used instead and not treated as zero observations",
@@ -4396,7 +4395,7 @@ def run(
             issues.append(
                 {
                     "check": "baseline_opening_model_rejected",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": error.__class__.__name__,
                 }
             )
@@ -4576,7 +4575,7 @@ def run(
     reused = run_store.reuse_recorded(
         out,
         digest,
-        states=ACCEPTED_HOUSING_STATES,
+        states=ACCEPTED_RUN_STATES,
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -4671,7 +4670,7 @@ def run(
                         combo_failures.append(
                             {
                                 "scenario_id": scenario_id,
-                                "status": "rejected",
+                                "status": Value.REJECTED,
                                 "reason": str(error),
                             }
                         )
@@ -4679,7 +4678,7 @@ def run(
             issues.append(
                 {
                     "check": "scenario_simulation_rejected",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "scenario_id": item["scenario_id"],
                     "reason": item["reason"],
                 }
@@ -4724,12 +4723,12 @@ def run(
                     "reason": info["reason"],
                 }
             )
-        if not any(row.get("status") == "conditional_scenario" for row in all_annual):
+        if not any(row.get("status") == Value.CONDITIONAL_SCENARIO for row in all_annual):
             core_failure = True
             issues.append(
                 {
                     "check": "no_usable_housing_demand_scenarios",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": "no combined scenario simulation passed validation",
                 }
             )
@@ -4745,7 +4744,7 @@ def run(
         ),
     )
     # Slice tables derived directly from annual scenarios.
-    conditional_annual = [row for row in all_annual if row.get("status") == "conditional_scenario"]
+    conditional_annual = [row for row in all_annual if row.get("status") == Value.CONDITIONAL_SCENARIO]
     constant_population_rows = [
         row
         for row in conditional_annual
@@ -4848,7 +4847,7 @@ def run(
             "conditionality": "conditional_requirement_vs_observed_history_not_forecast",
         }
         for row in horizon_rows
-        if row.get("status") == "conditional_scenario"
+        if row.get("status") == Value.CONDITIONAL_SCENARIO
     ]
     # Construction supply scenarios.
     construction_comparison = []
@@ -4898,7 +4897,7 @@ def run(
                 issues.append(
                     {
                         "check": "construction_scenario_unavailable",
-                        "status": "unavailable",
+                        "status": Value.UNAVAILABLE,
                         "construction_scenario": name,
                         "reason": resolved["reason"],
                     }
@@ -4999,13 +4998,13 @@ def run(
                             horizon,
                         )
                     except (ValueError, ArithmeticError, KeyError) as error:
-                        definition_status = "rejected"
+                        definition_status = Value.REJECTED
                         note = str(error)
                         simulated = []
                         issues.append(
                             {
                                 "check": "sensitivity_simulation_rejected",
-                                "status": "rejected",
+                                "status": Value.REJECTED,
                                 "sensitivity_dimension": dimension,
                                 "sensitivity_label": label,
                                 "reason": str(error),
@@ -5035,7 +5034,7 @@ def run(
                                 "assumption_profile": base_profile_name,
                                 "stock_scenario": base_stock_name,
                                 "year": item["year"],
-                                "status": "conditional_scenario",
+                                "status": Value.CONDITIONAL_SCENARIO,
                                 "parameter": parameter,
                                 "parameter_value": parameter_value,
                                 "base_parameter_value": base_parameter_value,
@@ -5163,7 +5162,7 @@ def run(
                         issues.append(
                             {
                                 "check": "sensitivity_scenario_unavailable",
-                                "status": "unavailable",
+                                "status": Value.UNAVAILABLE,
                                 "sensitivity_dimension": dimension,
                                 "sensitivity_label": label,
                                 "reason": resolved["reason"],
@@ -5201,7 +5200,7 @@ def run(
                                         "assumption_profile": base_profile_name,
                                         "stock_scenario": base_stock_name,
                                         "year": supply["year"],
-                                        "status": "conditional_scenario",
+                                        "status": Value.CONDITIONAL_SCENARIO,
                                         "parameter": parameter,
                                         "parameter_value": parameter_value,
                                         "base_parameter_value": base_parameter_value,
@@ -5282,12 +5281,12 @@ def run(
                                     }
                                 )
                         except (ValueError, ArithmeticError, KeyError) as error:
-                            definition_status = "rejected"
+                            definition_status = Value.REJECTED
                             note = str(error)
                             issues.append(
                                 {
                                     "check": "sensitivity_simulation_rejected",
-                                    "status": "rejected",
+                                    "status": Value.REJECTED,
                                     "sensitivity_dimension": dimension,
                                     "sensitivity_label": label,
                                     "reason": str(error),
@@ -5325,7 +5324,7 @@ def run(
                         "field": key,
                         "value": value,
                         "unit": "fraction" if key in FRACTION_OPTIONS else "factor/value",
-                        "status": "conditional_assumption",
+                        "status": Value.CONDITIONAL_ASSUMPTION,
                         "description": "Household formation or occupancy-density assumption profile",
                     }
                 )
@@ -5347,7 +5346,7 @@ def run(
                         "annual_conversion_rate",
                         "market_reserve_per_occupied",
                     }
-                    else "conditional_assumption",
+                    else Value.CONDITIONAL_ASSUMPTION,
                     "description": "Replacement, conversion loss, occupancy activation or opening-stock assumption",
                 }
             )
@@ -5383,7 +5382,7 @@ def run(
                 "field": "specification",
                 "value": json.dumps(spec, sort_keys=True, ensure_ascii=False),
                 "unit": "json",
-                "status": "conditional_assumption",
+                "status": Value.CONDITIONAL_ASSUMPTION,
                 "description": "Specified gross new construction supply comparison scenario",
             }
         )
@@ -5395,7 +5394,7 @@ def run(
                 "field": "population",
                 "value": target["population"],
                 "unit": "people",
-                "status": "conditional_user_definition",
+                "status": Value.CONDITIONAL_USER_DEFINITION,
                 "description": "User-defined population target scaled from reference age structure; not an independent demographic forecast",
             }
         )
@@ -5413,30 +5412,30 @@ def run(
                             ensure_ascii=False,
                         ),
                         "unit": "json",
-                        "status": "conditional_scenario",
+                        "status": Value.CONDITIONAL_SCENARIO,
                         "description": "Complete effective model options for independent recomputation",
                     }
                 )
     # Validation status.
     if core_failure:
-        validation_status = "validation_failed"
-    elif any(row.get("status") == "conditional_scenario" for row in horizon_rows):
-        validation_status = "complete_with_limitations" if issues or limitations else "complete"
+        validation_status = RunState.VALIDATION_FAILED
+    elif any(row.get("status") == Value.CONDITIONAL_SCENARIO for row in horizon_rows):
+        validation_status = RunState.COMPLETE_WITH_LIMITATIONS if issues or limitations else RunState.COMPLETE
     else:
-        validation_status = "validation_failed"
+        validation_status = RunState.VALIDATION_FAILED
         core_failure = True
         issues.append(
             {
                 "check": "no_usable_horizon_results",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "reason": "no conditional horizon scenario was produced",
             }
         )
-    if validation_status == "complete_with_limitations" and not issues and not limitations:
+    if validation_status == RunState.COMPLETE_WITH_LIMITATIONS and not issues and not limitations:
         issues.append(
             {
                 "check": "conditional_model_not_observed_forecast",
-                "status": "limited",
+                "status": Value.LIMITED,
                 "reason": "scenario results are conditional model outputs, not observations or forecasts",
             }
         )
@@ -5474,14 +5473,14 @@ def run(
         issues.append(
             {
                 "check": "evidence_source_reference_unresolved",
-                "status": "rejected",
+                "status": Value.REJECTED,
                 "source_ids": unresolved,
             }
         )
-        validation_status = "validation_failed"
+        validation_status = RunState.VALIDATION_FAILED
         for finding in evidence_findings:
             finding["numeric_status"] = finding.get("status")
-            finding["status"] = "rejected"
+            finding["status"] = Value.REJECTED
             finding["value"] = None
     baseline_status = (
         "usable_reconstructed_baseline"
@@ -5507,7 +5506,7 @@ def run(
         "baseline": {
             "status": baseline_status,
             "reconciliation_problems": baseline["reconciliation_problems"],
-            "opening_stock_bridge_status": "modelled" if baseline["opening"] else "unavailable",
+            "opening_stock_bridge_status": Value.MODELLED if baseline["opening"] else Value.UNAVAILABLE,
             "opening_stock_bridge_breaks": {
                 "territorial_break_years": (baseline.get("opening_bridge") or {}).get(
                     "territorial_break_years", []
@@ -5526,7 +5525,7 @@ def run(
             ),
             "building_age_context_status": "available"
             if baseline["building_age_structure"]
-            else "unavailable",
+            else Value.UNAVAILABLE,
             "population_reference_check": population_reference_check,
             "cross_domain_population_reconciliation": cross_domain_population,
             "units": {
@@ -5576,7 +5575,7 @@ def run(
         "findings": evidence_findings,
         "definitions": params_identity["definitions"],
         "consumption_contract": {
-            "authoritative_statuses": ["validated", "validated_with_limitations"],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "conditional_scenario_rule": (
                 "Conditional scenario findings describe model outputs under explicit assumptions; "
                 "they are not observed statistics, market demand, financially feasible construction, "
@@ -5754,7 +5753,7 @@ def run(
         analytical_files=ANALYTICAL_OUTPUT_FILES,
         identity_contract=_identity_contract(),
     )
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         raise ValueError(
             "Housing demand validation failed: see validation.json and rejected evidence findings"
         )
@@ -6091,7 +6090,7 @@ def _write_report(
         if row.get("demographic_scenario") != "constant_population"
         and row.get("assumption_profile") == config["baseline_profile"]
         and row.get("stock_scenario") == config["baseline_stock_scenario"]
-        and row.get("status") == "conditional_scenario"
+        and row.get("status") == Value.CONDITIONAL_SCENARIO
     ]
     lines += _md_table(
         (
@@ -6128,7 +6127,7 @@ def _write_report(
         for row in horizon_rows
         if row.get("demographic_scenario") == preferred
         and row.get("stock_scenario") == config["baseline_stock_scenario"]
-        and row.get("status") == "conditional_scenario"
+        and row.get("status") == Value.CONDITIONAL_SCENARIO
     ]
     lines += _md_table(
         (
@@ -6166,7 +6165,7 @@ def _write_report(
         for row in horizon_rows
         if row.get("demographic_scenario") == preferred
         and row.get("assumption_profile") == config["baseline_profile"]
-        and row.get("status") == "conditional_scenario"
+        and row.get("status") == Value.CONDITIONAL_SCENARIO
     ]
     lines += _md_table(
         (
@@ -6322,7 +6321,7 @@ def _write_report(
         horizon_sens = [
             row
             for row in sensitivity_rows
-            if row.get("is_horizon") and row.get("status") == "conditional_scenario"
+            if row.get("is_horizon") and row.get("status") == Value.CONDITIONAL_SCENARIO
         ]
         if horizon_sens:
             lines += _md_table(

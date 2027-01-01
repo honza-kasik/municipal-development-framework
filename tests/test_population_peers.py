@@ -8,6 +8,7 @@ import pytest
 
 from municipal_framework import population_peers as pp
 from municipal_framework import run_store
+from municipal_framework.status_rules import Value
 from tests.files import write_csv
 
 FOCUS = "100001"
@@ -129,7 +130,7 @@ def test_distribution_needs_the_threshold_otherwise_named_peers_only():
     assert births[2021]["statistics"] == "named_peers_only"
     assert births[2021]["peer_median"] is None
     assert births[2021]["peer_count"] == 2
-    assert births[2021]["status"] == pp.STATUS_LIMITED
+    assert births[2021]["status"] == Value.VALIDATED_WITH_LIMITATIONS
 
 
 def _state_archive(path, municipalities, *, file_type="ST_UZSZ"):

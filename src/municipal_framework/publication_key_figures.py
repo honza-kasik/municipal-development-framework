@@ -15,8 +15,9 @@ from municipal_framework.publication_common import (
     unit_cs,
 )
 from municipal_framework.publication_render import cz_compact, cz_number
+from municipal_framework.status_rules import Value
 
-QUIET_STATUSES = {"validated", "observed", "calculated", ""}
+QUIET_STATUSES = {Value.VALIDATED, Value.OBSERVED, Value.CALCULATED, ""}
 
 
 def _claim(context, slug, title, domain, metric, label, unit, gate):

@@ -18,6 +18,7 @@ from municipal_framework.analyze import make_panel
 from municipal_framework.cz import housing_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, identify, write_json
 from municipal_framework.profile import sha256
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -130,14 +131,14 @@ def _mos_records(paths, first, last, territory, mapping, selected_codes=None):
                 {
                     "check": "missing_mos_year",
                     "year": year,
-                    "status": "unavailable",
+                    "status": Value.UNAVAILABLE,
                     "reason": "questionnaire year not cached",
                 }
             )
             continue
         per_year = {code: entry for (code, period), entry in mapping.items() if period == year}
         if not per_year:
-            issues.append({"check": "unmapped_mos_year", "year": year, "status": "unavailable"})
+            issues.append({"check": "unmapped_mos_year", "year": year, "status": Value.UNAVAILABLE})
             continue
         codes = sorted(per_year)
         placeholders = ",".join("?" for _ in codes)
@@ -156,7 +157,7 @@ def _mos_records(paths, first, last, territory, mapping, selected_codes=None):
                     "check": "mos_source_rejected",
                     "year": year,
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
             continue
@@ -172,7 +173,7 @@ def _mos_records(paths, first, last, territory, mapping, selected_codes=None):
                         "year": year,
                         "municipality_code": code,
                         "indicator": indicator,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 quarantined.add(key)
@@ -191,7 +192,7 @@ def _mos_records(paths, first, last, territory, mapping, selected_codes=None):
                         "municipality_code": code,
                         "indicator": indicator,
                         "reason": error.__class__.__name__,
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 quarantined.add(key)
@@ -205,7 +206,7 @@ def _mos_records(paths, first, last, territory, mapping, selected_codes=None):
                             "year": year,
                             "municipality_code": code,
                             "indicator": indicator,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
                     quarantined.add(key)
@@ -339,7 +340,7 @@ def _build_panel(paths, first, last, territories, selected_codes):
                     "check": "nonpositive_population_exposure",
                     "municipality_code": code_value,
                     "year": year_value,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     return result, issues
@@ -357,85 +358,85 @@ def _annual_row(row):
     apartment = row.get("completed_dwellings_apartment_mos")
     other = None
     reason_parts = []
-    completion_status = "verified"
+    completion_status = Metric.VERIFIED
     if completion_rejected:
         total = family = apartment = None
-        completion_status = "rejected"
+        completion_status = Value.REJECTED
         reason_parts.append("demography_panel_reconciliation_mismatch")
     elif total is None:
-        completion_status = "unavailable"
+        completion_status = Value.UNAVAILABLE
         reason_parts.append("completed_dwellings_not_observed")
     elif None in (family, apartment):
-        completion_status = "limited"
+        completion_status = Value.LIMITED
         reason_parts.append("building_type_components_unavailable")
     else:
         other = total - family - apartment
         if other < 0:
             other = None
             total = family = apartment = None
-            completion_status = "rejected"
+            completion_status = Value.REJECTED
             reason_parts.append("building_type_components_exceed_total")
-    if completion_status == "verified" and row.get("housing_method_break"):
-        completion_status = "limited"
+    if completion_status == Metric.VERIFIED and row.get("housing_method_break"):
+        completion_status = Value.LIMITED
         reason_parts.append("housing_method_break_2025_ruian")
-    if completion_status == "verified" and row.get("territorial_break"):
-        completion_status = "limited"
+    if completion_status == Metric.VERIFIED and row.get("territorial_break"):
+        completion_status = Value.LIMITED
         reason_parts.append("territorial_break")
     exposure = None if exposure_rejected else row.get("rate_population")
     if exposure_rejected:
         reason_parts.append("population_exposure_reconciliation_mismatch")
     intensity = None
-    if intensity_rejected or completion_status == "rejected":
-        intensity_status = "rejected"
+    if intensity_rejected or completion_status == Value.REJECTED:
+        intensity_status = Value.REJECTED
     elif total is None:
-        intensity_status = "unavailable"
+        intensity_status = Value.UNAVAILABLE
     elif exposure is None or exposure <= 0:
-        intensity_status = "unavailable"
+        intensity_status = Value.UNAVAILABLE
         reason_parts.append("population_exposure_unavailable")
     else:
         intensity = total * 1000 / exposure
-        intensity_status = "derived"
-        if completion_status == "limited":
-            intensity_status = "derived_with_limitations"
+        intensity_status = Value.DERIVED
+        if completion_status == Value.LIMITED:
+            intensity_status = Value.DERIVED_WITH_LIMITATIONS
     if exposure_rejected:
-        exposure_status = "rejected"
+        exposure_status = Value.REJECTED
     elif exposure is None or exposure <= 0:
-        exposure_status = "unavailable"
+        exposure_status = Value.UNAVAILABLE
     else:
-        exposure_status = "limited" if row.get("territorial_break") else "verified"
+        exposure_status = Value.LIMITED if row.get("territorial_break") else Metric.VERIFIED
     if population_rejected:
         population_value = None
         population_change = None
         population_growth_pct = None
-        population_status = "rejected"
+        population_status = Value.REJECTED
         reason_parts.append("population_reconciliation_mismatch")
     else:
         population_value = row.get("population")
         population_change = row.get("population_change")
         population_growth_pct = row.get("population_growth_pct")
-        population_status = "verified" if population_value is not None else "unavailable"
-    if row.get("territorial_break") and population_status == "verified":
-        population_status = "limited"
+        population_status = Metric.VERIFIED if population_value is not None else Value.UNAVAILABLE
+    if row.get("territorial_break") and population_status == Metric.VERIFIED:
+        population_status = Value.LIMITED
     if migration_rejected:
         net_migration = immigration = emigration = migration_per_1000 = None
-        migration_status = "rejected"
-        migration_per_1000_status = "rejected"
+        migration_status = Value.REJECTED
+        migration_per_1000_status = Value.REJECTED
         reason_parts.append("migration_reconciliation_mismatch")
     else:
         net_migration = row.get("net_migration")
         immigration = row.get("immigration")
         emigration = row.get("emigration")
-        migration_status = "verified" if net_migration is not None else "unavailable"
+        migration_status = Metric.VERIFIED if net_migration is not None else Value.UNAVAILABLE
         if net_migration is None:
             migration_per_1000 = None
-            migration_per_1000_status = "unavailable"
+            migration_per_1000_status = Value.UNAVAILABLE
         elif exposure is None or exposure <= 0:
             migration_per_1000 = None
-            migration_per_1000_status = "rejected" if exposure_rejected else "unavailable"
+            migration_per_1000_status = Value.REJECTED if exposure_rejected else Value.UNAVAILABLE
             reason_parts.append("population_exposure_unavailable")
         else:
             migration_per_1000 = net_migration * 1000 / exposure
-            migration_per_1000_status = "limited" if migration_status == "limited" else "verified"
+            migration_per_1000_status = Value.LIMITED if migration_status == Value.LIMITED else Metric.VERIFIED
     statuses = [
         completion_status,
         intensity_status,
@@ -444,14 +445,14 @@ def _annual_row(row):
         migration_status,
         migration_per_1000_status,
     ]
-    if "rejected" in statuses:
-        overall = "rejected"
-    elif all(item == "unavailable" for item in statuses):
-        overall = "unavailable"
-    elif any(item in {"limited", "unavailable", "derived_with_limitations"} for item in statuses):
-        overall = "limited"
+    if Value.REJECTED in statuses:
+        overall = Value.REJECTED
+    elif all(item == Value.UNAVAILABLE for item in statuses):
+        overall = Value.UNAVAILABLE
+    elif any(item in {Value.LIMITED, Value.UNAVAILABLE, Value.DERIVED_WITH_LIMITATIONS} for item in statuses):
+        overall = Value.LIMITED
     else:
-        overall = "verified"
+        overall = Metric.VERIFIED
     return {
         "municipality_code": row["municipality_code"],
         "year": row["year"],
@@ -495,23 +496,23 @@ def _comparison_rows(level, year, cohort, members, values, metric, unit, definit
     def unpack(item):
         if isinstance(item, dict):
             return item.get("value"), item.get("status", "verified"), item.get("reason")
-        return item, ("verified" if item is not None else "unavailable"), None
+        return item, (Metric.VERIFIED if item is not None else Value.UNAVAILABLE), None
 
     focus_raw = values.get(focus_code)
     focus_value, focus_status, focus_reason = unpack(focus_raw)
-    if focus_status in {"rejected", "unavailable"}:
+    if focus_status in {Value.REJECTED, Value.UNAVAILABLE}:
         focus_value = None
     peer_values, missing, invalid, limited = [], 0, 0, 0
     for code in members:
         if code == focus_code:
             continue
         value, status, _reason = unpack(values.get(code))
-        if status == "rejected":
+        if status == Value.REJECTED:
             invalid += 1
-        elif status == "unavailable" or value is None:
+        elif status == Value.UNAVAILABLE or value is None:
             missing += 1
         else:
-            if status in {"limited", "derived_with_limitations"}:
+            if status in {Value.LIMITED, Value.DERIVED_WITH_LIMITATIONS}:
                 limited += 1
             peer_values.append(value)
     dist = _distribution(peer_values)
@@ -568,17 +569,17 @@ def _normalise_manifest(sources, manifest, missing):
             }
             state[name] = {"status": "available", "sha256": digest}
         else:
-            clean[name] = {"status": "unavailable", "url": spec.get("url")}
-            state[name] = {"status": "unavailable", "reason_class": "source_unavailable"}
+            clean[name] = {"status": Value.UNAVAILABLE, "url": spec.get("url")}
+            state[name] = {"status": Value.UNAVAILABLE, "reason_class": "source_unavailable"}
     return clean, state
 
 
 def _row_accepted(row):
-    return row.get("status") not in {"rejected", "unavailable"} and row.get("value") is not None
+    return row.get("status") not in {Value.REJECTED, Value.UNAVAILABLE} and row.get("value") is not None
 
 
 def _row_limited(row):
-    return row.get("status") in {"limited", "calculated_with_limitations"}
+    return row.get("status") in {Value.LIMITED, "calculated_with_limitations"}
 
 
 def _write_report(
@@ -683,7 +684,7 @@ def _write_report(
     ]
     for key in sorted(focus_metrics):
         item = focus_metrics[key]
-        if item.get("value") is None and item.get("status") == "unavailable":
+        if item.get("value") is None and item.get("status") == Value.UNAVAILABLE:
             continue
         lines.append(
             f"| `{key}` | {fmt(item.get('value'), 2)} | {item.get('unit', '')} | "
@@ -714,7 +715,7 @@ def _write_report(
         key=lambda r: period_order.get(str((r.get("dimension_codes") or {}).get("period")), 99),
     ):
         denominator = row.get("denominator")
-        value = None if row.get("status") == "rejected" else row.get("value")
+        value = None if row.get("status") == Value.REJECTED else row.get("value")
         share = value * 100 / denominator if value is not None and denominator else None
         lines.append(
             f"| {row.get('category')} | {fmt(value)} | {fmt(share, 2)} | `{row.get('status')}` |"
@@ -844,8 +845,8 @@ def run(
     demo_validation = json.loads((demo_result / "validation.json").read_text(encoding="utf-8"))
     demo_state = demo_checkpoint.get("state")
     if (
-        demo_state not in {"complete", "complete_with_limitations"}
-        or demo_validation.get("status") not in {"complete", "complete_with_limitations"}
+        demo_state not in ACCEPTED_RUN_STATES
+        or demo_validation.get("status") not in ACCEPTED_RUN_STATES
         or demo_state != demo_validation.get("status")
     ):
         raise ValueError(f"Demography dependency is not a validated reusable run: {demo_state}")
@@ -950,7 +951,7 @@ def run(
                         "demography_value": source_value,
                         "rebuilt_value": panel_value,
                         "dependent_groups": sorted(groups),
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                         "reason": "conflicting_validated_demographic_panels_isolated",
                     }
                 )
@@ -988,7 +989,7 @@ def run(
             issues.append(
                 {
                     "check": "census_history_source_failed",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": error.__class__.__name__,
                 }
             )
@@ -1002,7 +1003,7 @@ def run(
     valid_history = [
         r
         for r in historical_rows
-        if r.get("status") not in {"rejected", "unavailable"} and r.get("value") is not None
+        if r.get("status") not in {Value.REJECTED, Value.UNAVAILABLE} and r.get("value") is not None
     ]
     pop2021 = {
         r["municipality_code"]: r["value"]
@@ -1081,7 +1082,7 @@ def run(
     reused = run_store.reuse_recorded(
         out,
         digest,
-        states={"complete", "complete_with_limitations"},
+        states=ACCEPTED_RUN_STATES,
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -1105,17 +1106,16 @@ def run(
         for row in rows:
             if "evidence_status" not in row:
                 row["evidence_status"] = {
-                    "observed": "validated",
-                    "limited": "validated_with_limitations",
-                    "unavailable": "unavailable",
-                    "rejected": "rejected",
-                }.get(row.get("status", "observed"), "unavailable")
-            if row.get("status") == "observed":
-                row["evidence_status"] = "validated"
-            elif row.get("status") == "limited":
-                row["evidence_status"] = "validated_with_limitations"
-            elif row.get("status") == "rejected":
-                row["evidence_status"] = "rejected"
+                    Value.OBSERVED: Value.VALIDATED,
+                    Value.LIMITED: Value.VALIDATED_WITH_LIMITATIONS,
+                    Value.REJECTED: Value.REJECTED,
+                }.get(row.get("status", Value.OBSERVED), Value.UNAVAILABLE)
+            if row.get("status") == Value.OBSERVED:
+                row["evidence_status"] = Value.VALIDATED
+            elif row.get("status") == Value.LIMITED:
+                row["evidence_status"] = Value.VALIDATED_WITH_LIMITATIONS
+            elif row.get("status") == Value.REJECTED:
+                row["evidence_status"] = Value.REJECTED
             census_tables[family].append(row)
 
     # single-dimensional main occupancy and characteristics
@@ -1254,7 +1254,7 @@ def run(
                     "check": "census_dataset_rejected",
                     "source_id": source_id,
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     # simple indicators
@@ -1318,7 +1318,7 @@ def run(
                     "check": "census_dataset_rejected",
                     "source_id": source_id,
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     # coded multidimensional datasets
@@ -1355,7 +1355,7 @@ def run(
                     "check": "census_dataset_rejected",
                     "source_id": source_id,
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     # age datasets canonical
@@ -1377,7 +1377,7 @@ def run(
                     "check": "census_dataset_rejected",
                     "source_id": source_id,
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     # 2011 census houses/dwellings via existing parser
@@ -1436,9 +1436,9 @@ def run(
                     "source_record": f"SLDB2011:{row['municipality_code']}:{indicator}:{row.get('building_type')}:{category}",
                     "rejection_reason": None,
                 }
-                if canonical["status"] == "calculated":
+                if canonical["status"] == Value.CALCULATED:
                     canonical["status"] = "calculated_with_limitations"
-                    canonical["evidence_status"] = "validated_with_limitations"
+                    canonical["evidence_status"] = Value.VALIDATED_WITH_LIMITATIONS
                 add_rows(family, [canonical])
             for row in ages:
                 if row.get("municipality_code") not in census_codes:
@@ -1477,9 +1477,9 @@ def run(
                     "source_record": f"SLDB2011:{row['municipality_code']}:age:{row.get('building_type')}:{row.get('category')}",
                     "rejection_reason": None,
                 }
-                if canonical["status"] == "calculated":
+                if canonical["status"] == Value.CALCULATED:
                     canonical["status"] = "calculated_with_limitations"
-                    canonical["evidence_status"] = "validated_with_limitations"
+                    canonical["evidence_status"] = Value.VALIDATED_WITH_LIMITATIONS
                 add_rows("census_building_age", [canonical])
         except (ValueError, OSError, KeyError, BadZipFile) as error:
             issues.append(
@@ -1487,7 +1487,7 @@ def run(
                     "check": "census_2011_source_failed",
                     "source_id": "csu_sldb_2011_domybyty",
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
     # 2011 households
@@ -1502,7 +1502,7 @@ def run(
                     "check": "census_2011_source_failed",
                     "source_id": "csu_sldb_2011_domacnosti",
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
 
@@ -1560,11 +1560,11 @@ def run(
                             "check": "census_building_occupancy_relation_failed",
                             "source_id": source_id,
                             "municipality_code": muni,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                         }
                     )
                     for r in (total, occupied, unoccupied):
-                        r["status"], r["evidence_status"] = "rejected", "rejected"
+                        r["status"], r["evidence_status"] = Value.REJECTED, Value.REJECTED
                         r["rejection_reason"] = "occupancy_relation_failed"
     # cross-check byty occupied types vs total occupied
     byty_total = {}
@@ -1603,10 +1603,10 @@ def run(
                     "municipality_code": muni,
                     "total": expected["value"],
                     "type_sum": row["value"],
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
-            row["status"], row["evidence_status"] = "rejected", "rejected"
+            row["status"], row["evidence_status"] = Value.REJECTED, Value.REJECTED
             row["rejection_reason"] = "cross_source_total_mismatch"
     # characteristic category sums vs independent denominators
     building_denominators = {}
@@ -1674,7 +1674,7 @@ def run(
             ]
             if not cats:
                 continue
-            if any(r.get("status") == "rejected" for r in cats):
+            if any(r.get("status") == Value.REJECTED for r in cats):
                 continue
             if any(not _row_accepted(r) for r in cats):
                 issues.append(
@@ -1683,12 +1683,12 @@ def run(
                         "source_id": source_id,
                         "municipality_code": muni,
                         "building_type": bt,
-                        "status": "limited",
+                        "status": Value.LIMITED,
                     }
                 )
                 for r in cats:
-                    if r.get("status") != "rejected":
-                        r["status"], r["evidence_status"] = "limited", "validated_with_limitations"
+                    if r.get("status") != Value.REJECTED:
+                        r["status"], r["evidence_status"] = Value.LIMITED, Value.VALIDATED_WITH_LIMITATIONS
                 continue
             total = sum(r["value"] for r in cats)
             if total != denominator["value"]:
@@ -1708,14 +1708,14 @@ def run(
                         "building_type": bt,
                         "category_sum": total,
                         "denominator": denominator["value"],
-                        "status": "limited" if non_exhaustive else "rejected",
+                        "status": Value.LIMITED if non_exhaustive else Value.REJECTED,
                     }
                 )
                 for r in group:
                     r["status"], r["evidence_status"] = (
-                        ("limited", "validated_with_limitations")
+                        (Value.LIMITED, Value.VALIDATED_WITH_LIMITATIONS)
                         if non_exhaustive
-                        else ("rejected", "rejected")
+                        else (Value.REJECTED, Value.REJECTED)
                     )
                     r["rejection_reason"] = (
                         "category_sum_does_not_cover_all_occupied_houses_in_source"
@@ -1744,7 +1744,7 @@ def run(
                         "building_type": bt,
                         "age_denominator": row["denominator"],
                         "occupied_denominator": denominator["value"],
-                        "status": "rejected",
+                        "status": Value.REJECTED,
                     }
                 )
                 for r in rows:
@@ -1752,7 +1752,7 @@ def run(
                         r["municipality_code"] == row["municipality_code"]
                         and (r.get("dimension_codes") or {}).get("building_type", "") == bt
                     ):
-                        r["status"], r["evidence_status"] = "rejected", "rejected"
+                        r["status"], r["evidence_status"] = Value.REJECTED, Value.REJECTED
                         r["rejection_reason"] = "age_denominator_mismatch"
 
     # Build census metric values
@@ -1780,7 +1780,7 @@ def run(
                 row.get("status", "rejected"),
                 row.get("rejection_reason") or row.get("status"),
             )
-        status = "limited" if _row_limited(row) else "verified"
+        status = Value.LIMITED if _row_limited(row) else Metric.VERIFIED
         return row.get("value"), status, row.get("rejection_reason")
 
     def add_metric(target, key, value, status, unit, definition, source_ids, denominator=None):
@@ -1834,7 +1834,7 @@ def run(
             ["sldb21_byty_obydlenost"],
         )
         if dw_total[0] is not None and dw_occ[0] is not None and dw_total[0] > 0:
-            status = "verified" if dw_total[1] == dw_occ[1] == "verified" else "limited"
+            status = Metric.VERIFIED if dw_total[1] == dw_occ[1] == Metric.VERIFIED else Value.LIMITED
             add_metric(
                 mv,
                 "occupancy_rate_pct",
@@ -1860,7 +1860,7 @@ def run(
                     mv,
                     "dwellings_per_1000_census",
                     dw_total[0] * 1000 / pop_census,
-                    "verified" if dw_total[1] == "verified" else "limited",
+                    Metric.VERIFIED if dw_total[1] == Metric.VERIFIED else Value.LIMITED,
                     "dwellings per 1,000 inhabitants",
                     "Total Census 2021 dwellings per 1,000 usual-residence population at 2021-03-26",
                     ["sldb21_byty_obydlenost", "csu_census_history_rso06"],
@@ -1870,7 +1870,7 @@ def run(
                     mv,
                     "occupied_dwellings_per_1000_census",
                     dw_occ[0] * 1000 / pop_census,
-                    "verified" if dw_occ[1] == "verified" else "limited",
+                    Metric.VERIFIED if dw_occ[1] == Metric.VERIFIED else Value.LIMITED,
                     "occupied dwellings per 1,000 inhabitants",
                     "Usually occupied Census 2021 dwellings per 1,000 usual-residence population",
                     ["sldb21_byty_obydlenost", "csu_census_history_rso06"],
@@ -1931,7 +1931,7 @@ def run(
                 mv,
                 "house_occupancy_rate_pct",
                 h_occ[0] * 100 / h_total[0],
-                "verified" if h_total[1] == h_occ[1] == "verified" else "limited",
+                Metric.VERIFIED if h_total[1] == h_occ[1] == Metric.VERIFIED else Value.LIMITED,
                 "percent",
                 "100 * usually occupied houses / total houses",
                 ["sldb21_domy_obydlen_druh"],
@@ -1999,7 +1999,7 @@ def run(
                 mv,
                 "households_per_occupied_dwelling",
                 hh_total[0] / dw_occ[0],
-                "derived",
+                Value.DERIVED,
                 "households per occupied dwelling",
                 "Housekeeping households / usually occupied dwellings at 2021-03-26",
                 ["sldb21_domacnosti_clenu_typ", "sldb21_byty_obydlenost"],
@@ -2017,9 +2017,9 @@ def run(
                 mv,
                 "household_one_complete_family_no_dependent_children_share_pct",
                 hh_type14_0[0] * 100 / hh_total[0],
-                "verified"
-                if hh_total[1] == "verified" and hh_type14_0[1] == "verified"
-                else "limited",
+                Metric.VERIFIED
+                if hh_total[1] == Metric.VERIFIED and hh_type14_0[1] == Metric.VERIFIED
+                else Value.LIMITED,
                 "percent of households",
                 "One complete family household without dependent children / all housekeeping households at 2021-03-26",
                 ["sldb21_domacnosti_typ_deti", "sldb21_domacnosti_clenu_typ"],
@@ -2037,7 +2037,7 @@ def run(
             mv,
             "mean_residents_per_occupied_dwelling",
             residents_mean[0],
-            residents_mean[1] if residents_mean[0] is not None else "unavailable",
+            residents_mean[1] if residents_mean[0] is not None else Value.UNAVAILABLE,
             "persons per occupied dwelling",
             "Mean residents per occupied dwelling at 2021-03-26",
             ["sldb21_byty_osoby"],
@@ -2082,7 +2082,7 @@ def run(
                     mv,
                     key,
                     value * 100 / denominator,
-                    "verified" if status == "verified" else "limited",
+                    Metric.VERIFIED if status == Metric.VERIFIED else Value.LIMITED,
                     "percent",
                     f"Share of occupied houses by construction/reconstruction period {label} at 2021-03-26",
                     ["sldb21_obydomy_druh_obdobi"],
@@ -2140,7 +2140,7 @@ def run(
                     mv,
                     target_key,
                     None,
-                    "limited" if any(v[1] == "rejected" for v in vals) else "unavailable",
+                    Value.LIMITED if any(v[1] == Value.REJECTED for v in vals) else Value.UNAVAILABLE,
                     unit,
                     definition,
                     source_ids,
@@ -2148,9 +2148,9 @@ def run(
                 )
                 return
             status = (
-                "verified"
-                if denom_status == "verified" and all(v[1] == "verified" for v in vals)
-                else "limited"
+                Metric.VERIFIED
+                if denom_status == Metric.VERIFIED and all(v[1] == Metric.VERIFIED for v in vals)
+                else Value.LIMITED
             )
             add_metric(
                 mv,
@@ -2357,7 +2357,7 @@ def run(
                     mos = panel.get((muni, year_value), {})
                     if (
                         bvz
-                        and bvz.get("status") not in {"rejected", "unavailable"}
+                        and bvz.get("status") not in {Value.REJECTED, Value.UNAVAILABLE}
                         and bvz.get("completed_dwellings") is not None
                         and mos.get("completed_dwellings") is not None
                         and bvz["completed_dwellings"] != mos["completed_dwellings"]
@@ -2375,12 +2375,12 @@ def run(
                             "check": "completions_2025_overlap_mismatch",
                             "municipality_code": muni,
                             "mismatches": mismatches,
-                            "status": "limited",
+                            "status": Value.LIMITED,
                             "reason": "historical_overlap_discrepancy_disclosed_2025_held_separately",
                         }
                     )
                     if 2025 in bvz_by_code.get(muni, {}):
-                        bvz_by_code[muni][2025]["status"] = "limited"
+                        bvz_by_code[muni][2025]["status"] = Value.LIMITED
                         bvz_by_code[muni][2025]["rejection_reason"] = (
                             "source_overlap_mismatch_with_mos_disclosed"
                         )
@@ -2388,7 +2388,7 @@ def run(
             issues.append(
                 {
                     "check": "completions_2025_source_failed",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": error.__class__.__name__,
                 }
             )
@@ -2402,25 +2402,25 @@ def run(
                 item["source_id"] = (
                     f"mos_{year}"
                     if item["completed_dwellings"] is not None
-                    or not (item["completion_status"] == "unavailable")
+                    or not (item["completion_status"] == Value.UNAVAILABLE)
                     else ""
                 )
             else:
                 item = {
                     "municipality_code": muni,
                     "year": year,
-                    "status": "unavailable",
-                    "completion_status": "unavailable",
-                    "intensity_status": "unavailable",
-                    "population_status": "unavailable",
-                    "migration_status": "unavailable",
+                    "status": Value.UNAVAILABLE,
+                    "completion_status": Value.UNAVAILABLE,
+                    "intensity_status": Value.UNAVAILABLE,
+                    "population_status": Value.UNAVAILABLE,
+                    "migration_status": Value.UNAVAILABLE,
                     "reason": "demographic_panel_row_missing",
                     "source_id": "",
                 }
             if year == 2025 and muni in bvz_by_code and 2025 in bvz_by_code[muni]:
                 bvz = bvz_by_code[muni][2025]
                 if (
-                    bvz.get("status") not in {"rejected", "unavailable"}
+                    bvz.get("status") not in {Value.REJECTED, Value.UNAVAILABLE}
                     and bvz.get("completed_dwellings") is not None
                 ):
                     exposure = item.get("population_exposure")
@@ -2433,22 +2433,22 @@ def run(
                             "completed_dwellings_apartment": None,
                             "completed_dwellings_other": None,
                             "dwellings_per_1000": intensity,
-                            "completion_status": "limited",
-                            "intensity_status": "derived_with_limitations"
+                            "completion_status": Value.LIMITED,
+                            "intensity_status": Value.DERIVED_WITH_LIMITATIONS
                             if intensity is not None
-                            else "unavailable",
-                            "status": "limited",
+                            else Value.UNAVAILABLE,
+                            "status": Value.LIMITED,
                             "housing_method_break": True,
                             "reason": "methodology_break_2025_bvz_ruian",
                             "source_id": "csu_bvz_completions_2025",
                         }
                     )
-                elif bvz.get("status") == "rejected":
+                elif bvz.get("status") == Value.REJECTED:
                     item["completed_dwellings"] = None
                     item["dwellings_per_1000"] = None
-                    item["completion_status"] = "rejected"
-                    item["intensity_status"] = "rejected"
-                    item["status"] = "rejected"
+                    item["completion_status"] = Value.REJECTED
+                    item["intensity_status"] = Value.REJECTED
+                    item["status"] = Value.REJECTED
                     item["reason"] = bvz.get("rejection_reason") or "completions_2025_rejected"
                     item["source_id"] = "csu_bvz_completions_2025"
             annual_rows.append(item)
@@ -2475,45 +2475,45 @@ def run(
             territorial_break = any(r.get("territorial_break") for r in period_annual if r)
             reason_parts = []
             if missing_years:
-                completion_component_status = "unavailable"
+                completion_component_status = Value.UNAVAILABLE
                 reason_parts.append("period_rows_missing")
-            elif any(s == "rejected" for s in completion_statuses):
-                completion_component_status = "rejected"
+            elif any(s == Value.REJECTED for s in completion_statuses):
+                completion_component_status = Value.REJECTED
                 reason_parts.append("rejected_year")
             elif method_break:
-                completion_component_status = "incomparable_method_break"
+                completion_component_status = Metric.INCOMPARABLE_METHOD_BREAK
                 reason_parts.append("housing_method_break_in_period")
-            elif any(s == "unavailable" for s in completion_statuses):
-                completion_component_status = "unavailable"
+            elif any(s == Value.UNAVAILABLE for s in completion_statuses):
+                completion_component_status = Value.UNAVAILABLE
                 reason_parts.append("completion_unavailable_year")
-            elif any(s == "limited" for s in completion_statuses) or territorial_break:
-                completion_component_status = "limited"
+            elif any(s == Value.LIMITED for s in completion_statuses) or territorial_break:
+                completion_component_status = Value.LIMITED
             else:
-                completion_component_status = "verified"
+                completion_component_status = Metric.VERIFIED
             rejected_chains = []
-            if any(s == "rejected" for s in population_statuses):
+            if any(s == Value.REJECTED for s in population_statuses):
                 rejected_chains.append("population")
-            if any(s == "rejected" for s in exposure_statuses):
+            if any(s == Value.REJECTED for s in exposure_statuses):
                 rejected_chains.append("population_exposure")
-            if any(s == "rejected" for s in migration_statuses):
+            if any(s == Value.REJECTED for s in migration_statuses):
                 rejected_chains.append("migration")
             if missing_years:
-                status = "unavailable"
-            elif completion_component_status == "rejected":
-                status = "rejected"
+                status = Value.UNAVAILABLE
+            elif completion_component_status == Value.REJECTED:
+                status = Value.REJECTED
             elif rejected_chains:
-                status = "rejected"
+                status = Value.REJECTED
                 reason_parts.extend(f"{chain}_rejected" for chain in rejected_chains)
-            elif completion_component_status == "incomparable_method_break":
-                status = "incomparable_method_break"
-            elif completion_component_status == "unavailable":
-                status = "unavailable"
-            elif completion_component_status == "limited":
-                status = "limited"
+            elif completion_component_status == Metric.INCOMPARABLE_METHOD_BREAK:
+                status = Metric.INCOMPARABLE_METHOD_BREAK
+            elif completion_component_status == Value.UNAVAILABLE:
+                status = Value.UNAVAILABLE
+            elif completion_component_status == Value.LIMITED:
+                status = Value.LIMITED
             else:
-                status = "verified"
+                status = Metric.VERIFIED
             totals = [r.get("completed_dwellings") for r in period_annual if r]
-            completion_usable = completion_component_status in {"verified", "limited"}
+            completion_usable = completion_component_status in {Metric.VERIFIED, Value.LIMITED}
             components_ok = (
                 all(
                     r.get("completed_dwellings_family") is not None
@@ -2527,7 +2527,7 @@ def run(
                 components_ok
                 and completion_usable
                 and not method_break
-                and not any(s in {"rejected", "unavailable"} for s in completion_statuses)
+                and not any(s in {Value.REJECTED, Value.UNAVAILABLE} for s in completion_statuses)
             )
             total = (
                 float(sum(totals))
@@ -2545,65 +2545,65 @@ def run(
                 else None
             )
             if total is not None and not components_available:
-                if completion_component_status == "verified":
-                    completion_component_status = "limited"
+                if completion_component_status == Metric.VERIFIED:
+                    completion_component_status = Value.LIMITED
                     reason_parts.append("building_type_components_unavailable")
-                if status == "verified":
-                    status = "limited"
+                if status == Metric.VERIFIED:
+                    status = Value.LIMITED
             exposures = [r.get("population_exposure") for r in period_annual if r]
-            if any(s == "rejected" for s in exposure_statuses):
-                period_exposure_status = "rejected"
+            if any(s == Value.REJECTED for s in exposure_statuses):
+                period_exposure_status = Value.REJECTED
                 reason_parts.append("population_exposure_rejected")
             elif (
                 missing_years
                 or len(period_annual) != end - start + 1
-                or any(s == "unavailable" for s in exposure_statuses)
+                or any(s == Value.UNAVAILABLE for s in exposure_statuses)
                 or None in exposures
                 or any(not (value and value > 0) for value in exposures)
             ):
-                period_exposure_status = "unavailable"
+                period_exposure_status = Value.UNAVAILABLE
                 reason_parts.append("population_exposure_unavailable")
-            elif territorial_break or any(s == "limited" for s in exposure_statuses):
-                period_exposure_status = "limited"
+            elif territorial_break or any(s == Value.LIMITED for s in exposure_statuses):
+                period_exposure_status = Value.LIMITED
             else:
-                period_exposure_status = "verified"
+                period_exposure_status = Metric.VERIFIED
             exposure = (
-                float(sum(exposures)) if period_exposure_status in {"verified", "limited"} else None
+                float(sum(exposures)) if period_exposure_status in {Metric.VERIFIED, Value.LIMITED} else None
             )
-            if period_exposure_status == "rejected":
-                status = "rejected"
+            if period_exposure_status == Value.REJECTED:
+                status = Value.REJECTED
             elif (
-                period_exposure_status == "unavailable"
+                period_exposure_status == Value.UNAVAILABLE
                 and total is not None
-                and status == "verified"
+                and status == Metric.VERIFIED
             ):
-                status = "limited"
-            if territorial_break and status == "verified":
-                status = "limited"
+                status = Value.LIMITED
+            if territorial_break and status == Metric.VERIFIED:
+                status = Value.LIMITED
                 reason_parts.append("territorial_break_in_period")
             if (
-                completion_component_status in {"verified", "limited"}
+                completion_component_status in {Metric.VERIFIED, Value.LIMITED}
                 and total is not None
                 and exposure is not None
                 and exposure > 0
             ):
                 intensity = total * 1000 / exposure
                 intensity_status = (
-                    "limited"
-                    if completion_component_status == "limited"
-                    or period_exposure_status == "limited"
-                    else "verified"
+                    Value.LIMITED
+                    if completion_component_status == Value.LIMITED
+                    or period_exposure_status == Value.LIMITED
+                    else Metric.VERIFIED
                 )
             else:
                 intensity = None
                 if (
-                    completion_component_status == "rejected"
-                    or period_exposure_status == "rejected"
-                    or status == "rejected"
+                    completion_component_status == Value.REJECTED
+                    or period_exposure_status == Value.REJECTED
+                    or status == Value.REJECTED
                 ):
-                    intensity_status = "rejected"
+                    intensity_status = Value.REJECTED
                 else:
-                    intensity_status = "unavailable"
+                    intensity_status = Value.UNAVAILABLE
             opening_row = panel.get((muni, start - 1), {})
             closing_row = panel.get((muni, end), {})
             opening_rejected = "population" in set(
@@ -2616,37 +2616,37 @@ def run(
             closing = None if closing_rejected else closing_row.get("population")
             if opening_rejected or closing_rejected:
                 pop_change = None
-                population_change_status = "rejected"
+                population_change_status = Value.REJECTED
                 reason_parts.append("population_change_rejected")
             elif closing is None or opening is None:
                 pop_change = None
-                population_change_status = "unavailable"
+                population_change_status = Value.UNAVAILABLE
                 reason_parts.append("opening_or_closing_population_unavailable")
             else:
                 pop_change = closing - opening
                 population_change_status = (
-                    "limited"
+                    Value.LIMITED
                     if opening_row.get("territorial_break") or closing_row.get("territorial_break")
-                    else "verified"
+                    else Metric.VERIFIED
                 )
-            if any(s == "rejected" for s in migration_statuses):
+            if any(s == Value.REJECTED for s in migration_statuses):
                 net_mig = None
-                period_migration_status = "rejected"
+                period_migration_status = Value.REJECTED
                 reason_parts.append("migration_rejected")
             elif (
                 missing_years
                 or len(period_annual) != end - start + 1
-                or any(s == "unavailable" for s in migration_statuses)
+                or any(s == Value.UNAVAILABLE for s in migration_statuses)
                 or any(r.get("net_migration") is None for r in period_annual if r)
             ):
                 net_mig = None
-                period_migration_status = "unavailable"
+                period_migration_status = Value.UNAVAILABLE
             else:
                 net_mig = float(sum(r["net_migration"] for r in period_annual if r))
                 period_migration_status = (
-                    "limited"
-                    if territorial_break or any(s == "limited" for s in migration_statuses)
-                    else "verified"
+                    Value.LIMITED
+                    if territorial_break or any(s == Value.LIMITED for s in migration_statuses)
+                    else Metric.VERIFIED
                 )
             period_rows.append(
                 {
@@ -2680,13 +2680,13 @@ def run(
         item = annual_by_code.get(code, {}).get(year_value)
         if (
             not item
-            or item.get("completion_status") not in {"verified", "limited"}
+            or item.get("completion_status") not in {Metric.VERIFIED, Value.LIMITED}
             or item.get("completed_dwellings") is None
         ):
             continue
-        if item.get("population_status") not in {"verified", "limited"} or item.get(
+        if item.get("population_status") not in {Metric.VERIFIED, Value.LIMITED} or item.get(
             "population_exposure_status"
-        ) not in {"verified", "limited"}:
+        ) not in {Metric.VERIFIED, Value.LIMITED}:
             continue
         if item.get("housing_method_break") or not item.get("population_midyear"):
             continue
@@ -2700,7 +2700,7 @@ def run(
     for year_value in range(first, last + 1):
         row = annual_by_code.get(code, {}).get(year_value, {})
         if (
-            row.get("migration_status") in {"verified", "limited"}
+            row.get("migration_status") in {Metric.VERIFIED, Value.LIMITED}
             and row.get("immigration") is not None
             and row.get("emigration") is not None
         ):
@@ -2781,21 +2781,21 @@ def run(
                 for c in [code, *members]:
                     row = annual_by_code.get(c, {}).get(year_value, {})
                     metric_status = row.get(status_field, "unavailable")
-                    if metric_status in {"derived_with_limitations", "derived"}:
+                    if metric_status in {Value.DERIVED_WITH_LIMITATIONS, Value.DERIVED}:
                         metric_status = (
-                            "limited" if metric_status == "derived_with_limitations" else "derived"
+                            Value.LIMITED if metric_status == Value.DERIVED_WITH_LIMITATIONS else Value.DERIVED
                         )
                     val_raw = row.get(metric)
-                    if metric_status == "rejected":
+                    if metric_status == Value.REJECTED:
                         values[c] = {
                             "value": None,
-                            "status": "rejected",
+                            "status": Value.REJECTED,
                             "reason": row.get("reason"),
                         }
                     elif val_raw is None:
                         values[c] = {
                             "value": None,
-                            "status": "unavailable",
+                            "status": Value.UNAVAILABLE,
                             "reason": row.get("reason"),
                         }
                     else:
@@ -2827,7 +2827,7 @@ def run(
             if item is None:
                 values[c] = {
                     "value": None,
-                    "status": "unavailable",
+                    "status": Value.UNAVAILABLE,
                     "reason": "metric_not_available",
                 }
             else:
@@ -2837,7 +2837,7 @@ def run(
                     "value": item["value"],
                     "status": item["status"],
                     "reason": "validation_failed"
-                    if item["status"] in {"rejected", "limited"}
+                    if item["status"] in {Value.REJECTED, Value.LIMITED}
                     else None,
                 }
         if any(values[c]["value"] is not None for c in census_members):
@@ -2880,12 +2880,12 @@ def run(
         rejected = [
             r
             for r in sum(census_tables.values(), [])
-            if r["municipality_code"] == muni and r.get("status") == "rejected"
+            if r["municipality_code"] == muni and r.get("status") == Value.REJECTED
         ]
         limited = [
             r
             for r in sum(census_tables.values(), [])
-            if r["municipality_code"] == muni and r.get("status") == "limited"
+            if r["municipality_code"] == muni and r.get("status") == Value.LIMITED
         ]
         peer_validation.append(
             {
@@ -2894,9 +2894,9 @@ def run(
                 "municipality_code": muni,
                 "population_exposure": pop2021.get(muni),
                 "population_reference_date": "2021-03-26",
-                "status": "validated"
+                "status": Value.VALIDATED
                 if not rejected and not limited
-                else ("rejected" if rejected else "validated_with_limitations"),
+                else (Value.REJECTED if rejected else Value.VALIDATED_WITH_LIMITATIONS),
                 "reason": f"rejected_records={len(rejected)};limited_records={len(limited)}",
                 "focus": muni == code,
                 "cohorts": "census_2021",
@@ -2910,7 +2910,7 @@ def run(
                     "municipality_code": muni,
                     "population_exposure": pop2021.get(muni),
                     "population_reference_date": record.get("reference_date"),
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "reason": record.get("rejection_reason") or "census_observation_rejected",
                     "source_id": record.get("source_id"),
                     "source_record": record.get("source_record"),
@@ -2928,7 +2928,7 @@ def run(
                 for row in historical_rows
                 if row["municipality_code"] == muni
                 and row["indicator"] == indicator
-                and row["status"] not in {"rejected", "unavailable"}
+                and row["status"] not in {Value.REJECTED, Value.UNAVAILABLE}
             }
             for a, b in ((2001, 2011), (2011, 2021)):
                 va, vb = vals.get(a), vals.get(b)
@@ -3004,7 +3004,7 @@ def run(
             d21 = row21.get("denominator") if row21 else None
             s11 = v11[0] * 100 / d11 if v11[0] is not None and d11 is not None and d11 > 0 else None
             s21 = v21[0] * 100 / d21 if v21[0] is not None and d21 is not None and d21 > 0 else None
-            rejected = v11[1] == "rejected" or v21[1] == "rejected"
+            rejected = v11[1] == Value.REJECTED or v21[1] == Value.REJECTED
             if (
                 s11 is not None
                 or s21 is not None
@@ -3063,8 +3063,8 @@ def run(
             "household_one_complete_family_no_dependent_children_share_pct"
         )
         share_hh21 = hh21_metric.get("value") if hh21_metric else None
-        hh21_status = hh21_metric.get("status") if hh21_metric else "unavailable"
-        rejected_hh = v_hh11[1] == "rejected" or hh21_status == "rejected"
+        hh21_status = hh21_metric.get("status") if hh21_metric else Value.UNAVAILABLE
+        rejected_hh = v_hh11[1] == Value.REJECTED or hh21_status == Value.REJECTED
         if (
             share_hh11 is not None
             or share_hh21 is not None
@@ -3144,11 +3144,11 @@ def run(
                     component_ok = False
                     continue
                 value_tuple, component_row = item
-                if value_tuple[1] == "rejected":
+                if value_tuple[1] == Value.REJECTED:
                     component_rejected = True
                     component_ok = False
                     continue
-                if value_tuple[0] is None or value_tuple[1] == "unavailable":
+                if value_tuple[0] is None or value_tuple[1] == Value.UNAVAILABLE:
                     component_ok = False
                     continue
                 component_values.append(value_tuple[0])
@@ -3169,7 +3169,7 @@ def run(
                 if component_ok and denom21 is not None
                 else None
             )
-            rejected_age = status11 == "rejected" or component_rejected
+            rejected_age = status11 == Value.REJECTED or component_rejected
             if age_2011_rows or age_2021_rows or v11 is not None or v21 is not None or rejected_age:
                 if rejected_age:
                     compatibility_status = "rejected_observation"
@@ -3213,7 +3213,7 @@ def run(
         row
         for row in annual_rows
         if row["municipality_code"] == code
-        and row.get("completion_status") in {"verified", "limited"}
+        and row.get("completion_status") in {Metric.VERIFIED, Value.LIMITED}
         and row.get("completed_dwellings") is not None
     ]
     focus_census_usable = [
@@ -3222,8 +3222,8 @@ def run(
         if row.get("municipality_code") == code and _row_accepted(row)
     ]
     if not focus_annual_usable and not focus_census_usable:
-        validation_status = "validation_failed"
-        issues.append({"check": "no_usable_core_focus_observations", "status": "rejected"})
+        validation_status = RunState.VALIDATION_FAILED
+        issues.append({"check": "no_usable_core_focus_observations", "status": Value.REJECTED})
     else:
         if missing_sources:
             issues.extend(
@@ -3231,20 +3231,20 @@ def run(
                     "check": "source_unavailable",
                     "source": name,
                     "reason": "source_unavailable",
-                    "status": "unavailable",
+                    "status": Value.UNAVAILABLE,
                 }
                 for name in sorted(missing_sources)
             )
-        has_rejected = any(row.get("status") == "rejected" for row in annual_rows) or any(
-            row.get("status") == "rejected" for row in sum(census_tables.values(), [])
+        has_rejected = any(row.get("status") == Value.REJECTED for row in annual_rows) or any(
+            row.get("status") == Value.REJECTED for row in sum(census_tables.values(), [])
         )
-        has_limited = any(row.get("status") == "limited" for row in annual_rows) or any(
-            row.get("status") == "limited" for row in sum(census_tables.values(), [])
+        has_limited = any(row.get("status") == Value.LIMITED for row in annual_rows) or any(
+            row.get("status") == Value.LIMITED for row in sum(census_tables.values(), [])
         )
         validation_status = (
-            "complete_with_limitations"
+            RunState.COMPLETE_WITH_LIMITATIONS
             if (issues or missing_sources or has_rejected or has_limited)
-            else "complete"
+            else RunState.COMPLETE
         )
     limitations = [
         "housing_method_break_2025_ruian",
@@ -3267,13 +3267,13 @@ def run(
     evidence_findings = []
 
     def finding_status(status):
-        if status in {"rejected"}:
-            return "rejected"
-        if status in {"unavailable", None}:
-            return "unavailable"
-        if status in {"limited", "derived_with_limitations", "calculated_with_limitations"}:
-            return "validated_with_limitations"
-        return "validated"
+        if status in {Value.REJECTED}:
+            return Value.REJECTED
+        if status in {Value.UNAVAILABLE, None}:
+            return Value.UNAVAILABLE
+        if status in {Value.LIMITED, Value.DERIVED_WITH_LIMITATIONS, "calculated_with_limitations"}:
+            return Value.VALIDATED_WITH_LIMITATIONS
+        return Value.VALIDATED
 
     demo_ref = f"demography:{demo_checkpoint.get('fingerprint')}"
     for row in annual_rows:
@@ -3289,13 +3289,13 @@ def run(
         ]:
             value = row.get(field)
             status = row.get(status_field, "unavailable")
-            if status in {"rejected", "unavailable"}:
+            if status in {Value.REJECTED, Value.UNAVAILABLE}:
                 value = None
             elif value is None:
-                status = "unavailable"
+                status = Value.UNAVAILABLE
             if (
                 value is None
-                and status == "unavailable"
+                and status == Value.UNAVAILABLE
                 and field not in {"completed_dwellings", "dwellings_per_1000"}
             ):
                 continue
@@ -3326,11 +3326,11 @@ def run(
             if annual_item and annual_item.get("source_id"):
                 period_sources.add(annual_item["source_id"])
         finding_state = (
-            "validated_with_limitations"
-            if row["status"] == "incomparable_method_break"
+            Value.VALIDATED_WITH_LIMITATIONS
+            if row["status"] == Metric.INCOMPARABLE_METHOD_BREAK
             else finding_status(row["status"])
         )
-        value = None if finding_state == "rejected" else row.get("completed_dwellings")
+        value = None if finding_state == Value.REJECTED else row.get("completed_dwellings")
         evidence_findings.append(
             {
                 "id": f"HOUSING-PERIOD-{row['period_start']}-{row['period_end']}-{row['status']}",
@@ -3357,9 +3357,9 @@ def run(
                 "year": row.get("period_last_year"),
                 "field": "pearson",
                 "value": row.get("pearson"),
-                "status": "validated_with_limitations"
+                "status": Value.VALIDATED_WITH_LIMITATIONS
                 if row["status"] == "descriptive"
-                else "unavailable",
+                else Value.UNAVAILABLE,
                 "source_ids": [demo_ref],
                 "reference_period": f"{row.get('period_first_year')}-{row.get('period_last_year')}",
                 "n": row["n"],
@@ -3383,7 +3383,7 @@ def run(
                 "kind": "census_observation",
                 "year": row.get("census_year"),
                 "field": row.get("metric"),
-                "value": None if row.get("status") == "rejected" else row.get("value"),
+                "value": None if row.get("status") == Value.REJECTED else row.get("value"),
                 "status": finding_status(row.get("status")),
                 "source_ids": [row.get("source_id")],
                 "reference_period": row.get("reference_date"),
@@ -3414,7 +3414,7 @@ def run(
     for row in peer_comparison:
         if (
             row.get("focus_value") is None
-            and row.get("focus_status") in {"rejected", "unavailable"}
+            and row.get("focus_status") in {Value.REJECTED, Value.UNAVAILABLE}
             and row.get("peer_count_eligible", 0) > 0
             and row.get("level") == "annual"
             and row.get("metric") not in {"completed_dwellings", "dwellings_per_1000"}
@@ -3433,17 +3433,17 @@ def run(
                 selection_sources = ["csu_census_history_rso06"]
             source_ids = sorted(direct_sources | set(selection_sources))
             finding_state = finding_status(row.get("focus_status"))
-            if finding_state == "validated" and any(
-                source_state.get(source, {}).get("status") == "unavailable"
+            if finding_state == Value.VALIDATED and any(
+                source_state.get(source, {}).get("status") == Value.UNAVAILABLE
                 for source in direct_sources
             ):
-                finding_state = "unavailable"
+                finding_state = Value.UNAVAILABLE
             elif (
-                finding_state == "validated"
+                finding_state == Value.VALIDATED
                 and peer_option["mode"] == "auto"
                 and census_selection.get("selection_status") != "ok"
             ):
-                finding_state = "validated_with_limitations"
+                finding_state = Value.VALIDATED_WITH_LIMITATIONS
                 reason = "census_peer_selection_unavailable"
         else:
             direct_sources = set()
@@ -3490,13 +3490,13 @@ def run(
         if row["municipality_code"] != code:
             continue
         if row.get("calculated"):
-            finding_state = "validated_with_limitations"
+            finding_state = Value.VALIDATED_WITH_LIMITATIONS
         elif "rejected" in str(row.get("compatibility_status")) or "incompatible" in str(
             row.get("compatibility_status")
         ):
-            finding_state = "rejected"
+            finding_state = Value.REJECTED
         else:
-            finding_state = "unavailable"
+            finding_state = Value.UNAVAILABLE
         source_ids = row.get("source_ids")
         if source_ids is None:
             source_ids = (
@@ -3510,7 +3510,7 @@ def run(
                 "kind": "historical_comparison",
                 "year": row["closing_census_year"],
                 "field": row["indicator"],
-                "value": row.get("change") if finding_state != "rejected" else None,
+                "value": row.get("change") if finding_state != Value.REJECTED else None,
                 "status": finding_state,
                 "source_ids": source_ids,
                 "opening_source_ids": row.get("opening_source_ids") or source_ids,
@@ -3534,10 +3534,10 @@ def run(
             item["id"] = f"{base_id}-{suffix}"
             suffix += 1
         used_ids.add(item["id"])
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         for item in evidence_findings:
             item["numeric_status"] = item.get("status")
-            item["status"] = "rejected"
+            item["status"] = Value.REJECTED
     evidence = {
         "municipality": municipality,
         "status": validation_status,
@@ -3550,7 +3550,7 @@ def run(
             "peers": "Descriptive context using identical definitions and denominators; peers are not causal controls.",
         },
         "consumption_contract": {
-            "authoritative_statuses": ["validated", "validated_with_limitations"],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Ignore rejected and unavailable findings. Never treat construction-migration correlations as causal; never treat census infrastructure as current capacity; never treat unoccupied dwellings as immediately available.",
         },
         "assumptions": [
@@ -3667,7 +3667,7 @@ def run(
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         raise ValueError(
             "Housing validation failed: no usable core focus observations; see validation.json"
         )

@@ -7,6 +7,7 @@ from municipal_framework.domains.base import Domain, Scope
 from municipal_framework.domains.observed_years import year_coverage
 from municipal_framework.evidence_policy import gate_finding_fields, row_key
 from municipal_framework.run_values import display_path, run_directory, years_between
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES
 
 YEARS_OUTSIDE_DATA = "requested_years_outside_waste_data"
 QUANTITY_FIELDS = (
@@ -54,7 +55,7 @@ class Waste(Domain):
         "analytical_contract_version": "1.0.0",
         "dependencies": (),
         "optional_dependencies": (),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Municipal waste per resident, sorting and net costs compared with "
             "similar-sized municipalities."

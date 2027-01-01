@@ -19,6 +19,7 @@ from collections import defaultdict
 
 from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
+from municipal_framework.status_rules import Consumption, Value
 
 TOLERANCE = 1e-4
 
@@ -319,7 +320,7 @@ def _parse_number(value, context, *, allow_blank=True):
 
 def _normalize_status(value):
     text = str(value or "").strip()
-    return text or "conditional_scenario"
+    return text or Value.CONDITIONAL_SCENARIO
 
 
 def projection_source_lineage(
@@ -486,9 +487,9 @@ def _validate_main_groups(index):
                 )
             status = "complete"
         elif any(part is not None for part in parts) or total is not None:
-            status = "partial"
+            status = Value.PARTIAL
         else:
-            status = "unavailable"
+            status = Value.UNAVAILABLE
         result[(scenario, date)] = {"main_groups_sum": status}
     return result
 
@@ -723,10 +724,10 @@ def _combine_input_states(label_items):
     unusable = []
     for label, item in label_items:
         if item is None:
-            input_statuses[label] = "missing"
+            input_statuses[label] = Value.MISSING
             unusable.append(f"{label}=missing")
             continue
-        status = item.get("status") or "unavailable"
+        status = item.get("status") or Value.UNAVAILABLE
         input_statuses[label] = status
         statuses.append(status)
         usable, _consumption, reason = status_rules.status_policy(status)
@@ -746,7 +747,7 @@ def _combine_input_states(label_items):
         ):
             status = statuses[0]
         else:
-            status = "unavailable"
+            status = Value.UNAVAILABLE
         return {
             "usable": False,
             "status": status,
@@ -757,14 +758,14 @@ def _combine_input_states(label_items):
     unique = set(statuses)
     if len(unique) == 1:
         status = statuses[0]
-    elif "conditional" in usages:
-        status = "conditional_scenario"
-    elif "limited" in usages:
-        status = "validated_with_limitations"
-    elif "bounded" in usages:
-        status = "bounded"
+    elif Consumption.CONDITIONAL in usages:
+        status = Value.CONDITIONAL_SCENARIO
+    elif Consumption.LIMITED in usages:
+        status = Value.VALIDATED_WITH_LIMITATIONS
+    elif Consumption.BOUNDED in usages:
+        status = Value.BOUNDED
     else:
-        status = "derived"
+        status = Value.DERIVED
     return {
         "usable": True,
         "status": status,
@@ -831,8 +832,8 @@ def _aggregate_children_0_14_detail(index, scenario, date):
             else (
                 combined["status"]
                 if not combined["usable"]
-                and combined["status"] not in {"conditional_scenario"}
-                else "unavailable"
+                and combined["status"] not in {Value.CONDITIONAL_SCENARIO}
+                else Value.UNAVAILABLE
             )
         ),
         "usable": bool(combined["usable"] and raw_value is not None),
@@ -890,7 +891,7 @@ def _direct_finding(
         reason = status_reason
     output_status = status
     if value is None and usable:
-        output_status = "unavailable"
+        output_status = Value.UNAVAILABLE
         reason = "missing_population_value"
     finding = {
         "id": age_finding_id(scenario, year, group["resolution"], group["id"]),
@@ -1127,7 +1128,7 @@ def _facts_and_findings(
                         )
                         if not exists:
                             continue
-                        raw_value, status, reason = None, "unavailable", "missing_row"
+                        raw_value, status, reason = None, Value.UNAVAILABLE, "missing_row"
                         source_rows, source_numbers = [], []
                     else:
                         raw_value = item["value"]
@@ -1445,7 +1446,7 @@ def _presentation_from_facts(
     scenarios = list(facts.get("scenarios") or [])
     if not years or not scenarios:
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "reason": "no_in_scope_age_composition_rows",
             "years": [],
             "scenarios": [],
@@ -1477,7 +1478,7 @@ def _presentation_from_facts(
         by_group_scenario[(key, year)] = {
             "value": value,
             "status": finding.get("status")
-            or ("conditional_scenario" if value is not None else "unavailable"),
+            or (Value.CONDITIONAL_SCENARIO if value is not None else Value.UNAVAILABLE),
             "consumption_status": finding.get("consumption_status") or "",
             "usable": finding.get("usable"),
             "finding_id": finding.get("id"),
@@ -1496,7 +1497,7 @@ def _presentation_from_facts(
                 entry = by_group_scenario.get(((group_id, scenario), year))
                 if entry is None:
                     values.append(None)
-                    statuses.append("unavailable")
+                    statuses.append(Value.UNAVAILABLE)
                 else:
                     has_any = True
                     if entry["value"] is not None:
@@ -1556,7 +1557,7 @@ def _presentation_from_facts(
         "available_group_count": len(available_ids),
         "available_scenario_count": len(scenarios),
         "unit": "osob",
-        "status_label": "conditional_scenario",
+        "status_label": Value.CONDITIONAL_SCENARIO,
         "effective_horizon": _int_or_none(effective_horizon)
         if effective_horizon is not None
         else facts.get("effective_horizon"),
@@ -1645,7 +1646,7 @@ def presentation_from_findings(
         values[group_id][scenario][year] = value
         statuses[group_id][scenario][year] = (
             finding.get("status")
-            or ("conditional_scenario" if value is not None else "unavailable")
+            or (Value.CONDITIONAL_SCENARIO if value is not None else Value.UNAVAILABLE)
         )
     # If a directly supplied finding set lacks the derived 0-14 value, derive it from
     # the three non-overlapping policy component findings (sex=all each once).
@@ -1660,7 +1661,7 @@ def presentation_from_findings(
                 component_values.append(value)
                 component_statuses.append(
                     (statuses.get(source_group, {}).get(scenario) or {}).get(year)
-                    or "unavailable"
+                    or Value.UNAVAILABLE
                 )
             if any(value is None for value in component_values):
                 component_values = []
@@ -1671,7 +1672,7 @@ def presentation_from_findings(
                 continue
             value = sum(float(item) for item in component_values)
             values["children_0_14"][scenario][year] = value
-            statuses["children_0_14"][scenario][year] = "conditional_scenario"
+            statuses["children_0_14"][scenario][year] = Value.CONDITIONAL_SCENARIO
             relevant.append(
                 {
                     "kind": "conditional_age_composition",
@@ -1684,13 +1685,13 @@ def presentation_from_findings(
                     "year": year,
                     "reference_date": reference_dates[scenario][year],
                     "value": value,
-                    "status": "conditional_scenario",
+                    "status": Value.CONDITIONAL_SCENARIO,
                     "derived": True,
                 }
             )
     if not years or not scenarios:
         return {
-            "status": "unavailable",
+            "status": Value.UNAVAILABLE,
             "reason": "no_age_composition_findings",
             "years": [],
             "scenarios": [],
@@ -1731,9 +1732,7 @@ def csv_rows_for_presentation(presentation):
             values = (group.get("values") or {}).get(scenario_id) or []
             for index, year in enumerate(years):
                 value = values[index] if index < len(values) else None
-                status = (
-                    "conditional_scenario" if value is not None else "unavailable"
-                )
+                status = Value.CONDITIONAL_SCENARIO if value is not None else Value.UNAVAILABLE
                 rows.append(
                     {
                         "scenario_or_method": scenario_id,

@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
+from municipal_framework.status_rules import Value
+
 SECTION_ANCHOR = "plochy-v-kapacite"
 AREA_TABLE_ID = "kapacita-plochy-tabulka"
 CONDITIONS_ANCHOR = "podminky-ploch"
@@ -142,7 +144,7 @@ AREA_FIELDS = {
 
 def _cell(finding):
     if finding is None or not finding.get("usable") or finding.get("value") in (None, ""):
-        return {"value": None, "ids": [], "status": "unavailable"}
+        return {"value": None, "ids": [], "status": Value.UNAVAILABLE}
     return {
         "value": finding["value"],
         "ids": [finding["id"]],
@@ -288,7 +290,7 @@ def capacity_coverage_data(findings, functional_use_names=None, total_plan_areas
     area_rows = []
     for key, record in sorted(areas.items()):
         for field in AREA_FIELDS.values():
-            record.setdefault(field, {"value": None, "ids": [], "status": "unavailable"})
+            record.setdefault(field, {"value": None, "ids": [], "status": Value.UNAVAILABLE})
         if not any(record[field]["ids"] for field in AREA_FIELDS.values()):
             continue  # every finding for this area is gated: do not list it
         record["conditions"] = sorted(
@@ -311,7 +313,7 @@ def capacity_coverage_data(findings, functional_use_names=None, total_plan_areas
         sum(central_values) if central_values and None not in central_values else None
     )
     usable_counts = [entry for entry in categories if entry["count"]["value"] is not None]
-    status = "available" if usable_counts else "unavailable"
+    status = "available" if usable_counts else Value.UNAVAILABLE
     return {
         "status": status,
         "categories": categories,
@@ -378,7 +380,7 @@ def csv_rows(data):
         add(
             "functional_use_breakdown",
             "plan_area_count",
-            {"value": item["value"], "ids": item["ids"], "status": "limited"},
+            {"value": item["value"], "ids": item["ids"], "status": Value.LIMITED},
             "plan areas",
             category=item["category"],
             category_label=item["category_label"],
@@ -411,7 +413,7 @@ def csv_rows(data):
             add(
                 "area_condition",
                 "verified_condition_text",
-                {"value": condition["text"], "ids": condition["ids"], "status": "limited"},
+                {"value": condition["text"], "ids": condition["ids"], "status": Value.LIMITED},
                 ", ".join(condition["types"]),
                 **meta,
             )
@@ -420,7 +422,7 @@ def csv_rows(data):
             add(
                 "area_condition_not_modelled",
                 "verified_condition_text",
-                {"value": condition["text"], "ids": condition["ids"], "status": "limited"},
+                {"value": condition["text"], "ids": condition["ids"], "status": Value.LIMITED},
                 ", ".join(condition["types"]),
                 plan_id=item["key"].split("::", 1)[0],
                 area_id=item["area_id"],

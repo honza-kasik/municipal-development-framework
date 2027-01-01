@@ -7,7 +7,7 @@ from municipal_framework.domains.base import indicator_status
 from municipal_framework.domains.spatial_runs import map_outputs
 from municipal_framework.evidence_policy import gate_row_value, status_entry
 from municipal_framework.run_values import as_float
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, Value
 
 KIND = "spatial"
 TERRITORY = "territorial_structure.csv"
@@ -320,7 +320,7 @@ def _land_indicator(category):
         "unit": "m2",
         "scenario": f"{category.get('category_code')}:{category.get('category_name')}",
         "reference_file": "land_categories.csv",
-        "status": entry.get("status") or "unavailable",
+        "status": entry.get("status") or Value.UNAVAILABLE,
         "consumption_status": entry.get("consumption_status") or Consumption.UNAVAILABLE,
         "usable": usable,
         "evidence_id": entry.get("evidence_id"),

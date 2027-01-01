@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import pytest
 
 from municipal_framework import run_store, services
+from municipal_framework.status_rules import Value
 
 MUNICIPALITY = {"code": "500001", "name": "Testov"}
 PARTS = {"1001": "Testov", "1002": "Ves"}
@@ -176,14 +177,14 @@ def _analyse(tmp_path):
             "municipality_part_name": "Testov",
             "x_5514": -500050.0,
             "y_5514": -1100000.0,
-            "status": services.STATUS_LIMITED,
+            "status": Value.VALIDATED_WITH_LIMITATIONS,
         },
         {
             "municipality_part_code": "1002",
             "municipality_part_name": "Ves",
             "x_5514": -503000.0,
             "y_5514": -1100000.0,
-            "status": services.STATUS_LIMITED,
+            "status": Value.VALIDATED_WITH_LIMITATIONS,
         },
     ]
     return services.analyse(MUNICIPALITY, parts, centroids, facilities, health, addresses)
@@ -209,14 +210,14 @@ def test_analysis_counts_parts_finds_nearest_outside_and_never_geocodes(tmp_path
     access = {(r["municipality_part_code"], r["service_type"]): r for r in accessibility}
     pharmacy = access[("1002", "pharmacy")]
     assert pharmacy["nearest_in_municipality"] is False and pharmacy["distance_m"] == 500.0
-    assert access[("1001", "gynaecology")]["status"] == services.STATUS_UNAVAILABLE
+    assert access[("1001", "gynaecology")]["status"] == Value.UNAVAILABLE
     by_id = {row["facility_id"]: row for row in capacity}
     assert (
         by_id["100"]["capacity"] == 60
         and by_id["100"]["part_allocation"] == "not_allocatable_between_places"
     )
     assert (
-        by_id["200"]["status"] == services.STATUS_UNAVAILABLE and by_id["200"]["capacity"] is None
+        by_id["200"]["status"] == Value.UNAVAILABLE and by_id["200"]["capacity"] is None
     )
     assert "400" not in by_id  # facility outside the municipality
 
@@ -235,7 +236,7 @@ def test_evidence_ids_are_unique_and_missing_capacity_stays_null(tmp_path):
     ids = [item["id"] for item in evidence["findings"]]
     assert len(ids) == len(set(ids))
     missing = next(item for item in evidence["findings"] if item["id"].endswith("BASIC_SCHOOL-200"))
-    assert missing["value"] is None and missing["status"] == services.STATUS_UNAVAILABLE
+    assert missing["value"] is None and missing["status"] == Value.UNAVAILABLE
 
 
 def test_part_centroid_is_dwelling_weighted_and_unavailable_without_dwellings(tmp_path):
@@ -254,7 +255,7 @@ def test_part_centroid_is_dwelling_weighted_and_unavailable_without_dwellings(tm
     frame.to_parquet(path)
     rows = {row["municipality_part_code"]: row for row in services.part_centroids(path, PARTS)}
     assert rows["1001"]["x_5514"] == 3.0 and rows["1001"]["dwellings_weight"] == 4
-    assert rows["1002"]["status"] == services.STATUS_UNAVAILABLE
+    assert rows["1002"]["status"] == Value.UNAVAILABLE
 
 
 def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
@@ -329,9 +330,9 @@ def test_run_writes_verified_checkpoint_and_reuses_it(tmp_path, monkeypatch):
     with open(Path(out) / third["result_directory"] / "service_counts_by_part.csv") as handle:
         rows = list(csv.DictReader(handle))
     statuses = {(row["geography_level"], row["service_type"]): row["status"] for row in rows}
-    assert statuses[("municipality", "gynaecology")] == services.STATUS_LIMITED
-    assert statuses[("municipality", "pharmacy")] == services.STATUS_LIMITED
-    assert statuses[("municipality", "kindergarten")] == services.STATUS_VALIDATED
+    assert statuses[("municipality", "gynaecology")] == Value.VALIDATED_WITH_LIMITATIONS
+    assert statuses[("municipality", "pharmacy")] == Value.VALIDATED_WITH_LIMITATIONS
+    assert statuses[("municipality", "kindergarten")] == Value.VALIDATED
 
 
 @pytest.mark.parametrize(

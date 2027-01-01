@@ -13,6 +13,7 @@ from municipal_framework.run_candidates import (
     validate_standalone,
 )
 from municipal_framework.run_values import as_int
+from municipal_framework.status_rules import RunState
 
 NOT_A_DEPENDENCY = {
     "purpose": "not_a_dependency_of_another_requested_domain",
@@ -48,7 +49,7 @@ def calculation(name):
 
 def rank_by_state(candidate):
     """Prefer a complete run; the fingerprint makes the choice repeatable."""
-    complete = 1 if candidate["state"] == "complete" else 0
+    complete = 1 if candidate["state"] == RunState.COMPLETE else 0
     return complete, str(candidate.get("analytical_fingerprint"))
 
 

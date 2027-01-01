@@ -56,22 +56,16 @@ from municipal_framework.spatial_layers import (
     coordinate_extent,
     validate_layer,
 )
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
 
-STATUS_VALIDATED = "validated"
-STATUS_LIMITED = "validated_with_limitations"
-STATUS_UNAVAILABLE = "unavailable"
-STATUS_REJECTED = "rejected"
-ACCEPTED_UPSTREAM_STATES = {"complete", "complete_with_limitations"}
 SUPPORTED_UPSTREAM_SPATIAL_CONTRACTS = {"1.2.0"}
 CHECK_STATUS_MAP = {
-    STATUS_VALIDATED: "passed",
-    STATUS_LIMITED: "limited",
-    STATUS_REJECTED: "rejected",
-    STATUS_UNAVAILABLE: "unavailable",
+    Value.VALIDATED: "passed",
+    Value.VALIDATED_WITH_LIMITATIONS: Value.LIMITED,
+    Value.REJECTED: Value.REJECTED,
+    Value.UNAVAILABLE: Value.UNAVAILABLE,
     "passed": "passed",
-    "limited": "limited",
-    "rejected": "rejected",
-    "unavailable": "unavailable",
+    Value.LIMITED: Value.LIMITED,
 }
 
 OUTPUT_CONTRACT_VERSION = "1.1.0"
@@ -705,7 +699,7 @@ def _adapt_layer_issues(municipality_code, issues, layer_issues, source_id):
                 "layer": item.get("layer") or source_id,
                 "source_id": source_id,
                 "feature_class": None,
-                "status": item.get("status", STATUS_LIMITED),
+                "status": item.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                 "detail": item.get("detail"),
                 "affected_count": item.get("affected_count"),
                 **{
@@ -823,7 +817,7 @@ def _validate_spatial_run(run_dir, *, query=None, district=None, require_identit
         raise ValueError(f"Validated phase 8A spatial checkpoint missing: {checkpoint_path}")
     checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
     state = checkpoint.get("state")
-    if state not in ACCEPTED_UPSTREAM_STATES:
+    if state not in ACCEPTED_RUN_STATES:
         raise ValueError(f"Phase 8A spatial run state is not accepted: {state!r}")
     if checkpoint.get("validation_status") not in (None, state):
         raise ValueError("Phase 8A spatial checkpoint validation status mismatch")
@@ -1040,9 +1034,9 @@ def _load_spatial_dependencies(
         status_raw = municipality_parcel_row.get("status")
         inventory_status = (
             "complete"
-            if status_raw == STATUS_VALIDATED
+            if status_raw == Value.VALIDATED
             else "partial"
-            if status_raw == STATUS_LIMITED
+            if status_raw == Value.VALIDATED_WITH_LIMITATIONS
             else "unavailable"
         )
     if parcels.empty and inventory_status == "complete":
@@ -1065,7 +1059,7 @@ def _load_spatial_dependencies(
         incomplete_rows = 0
         for row in land_municipality:
             category_status = row.get("category_status")
-            if category_status not in {"observed", "observed_absent", ""}:
+            if category_status not in {Value.OBSERVED, "observed_absent", ""}:
                 incomplete_rows += 1
                 continue
             if category_status == "":
@@ -1248,7 +1242,7 @@ def _extract_local_plan_features(
                 "identifier_missing_generated",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Local plan feature lacked plan_id; deterministic identifier generated",
                 affected_count=1,
             )
@@ -1265,7 +1259,7 @@ def _extract_local_plan_features(
                 "plan_status_unknown",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=f"Unrecognised or missing plan_status {raw_status!r}",
                 affected_count=1,
             )
@@ -1288,7 +1282,7 @@ def _extract_local_plan_features(
                 "area_identifier_missing_generated",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Local plan feature lacked area_id; deterministic row identifier generated",
                 affected_count=1,
             )
@@ -1300,7 +1294,7 @@ def _extract_local_plan_features(
         )
         functional_code = _prop(props, "functional_use_code", "land_use_code")
         functional_status = (
-            "observed"
+            Value.OBSERVED
             if functional_use not in (None, "")
             else "missing_functional_use"
         )
@@ -1336,7 +1330,7 @@ def _extract_local_plan_features(
                 "plan_effective_date_missing",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Effective local plan feature lacks a verifiable effective_date",
                 affected_count=1,
                 plan_id=str(plan_id),
@@ -1349,7 +1343,7 @@ def _extract_local_plan_features(
                 "plan_area_type_unknown",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=f"Unrecognised or missing area_type {area_type_raw!r}; preserved original value",
                 affected_count=1,
                 plan_id=str(plan_id),
@@ -1489,7 +1483,7 @@ def _process_local_plan_data(
                 "plan_document_feature_metadata_conflict",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail=(
                     f"Associated plan features for document {doc_key!r} disagree on "
                     f"document metadata ({conflict_text}); all associated records quarantined"
@@ -1673,7 +1667,7 @@ def _process_local_plan_data(
             "plan_area_municipality_identifier_mismatch",
             layer="local_plan_adapter",
             source_id=source_id,
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             detail="Local plan areas whose territorial municipality identifier differs from the selected municipality were rejected",
             affected_count=mismatch_count,
         )
@@ -1684,7 +1678,7 @@ def _process_local_plan_data(
             "plan_area_outside_selected_municipality",
             layer="local_plan_adapter",
             source_id=source_id,
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             detail="Local plan areas entirely outside the validated selected municipality boundary were rejected",
             affected_count=outside_count,
         )
@@ -1695,7 +1689,7 @@ def _process_local_plan_data(
             "plan_area_clipped_to_municipal_boundary",
             layer="local_plan_adapter",
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail="Local plan areas extending beyond the validated municipal boundary were clipped; original and clipped areas are documented",
             affected_count=clipped_count,
         )
@@ -1838,9 +1832,7 @@ def _read_regulations_adapter(path, content, payload, digest, issues, municipali
     elif suffix == ".csv":
         records = list(csv.DictReader(io.StringIO(content.decode("utf-8"), newline="")))
     else:
-        raise ValueError(
-            f"Unsupported regulations adapter format {suffix!r}; use JSON or CSV"
-        )
+        raise ValueError(f"Unsupported regulations adapter format {suffix!r}; use JSON or CSV")
     normalized = []
     for index, props in enumerate(records):
         plan_id = _prop(props, "plan_id", "document_id", "plan_identifier")
@@ -1853,7 +1845,7 @@ def _read_regulations_adapter(path, content, payload, digest, issues, municipali
                 "missing_key_excluded",
                 layer="local_regulations_adapter",
                 source_id=source_id,
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail="Regulation missing original regulation_id excluded",
                 affected_count=1,
             )
@@ -1916,7 +1908,7 @@ def _read_regulations_adapter(path, content, payload, digest, issues, municipali
                 "duplicate_key_quarantined",
                 layer="local_regulations_adapter",
                 source_id=source_id,
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail="All regulation records with duplicate (plan_id, area_id, regulation_id) quarantined",
                 affected_count=duplicate_count,
                 distinct_keys=duplicate_count,
@@ -2154,7 +2146,7 @@ def _build_constraint_descriptor(
         "complete": False,
         "source_status": "unavailable",
         "failure_class": None,
-        "status": STATUS_UNAVAILABLE,
+        "status": Value.UNAVAILABLE,
     }
     if raw_count == 0 and not records:
         if historical_mode and not source_date_known:
@@ -2163,28 +2155,28 @@ def _build_constraint_descriptor(
             absence_authoritative = False
             complete = False
             source_status = "available"
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         elif coverage_semantics == "declared_designations_only":
             coverage_status = "available_no_overlap_in_declared_layer"
             numeric_known = True
             absence_authoritative = False
             complete = False
             source_status = "available"
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         elif coverage_semantics in COVERAGE_COMPLETE_SEMANTICS and source_date_known:
             coverage_status = "verified_absent"
             numeric_known = True
             absence_authoritative = True
             complete = True
             source_status = "available"
-            status = STATUS_VALIDATED
+            status = Value.VALIDATED
         else:
             coverage_status = "available_no_overlap_not_verified_absence"
             numeric_known = True
             absence_authoritative = False
             complete = False
             source_status = "available"
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         if coverage_status in {
             "verified_absent",
             "available_no_overlap_in_declared_layer",
@@ -2251,7 +2243,7 @@ def _build_constraint_descriptor(
             "constraint_layer_rejected",
             layer=layer_name,
             source_id=source_id,
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail=f"{error.__class__.__name__}: coordinate or geometry postcondition failed",
             affected_count=raw_count,
         )
@@ -2269,7 +2261,7 @@ def _build_constraint_descriptor(
                 "source_status": "rejected",
                 "failure_class": "source_invalid",
                 "excluded_feature_count": raw_count,
-                "status": STATUS_REJECTED,
+                "status": Value.REJECTED,
             }
         )
         return base
@@ -2337,20 +2329,20 @@ def _build_constraint_descriptor(
         complete = False
         spatial_status = "historical_snapshot_only_not_historical_coverage"
         source_status = "available"
-        status = STATUS_LIMITED
+        status = Value.VALIDATED_WITH_LIMITATIONS
     elif not inventory_complete:
         if accepted_count > 0:
             coverage_status = "partial_source_inventory"
             numeric_known = True
             spatial_status = "partial_inventory"
             source_status = "partial"
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         else:
             coverage_status = "source_features_rejected"
             numeric_known = False
             spatial_status = "rejected_geometry"
             source_status = "rejected"
-            status = STATUS_REJECTED
+            status = Value.REJECTED
         absence_authoritative = False
         complete = False
     elif coverage_status == "unverified_coverage_with_overlap":
@@ -2359,28 +2351,28 @@ def _build_constraint_descriptor(
         complete = False
         spatial_status = "unverified_local_or_unknown_coverage"
         source_status = "available"
-        status = STATUS_LIMITED
+        status = Value.VALIDATED_WITH_LIMITATIONS
     elif coverage_status == "available_no_overlap_not_verified_absence":
         numeric_known = True
         absence_authoritative = False
         complete = False
         spatial_status = "unverified_local_or_unknown_coverage"
         source_status = "available"
-        status = STATUS_LIMITED
+        status = Value.VALIDATED_WITH_LIMITATIONS
     elif coverage_status == "available_no_overlap_in_declared_layer":
         numeric_known = True
         absence_authoritative = False
         complete = False
         spatial_status = "declared_designations_only"
         source_status = "available"
-        status = STATUS_LIMITED
+        status = Value.VALIDATED_WITH_LIMITATIONS
     elif coverage_status == "verified_absent":
         numeric_known = True
         absence_authoritative = bool(source_date_known)
         complete = bool(source_date_known)
         spatial_status = "verified_absent_in_complete_layer"
         source_status = "available_with_limitations" if repaired else "available"
-        status = STATUS_VALIDATED if complete and repaired == 0 else STATUS_LIMITED
+        status = Value.VALIDATED if complete and repaired == 0 else Value.VALIDATED_WITH_LIMITATIONS
     else:
         numeric_known = True
         absence_authoritative = False
@@ -2396,10 +2388,10 @@ def _build_constraint_descriptor(
             )
         if repaired:
             source_status = "available_with_limitations"
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         else:
             source_status = "available"
-            status = STATUS_VALIDATED if complete else STATUS_LIMITED
+            status = Value.VALIDATED if complete else Value.VALIDATED_WITH_LIMITATIONS
     base.update(
         {
             "features": clipped,
@@ -2491,7 +2483,7 @@ def _official_result_descriptors(
                 "complete": False,
                 "source_status": "unavailable",
                 "failure_class": (result.get("failure") or {}).get("reason_class"),
-                "status": STATUS_UNAVAILABLE,
+                "status": Value.UNAVAILABLE,
                 "license": spec.get("license"),
                 "limitations": spec.get("limitations"),
                 "features": gpd.GeoDataFrame(
@@ -2512,7 +2504,7 @@ def _official_result_descriptors(
                 "bpej_classification_unavailable_for_as_of",
                 layer="constraint:bpej",
                 source_id="bpej",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     "Official BPEJ protection-class table is not applicable on the requested "
                     f"as-of date ({classification_status}); legal classes are left unavailable"
@@ -2548,7 +2540,7 @@ def _official_result_descriptors(
                 "bpej_validity_date_invalid_or_not_applicable",
                 layer="constraint:bpej",
                 source_id="bpej",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     "BPEJ features with malformed, missing or non-applicable validity dates "
                     "excluded from as-of classification: "
@@ -2565,7 +2557,7 @@ def _official_result_descriptors(
                 "bpej_code_without_official_class",
                 layer="constraint:bpej",
                 source_id="bpej",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="BPEJ code absent from official protection-class table; preserved unclassified",
                 affected_count=unclassified["raw"],
             )
@@ -2682,9 +2674,9 @@ def _official_result_descriptors(
                     descriptor["absence_semantics"] = _absence_semantics(
                         descriptor["coverage_status"], spec["coverage_semantics"]
                     )
-                    descriptor["status"] = STATUS_LIMITED
+                    descriptor["status"] = Value.VALIDATED_WITH_LIMITATIONS
                 else:
-                    descriptor["status"] = STATUS_LIMITED
+                    descriptor["status"] = Value.VALIDATED_WITH_LIMITATIONS
             descriptors.append(descriptor)
         return descriptors
     records, geometries = [], []
@@ -2788,7 +2780,7 @@ def _local_constraint_descriptors(
                     "constraint_identifier_missing_generated",
                     layer=f"{layer_source_id}:{layer_name}",
                     source_id=layer_source_id,
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     detail="Local constraint feature lacked identifier; deterministic identifier generated",
                     affected_count=1,
                 )
@@ -2814,7 +2806,7 @@ def _local_constraint_descriptors(
                     "constraint_legal_status_unknown",
                     layer=f"{layer_source_id}:{layer_name}",
                     source_id=layer_source_id,
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     detail="Constraint legal_status missing or unrecognised; kept as unknown",
                     affected_count=1,
                 )
@@ -2835,7 +2827,7 @@ def _local_constraint_descriptors(
                             "constraint_coverage_scope_missing",
                             layer=f"{layer_source_id}:{layer_name}",
                             source_id=layer_source_id,
-                            status=STATUS_LIMITED,
+                            status=Value.VALIDATED_WITH_LIMITATIONS,
                             detail=(
                                 "Explicit complete coverage_semantics requires a documented "
                                 "coverage_scope; downgraded to unverified coverage"
@@ -2852,7 +2844,7 @@ def _local_constraint_descriptors(
                         "constraint_coverage_semantics_unverified",
                         layer=f"{layer_source_id}:{layer_name}",
                         source_id=layer_source_id,
-                        status=STATUS_LIMITED,
+                        status=Value.VALIDATED_WITH_LIMITATIONS,
                         detail=(
                             "Unrecognised local coverage_semantics; downgraded to unverified coverage"
                         ),
@@ -3022,7 +3014,7 @@ def _local_constraint_descriptors(
                 "license": "local workspace adapter; retain original source rights",
                 "license_url": "",
                 "limitations": "Documented local constraint adapter; no official acquisition or PDF geometry inference.",
-                "status": "available" if total_accepted_layer or raw_count == 0 else STATUS_LIMITED,
+                "status": "available" if total_accepted_layer or raw_count == 0 else Value.VALIDATED_WITH_LIMITATIONS,
                 "failure_class": None,
                 "coverage_note": f"raw_features={raw_count}; accepted_features={total_accepted_layer}",
                 "legal_status": None,
@@ -3101,7 +3093,7 @@ def _forest_land_descriptor(
         "numeric_known": False,
         "source_status": "unavailable",
         "failure_class": None,
-        "status": STATUS_UNAVAILABLE,
+        "status": Value.UNAVAILABLE,
         "complete": False,
         "license": spec["license"],
         "limitations": spec["limitations"],
@@ -3180,7 +3172,7 @@ def _forest_land_descriptor(
             "partial_source_inventory", "upstream_cadastral_inventory_partial"
         )
         descriptor["source_status"] = "partial"
-        descriptor["status"] = STATUS_LIMITED
+        descriptor["status"] = Value.VALIDATED_WITH_LIMITATIONS
         descriptor["spatial_coverage_status"] = "partial_inventory"
         descriptor["limitations"] = (
             f"{spec['limitations']} Upstream parcel inventory/attribute completeness: "
@@ -3251,7 +3243,7 @@ def _unavailable_placeholder_descriptor(
         "numeric_known": False,
         "source_status": "unavailable",
         "failure_class": failure_class,
-        "status": STATUS_UNAVAILABLE,
+        "status": Value.UNAVAILABLE,
         "complete": False,
         "license": spec.get("license"),
         "limitations": spec.get("limitations"),
@@ -3265,7 +3257,7 @@ def _unavailable_placeholder_descriptor(
         "constraint_source_unavailable",
         layer=f"constraint:{kind}",
         source_id=kind,
-        status=STATUS_LIMITED,
+        status=Value.VALIDATED_WITH_LIMITATIONS,
         detail=detail,
     )
     return descriptor
@@ -3359,7 +3351,7 @@ def _document_superseder_invalid_reason(row, as_of):
         return "conflict_unresolved"
     if str(row.get("local_inventory_status") or "") == "rejected":
         return "rejected_local_inventory"
-    if row.get("status") == STATUS_REJECTED:
+    if row.get("status") == Value.REJECTED:
         return "rejected_document"
     claimed_raw = (
         row.get("official_plan_status")
@@ -3515,7 +3507,7 @@ def _local_plan_document_rows(
                 "document_url": source_url or source_reference,
                 "source_reference_date": effective_date,
                 "temporal_compatibility": "not_applicable_document_effective_date",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "limitations": limitations,
                 "document_completeness": document_completeness,
                 "resolution_status": "conflict_unresolved_excluded"
@@ -3597,7 +3589,7 @@ def _resolve_plan_documents(
                     "plan_document_conflict",
                     layer="plan_documents",
                     source_id="plan_documents",
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     detail=(
                         "Official NGÚP document metadata conflicts with local adapter claim; "
                         f"version excluded from effective analysis ({detail})"
@@ -3617,7 +3609,7 @@ def _resolve_plan_documents(
                     f"{row.get('limitations', '')} Conflict with local adapter: {detail}. "
                     "The version is excluded rather than silently promoting the local claim."
                 ).strip()
-                row["status"] = STATUS_LIMITED
+                row["status"] = Value.VALIDATED_WITH_LIMITATIONS
             else:
                 row["resolution_status"] = "matched_official_and_local"
                 row["geometry_availability"] = local.get("geometry_availability")
@@ -3665,7 +3657,7 @@ def _resolve_plan_documents(
                 "plan_supersedes_target_missing",
                 layer="plan_documents",
                 source_id=row.get("source_id") or "plan_documents",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=f"supersedes_plan_id {target_id!r} does not resolve to a discovered document",
                 affected_count=1,
                 plan_document_id=row.get("plan_document_id"),
@@ -3678,7 +3670,7 @@ def _resolve_plan_documents(
                 "plan_supersedes_relation_invalid",
                 layer="plan_documents",
                 source_id="plan_documents",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Document supersedes itself",
                 affected_count=1,
                 plan_document_id=row.get("plan_document_id"),
@@ -3693,7 +3685,7 @@ def _resolve_plan_documents(
                 "plan_supersedes_source_not_effective",
                 layer="plan_documents",
                 source_id=row.get("source_id") or "plan_documents",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     f"Document {row.get('plan_document_id')!r} cannot supersede "
                     f"{target_id!r}: {superseder_invalid_reason}; target preservation "
@@ -3713,7 +3705,7 @@ def _resolve_plan_documents(
                 "plan_supersedes_relation_invalid",
                 layer="plan_documents",
                 source_id="plan_documents",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     "Superseding document lacks a valid later effective date than its target; "
                     "version excluded from effective analysis"
@@ -3732,7 +3724,7 @@ def _resolve_plan_documents(
         if doc_id in supersedes_exclusions:
             row["resolution_status"] = "conflict_unresolved_excluded"
             row["applicable_as_of"] = False
-            row["status"] = STATUS_LIMITED
+            row["status"] = Value.VALIDATED_WITH_LIMITATIONS
             row["limitations"] = (
                 f"{row.get('limitations', '')} Invalid supersedes relation; version excluded."
             ).strip()
@@ -3777,7 +3769,7 @@ def _resolve_plan_documents(
                     "plan_family_effective_version_conflict",
                     layer="plan_documents",
                     source_id="plan_documents",
-                    status=STATUS_LIMITED,
+                    status=Value.VALIDATED_WITH_LIMITATIONS,
                     detail=(
                         f"Multiple full plans in family {family!r} claim effectiveness on {max_date}; "
                         "conflicting versions excluded"
@@ -3788,7 +3780,7 @@ def _resolve_plan_documents(
                     row["resolution_status"] = "conflict_unresolved_excluded"
                     row["applicable_as_of"] = False
                     row["plan_status"] = "effective_conflict_unresolved"
-                    row["status"] = STATUS_LIMITED
+                    row["status"] = Value.VALIDATED_WITH_LIMITATIONS
                     row["limitations"] = (
                         f"{row.get('limitations', '')} Same-family effective-date conflict; excluded."
                     ).strip()
@@ -3817,7 +3809,7 @@ def _resolve_plan_documents(
                         "local_adapter_pending_resolution",
                     }:
                         row["resolution_status"] = "resolved_effective_full_plan"
-                    row["status"] = STATUS_LIMITED
+                    row["status"] = Value.VALIDATED_WITH_LIMITATIONS
                 elif claimed_status == "effective":
                     if row_invalid_reason in {
                         "rejected_local_inventory",
@@ -3920,7 +3912,7 @@ def _resolve_plan_documents(
                         "effective_amendment_base_plan_missing",
                         layer="plan_documents",
                         source_id=row.get("source_id") or "plan_documents",
-                        status=STATUS_LIMITED,
+                        status=Value.VALIDATED_WITH_LIMITATIONS,
                         detail="Effective amendment fragment has no discovered effective full base plan in its family",
                         affected_count=1,
                         plan_document_id=row.get("plan_document_id"),
@@ -3964,7 +3956,7 @@ def _resolve_plan_documents(
                 "plan_family_draft_registry_metadata_lag",
                 layer="plan_documents",
                 source_id=row.get("source_id") or "plan_documents",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     "Official NGÚP public metadata lists draft/proposed version in the same "
                     "plan family; distinct local documented issued document kept separately "
@@ -3989,9 +3981,9 @@ def _resolve_plan_documents(
             and geometry_available
             and local_complete
         ):
-            row["status"] = STATUS_VALIDATED
+            row["status"] = Value.VALIDATED
         else:
-            row["status"] = STATUS_LIMITED
+            row["status"] = Value.VALIDATED_WITH_LIMITATIONS
         row["consolidated_plan_complete"] = bool(
             row.get("document_completeness") == "full_plan"
             and row.get("plan_status") == "effective"
@@ -4153,7 +4145,7 @@ def _external_regulations_rows(
                 "missing_key_excluded",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_REJECTED,
+                status=Value.REJECTED,
                 detail="Regulation missing regulation_id excluded",
                 affected_count=1,
             )
@@ -4176,7 +4168,7 @@ def _external_regulations_rows(
                 "plan_regulation_missing_plan_scope",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Regulation has no plan_id and cannot be safely scoped to an applicable document",
                 affected_count=1,
                 area_id=area_id,
@@ -4192,7 +4184,7 @@ def _external_regulations_rows(
                 "plan_regulation_orphan",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Regulation plan_id not found among resolved planning documents",
                 affected_count=1,
                 plan_id=plan_id,
@@ -4209,7 +4201,7 @@ def _external_regulations_rows(
                 "plan_regulation_plan_not_effective",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Regulation belongs to a plan version that is not effective as of the requested date",
                 affected_count=1,
                 plan_id=plan_id,
@@ -4227,7 +4219,7 @@ def _external_regulations_rows(
                 "plan_regulation_orphan",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Regulation area_id not found among accepted plan features for the exact plan",
                 affected_count=1,
                 plan_id=plan_id,
@@ -4245,7 +4237,7 @@ def _external_regulations_rows(
                 "plan_regulation_date_not_applicable",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     f"Regulation excluded from eligibility: {date_applicability}; "
                     f"date_status={item.get('regulation_date_status')}"
@@ -4269,21 +4261,21 @@ def _external_regulations_rows(
                 "plan_regulation_text_missing",
                 layer="local_regulations_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Regulation record lacks regulation_text; preserved with limitation",
                 affected_count=1,
                 plan_id=plan_id,
                 area_id=area_id,
                 regulation_id=regulation_id,
             )
-        status = STATUS_VALIDATED
+        status = Value.VALIDATED
         if (
             not applicable
             or not item.get("regulation_text")
             or item.get("residential_eligibility_status")
             not in {"explicit", "explicit_unknown"}
         ):
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         if item.get("residential_eligibility_status") not in {
             "explicit",
             "explicit_unknown",
@@ -4354,7 +4346,7 @@ def _inline_regulations_rows(
                 "regulation_identifier_missing_generated",
                 layer="local_plan_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Inline regulation lacked regulation_id; deterministic identifier generated",
                 affected_count=1,
                 plan_id=str(row["plan_id"]),
@@ -4389,7 +4381,7 @@ def _inline_regulations_rows(
                 "plan_regulation_text_missing",
                 layer="local_plan_adapter",
                 source_id=source_record["source_id"],
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Inline regulation lacks regulation_text; preserved with limitation",
                 affected_count=1,
                 plan_id=str(row["plan_id"]),
@@ -4404,7 +4396,7 @@ def _inline_regulations_rows(
             "explicit_unknown",
         }:
             limitations.append("residential eligibility unknown or unrecognised")
-        status = STATUS_VALIDATED
+        status = Value.VALIDATED
         if (
             not applicable
             or not text
@@ -4412,7 +4404,7 @@ def _inline_regulations_rows(
             or row.get("residential_eligibility_status")
             not in {"explicit", "explicit_unknown"}
         ):
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         rows.append(
             {
                 "municipality_code": str(municipality["code"]),
@@ -4472,7 +4464,7 @@ def _combine_regulations(external_rows, inline_rows, issues, municipality_code):
             "duplicate_key_quarantined",
             layer="plan_regulations",
             source_id="plan_regulations",
-            status=STATUS_REJECTED,
+            status=Value.REJECTED,
             detail="All regulations with duplicate (plan_id, area_id, regulation_id) quarantined",
             affected_count=count,
             distinct_keys=len(duplicates),
@@ -4529,7 +4521,7 @@ def _area_regulation_fields(row, matches, accepted_row, municipality, issues):
             "plan_regulation_missing",
             layer="local_plan_adapter",
             source_id=accepted_row.get("source_id") or "local_plan_adapter",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail="Plan area has no regulations linked to its exact effective plan and area identifier",
             affected_count=1,
             plan_id=str(row["plan_id"]),
@@ -4552,7 +4544,7 @@ def _area_regulation_fields(row, matches, accepted_row, municipality, issues):
         regulation
         for regulation in matches
         if regulation.get("applicable_as_of")
-        and regulation.get("status") == STATUS_VALIDATED
+        and regulation.get("status") == Value.VALIDATED
     ]
     any_applicable = any(regulation.get("applicable_as_of") for regulation in matches)
     if not applicable_valid:
@@ -4570,7 +4562,7 @@ def _area_regulation_fields(row, matches, accepted_row, municipality, issues):
             "plan_regulation_not_applicable_as_of",
             layer="plan_regulations",
             source_id="plan_regulations",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail="Linked regulation records are future, expired, malformed, orphan or otherwise not verified applicable",
             affected_count=1,
             plan_id=str(row["plan_id"]),
@@ -4615,7 +4607,7 @@ def _area_regulation_fields(row, matches, accepted_row, municipality, issues):
             "plan_regulation_residential_conflict",
             layer="plan_regulations",
             source_id="plan_regulations",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail="Applicable linked regulations give conflicting residential eligibility values",
             affected_count=1,
             plan_id=str(row["plan_id"]),
@@ -4638,7 +4630,7 @@ def _area_regulation_fields(row, matches, accepted_row, municipality, issues):
                 "plan_regulation_area_eligibility_conflict",
                 layer="plan_regulations",
                 source_id="plan_regulations",
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail="Area-level declared residential eligibility conflicts with applicable linked regulation",
                 affected_count=1,
                 plan_id=str(row["plan_id"]),
@@ -4652,7 +4644,7 @@ def _area_regulation_fields(row, matches, accepted_row, municipality, issues):
             "applicable regulation does not explicitly determine residential eligibility; area declaration not exposed as definitive"
         )
     regulation_limited = any(
-        regulation.get("status") != STATUS_VALIDATED for regulation in matches
+        regulation.get("status") != Value.VALIDATED for regulation in matches
     ) or len(applicable_valid) < len(matches)
     if regulation_limited:
         limitations.append("one or more linked regulations are not verified applicable/validated")
@@ -4802,21 +4794,21 @@ def _finish_constraint_intersections(
             "source_reference_dates": temporal["text"],
             "temporal_compatibility": temporal["status"],
             "comparison_status": "constraint_source_unavailable",
-            "status": STATUS_UNAVAILABLE,
+            "status": Value.UNAVAILABLE,
             "limitations": descriptor.get("limitations"),
         }
         if not policy["numeric_known"]:
             if policy["mode"] == "rejected_geometry":
                 base_row["comparison_status"] = "constraint_source_geometry_rejected"
-                base_row["status"] = STATUS_REJECTED
+                base_row["status"] = Value.REJECTED
             elif policy["mode"] == "partial_no_accepted_geometry":
                 base_row["comparison_status"] = (
                     "constraint_source_partial_no_accepted_geometry"
                 )
-                base_row["status"] = STATUS_UNAVAILABLE
+                base_row["status"] = Value.UNAVAILABLE
             else:
                 base_row["comparison_status"] = "constraint_source_unavailable"
-                base_row["status"] = STATUS_UNAVAILABLE
+                base_row["status"] = Value.UNAVAILABLE
             rows.append(base_row)
             continue
         features = descriptor.get("features")
@@ -4863,11 +4855,11 @@ def _finish_constraint_intersections(
         if not policy["complete"] or not temporal_ok or descriptor.get(
             "repaired_geometry_count"
         ):
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         elif mode in {"verified_absent", "observed_overlap"}:
-            status = STATUS_VALIDATED
+            status = Value.VALIDATED
         else:
-            status = STATUS_LIMITED
+            status = Value.VALIDATED_WITH_LIMITATIONS
         base_row.update(
             {
                 "intersection_area_m2": intersection_area,
@@ -4971,7 +4963,7 @@ def _parcel_metrics_for_area(
 ):
     rows = []
     status = upstream["parcel_data_status"]
-    if status == "unavailable":
+    if status == Value.UNAVAILABLE:
         return rows, {
             "parcel_intersection_area_m2": None,
             "parcel_intersection_coverage_pct": None,
@@ -5021,9 +5013,9 @@ def _parcel_metrics_for_area(
         temporal = _temporal_summary(
             {"plan": area_row.get("effective_date"), "parcel": reference_date}
         )
-        row_status = STATUS_VALIDATED
+        row_status = Value.VALIDATED
         if status != "complete" or temporal["status"] != "same_reference_date":
-            row_status = STATUS_LIMITED
+            row_status = Value.VALIDATED_WITH_LIMITATIONS
         parcel_map[parcel_id] = {
             "parcel_id": parcel_id,
             "cadastral_code": str(row.get("cadastral_code") or ""),
@@ -5193,14 +5185,14 @@ def _building_metrics_for_area(
         temporal = _temporal_summary(
             {"plan": area_row.get("effective_date"), "building": reference_date}
         )
-        row_status = STATUS_VALIDATED
+        row_status = Value.VALIDATED
         if (
             footprint_status != "complete"
             or point_status not in {"available", "complete"}
             or not footprint_info
             or temporal["status"] != "same_reference_date"
         ):
-            row_status = STATUS_LIMITED
+            row_status = Value.VALIDATED_WITH_LIMITATIONS
         rows.append(
             {
                 "municipality_code": str(municipality_code),
@@ -5446,7 +5438,7 @@ def _build_inventory_rows(
                 "constraint_overlap_double_count_m2": None,
                 "source_reference_dates": f"plan={accepted_row.get('effective_date') or 'unknown'}",
                 "temporal_compatibility": "not_applicable_document_effective_date",
-                "status": STATUS_LIMITED,
+                "status": Value.VALIDATED_WITH_LIMITATIONS,
                 "limitations": "; ".join(limitations),
             }
             rows.append(row)
@@ -5474,7 +5466,7 @@ def _build_inventory_rows(
                     "source_reference_date": base["effective_date"],
                     "temporal_compatibility": "not_applicable_document_effective_date",
                     "source_properties_json": base["source_properties_json"],
-                    "status": STATUS_LIMITED,
+                    "status": Value.VALIDATED_WITH_LIMITATIONS,
                     "geometry": area_geom,
                 }
             )
@@ -5546,11 +5538,11 @@ def _build_inventory_rows(
             limitations.append("mixed or unknown reference dates across plan, parcels and buildings")
         combined = constraint_metrics["combined_area"]
         status = (
-            STATUS_VALIDATED
+            Value.VALIDATED
             if not limitations
             and constraint_metrics["coverage_status"] == "complete"
             and temporal_status == "same_reference_date"
-            else STATUS_LIMITED
+            else Value.VALIDATED_WITH_LIMITATIONS
         )
         row = {
             **base,
@@ -5692,7 +5684,7 @@ def _build_inventory_rows(
             "plan_name": rejected.get("plan_name") or document.get("plan_name"),
             "plan_status": rejected.get("plan_status")
             or document.get("plan_status")
-            or "rejected",
+            or Value.REJECTED,
             "applicable_as_of": False,
             "analysis_included": False,
             "effective_date": rejected.get("effective_date"),
@@ -5768,7 +5760,7 @@ def _build_inventory_rows(
             "constraint_overlap_double_count_m2": None,
             "source_reference_dates": f"plan={rejected.get('effective_date') or 'unknown'}",
             "temporal_compatibility": "not_applicable_document_effective_date",
-            "status": STATUS_REJECTED,
+            "status": Value.REJECTED,
             "limitations": "; ".join(limitations),
         }
         rows.append(row)
@@ -5888,7 +5880,7 @@ def _constraint_geospatial_rows(descriptors, municipality_code):
                     "source_feature_area_m2": float(row.get("source_feature_area_m2") or 0.0),
                     "clipped_area_m2": float(row.get("clipped_area_m2") or row.geometry.area),
                     "boundary_clipped": bool(row.get("boundary_clipped", False)),
-                    "status": descriptor.get("status", STATUS_LIMITED),
+                    "status": descriptor.get("status", Value.VALIDATED_WITH_LIMITATIONS),
                     "limitations": descriptor.get("limitations"),
                     "geometry": row.geometry,
                 }
@@ -5949,7 +5941,7 @@ def _combined_constraint_rows(descriptors, municipality_code):
                     )
                 ),
                 "coverage_status": "complete" if complete else "partial",
-                "status": STATUS_VALIDATED if complete else STATUS_LIMITED,
+                "status": Value.VALIDATED if complete else Value.VALIDATED_WITH_LIMITATIONS,
                 "geometry": union,
             }
         )
@@ -5960,6 +5952,7 @@ def _combined_constraint_rows(descriptors, municipality_code):
 def _code_hashes():
     return run_store.code_hashes(
         "spatial_planning.py",
+        "dependencies.py",
         "regulation_review.py",
         "cz/spatial_planning_sources.py",
         "spatial_layers.py",
@@ -6118,7 +6111,7 @@ def _build_checks(
                 "layer_or_source": issue.get("layer") or issue.get("source_id") or "planning",
                 "feature_class": issue.get("feature_class"),
                 "check": issue.get("check"),
-                "status": CHECK_STATUS_MAP.get(issue.get("status", STATUS_LIMITED), issue.get("status")),
+                "status": CHECK_STATUS_MAP.get(issue.get("status", Value.VALIDATED_WITH_LIMITATIONS), issue.get("status")),
                 "observed_value": issue.get("observed_value"),
                 "expected_or_threshold": issue.get("expected_or_threshold"),
                 "unit": issue.get("unit"),
@@ -6134,7 +6127,7 @@ def _build_checks(
             layer_or_source="upstream_spatial_run",
             feature_class="dependency",
             check="upstream_spatial_run_validated",
-            status=STATUS_VALIDATED,
+            status=Value.VALIDATED,
             observed_value=upstream["analytical_fingerprint"],
             expected_or_threshold="validated phase 8A spatial run with verified analytical file hashes",
             unit="analytical fingerprint",
@@ -6154,11 +6147,11 @@ def _build_checks(
             layer_or_source="ngup_document_search",
             feature_class="plan_document",
             check="ngup_plan_registry",
-            status=STATUS_VALIDATED
+            status=Value.VALIDATED
             if ngup_available and ngup_result.get("documents")
-            else STATUS_LIMITED
+            else Value.VALIDATED_WITH_LIMITATIONS
             if ngup_available
-            else STATUS_UNAVAILABLE,
+            else Value.UNAVAILABLE,
             observed_value=len(ngup_result.get("documents") or []),
             expected_or_threshold="official NGÚP document registry listing available",
             unit="documents",
@@ -6185,15 +6178,15 @@ def _build_checks(
     ]
     effective_areas = [row for row in inventory_rows if row.get("analysis_included")]
     if not effective_areas:
-        plan_geometry_status = STATUS_UNAVAILABLE
+        plan_geometry_status = Value.UNAVAILABLE
     elif (
         len(geometry_docs) < len(effective_docs)
         or any(not row.get("consolidated_plan_complete", False) for row in effective_docs)
-        or any(row.get("status") != STATUS_VALIDATED for row in effective_areas)
+        or any(row.get("status") != Value.VALIDATED for row in effective_areas)
     ):
-        plan_geometry_status = STATUS_LIMITED
+        plan_geometry_status = Value.VALIDATED_WITH_LIMITATIONS
     else:
-        plan_geometry_status = STATUS_VALIDATED
+        plan_geometry_status = Value.VALIDATED
     checks.append(
         _check_row(
             code,
@@ -6204,7 +6197,7 @@ def _build_checks(
             observed_value=len(effective_areas),
             expected_or_threshold="machine-readable geometry for effective plan areas; PDFs never converted into geometry",
             unit="effective plan areas",
-            affected_count=0 if plan_geometry_status == STATUS_VALIDATED else 1,
+            affected_count=0 if plan_geometry_status == Value.VALIDATED else 1,
             detail=(
                 f"effective_documents={len(effective_docs)}; "
                 f"documents_with_geometry={len(geometry_docs)}; "
@@ -6232,7 +6225,7 @@ def _build_checks(
             layer_or_source="plan_documents",
             feature_class="plan_document",
             check="plan_effective_status_classification",
-            status=STATUS_LIMITED if unresolved_dates else STATUS_VALIDATED,
+            status=Value.VALIDATED_WITH_LIMITATIONS if unresolved_dates else Value.VALIDATED,
             observed_value=len(unresolved_dates),
             expected_or_threshold="effective/draft/superseded versions distinguished with dated applicability",
             unit="documents",
@@ -6251,11 +6244,11 @@ def _build_checks(
         row for row in effective_areas if row.get("regulation_status") != "present"
     ]
     if not effective_areas:
-        regulation_status = STATUS_UNAVAILABLE
+        regulation_status = Value.UNAVAILABLE
     elif missing_regulations:
-        regulation_status = STATUS_LIMITED
+        regulation_status = Value.VALIDATED_WITH_LIMITATIONS
     else:
-        regulation_status = STATUS_VALIDATED
+        regulation_status = Value.VALIDATED
     checks.append(
         _check_row(
             code,
@@ -6286,7 +6279,7 @@ def _build_checks(
             layer_or_source="development_areas",
             feature_class="development_area",
             check="plan_geometry_overlap",
-            status=STATUS_VALIDATED if overlap_area <= SLIVER_M2 else STATUS_LIMITED,
+            status=Value.VALIDATED if overlap_area <= SLIVER_M2 else Value.VALIDATED_WITH_LIMITATIONS,
             observed_value=overlap_area,
             expected_or_threshold=f"<= {SLIVER_M2} m2 pairwise effective plan-area overlap (diagnostic; dissolved summaries avoid double counting)",
             unit="m2",
@@ -6303,11 +6296,11 @@ def _build_checks(
             layer_or_source="parcels",
             feature_class="parcel",
             check="parcel_intersection_coverage",
-            status=STATUS_VALIDATED
+            status=Value.VALIDATED
             if parcel_status == "complete"
-            else STATUS_LIMITED
+            else Value.VALIDATED_WITH_LIMITATIONS
             if parcel_status == "partial"
-            else STATUS_UNAVAILABLE,
+            else Value.UNAVAILABLE,
             observed_value=len(upstream["parcels"]),
             expected_or_threshold="complete validated phase 8A parcel inventory",
             unit="parcels",
@@ -6320,11 +6313,11 @@ def _build_checks(
     point_status = upstream.get("point_data_status", "unavailable")
     footprint_status = upstream.get("footprint_data_status", "unavailable")
     if point_status == "unavailable" and footprint_status == "unavailable":
-        building_check_status = STATUS_UNAVAILABLE
+        building_check_status = Value.UNAVAILABLE
     elif point_status not in {"available", "complete"} or footprint_status != "complete":
-        building_check_status = STATUS_LIMITED
+        building_check_status = Value.VALIDATED_WITH_LIMITATIONS
     else:
-        building_check_status = STATUS_VALIDATED
+        building_check_status = Value.VALIDATED
     checks.append(
         _check_row(
             code,
@@ -6335,7 +6328,7 @@ def _build_checks(
             observed_value=len(upstream["building_footprints"]),
             expected_or_threshold="complete validated phase 8A mapped footprint coverage and separately valid building points",
             unit="buildings",
-            affected_count=0 if building_check_status == STATUS_VALIDATED else 1,
+            affected_count=0 if building_check_status == Value.VALIDATED else 1,
             detail=(
                 f"phase8a_point_data_status={point_status}; "
                 f"phase8a_footprint_data_status={footprint_status}; "
@@ -6363,9 +6356,9 @@ def _build_checks(
             layer_or_source="constraint_sources",
             feature_class="constraint",
             check="constraint_source_coverage",
-            status=STATUS_VALIDATED
+            status=Value.VALIDATED
             if not unavailable_descriptors and not partial_descriptors
-            else STATUS_LIMITED,
+            else Value.VALIDATED_WITH_LIMITATIONS,
             observed_value=len(descriptors) - len(unavailable_descriptors),
             expected_or_threshold="all configured constraint layers available with complete accepted inventories",
             unit="constraint layers",
@@ -6402,9 +6395,9 @@ def _build_checks(
             layer_or_source="constraint_sources",
             feature_class="constraint",
             check="constraint_unavailable_vs_absence",
-            status=STATUS_VALIDATED
+            status=Value.VALIDATED
             if not bad_unavailable and not bad_absent
-            else STATUS_REJECTED,
+            else Value.REJECTED,
             observed_value=len(unavailable_descriptors),
             expected_or_threshold="unavailable sources have null intersections; verified absence has explicit zero status",
             unit="constraint layers",
@@ -6435,7 +6428,7 @@ def _build_checks(
             layer_or_source="constraint_layers",
             feature_class="constraint",
             check="constraint_overlap_dissolution",
-            status=STATUS_VALIDATED if not violations else STATUS_REJECTED,
+            status=Value.VALIDATED if not violations else Value.REJECTED,
             observed_value=sum(
                 float(row.get("combined_constraint_area_m2") or 0.0)
                 for row in effective_areas
@@ -6459,7 +6452,7 @@ def _build_checks(
             layer_or_source="multi_layer",
             feature_class="geometry",
             check="coordinate_plausibility",
-            status=STATUS_VALIDATED,
+            status=Value.VALIDATED,
             observed_value=None,
             expected_or_threshold="finite EPSG:5514 coordinates within plausible Czech projected bounds and transformed EPSG:4326 bounds",
             unit="coordinates",
@@ -6475,7 +6468,7 @@ def _build_checks(
             layer_or_source="geospatial_output",
             feature_class="geojson",
             check="geojson_output_crs",
-            status=STATUS_VALIDATED,
+            status=Value.VALIDATED,
             observed_value=4326,
             expected_or_threshold="EPSG:4326 longitude/latitude; analytical Parquet EPSG:5514",
             unit="EPSG",
@@ -6538,7 +6531,7 @@ def _build_evidence(
     effective_areas = [
         row
         for row in inventory_rows
-        if row.get("analysis_included") and row.get("status") != STATUS_REJECTED
+        if row.get("analysis_included") and row.get("status") != Value.REJECTED
     ]
     effective_docs = [
         row
@@ -6553,15 +6546,15 @@ def _build_evidence(
         }
     )
     registry_status = (
-        STATUS_UNAVAILABLE
+        Value.UNAVAILABLE
         if not plan_documents
-        else STATUS_VALIDATED
+        else Value.VALIDATED
         if any(
             entry.get("status") == "available"
             for entry in sources.values()
             if entry.get("family") == "plan_metadata"
         )
-        else STATUS_LIMITED
+        else Value.VALIDATED_WITH_LIMITATIONS
     )
     findings.append(
         {
@@ -6585,7 +6578,7 @@ def _build_evidence(
         }
     )
     all_effective_validated = bool(effective_areas) and all(
-        row.get("status") == STATUS_VALIDATED for row in effective_areas
+        row.get("status") == Value.VALIDATED for row in effective_areas
     )
     all_docs_complete = bool(effective_docs) and all(
         row.get("consolidated_plan_complete", False) for row in effective_docs
@@ -6595,11 +6588,11 @@ def _build_evidence(
         for row in effective_docs
     )
     geometry_finding_status = (
-        STATUS_UNAVAILABLE
+        Value.UNAVAILABLE
         if not effective_areas
-        else STATUS_VALIDATED
+        else Value.VALIDATED
         if all_effective_validated and all_docs_complete and all_adapter_complete
-        else STATUS_LIMITED
+        else Value.VALIDATED_WITH_LIMITATIONS
     )
     geometry_source_ids = sorted(
         {
@@ -6689,12 +6682,12 @@ def _build_evidence(
         for suffix, field, value, unit, definition, source_ids in values:
             finding_status = (
                 row.get("status")
-                if value is not None and row.get("status") in {STATUS_VALIDATED, STATUS_LIMITED}
-                else STATUS_UNAVAILABLE
+                if value is not None and row.get("status") in {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS}
+                else Value.UNAVAILABLE
                 if value is None
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
             )
-            if finding_status == STATUS_LIMITED and value is not None:
+            if finding_status == Value.VALIDATED_WITH_LIMITATIONS and value is not None:
                 pass
             findings.append(
                 {
@@ -6725,17 +6718,17 @@ def _build_evidence(
         if not policy["numeric_known"]:
             value = None
             status = (
-                STATUS_REJECTED
+                Value.REJECTED
                 if policy["mode"] == "rejected_geometry"
-                else STATUS_UNAVAILABLE
+                else Value.UNAVAILABLE
             )
         else:
             value = descriptor.get("municipality_covered_area_m2")
             status = (
-                STATUS_VALIDATED
+                Value.VALIDATED
                 if policy["complete"]
                 and coverage_status in {"available_with_overlap", "verified_absent"}
-                else STATUS_LIMITED
+                else Value.VALIDATED_WITH_LIMITATIONS
             )
         findings.append(
             {
@@ -6764,9 +6757,9 @@ def _build_evidence(
                 ),
                 "reason": (
                     descriptor.get("failure_class")
-                    if status in {STATUS_UNAVAILABLE, STATUS_REJECTED}
+                    if status in {Value.UNAVAILABLE, Value.REJECTED}
                     else descriptor.get("limitations")
-                    if status == STATUS_LIMITED
+                    if status == Value.VALIDATED_WITH_LIMITATIONS
                     else None
                 ),
             }
@@ -6777,15 +6770,15 @@ def _build_evidence(
         if _descriptor_policy(descriptor)["numeric_known"]
     ]
     combined_status = (
-        STATUS_UNAVAILABLE
+        Value.UNAVAILABLE
         if not effective_areas
-        else STATUS_VALIDATED
+        else Value.VALIDATED
         if all(
-            row.get("status") == STATUS_VALIDATED
+            row.get("status") == Value.VALIDATED
             and row.get("constraint_coverage_status") == "complete"
             for row in effective_areas
         )
-        else STATUS_LIMITED
+        else Value.VALIDATED_WITH_LIMITATIONS
     )
     findings.append(
         {
@@ -6843,7 +6836,7 @@ def _build_evidence(
         "No residential capacity estimate, housing-demand comparison, ownership/title analysis, development readiness or strategic recommendation is produced.",
     ]
     contract = consumption_contract or {
-        "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+        "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
         "rule": "Consumers must ignore rejected/unavailable findings and values; bounded/limited values must stay limited and unavailable coverage is never zero.",
     }
     return {
@@ -6882,7 +6875,7 @@ def _constraint_arithmetic_checks(
         layer_or_source="constraint_layers",
         feature_class="constraint",
         check="constraint_descriptor_id_integrity",
-        status=STATUS_VALIDATED if not id_violations else STATUS_REJECTED,
+        status=Value.VALIDATED if not id_violations else Value.REJECTED,
         observed_value=len(set(descriptor_ids)),
         expected_or_threshold="unique non-empty descriptor ID for every source/layer/legal group",
         unit="constraint descriptors",
@@ -7043,7 +7036,7 @@ def _constraint_arithmetic_checks(
         layer_or_source="constraint_layers",
         feature_class="constraint",
         check="constraint_layer_union_reconciliation",
-        status=STATUS_VALIDATED if not layer_violations else STATUS_REJECTED,
+        status=Value.VALIDATED if not layer_violations else Value.REJECTED,
         observed_value=len(effective_geospatial_rows),
         expected_or_threshold="each descriptor intersection independently equals its own dissolved geometry union",
         unit="plan areas",
@@ -7058,7 +7051,7 @@ def _constraint_arithmetic_checks(
         layer_or_source="constraint_layers",
         feature_class="constraint",
         check="constraint_combined_union_reconciliation",
-        status=STATUS_VALIDATED if not combined_violations else STATUS_REJECTED,
+        status=Value.VALIDATED if not combined_violations else Value.REJECTED,
         observed_value=len(effective_geospatial_rows),
         expected_or_threshold="combined all/category unions, individual sum and overlap diagnostic independently match stored values",
         unit="plan areas",
@@ -7083,7 +7076,7 @@ def _validate_evidence_source_references(evidence, sources, municipality_code, a
         layer_or_source="evidence",
         feature_class="evidence",
         check="evidence_source_reference_integrity",
-        status=STATUS_VALIDATED if not missing else STATUS_REJECTED,
+        status=Value.VALIDATED if not missing else Value.REJECTED,
         observed_value=len(referenced),
         expected_or_threshold="every evidence source_id resolves to an actual normalized source key",
         unit="source IDs",
@@ -7137,7 +7130,7 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures):
         for row in tables.get(name, []):
             row["analysis_included"] = False
             row["applicable_as_of"] = False
-            row["status"] = STATUS_REJECTED
+            row["status"] = Value.REJECTED
             for field in TERMINAL_CLEAR_FIELDS:
                 if field in row:
                     row[field] = None
@@ -7146,30 +7139,30 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures):
             )
     for name in ("plan_parcel_intersections.csv", "plan_building_intersections.csv"):
         for row in tables.get(name, []):
-            row["status"] = STATUS_REJECTED
+            row["status"] = Value.REJECTED
             for field in TERMINAL_CLEAR_FIELDS:
                 if field in row:
                     row[field] = None
     for row in tables.get("constraint_intersections.csv", []):
-        row["status"] = STATUS_REJECTED
-        row["comparison_status"] = "validation_failed"
+        row["status"] = Value.REJECTED
+        row["comparison_status"] = RunState.VALIDATION_FAILED
         for field in TERMINAL_CLEAR_FIELDS:
             if field in row:
                 row[field] = None
     for row in tables.get("constraint_coverage.csv", []):
-        row["coverage_status"] = "validation_failed"
+        row["coverage_status"] = RunState.VALIDATION_FAILED
         row["source_status"] = "rejected"
         row["numeric_known"] = False
         row["absence_authoritative"] = False
         row["municipality_covered_area_m2"] = None
     for row in tables.get("plan_documents.csv", []):
         row["applicable_as_of"] = False
-        row["status"] = STATUS_REJECTED
+        row["status"] = Value.REJECTED
     for row in tables.get("plan_regulations.csv", []):
         row["applicable_as_of"] = False
-        row["status"] = STATUS_REJECTED
+        row["status"] = Value.REJECTED
     for row in tables.get("planning_summary.csv", []):
-        row["status"] = STATUS_REJECTED
+        row["status"] = Value.REJECTED
         row["limitations"] = (
             f"{row.get('limitations', '')}; {reason}".strip("; ")
         )
@@ -7178,7 +7171,7 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures):
                 ("_m2", "_pct", "_count")
             ):
                 row[field] = None
-    evidence["status"] = "validation_failed"
+    evidence["status"] = RunState.VALIDATION_FAILED
     evidence["consumption_contract"] = {
         "authoritative_statuses": [],
         "rule": "Terminal validation failure: every finding is rejected and unusable.",
@@ -7187,7 +7180,7 @@ def _apply_terminal_failure_gating(tables, evidence, hard_failures):
         {*evidence.get("limitations", []), "terminal_validation_failure"}
     )
     for finding in evidence.get("findings", []):
-        finding["status"] = STATUS_REJECTED
+        finding["status"] = Value.REJECTED
         finding["value"] = None
         finding["reason"] = reason
     return tables, evidence
@@ -7219,8 +7212,8 @@ def _geospatial_contract_payload(municipality):
             for name, fields in sorted(CSV_FIELDS.items())
         },
         "statuses": {
-            "authoritative": [STATUS_VALIDATED, STATUS_LIMITED],
-            "non_authoritative": [STATUS_REJECTED, STATUS_UNAVAILABLE],
+            "authoritative": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
+            "non_authoritative": [Value.REJECTED, Value.UNAVAILABLE],
         },
         "upstream_spatial_contract": {
             "supported_contract_versions": sorted(SUPPORTED_UPSTREAM_SPATIAL_CONTRACTS),
@@ -7237,7 +7230,7 @@ def _geospatial_contract_payload(municipality):
             "matching": "Regulations match exact plan_id and optional area_id only; area-ID-only matching across a different plan/document/version is forbidden; unscoped inputs without a verified plan scope remain unresolved.",
             "dates": "effective_date/valid_to are validated; regulation_date_status distinguishes open_ended_interval, bounded_interval, unknown_date_missing, unknown_start_date, malformed_date and inverted_interval; future, expired, malformed, orphan and rejected rules are excluded from eligibility.",
             "eligibility": "Area-level declared eligibility is preserved as declared_* fields but is not definitive; definitive residential eligibility requires applicable validated linked regulation(s); conflicts between area declaration and rules or among rules leave eligibility unknown with explicit conflict status.",
-            "statuses": ["present", "present_with_limitations", "linked_not_applicable", "missing"],
+            "statuses": ["present", "present_with_limitations", "linked_not_applicable", Value.MISSING],
         },
         "constraint_fail_closed_policy": {
             "coverage_semantics_complete": sorted(COVERAGE_COMPLETE_SEMANTICS),
@@ -7261,7 +7254,7 @@ def _geospatial_contract_payload(municipality):
             "terminal_gate": "Terminal validation_failed sets evidence status validation_failed and rejects every finding with value=null.",
         },
         "consumption_contract": {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Unavailable/rejected constraint or plan coverage is never zero; partial/unverified acceptance logs remain limited; rejected/unavailable values are unusable; terminal validation_failed rejects every finding and clears values.",
             "forbidden_interpretations": [
                 "designated development land as legally available, buildable or feasible construction capacity",
@@ -7622,7 +7615,7 @@ def _summary_payload(
         "upstream_building_data_status": upstream.get("building_data_status"),
         "local_plan_inventory_status": local_plan_inventory_status,
         "regulations_status": None,
-        "status": STATUS_LIMITED,
+        "status": Value.VALIDATED_WITH_LIMITATIONS,
         "limitations": "",
     }
     return summary
@@ -7830,7 +7823,7 @@ def _unavailable_local_constraint_descriptor(
         "numeric_known": False,
         "source_status": "unavailable",
         "failure_class": "source_invalid",
-        "status": STATUS_UNAVAILABLE,
+        "status": Value.UNAVAILABLE,
         "complete": False,
         "license": "local workspace adapter",
         "limitations": "Local adapter source failed validation; missing coverage is not verified absence.",
@@ -7844,7 +7837,7 @@ def _unavailable_local_constraint_descriptor(
         "constraint_source_unavailable",
         layer=f"constraint:{source_id}",
         source_id=source_id,
-        status=STATUS_LIMITED,
+        status=Value.VALIDATED_WITH_LIMITATIONS,
         detail=failure_detail,
     )
     return descriptor
@@ -7975,7 +7968,7 @@ def run(
             "ngup_plan_registry_unavailable",
             layer="ngup_document_search",
             source_id="ngup_document_search",
-            status=STATUS_LIMITED,
+            status=Value.VALIDATED_WITH_LIMITATIONS,
             detail=(
                 "NGÚP public document registry unavailable: "
                 f"{ngup_result['failure'].get('reason_class')}"
@@ -8062,7 +8055,7 @@ def run(
                     "license": "local workspace adapter",
                     "license_url": "",
                     "limitations": "Local plan adapter failed validation; no geometry accepted.",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "failure_class": "source_invalid",
                     "coverage_note": error.__class__.__name__,
                     "legal_status": None,
@@ -8076,7 +8069,7 @@ def run(
                 "local_plan_adapter_rejected",
                 layer="local_plan_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=f"Local plan adapter rejected: {error.__class__.__name__}",
             )
             execution_failures[source_id] = {
@@ -8127,7 +8120,7 @@ def run(
                     "license": "local workspace adapter",
                     "license_url": "",
                     "limitations": "Local regulations adapter failed validation.",
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "failure_class": "source_invalid",
                     "coverage_note": error.__class__.__name__,
                     "legal_status": None,
@@ -8141,7 +8134,7 @@ def run(
                 "local_regulations_adapter_rejected",
                 layer="local_regulations_adapter",
                 source_id=source_id,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=f"Local regulations adapter rejected: {error.__class__.__name__}",
             )
             execution_failures[source_id] = {
@@ -8189,7 +8182,7 @@ def run(
             _issue(
                 code, issues, "citation_review_configuration_invalid",
                 layer="local_regulations_adapter", source_id="plan_regulations",
-                status=STATUS_LIMITED, detail=issue,
+                status=Value.VALIDATED_WITH_LIMITATIONS, detail=issue,
             )
     external_regulation_rows = (
         _external_regulations_rows(
@@ -8249,7 +8242,7 @@ def run(
                 "constraint_source_unavailable",
                 layer=f"constraint:{kind}",
                 source_id=kind,
-                status=STATUS_LIMITED,
+                status=Value.VALIDATED_WITH_LIMITATIONS,
                 detail=(
                     "Official constraint layer unavailable: "
                     f"{result['failure'].get('reason_class')}"
@@ -8318,7 +8311,7 @@ def run(
                     "license": "local workspace adapter",
                     "license_url": "",
                     "limitations": "Local constraint adapter failed validation; coverage unavailable.",
-                    "status": "unavailable",
+                    "status": Value.UNAVAILABLE,
                     "failure_class": "source_invalid",
                     "coverage_note": error.__class__.__name__,
                     "legal_status": "unknown",
@@ -8365,9 +8358,9 @@ def run(
             "limitations": forest_spec["limitations"],
             "status": "available"
             if forest_descriptor.get("source_status") in {"available", "available_with_limitations"}
-            else "partial"
+            else Value.PARTIAL
             if forest_descriptor.get("source_status") == "partial"
-            else "unavailable",
+            else Value.UNAVAILABLE,
             "failure_class": forest_descriptor.get("failure_class"),
             "coverage_note": (
                 f"raw_features={forest_descriptor.get('raw_feature_count')}; "
@@ -8413,7 +8406,7 @@ def run(
                 "license": spec.get("license"),
                 "license_url": spec.get("license_url"),
                 "limitations": spec.get("limitations"),
-                "status": "unavailable",
+                "status": Value.UNAVAILABLE,
                 "failure_class": failure_class,
                 "coverage_note": detail,
                 "legal_status": spec.get("legal_status"),
@@ -8449,7 +8442,7 @@ def run(
         statuses = set(group["regulation_status"].astype(str))
         if statuses <= {"present"}:
             regulation_status_by_plan[str(plan_id)] = "present"
-        elif "missing" in statuses:
+        elif Value.MISSING in statuses:
             regulation_status_by_plan[str(plan_id)] = "partial_or_missing"
         else:
             regulation_status_by_plan[str(plan_id)] = "present_with_limitations"
@@ -8461,8 +8454,8 @@ def run(
             status_value = regulation_status_by_plan.get(str(document.get("plan_id")))
             if status_value:
                 document["regulations_status"] = status_value
-                if status_value != "present" and document.get("status") == STATUS_VALIDATED:
-                    document["status"] = STATUS_LIMITED
+                if status_value != "present" and document.get("status") == Value.VALIDATED:
+                    document["status"] = Value.VALIDATED_WITH_LIMITATIONS
 
     constraint_geospatial_rows = _constraint_geospatial_rows(descriptors, code)
     combined_geospatial_rows = _combined_constraint_rows(descriptors, code)
@@ -8594,7 +8587,7 @@ def run(
         for issue in issues
     ):
         limitations.append("plan_feature_document_metadata_conflict_quarantined")
-    if any(row.get("status") == STATUS_LIMITED for row in plan_documents):
+    if any(row.get("status") == Value.VALIDATED_WITH_LIMITATIONS for row in plan_documents):
         if "plan_documents_include_limited_metadata_only_rows" not in limitations:
             limitations.append("plan_documents_include_limited_metadata_only_rows")
     limitations = sorted(set(limitations))
@@ -8636,11 +8629,11 @@ def run(
     hard_failures = [
         row
         for row in checks
-        if row.get("status") == "rejected"
+        if row.get("status") == Value.REJECTED
         and row.get("check") in HARD_FAILURE_CHECKS
     ]
     if hard_failures:
-        validation_status = "validation_failed"
+        validation_status = RunState.VALIDATION_FAILED
         for row in hard_failures:
             limitation = f"hard_validation_failure:{row.get('check')}"
             if limitation not in limitations:
@@ -8648,27 +8641,27 @@ def run(
         limitations = sorted(set(limitations))
     else:
         validation_status = (
-            "complete"
+            RunState.COMPLETE
             if not limitations
             and all(row.get("status") == "passed" for row in checks)
-            else "complete_with_limitations"
+            else RunState.COMPLETE_WITH_LIMITATIONS
         )
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         consumption_contract = {
             "authoritative_statuses": [],
             "rule": "Terminal validation failure: every finding is rejected and unusable.",
         }
     else:
         consumption_contract = {
-            "authoritative_statuses": [STATUS_VALIDATED, STATUS_LIMITED],
+            "authoritative_statuses": [Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS],
             "rule": "Consumers must ignore rejected/unavailable findings and values; limited values stay limited; unavailable coverage is never zero.",
         }
     summary["status"] = (
-        STATUS_VALIDATED
-        if validation_status == "complete"
-        else STATUS_REJECTED
-        if validation_status == "validation_failed"
-        else STATUS_LIMITED
+        Value.VALIDATED
+        if validation_status == RunState.COMPLETE
+        else Value.REJECTED
+        if validation_status == RunState.VALIDATION_FAILED
+        else Value.VALIDATED_WITH_LIMITATIONS
     )
     summary["limitations"] = "; ".join(limitations)
     summary_row = [summary]
@@ -8699,19 +8692,19 @@ def run(
     )
     for index, checklist in enumerate(checks, start=1):
         checklist["check_id"] = f"SPP-{index:04d}"
-    if evidence_reference_check.get("status") == "rejected":
-        validation_status = "validation_failed"
-        evidence["status"] = "validation_failed"
+    if evidence_reference_check.get("status") == Value.REJECTED:
+        validation_status = RunState.VALIDATION_FAILED
+        evidence["status"] = RunState.VALIDATION_FAILED
         if "hard_validation_failure:evidence_source_reference_integrity" not in limitations:
             limitations.append("hard_validation_failure:evidence_source_reference_integrity")
             limitations = sorted(set(limitations))
         hard_failures.append(evidence_reference_check)
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         consumption_contract = {
             "authoritative_statuses": [],
             "rule": "Terminal validation failure: every finding is rejected and unusable.",
         }
-        summary["status"] = STATUS_REJECTED
+        summary["status"] = Value.REJECTED
     # Rebuild evidence with final status and append reference check to validation issues.
     source_coverage_rows = [
         _source_coverage_row(code, entry)
@@ -8792,7 +8785,7 @@ def run(
     reused = run_store.reuse_recorded(
         out,
         digest,
-        states={"complete", "complete_with_limitations"},
+        states=ACCEPTED_RUN_STATES,
         execution=execution,
         analytical_files=ANALYTICAL_OUTPUT_FILES,
     )
@@ -8842,7 +8835,7 @@ def run(
         "planning_summary.csv": summary_row,
         "planning_validation.csv": checks,
     }
-    if validation_status == "validation_failed":
+    if validation_status == RunState.VALIDATION_FAILED:
         tables, evidence = _apply_terminal_failure_gating(
             tables, evidence, hard_failures
         )
@@ -8896,7 +8889,7 @@ def run(
     }
     if citation_review is not None:
         validation["regulation_citation_review"] = {
-            **citation_review, "consumable": validation_status != "validation_failed",
+            **citation_review, "consumable": validation_status != RunState.VALIDATION_FAILED,
         }
     destination = run_store.start(out)
     for name, rows in tables.items():

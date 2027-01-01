@@ -25,6 +25,7 @@ from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from municipal_framework.ingest import checksum, download, restore
+from municipal_framework.status_rules import Value
 
 LOG = logging.getLogger(__name__)
 USER_AGENT = "MunicipalDevelopmentFramework/0.2"
@@ -359,9 +360,7 @@ def vfr_sources(code, selected):
         f"{building_date[:4]}-{building_date[4:6]}-{building_date[6:]}",
         f"{building_date[:4]}-{building_date[4:6]}-{building_date[6:]}",
     ]
-    c_spec = _copy_spec(
-        "vfr_codelists", yyyymm=codelist_date[:6], yyyymmdd=codelist_date
-    )
+    c_spec = _copy_spec("vfr_codelists", yyyymm=codelist_date[:6], yyyymmdd=codelist_date)
     c_spec["url"] = selected["codelist_url"]
     c_spec["reference_period"] = [
         f"{codelist_date[:4]}-{codelist_date[4:6]}-{codelist_date[6:]}",
@@ -751,14 +750,14 @@ def uhdp_archive(path, cadastral_codes):
         if code not in selected:
             continue
         if not re.fullmatch(r"\d{6}", code):
-            issues.append({"check": "uhdp_invalid_cadastral_code", "status": "rejected"})
+            issues.append({"check": "uhdp_invalid_cadastral_code", "status": Value.REJECTED})
             continue
         if code in rows:
             issues.append(
                 {
                     "check": "uhdp_duplicate_cadastral_code",
                     "cadastral_code": code,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
             rows.pop(code, None)
@@ -777,7 +776,7 @@ def uhdp_archive(path, cadastral_codes):
                     "check": "uhdp_invalid_value",
                     "cadastral_code": code,
                     "reason": error.__class__.__name__,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                 }
             )
             continue
@@ -788,7 +787,7 @@ def uhdp_archive(path, cadastral_codes):
                 {
                     "check": "uhdp_total_reconciliation_failed",
                     "cadastral_code": code,
-                    "status": "rejected",
+                    "status": Value.REJECTED,
                     "count_total": total_count,
                     "count_sum": count_sum,
                     "area_total_m2": total_area,

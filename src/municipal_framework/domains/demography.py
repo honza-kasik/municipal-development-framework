@@ -16,6 +16,7 @@ from municipal_framework.domains.base import NOT_A_DEPENDENCY, calculation, effe
 from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.run_candidates import read_csv, read_csv_optional, read_json
 from municipal_framework.run_values import as_float, as_int, is_true, run_directory
+from municipal_framework.status_rules import Value
 
 FIRST_YEAR = 2000
 
@@ -52,7 +53,7 @@ def _endpoint_coverage(candidate, horizon):
         if as_int(str(row.get("reference_date") or "")[:4]) == horizon:
             endpoints[scenario] = {
                 "value": as_float(row.get("closing_population")),
-                "status": row.get("status") or "conditional_scenario",
+                "status": row.get("status") or Value.CONDITIONAL_SCENARIO,
             }
     missing = sorted(scenarios - set(endpoints))
     return {

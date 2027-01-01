@@ -16,6 +16,7 @@ from municipal_framework import (
 )
 from municipal_framework.publication_pages import overview_cards
 from municipal_framework.publication_pages import transport as page_transport
+from municipal_framework.status_rules import Value
 from tests.files import result_rows
 from tests.page_checks import assert_claims_match_findings, assert_readable
 
@@ -798,7 +799,7 @@ def test_trains_of_an_assigned_border_station_are_counted(tmp_path, monkeypatch)
 def test_unassigned_station_makes_counts_incomplete_and_zero_unavailable(tmp_path, monkeypatch):
     rows, validation, folder = _rail_run(tmp_path, monkeypatch, -9005)
     row = rows[("sunday", "to", "2")]
-    assert row["connections"] == "1" and row["status"] == transport.STATUS_LIMITED
+    assert row["connections"] == "1" and row["status"] == Value.VALIDATED_WITH_LIMITATIONS
     assert transport.STATION_NOT_ASSIGNED in row["limitations"]
     assert [s["station"] for s in validation["rail"]["stations_not_assigned"]] == [
         "Horní Ves [SR70 34152]"
@@ -821,7 +822,7 @@ def test_unassigned_station_makes_counts_incomplete_and_zero_unavailable(tmp_pat
     monkeypatch.setattr(transport, "read_jdf", no_buses)
     rows, _, folder = _rail_run(tmp_path, monkeypatch, -9005, out=tmp_path / "zero")
     row = rows[("sunday", "to", "2")]
-    assert row["connections"] == "" and row["status"] == transport.STATUS_UNAVAILABLE
+    assert row["connections"] == "" and row["status"] == Value.UNAVAILABLE
     findings = json.loads((folder / "evidence.json").read_text())["findings"]
     assert not any("-SUNDAY-TO-P2-" in f["id"] for f in findings)
     # A zero that the station would not change stays an observed zero.

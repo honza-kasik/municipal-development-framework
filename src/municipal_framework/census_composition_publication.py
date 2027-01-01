@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 
-from municipal_framework.status_rules import Consumption, finding_usable
+from municipal_framework.status_rules import Consumption, Value, finding_usable
 
 REFERENCE_DATE_2021 = "2021-03-26"
 REFERENCE_DATE_2011 = "2011-03-26"
@@ -268,7 +268,7 @@ def _sum_cell(findings):
 
 
 def _unavailable(key, title, reason):
-    return {"key": key, "title": title, "status": "unavailable", "reason": reason, "rows": []}
+    return {"key": key, "title": title, "status": Value.UNAVAILABLE, "reason": reason, "rows": []}
 
 
 def _with_shares(rows, total):
@@ -620,7 +620,7 @@ def _comparison_2011(lookup, households, tenure, rooms, building_type):
             old_total = (
                 _cell(occupied_2011)
                 if occupied_2011 is not None and _close(_number(occupied_2011["value"]), denominator)
-                else {"value": None, "ids": [], "status": "unavailable"}
+                else {"value": None, "ids": [], "status": Value.UNAVAILABLE}
             )
             shown = {new_code for _, new_code in pairs}
             labels = {row["key"]: row["label"] for row in block["rows"]}
@@ -686,7 +686,7 @@ def census_composition_data(findings):
     }
     available = [block for block in blocks.values() if block["status"] == "available"]
     return {
-        "status": "available" if available else "unavailable",
+        "status": "available" if available else Value.UNAVAILABLE,
         "blocks": blocks,
         "hierarchy": _type_hierarchy(lookup) if households["status"] == "available" else [],
         "children_matrix": _children_matrix(lookup) if households["status"] == "available" else [],

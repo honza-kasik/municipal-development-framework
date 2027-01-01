@@ -8,7 +8,7 @@ from municipal_framework.composition_contract import DEFAULT_LIMITATIONS
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
 from municipal_framework.domains.spatial_runs import map_outputs
-from municipal_framework.status_rules import Consumption
+from municipal_framework.status_rules import Consumption, RunState, Value
 
 # Where a run states its limitations.
 LIMITATIONS = (
@@ -23,7 +23,7 @@ PARTIAL_FINANCE = frozenset(
         "limited_financial_baseline_for_fiscal_dependency",
     }
 )
-OBSERVED = frozenset({"validated", "observed"})
+OBSERVED = frozenset({Value.VALIDATED, Value.OBSERVED})
 INDICATOR = (
     "metric",
     "value",
@@ -57,7 +57,7 @@ def _follow_finding(row, finding):
 def _follow_status(row, entry):
     """The status of the main value that the indicator repeats."""
     if entry.get("usable") is False:
-        status = entry.get("status") or row["status"] or "unavailable"
+        status = entry.get("status") or row["status"] or Value.UNAVAILABLE
         consumption = entry.get("consumption_status") or row["consumption_status"] or status
         row.update(value=None, usable=False, status=status, consumption_status=consumption)
         return
@@ -134,7 +134,7 @@ def limitations_of(candidate):
         for name in names
         for item in _stated((candidate.get(record) or {}).get(name))
     }
-    if candidate.get("state") not in (None, "complete"):
+    if candidate.get("state") not in (None, RunState.COMPLETE):
         stated.add(str(candidate["state"]))
     return sorted(stated)
 
@@ -164,7 +164,7 @@ def _named(value):
 
 def _is_gap(issue):
     status = str(issue.get("status") or issue.get("check") or "")
-    is_refused = "rejected" in status or "unavailable" in status
+    is_refused = Value.REJECTED in status or Value.UNAVAILABLE in status
     return is_refused or issue.get("check") == "observed_series_missing"
 
 

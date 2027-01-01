@@ -22,6 +22,7 @@ from municipal_framework.publication_pages.population_answer import main_scenari
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_about, cz_number
 from municipal_framework.publication_values import defer_derived
+from municipal_framework.status_rules import Value
 
 DATASET = "demograficke_scenare"
 PROJECTION_FILE = "upstream:demography:projection.csv"
@@ -165,7 +166,7 @@ def _levels(context, slug, section, projection):
             defer_derived(
                 context, slug, section, f"{FIELDS[field][0]} ročně – {scenario_label(name)}",
                 level["value"], "osob/rok", f"{PROJECTION_FILE}:scenario={name}:field={field}",
-                status="conditional",
+                status=Value.CONDITIONAL,
             )
     return levels
 

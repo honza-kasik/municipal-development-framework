@@ -6,6 +6,7 @@ import json
 from municipal_framework.cz.demography_sources import mobility_year_source
 from municipal_framework.cz.normalize import territory_years, valid_code
 from municipal_framework.mobility_diagnostics import parse_mobility
+from municipal_framework.status_rules import Value
 
 FLOW_FIELDS = (
     "year",
@@ -36,7 +37,7 @@ DIRECTION_MEANINGS = {
     "in": "dojizdejiciPocet: arrivals into the selected municipality from the peer",
     "out": "vyjizdejiciPocet: departures from the selected municipality to the peer",
 }
-VERIFIED_COVERAGE_STATUSES = frozenset({"observed", "observed_zero"})
+VERIFIED_COVERAGE_STATUSES = frozenset({Value.OBSERVED, Value.OBSERVED_ZERO})
 MISSING_ROW_SEMANTICS = (
     "Pairs omitted from the API response are not reported and are never filled as zero. "
     "Only explicit pair rows returned by the source are exported; explicit zero values "
@@ -94,7 +95,7 @@ def _flow_row(year, origin_code, origin_name, destination_code, destination_name
         "destination_code": destination_code,
         "destination_name": destination_name,
         "moves": moves,
-        "status": "observed" if moves > 0 else "observed_zero",
+        "status": Value.OBSERVED if moves > 0 else Value.OBSERVED_ZERO,
         "source_id": source_id,
         "source_url": source_url,
     }
@@ -109,7 +110,7 @@ def _suppressed_flow_row(year, origin_code, origin_name, destination_code, desti
         "destination_code": destination_code,
         "destination_name": destination_name,
         "moves": "",
-        "status": "suppressed",
+        "status": Value.SUPPRESSED,
         "source_id": source_id,
         "source_url": source_url,
     }
@@ -164,7 +165,7 @@ def build_domestic_migration(
             timeinfo_id = timeinfo_name if timeinfo_entry else ""
             timeinfo_url = timeinfo_entry.get("url", "")
             coverage_rows.extend(
-                _empty_coverage(year, direction, "unavailable", timeinfo_id,
+                _empty_coverage(year, direction, Value.UNAVAILABLE, timeinfo_id,
                                 timeinfo_url, reason)
                 for direction in DIRECTIONS
             )
@@ -189,7 +190,7 @@ def build_domestic_migration(
                 )
             unavailable_years.append(year)
             coverage_rows.extend(
-                _empty_coverage(year, direction, "unavailable", source_id,
+                _empty_coverage(year, direction, Value.UNAVAILABLE, source_id,
                                 manifest.get(source_id, {}).get("url", source_url_default),
                                 reason)
                 for direction in DIRECTIONS
@@ -207,7 +208,7 @@ def build_domestic_migration(
                 }
             )
             coverage_rows.extend(
-                _empty_coverage(year, direction, "rejected", source_id, source_url,
+                _empty_coverage(year, direction, Value.REJECTED, source_id, source_url,
                                 "source_request_contract_mismatch")
                 for direction in DIRECTIONS
             )
@@ -220,7 +221,7 @@ def build_domestic_migration(
                 {"check": "domestic_migration_rejected", "year": year, "reason": str(error)}
             )
             coverage_rows.extend(
-                _empty_coverage(year, direction, "rejected", source_id, source_url,
+                _empty_coverage(year, direction, Value.REJECTED, source_id, source_url,
                                 "invalid_json")
                 for direction in DIRECTIONS
             )
@@ -231,7 +232,7 @@ def build_domestic_migration(
                 {"check": "domestic_migration_rejected", "year": year, "reason": str(error)}
             )
             coverage_rows.extend(
-                _empty_coverage(year, direction, "rejected", source_id, source_url,
+                _empty_coverage(year, direction, Value.REJECTED, source_id, source_url,
                                 str(error))
                 for direction in DIRECTIONS
             )
@@ -251,7 +252,7 @@ def build_domestic_migration(
                 }
             )
             coverage_rows.extend(
-                _empty_coverage(year, direction, "rejected", source_id, source_url,
+                _empty_coverage(year, direction, Value.REJECTED, source_id, source_url,
                                 "official_registry_missing_selected")
                 for direction in DIRECTIONS
             )
@@ -270,7 +271,7 @@ def build_domestic_migration(
                 }
             )
             coverage_rows.extend(
-                _empty_coverage(year, direction, "rejected", source_id, source_url,
+                _empty_coverage(year, direction, Value.REJECTED, source_id, source_url,
                                 "official_registry_peer_code")
                 for direction in DIRECTIONS
             )
@@ -282,12 +283,11 @@ def build_domestic_migration(
             )
             for direction in DIRECTIONS
         }
-        year_rejected = [d for d, (status, _) in acceptance.items() if status == "rejected"]
-        year_suppressed = [
-            d for d, (status, _) in acceptance.items() if status in ("suppressed", "partial")
-        ]
+        year_rejected = [d for d, (status, _) in acceptance.items() if status == Value.REJECTED]
+        withheld = (Value.SUPPRESSED, Value.PARTIAL)
+        year_suppressed = [d for d, (status, _) in acceptance.items() if status in withheld]
         year_published = [
-            d for d, (status, _) in acceptance.items() if status in ("accepted", "partial")
+            d for d, (status, _) in acceptance.items() if status in ("accepted", Value.PARTIAL)
         ]
         if year_rejected:
             rejected_years.append(year)
@@ -321,7 +321,7 @@ def build_domestic_migration(
         for peer in sorted(pairs):
             peer_name = names[peer]
             for direction in DIRECTIONS:
-                if acceptance[direction][0] not in ("accepted", "partial"):
+                if acceptance[direction][0] not in ("accepted", Value.PARTIAL):
                     continue
                 value = pairs[peer][direction]
                 if value is None:
@@ -339,7 +339,7 @@ def build_domestic_migration(
         for peer in sorted(pairs):
             peer_name = names[peer]
             for direction in DIRECTIONS:
-                if acceptance[direction][0] not in ("suppressed", "partial") \
+                if acceptance[direction][0] not in withheld \
                         or pairs[peer][direction] is not None:
                     continue
                 if direction == "in":
@@ -362,7 +362,7 @@ def build_domestic_migration(
                     {
                         "year": year,
                         "direction": direction,
-                        "status": "observed" if positive else "observed_zero",
+                        "status": Value.OBSERVED if positive else Value.OBSERVED_ZERO,
                         "observed_moves": sum(values),
                         "pairs_reported": len(values),
                         "pairs_with_moves": positive,
@@ -373,13 +373,13 @@ def build_domestic_migration(
                         "reason": "",
                     }
                 )
-            elif status == "partial":
+            elif status == Value.PARTIAL:
                 published = [value for value in values if value is not None]
                 coverage_rows.append(
                     {
                         "year": year,
                         "direction": direction,
-                        "status": "partial",
+                        "status": Value.PARTIAL,
                         "observed_moves": sum(published),
                         "pairs_reported": len(values),
                         "pairs_with_moves": sum(1 for value in published if value > 0),
@@ -390,12 +390,12 @@ def build_domestic_migration(
                         "reason": reason,
                     }
                 )
-            elif status == "suppressed":
+            elif status == Value.SUPPRESSED:
                 coverage_rows.append(
                     {
                         "year": year,
                         "direction": direction,
-                        "status": "suppressed",
+                        "status": Value.SUPPRESSED,
                         "observed_moves": "",
                         "pairs_reported": len(values),
                         "pairs_with_moves": "",
@@ -408,7 +408,7 @@ def build_domestic_migration(
                 )
             else:
                 coverage_rows.append(
-                    _empty_coverage(year, direction, "rejected", source_id, source_url, reason)
+                    _empty_coverage(year, direction, Value.REJECTED, source_id, source_url, reason)
                 )
     flow_rows.sort(
         key=lambda row: (row["year"], row["origin_code"], row["destination_code"])
@@ -426,14 +426,14 @@ def build_domestic_migration(
         for direction in DIRECTIONS
     }
     if timeinfo_error and not available:
-        overall = "unavailable"
+        overall = Value.UNAVAILABLE
     elif covered_years and len(covered_years) == len(requested) and not rejected_years \
             and not suppressed_years and not unavailable_years:
-        overall = "observed"
+        overall = Value.OBSERVED
     elif any_accepted_direction or suppressed_years or partial_years:
-        overall = "partial"
+        overall = Value.PARTIAL
     else:
-        overall = "unavailable"
+        overall = Value.UNAVAILABLE
     summary = {
         "status": overall,
         "requested_years": requested,

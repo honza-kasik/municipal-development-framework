@@ -9,6 +9,7 @@ from municipal_framework.domains.demand_assumptions import assumptions_match, re
 from municipal_framework.domains.scenarios import ScenarioDomain, is_usable_row
 from municipal_framework.run_candidates import read_csv
 from municipal_framework.run_values import as_float, as_int, display_path, is_close
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Value
 
 
 def _scenarios(candidate, tables, at_target):
@@ -37,7 +38,7 @@ def _population_by_scenario(rows):
     for row in rows:
         scenario, year = row.get("demographic_scenario"), as_int(row.get("year"))
         value = as_float(row.get("population"))
-        if row.get("status") != "conditional_scenario" or None in (scenario, year, value):
+        if row.get("status") != Value.CONDITIONAL_SCENARIO or None in (scenario, year, value):
             continue
         first = population.setdefault((scenario, year), value)
         if not is_close(first, value):
@@ -57,7 +58,7 @@ class HousingDemand(ScenarioDomain):
     contract = {
         "analytical_contract_version": housing_summary.CONTRACT_VERSION,
         "dependencies": ("demography", "housing"),
-        "accepted_states": {"complete", "complete_with_limitations"},
+        "accepted_states": ACCEPTED_RUN_STATES,
         "description": (
             "Conditional household, occupied-dwelling and construction requirement scenarios."
         ),

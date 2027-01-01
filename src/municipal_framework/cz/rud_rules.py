@@ -10,6 +10,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from municipal_framework.ingest import checksum
+from municipal_framework.status_rules import Value
 
 D = Decimal
 
@@ -627,7 +628,7 @@ def population_sensitivity(
                 "modelled_revenue_delta_czk": low["modelled_delta"],
                 "counterfactual_counted_area_ha": area_low,
                 "counted_area_changed": counted_area_changed_low,
-                "status": "exact",
+                "status": Value.EXACT,
             }
         )
     else:
@@ -638,7 +639,7 @@ def population_sensitivity(
                 "modelled_revenue_delta_czk": None,
                 "counterfactual_counted_area_ha": None,
                 "counted_area_changed": counted_area_changed_low or counted_area_changed_high,
-                "status": "uncertain_raw_area",
+                "status": Value.UNCERTAIN_RAW_AREA,
             }
         )
     return result
@@ -658,14 +659,14 @@ def observed_tax_revenue(
         from municipal_framework.cz import rud_observed
 
         return rud_observed.empty_observed(
-            "rejected",
+            Value.REJECTED,
             "validated_finance_entity_required: pass municipality_code and entity_id",
         )
     from municipal_framework.cz import rud_observed
 
     name = f"monitor_finm_{year}"
     if name not in manifest:
-        return rud_observed.empty_observed("unavailable", "monitor_finm_source_unavailable")
+        return rud_observed.empty_observed(Value.UNAVAILABLE, "monitor_finm_source_unavailable")
     return rud_observed.observed_tax_revenue(
         source_path(raw, manifest[name]),
         year,
