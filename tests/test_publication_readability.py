@@ -262,7 +262,7 @@ def _context(slugs):
 
 ALL_PAGES = [
     "index", "obyvatelstvo", "finance", "rud", "fiskalni-scenare", "bydleni",
-    "potreba-bydleni", "uzemi", "uzemni-plany", "kapacita", "souvislosti", "mapy",
+    "potreba-bydleni", "uzemi", "uzemni-plany", "kapacita", "mapy",
     "zdroje-metodika-a-omezeni",
 ]
 

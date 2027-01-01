@@ -166,6 +166,15 @@ def test_owner_release_record_is_bound_to_the_reviewed_build(tmp_path, monkeypat
     assert not changed.exists()
 
 
+def test_overview_keeps_the_table_of_scenarios_without_the_input_runs(tmp_path):
+    out, runs, _checkpoint = _compose(tmp_path, ["demography", "fiscal", "housing-demand"])
+    runs.rename(tmp_path / "elsewhere")
+    publish_composition(out, tmp_path / "site")
+    page = (tmp_path / "site/index.html").read_text(encoding="utf-8")
+    assert 'id="vyhled-scenare"' in page
+    assert "Stáhnout roční data scénářů" not in page
+
+
 def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
     out, runs, checkpoint = _compose(tmp_path, ["demography", "finance"])
     first, second = tmp_path / "site-one", tmp_path / "site-two"
@@ -207,11 +216,11 @@ def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
     same_horizon = json.loads((first / "assets/data/demograficke_scenare.json").read_text(encoding="utf-8"))
     assert same_horizon["years"] == list(range(2026, 2031))
     demography_html = (first / "obyvatelstvo.html").read_text(encoding="utf-8")
-    assert "Roční průběh demografických scénářů" in demography_html
+    assert "Kolik lidí tu může žít v roce 2030?" in demography_html
     assert "Jak přesný je odhad počtu narozených?" in demography_html
     assert "Pokračování nedávné migrace" in demography_html
     assert "Slabší příchody a silnější odchody" in demography_html
-    assert "Výsledek na efektivním horizontu" in demography_html
+    assert "S jakým stěhováním scénáře počítají a co z toho vychází" in demography_html
     for path in sorted(first.glob("*.html")):
         parser = Links()
         parser.feed(path.read_text(encoding="utf-8"))
@@ -220,6 +229,8 @@ def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
                 assert link.split("#", 1)[0] != "tisk.html"
                 assert (first / link.split("#", 1)[0].split("?", 1)[0]).exists(), f"{path.name}: {link}"
     assert "tisk.html" not in manifest["files"]
+    # A former address is not a page of the publication.
+    pages.remove("souvislosti.html")
     assert set(manifest["published_pages"]) == pages
     assert set(manifest["published_scope"]["pages"]) == pages
     assert (first / "ATTRIBUTION.md").is_file()
@@ -323,7 +334,7 @@ def test_publication_composition_unavailable_geometry_does_not_invent_capacity(t
     assert manifest["published_scope"]["maps_available"] is False
     assert manifest["published_scope"]["map_layers"] == []
     capacity = (site / "kapacita.html").read_text(encoding="utf-8")
-    assert "Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné" in capacity
+    assert "Varianty kapacity nejsou v tomto ověřeném běhu použitelné" in capacity
     assert "kapacitní mapa se nevytváří" in capacity.lower() or "kapacitní mapa" in capacity.lower()
     planning = (site / "uzemni-plany.html").read_text(encoding="utf-8")
     assert "není k dispozici účinná strojově čitelná geometrie" in planning.lower()
@@ -357,6 +368,18 @@ def test_publication_composition_rejects_failed_and_tampered_upstream(tmp_path):
     with pytest.raises(ValueError, match="rejected|hash differs"):
         publish_composition(out, bad_site)
     assert not bad_site.exists()
+
+
+def test_capacity_page_without_the_central_gross_capacity(tmp_path, monkeypatch):
+    from municipal_framework.publication_pages import spatial_capacity as page
+
+    monkeypatch.setattr(page, "capacity_answer", lambda _context: None)
+    out, _runs, _checkpoint = _compose(tmp_path, ["spatial", "spatial-planning", "spatial-capacity"])
+    publish_composition(out, tmp_path / "site")
+    capacity = (tmp_path / "site" / "kapacita.html").read_text(encoding="utf-8")
+    assert "vešlo ve střední variantě, tento výpočet neobsahuje" in capacity
+    assert "Bude to stačit?" not in capacity
+    assert "Podrobné hodnoty variant" in capacity
 
 
 def test_publication_composition_withholds_longer_horizon_comparison(tmp_path):
@@ -427,7 +450,7 @@ def test_publication_composition_withholds_longer_horizon_comparison(tmp_path):
             assert row["disposition"] == "excluded" and row["usable"] == "False"
     demography_html = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
     housing_demand_html = (site / "potreba-bydleni.html").read_text(encoding="utf-8")
-    assert "Roční průběh demografických scénářů do efektivního horizontu 2030" in demography_html
+    assert "Scénáře po letech do roku 2030" in demography_html
     assert "Roční průběh scénářů bydlení do roku 2030" in housing_demand_html
     overview = (site / "index.html").read_text(encoding="utf-8")
     assert f'<h1 id="vyhled">{ct.NAME} do roku 2030</h1>' in overview
@@ -472,7 +495,7 @@ def test_publication_composition_does_not_publish_rejected_capacity_values(tmp_p
     manifest = publish_composition(out, site)
     capacity = (site / "kapacita.html").read_text(encoding="utf-8")
     # Rejected central scenario values are gated and never shown as facts.
-    assert "Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné" in capacity
+    assert "Varianty kapacity nejsou v tomto ověřeném běhu použitelné" in capacity
     # The fingerprint of a linked file can contain any digits.
     shown = re.sub(r"\?v=[0-9a-f]+", "", capacity)
     assert "361" not in shown and "531" not in shown
@@ -504,7 +527,7 @@ def test_publication_composition_history_only_has_no_scenario_series(tmp_path):
     if annual_path.exists():
         data = json.loads(annual_path.read_text(encoding="utf-8"))
         assert max(data["years"]) <= 2025
-    assert "Roční průběh demografických scénářů" not in html
+    assert "Scénáře po letech" not in html
     method = (site / "zdroje-metodika-a-omezeni.html").read_text(encoding="utf-8")
     assert "Vnitrostátní stěhování" not in method
 
@@ -559,21 +582,17 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert 'role="region"' in page_html, path.name
         assert 'tabindex="0"' in page_html, path.name
         assert "table-hint" in page_html, path.name
-    # Cross-domain page: domain-specific compact tables, explicit central capacity, Czech summary.
-    cross = pages["souvislosti.html"]
-    rows = re.findall(r"<tr>(.*?)</tr>", cross, flags=re.DOTALL)
-    max_columns = 0
-    for row in rows:
-        count = len(re.findall(r'<th scope="col"', row))
-        max_columns = max(max_columns, count)
-    assert max_columns <= 6
-    assert "Statická rozvojová kapacita (nezávislá na demografickém scénáři)" in cross
-    assert "Střední (základní) scénář" in cross
-    assert "Kontrola konzistence mezi doménami" in cross
-    assert "v pořádku" in cross
-    assert "Technické diagnostické údaje kontrol" in cross
-    assert "Podmínky" not in cross
-    visible_cross = re.sub(r"<details.*?</details>", "", cross, flags=re.DOTALL)
+    # The former page on links between topics only leads to the overview.
+    moved = pages["souvislosti.html"]
+    assert 'content="0; url=index.html"' in moved and '<a href="index.html">' in moved
+    assert all("souvislosti" not in text for text in pages.values())
+    assert 'id="vyhled-scenare"' in pages["index.html"]
+    method = pages["zdroje-metodika-a-omezeni.html"]
+    assert 'id="kontroly"' in method and 'id="co-nerikaji"' in method
+    assert "v pořádku" in method
+    assert "Technické diagnostické údaje kontrol" in method
+    assert "strukturovaném důkazu" not in method
+    visible_cross = re.sub(r"<details.*?</details>", "", method, flags=re.DOTALL)
     visible_cross = re.sub(r"<[^>]+>", " ", visible_cross)
     assert "municipality_identity" not in visible_cross
     assert "joint_stress" not in visible_cross
@@ -604,9 +623,11 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         "Výsledek na efektivním horizontu:",
         "Společná nastavení demografických scénářů",
         "Identifikátor scénáře v datech",
-        "zdroje-metodika-a-omezeni.html#scenare-demografie",
     ):
-        assert phrase in demography
+        assert phrase in pages["zdroje-metodika-a-omezeni.html"]
+    # The population page links to the catalogue instead of repeating it.
+    assert "Vztah k referenčnímu scénáři:" not in demography
+    assert "zdroje-metodika-a-omezeni.html#scenare-demografie" in demography
     housing_demand = pages["potreba-bydleni.html"]
     for phrase in (
         "Předpoklady scénářů bydlení",
@@ -633,9 +654,9 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert phrase in fiscal
     capacity = pages["kapacita.html"]
     for phrase in (
-        "Kapacitní scénáře: předpoklady a význam",
+        "Všechny předpoklady variant",
         "Hustota bydlení na čistý rezidenční hektar",
-        "Střední (základní) scénář",
+        "Střední varianta",
         "Meze nejsou přesné odhady",
         "zdroje-metodika-a-omezeni.html#scenare-kapacity",
     ):
@@ -664,7 +685,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
     ):
         assert anchor in method
     # P4: collapsed verification details, honest non-script tables and substantial claim coverage.
-    assert cross.count('<details class="verification-details">') >= 2
+    assert method.count('<details class="verification-details">') >= 2
     # #38: evidence stays machine-readable in data-evidence, readers get one quiet
     # source line per block and no visible evidence identifiers or badges.
     assert '<p class="source-line" data-evidence="' in demography
@@ -674,10 +695,10 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert page_html.count('<p class="table-hint">') <= 1
     for table_caption in (
         "Historické roční údaje obce",
-        "Roční průběh demografických scénářů",
+        "Scénáře po letech do roku",
         "Roční průběh scénářů bydlení",
         "Fiskální předpoklady a jejich charakter",
-        "Kapacitní scénáře – použité předpoklady a jejich charakter",
+        "Varianty kapacity – použité předpoklady a jejich charakter",
     ):
         assert any(table_caption in page for page in pages.values())
     assert "Slovník pojmů" in method
@@ -687,7 +708,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
     assert len(numeric_claims) > 120
     assert any(
         claim["page"] == "obyvatelstvo"
-        and "Roční průběh demografických scénářů" in claim["section"]
+        and "Kolik lidí tu může žít v roce" in claim["section"]
         and claim["value"] != ""
         for claim in claims
     )
@@ -990,10 +1011,10 @@ def test_publication_narrow_history_window_binds_population_evidence_to_exact_ye
     assert "Skutečný počet obyvatel (2023)" in observed_years
     assert not observed_years & {"Skutečný počet obyvatel (2024)", "Skutečný počet obyvatel (2025)"}
     # The projection opening stock (31 Dec 2025) is never replaced by the window's 2023 value.
-    for page in ("obyvatelstvo.html", "zdroje-metodika-a-omezeni.html"):
-        text = re.sub(r"\s+", " ", (site / page).read_text(encoding="utf-8").replace("\xa0", " "))
-        assert "Výchozí populace k 31. 12. 2025: 1 000 osob" in text, page
-        assert "Výchozí populace k 31. 12. 2025: 1 060" not in text, page
+    method = (site / "zdroje-metodika-a-omezeni.html").read_text(encoding="utf-8")
+    text = re.sub(r"\s+", " ", method.replace("\xa0", " "))
+    assert "Výchozí populace k 31. 12. 2025: 1 000 osob" in text
+    assert "Výchozí populace k 31. 12. 2025: 1 060" not in text
 
 
 def test_peer_band_wording_claims_50_150_only_for_adaptive_band():
@@ -2351,14 +2372,14 @@ def test_composition_publication_renders_verified_domestic_migration(tmp_path):
     start = page.index('id="migracni-graf"')
     end = page.index("</figure>", start) + len("</figure>")
     chart = page[start:end]
-    assert "Příchody a odchody podle obcí" in chart
-    assert "Příchody do obce Testov" in chart and "Odchody z obce Testov" in chart
+    assert "Stěhování mezi obcí Testov a ostatními obcemi, součet za roky 2024–2025" in chart
+    assert "Přistěhovali se" in chart and "Odstěhovali se" in chart
     for value in ("116", "152", "56", "80"):
         assert f'bar-value">{value}<' in chart
-    assert "Olomouc (500496)" in chart and "Červenka (552186)" in chart
-    assert chart.index("Olomouc (500496)") < chart.index("Červenka (552186)")
-    assert "Přerov (511382)" not in chart
-    assert "Přerov (511382)" in page
+    assert "500496" not in chart
+    assert chart.index("Olomouc") < chart.index("Červenka")
+    assert "Přerov" not in chart
+    assert "Přerov" in page
     assert "doloženo 1 z 2 let (2024); 2025 neznámý" in page
     assert "data/domestic-migration.csv" in page
     assert "data/domestic-migration-coverage.csv" in page
@@ -2382,7 +2403,7 @@ def test_composition_publication_renders_verified_domestic_migration(tmp_path):
     migration_claims = [
         claim for claim in claims
         if claim["page"] == "obyvatelstvo"
-        and claim["section"] == "Odkud se lidé přistěhovali a kam se odstěhovali?"
+        and claim["section"] == "Odkud se lidé stěhují a kam odcházejí?"
     ]
     assert migration_claims
     assert any(
@@ -2483,9 +2504,7 @@ def test_composition_publication_clips_migration_to_observation_scope(tmp_path):
     start = page.index('id="migracni-graf"')
     end = page.index("</figure>", start) + len("</figure>")
     chart = page[start:end]
-    assert "Období: <strong>2024</strong>" in chart
-    assert "CSV s ročními řádky v rozsahu publikace" in page
-    assert "Úplné CSV se všemi řádky" not in page
+    assert "součet za rok 2024" in chart
     assert 'bar-value">18<' in chart
     assert 'bar-value">10<' in chart
     assert 'bar-value">98<' not in chart
@@ -2515,7 +2534,7 @@ def test_composition_publication_clips_migration_to_observation_scope(tmp_path):
     claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
     migration_text = json.dumps([
         claim for claim in claims
-        if claim["section"] == "Odkud se lidé přistěhovali a kam se odstěhovali?"
+        if claim["section"] == "Odkud se lidé stěhují a kam odcházejí?"
     ])
     assert "mobility_111111_2025" not in migration_text
 
@@ -2558,7 +2577,7 @@ def test_composition_out_of_scope_migration_claim_has_blank_value(tmp_path):
     site = tmp_path / "out-of-scope-site"
     publish_composition(out, site)
     page = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
-    assert "Odkud se lidé přistěhovali a kam se odstěhovali?" in page
+    assert "Odkud se lidé stěhují a kam odcházejí?" in page
     assert "Pro zvolený rozsah publikace neobsahuje" in page
     assert not (site / "data" / "domestic-migration.csv").exists()
     claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
@@ -2644,7 +2663,7 @@ def test_composition_rejected_migration_coverage_is_unusable(tmp_path):
     claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
     migration_claims = [
         claim for claim in claims
-        if claim["section"] == "Odkud se lidé přistěhovali a kam se odstěhovali?"
+        if claim["section"] == "Odkud se lidé stěhují a kam odcházejí?"
     ]
     assert migration_claims
     assert not any(

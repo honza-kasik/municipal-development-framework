@@ -14,7 +14,6 @@ from municipal_framework.capacity_coverage_publication import (
 from municipal_framework.census_composition_publication import SECTION_ANCHOR as CENSUS_ANCHOR
 from municipal_framework.publication_common import (
     HOUSING_PROFILE_SHORT_CS,
-    _capacity_static_requirement,
     _housing_stock_loss_rate,
     _number,
     _year_from_value,
@@ -22,14 +21,15 @@ from municipal_framework.publication_common import (
     census_household_dwelling_data,
     scenario_label,
 )
+from municipal_framework.publication_pages.capacity_answer import capacity_answer, claim_answer
 from municipal_framework.publication_pages.housing_construction import (
-    assumes_no_loss,
     build_construction_range,
     construction_range,
 )
+from municipal_framework.publication_pages.outlook_people_homes import build_people_homes
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about
-from municipal_framework.publication_values import defer_derived, matches_findings
+from municipal_framework.publication_values import defer_derived
 
 SECTION = "Kolik bytů může být potřeba a proč"
 CAPACITY_SECTION = "Kolik bytů by se mohlo postavit"
@@ -56,16 +56,6 @@ CHARTS = {
         "Hrubá nová výstavba v součtu za modelované období", "bytů", 1, 0,
     ),
 }
-COMPARED = (
-    (
-        "deliverable", "conditional_deliverable_gross_dwellings",
-        "Uvažované tempo výstavby ve zbývajícím období (hrubé byty)",
-    ),
-    (
-        "requirement", "remaining_gross_new_construction_requirement",
-        "Modelová potřeba nové výstavby v hlavní variantě bydlení (hrubé byty)",
-    ),
-)
 
 
 def _variant(context, name):
@@ -126,50 +116,19 @@ def _difference(claim, unchanged, main):
     return {"direction": direction, "dwellings": about(change, tens_from=10)}
 
 
-def _comparison(context, static):
-    """Pace of construction and requirement in the remaining years, when both are proven."""
-    if not static.get("comparison_available"):
-        return None
-    figures = {}
-    for key, field, label in COMPARED:
-        value, evidence_ids = static[field], static[f"{key}_evidence_ids"]
-        if value is not None and evidence_ids and matches_findings(context, evidence_ids, value):
-            figures[key] = value
-            context.add_claim(
-                "index", CAPACITY_SECTION, label, value=value, unit="bytů",
-                status="conditional", evidence_ids=evidence_ids,
-            )
-    return figures if len(figures) == len(COMPARED) else None
-
-
-def build_outlook_capacity(context, demographic_scenario):
+def build_outlook_capacity(context):
+    """The answer of the capacity page in short, in the same words."""
     if "spatial-capacity" not in context.domains:
         return ""
-    static = _capacity_static_requirement(context)
-    if not static.get("available"):
-        return render_body("outlook_capacity.html", available=False)
-    capacity, status = static["central_gross_new_stock"], static["central_status"]
-    context.add_claim(
-        "index", CAPACITY_SECTION,
-        "Celkový hrubý potenciál posuzovaných ploch (statická kapacita)",
-        value=capacity, unit="bytů", status=status["consumption_status"],
-        evidence_ids=context.usable_evidence_ids([status.get("evidence_id")]),
-        source_reference=(
-            "composition:manifest.highlights:spatial-capacity:scenario_summary:central:"
-            "gross_new_stock_capacity_dwellings"
-        ),
-    )
+    answer = capacity_answer(context)
+    if answer is None:
+        return render_body("outlook_capacity.html", answer=None)
+    claim_answer(context, "index", CAPACITY_SECTION, answer, brief=True)
     coverage = capacity_coverage_publication_data(context).get("status") == "available"
     return render_body(
         "outlook_capacity.html",
-        available=True,
+        answer=answer,
         section=CAPACITY_SECTION,
-        capacity=capacity,
-        comparison=_comparison(context, static),
-        no_loss=assumes_no_loss(context),
-        has_range=construction_range(context) is not None,
-        scenario=scenario_label(str(static.get("reference_scenario") or demographic_scenario)),
-        horizon=_year_from_value(context.effective_horizon),
         coverage_anchor=CAPACITY_COVERAGE_ANCHOR if coverage else None,
         has_map=context.map_data.get("available"),
     )
@@ -204,7 +163,8 @@ def build_outlook_housing(context):
     ]
     built = [*compared, replacement]
     variants = {name: _variant(context, name) for name in built}
-    census = _census_occupancy(context)
+    people_homes = build_people_homes(context, SECTION, demographic, base)
+    census = None if people_homes else _census_occupancy(context)
     census_data = census_household_dwelling_data(context)
     return render_body(
         "outlook_housing.html",
@@ -213,9 +173,11 @@ def build_outlook_housing(context):
         scenario=scenario_label(demographic),
         census=census,
         charts={
-            name: _chart(context, name, built if name == "gross" else compared, variants)
+            name: "" if people_homes and name == "occupancy"
+            else _chart(context, name, built if name == "gross" else compared, variants)
             for name in CHARTS
         },
+        people_homes=Markup(people_homes),
         difference=_difference(
             claim, occupied.get(unchanged), occupied[base] if unchanged != base else None
         ),
@@ -225,7 +187,7 @@ def build_outlook_housing(context):
             if demographic == (construction_range(context) or {}).get("scenario") else ""
         ),
         census_anchor=CENSUS_ANCHOR if census_data["status"] == "available" else None,
-        capacity=Markup(build_outlook_capacity(context, demographic)),
+        capacity=Markup(build_outlook_capacity(context)),
     )
 
 

@@ -1,0 +1,34 @@
+{# Checks between domains and what the results do not say. #}
+{% from "parts.html" import in_section, note %}
+{% if checks %}
+{% call in_section("Kontrola, že údaje k sobě sedí", "kontroly") %}
+{{ table("Souhrn kontrol konzistence", [("Kontrola", "text"), ("Výsledek", "text"), ("Význam", "text")], checks.summary) }}
+{{ table("Co kontroly rozlišují", [("Situace", "text"), ("Výklad", "text")], [
+["Skutečný rozpor", "stejné datum, jednotka nebo identita si odporují; hodnoty se neslučují"],
+["Legitimní metodický rozdíl", "census k 26. 3. versus roční stav k 31. 12., územní a metodické zlomy, nominální versus reálné ceny, různé právní režimy nebo smíšená data zdrojů"],
+]) }}
+{% call note() %}
+Metodické rozdíly se nevynucují umělým sjednocením. Kontroly ověřují
+slučitelnost publikace, nikoli kauzalitu mezi doménami.
+{% endcall %}
+<details class="verification-details"><summary>Technické diagnostické údaje
+kontrol (strojové kódy a pravidla)</summary>
+{{ table("Technické diagnostické údaje kontrol konzistence", [("Technický kód kontroly", "text"), ("Domény", "text"), ("Technický stav", "text"), ("Rozpor", "text"), ("Politika", "text")], checks.technical) }}
+<p>Úplný strojový záznam je v <a href="publication-validation.json">publication-validation.json</a>.</p></details>
+{% endcall %}
+{% endif %}
+{% if boundaries %}
+{% call in_section("Co výsledky neříkají", "co-nerikaji") %}
+{% if boundaries.meanings %}
+<ul>
+{% for meaning in boundaries.meanings %}
+<li>{{ meaning }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{{ evidence_note(boundaries.evidence_ids) }}
+<details class="verification-details"><summary>Technické kódy vymezení</summary>
+{{ table("Technické kódy a významy vymezení interpretace", [("Kód vymezení", "text"), ("Význam", "text")], boundaries.technical) }}
+</details>
+{% endcall %}
+{% endif %}

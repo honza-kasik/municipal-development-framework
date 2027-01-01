@@ -17,11 +17,14 @@ from municipal_framework.publication_common import (
     _explorer_block,
     _number,
 )
-from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_pages.demography_migration import (
     build_demography_migration_section,
 )
-from municipal_framework.publication_pages.demography_scenarios import build_demography_scenarios
+from municipal_framework.publication_pages.demography_scenarios import (
+    build_demography_scenarios,
+    usable_scenarios,
+)
+from municipal_framework.publication_pages.population_answer import build_answer
 from municipal_framework.publication_pages.population_peers import build_population_peers_section
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
@@ -61,14 +64,6 @@ BREAK_LABELS = {
     "administrative": "správní změna",
 }
 AGES = range(101)
-
-
-def _key_figures(context, slug, start_year, end_year):
-    return key_figures(context, slug, "demography", [
-        ("observed_start_population", f"Obyvatelé {start_year}", "osob", 0),
-        ("observed_end_population", f"Obyvatelé {end_year}", "osob", 0),
-        ("observed_population_change", f"Změna {start_year}–{end_year}", "osob", 0),
-    ])
 
 
 def _history_values(context, by_year, years, first, last):
@@ -120,8 +115,8 @@ def _history(context, slug, first, last):
     )
     context.page_datasets.setdefault(slug, {})["demografie"] = dataset
     explorer = _explorer_block(
-        context, slug, "demografie", dataset, "Obyvatelstvo, pohyb a věková struktura", "Obec",
-        source_reference="upstream:demography:annual.csv",
+        context, slug, "demografie", dataset, "Počet obyvatel a další údaje po letech", "Obec",
+        source_reference="upstream:demography:annual.csv", scope=False,
     )
     tables = _dataset_exact_tables(
         dataset,
@@ -129,7 +124,8 @@ def _history(context, slug, first, last):
             ("Historické roční údaje obce – obyvatelé a pohyb", list(MOVEMENT_FIELDS)),
             ("Historické roční údaje obce – věk a dokončené byty", list(STRUCTURE_FIELDS)),
         ],
-        "Zobrazit přesné hodnoty",
+        "Přesné hodnoty po letech",
+        together=True,
     )
     return {"explorer": Markup(explorer), "tables": Markup(tables)}
 
@@ -192,7 +188,8 @@ def _opening_structure(context, slug):
 
 
 def _age_composition(context, slug):
-    section = build_age_composition_section(context, slug)
+    opening = _opening_structure(context, slug)
+    section = build_age_composition_section(context, slug, opening)
     if age_composition_data(context).get("status") == "available":
         context.page_datasets.setdefault(slug, {})["vekove_slozeni"] = age_public_payload(context)
     return Markup(section)
@@ -203,21 +200,19 @@ def demography_page(context: PublicationContext) -> dict:
     slug = DOMAIN_PAGES["demography"][0]
     highlights = context.highlights.get("demography") or {}
     start_year, end_year = (highlights.get(f"observed_{end}_year") for end in ("start", "end"))
-    key_figures = _key_figures(context, slug, start_year, end_year)
+    scenarios = usable_scenarios(context, highlights.get("scenarios") or {})
     return {
-        "key_figures": key_figures,
-        "has_annual_rows": bool(context.historical_rows("demography", "annual.csv")),
+        "answer": Markup(build_answer(context, slug, highlights, scenarios)),
         "history": _history(context, slug, start_year, end_year),
         "breaks": _breaks(highlights.get("breaks") or {}),
-        "peers": Markup(build_population_peers_section(context, slug)),
         "migration": Markup(build_demography_migration_section(context, slug)),
+        "peers": Markup(build_population_peers_section(context, slug)),
+        "scenarios": Markup(build_demography_scenarios(
+            context, slug, scenarios,
+            missing=highlights.get("missing_scenarios_at_horizon") or [],
+            horizon_year=highlights.get("horizon_year"),
+        )),
         "age_composition": _age_composition(context, slug),
-        "opening": _opening_structure(context, slug),
-        "scenarios": Markup(
-            build_demography_scenarios(context, slug, highlights.get("scenarios") or {})
-        ),
-        "missing_scenarios": highlights.get("missing_scenarios_at_horizon") or [],
-        "horizon_year": highlights.get("horizon_year"),
     }
 
 

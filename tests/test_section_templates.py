@@ -46,8 +46,8 @@ def test_migration_without_common_values_explains_the_missing_chart(departures):
         page="obyvatelstvo", section="Stěhování", flow_href="flows.csv",
         coverage_href="coverage.csv",
     )
-    assert "bar-rows" not in section and "Žádné kladné doložené toky" in section
-    assert ("Mimo společné potvrzené pokrytí" in section) == (departures == "unavailable")
+    assert "bar-rows" not in section and "Žádné stěhování není v podkladech doložené" in section
+    assert ("2020 nedostupné" in section) == (departures == "unavailable")
     assert "Obec &lt;i&gt;" in section and "<i>" not in section
     assert 'href="https://example.org/?a=1&amp;b=2"' in section
     assert claims[0]["value"] == 0 and claims[0]["kind"] == "migration_coverage"

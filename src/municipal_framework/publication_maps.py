@@ -2301,7 +2301,7 @@ def build_map_presentation(context: PublicationContext):
                 and central.get("gross_new_stock_capacity_dwellings") is None
             ):
                 limitations.append(
-                    "Kapacitní vrstvy nejsou v ověřeném běhu použité: kapacitní scénáře jsou "
+                    "Kapacitní vrstvy nejsou v ověřeném běhu použité: varianty kapacity jsou "
                     "nedostupné (často chybí účinná geometrie plánu). Kapacitní mapa se nevytváří."
                 )
                 continue

@@ -20,6 +20,7 @@ from municipal_framework.publication_pages.outlook_fiscal import build_outlook_f
 from municipal_framework.publication_pages.outlook_housing import build_outlook_housing
 from municipal_framework.publication_pages.outlook_migration import build_outlook_migration
 from municipal_framework.publication_pages.outlook_population import build_outlook_population
+from municipal_framework.publication_pages.outlook_scenarios import build_outlook_scenarios
 from municipal_framework.publication_pages.overview_cards import overview_cards
 from municipal_framework.publication_parts import render_body
 
@@ -40,8 +41,7 @@ OUTLOOK_SECTIONS = (
 
 def _outlook(context):
     """Sections of the outlook, or nothing without a scenario value at the horizon."""
-    horizon = _year_from_value(context.effective_horizon)
-    if not any(row["year"] == horizon for row in context.scenario_series):
+    if not outlook.has_outlook(context):
         return []
     sections = [build(context) for build in OUTLOOK_SECTIONS]
     return [Markup(section) for section in sections if section]
@@ -91,7 +91,8 @@ def _domains(context):
 
 def build_index_page(context: PublicationContext):
     # Claims are registered in this order, which their public numbers follow.
-    sections = _outlook(context)
+    yearly = _outlook(context)
+    sections = [*yearly, *filter(None, [Markup(build_outlook_scenarios(context))])]
     lead = _lead(context)
     peers = getattr(context, "peer_migration", None) or {}
     has_peers = "housing" in context.domains and peers.get("available")
@@ -102,6 +103,7 @@ def build_index_page(context: PublicationContext):
         effective_horizon=context.effective_horizon,
         lead=lead,
         outlook=sections,
+        yearly=bool(yearly),
         peer_export=peer_migration.EXPORT if has_peers else None,
         cards=overview_cards(context),
         domains=_domains(context),

@@ -18,7 +18,11 @@ from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_render import cz_number
 
 MIGRATION_FILES = ("domestic_migration.csv", "domestic_migration_coverage.csv")
-MIGRATION_SECTION = "Odkud se lidé přistěhovali a kam se odstěhovali?"
+MIGRATION_SECTION = "Odkud se lidé stěhují a kam odcházejí?"
+# Municipalities in the chart and in the table, by arrivals and departures together.
+CHART_ROWS = 8
+TABLE_ROWS = 15
+ALL_YEARS = "všechny"
 VERIFIED_COVERAGE_STATUSES = frozenset({"observed", "observed_zero"})
 TABLE_COVERED_STATUSES = frozenset({"observed", "observed_zero", "partial"})
 FLOW_STATUSES = frozenset({"observed", "observed_zero", "suppressed", "unavailable", "rejected"})
@@ -116,6 +120,11 @@ def migration_rows(rows, direction, code, allowed_years):
     return peer_years, names, sources
 
 
+def years_phrase(years):
+    """Years after a preposition: ``rok 2024`` or ``roky 2021–2025``."""
+    return f"{'rok' if len(years) == 1 else 'roky'} {years_label(years)}"
+
+
 def migration_coverage(coverage_rows, direction):
     rows = [row for row in coverage_rows if row.get("direction") == direction]
     observed = set()
@@ -159,11 +168,11 @@ def coverage_text(years, statuses):
         else:
             runs.append([year, year, label])
     gaps = [
-        f"{first} ({label})" if first == last else f"{first}–{last} ({label})"
+        f"{first} {label}" if first == last else f"{first}–{last} {label}"
         for first, last, label in runs
     ]
     if gaps:
-        text += " (" + ", ".join(gaps) + ")"
+        text += "; " + ", ".join(gaps)
     return text
 
 
@@ -506,6 +515,15 @@ def validate_migration_inputs(flows, coverage_rows, verified_sources, code=None)
                 )
 
 
+def peer_labels(peers):
+    """``{code: name}``; the code is added only to municipalities that share their name."""
+    peers = list(peers)
+    names = [name for name, _code in peers]
+    return {
+        code: f"{name} ({code})" if names.count(name) > 1 else name for name, code in peers
+    }
+
+
 def migration_chart(flows, coverage_rows, code, town, verified_sources, sources, *,
                     page, section, source_prefix="domestic_migration.csv"):
     observed_in, statuses_in, coverage_sources_in = migration_coverage(coverage_rows, "in")
@@ -557,7 +575,7 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
                 }
             )
     items.sort(key=lambda item: (-(item["arrivals"] + item["departures"]), item["peer"]))
-    shown = items[:8]
+    shown = items[:CHART_ROWS]
     timeinfo_evidence = sorted(
         source for source in verified_sources if source.startswith("mobility_timeinfo_")
     )
@@ -567,13 +585,13 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
             message = (
                 "Pro společné potvrzené roky nejsou v přehledu pokrytí doložené "
                 "hodnoty v obou směrech, proto nelze sestavit srovnatelný graf. "
-                "Tabulky níže zůstávají dostupné."
+                "Údaje za jednotlivé obce zůstávají v tabulce."
             )
         else:
             message = (
                 f"Pro období {years_label(chart_years)} nemá žádná obec doložené "
                 "hodnoty v obou směrech za všechny zobrazené roky. Částečně doložené "
-                "obce zůstávají v tabulkách níže."
+                "obce zůstávají v tabulce."
             )
         availability_evidence = set(timeinfo_evidence)
         for year in sorted(set(observed_in) | set(observed_out)):
@@ -604,30 +622,21 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
             kind="migration_coverage",
         )
         claims.append(unavailable_claim)
-        links = migration_source_links(
-            coverage_rows,
-            sorted(set(chart_years) | set(observed_in) | set(observed_out)),
-            sources,
-            code,
-        )
-        return _migration("empty_chart", message, excluded_text, links), claims
+        return _migration("empty_chart", town, message), claims
     maximum = max(1, *(max(item["arrivals"], item["departures"]) for item in shown))
     years_text = ",".join(map(str, chart_years))
-    chart_claim_status = (
-        "reproduced_with_limitations"
-        if excluded_text or len(items) > len(shown)
-        else "new_independent_calculation"
-    )
+    chart_claim_status = _claim_status(excluded_text or len(items) > len(shown))
     rows_html = []
+    labels = peer_labels((item["name"], item["peer"]) for item in shown)
     for item in shown:
         peer = item["peer"]
         name = item["name"]
         rows_html.append(
             chart_components.bar_row(
-                f"{name} ({peer})",
+                labels[peer],
                 [
-                    migration_bar_row("Příchody", item["arrivals"], maximum, "main"),
-                    migration_bar_row("Odchody", item["departures"], maximum, "second"),
+                    migration_bar_row("Přišli", item["arrivals"], maximum, "main"),
+                    migration_bar_row("Odešli", item["departures"], maximum, "second"),
                 ],
             )
         )
@@ -697,215 +706,177 @@ def migration_chart(flows, coverage_rows, code, town, verified_sources, sources,
         )
     )
     legend = chart_components.bar_legend(
-        (("main", f"Příchody do obce {town}"), ("second", f"Odchody z obce {town}"))
+        (("main", "Přistěhovali se"), ("second", "Odstěhovali se"))
     )
     return _migration(
         "peer_chart",
-        years_label(chart_years),
-        excluded_text,
-        len(shown),
-        len(items),
+        town,
+        years_phrase(chart_years),
         Markup(legend + chart_components.bar_list(rows_html, len(cz_number(maximum)) + 1)),
-        migration_source_links(coverage_rows, chart_years, sources, code),
     ), claims
 
 
-def migration_table(flows, coverage_rows, direction, other_direction, code, town,
-                    verified_sources, sources, *, page, section,
-                    source_prefix="domestic_migration.csv",
-                    flow_href="domestic_migration.csv"):
-    _, statuses, coverage_sources = migration_coverage(coverage_rows, direction)
-    _, other_statuses, _ = migration_coverage(coverage_rows, other_direction)
-    table_years = sorted(
-        year for year, status in statuses.items() if status in TABLE_COVERED_STATUSES
-    )
-    other_table_years = sorted(
-        year for year, status in other_statuses.items() if status in TABLE_COVERED_STATUSES
-    )
-    peers, names, peer_sources = migration_rows(flows, direction, code, table_years)
-    reverse_peers, reverse_names, reverse_sources = migration_rows(
-        flows, other_direction, code, other_table_years
-    )
-    reverse_documented = (
-        bool(table_years)
-        and bool(other_table_years)
-        and set(table_years) <= set(other_table_years)
-    )
-    period_years = sorted(statuses)
-    ranked = []
-    for peer, by_year in peers.items():
-        covered = sorted(year for year in by_year if year in period_years)
-        if not covered:
-            continue
-        total = sum(by_year[year] for year in covered)
-        if total <= 0:
-            continue
-        coverage_text_value = peer_coverage_text(covered, period_years, statuses)
-        reverse = None
-        if reverse_documented:
-            values = reverse_peers.get(peer, {})
-            if all(year in values for year in covered):
-                reverse = sum(values[year] for year in covered)
-        ranked.append(
-            (
-                total,
-                names.get(peer, reverse_names.get(peer, "")),
-                peer,
-                reverse,
-                coverage_text_value,
-                covered,
-            )
-        )
-    ranked.sort(key=lambda item: (-item[0], item[1].casefold(), item[2]))
-    if direction == "in":
-        caption = f"Odkud se lidé přistěhovali do obce {town} (součet za doložené roky)"
-        peer_label, reverse_label = "Obec původu", "Opačný směr – odchody"
-        movement = "Příchody do obce {town} z obce {name} ({peer})"
-        reverse_movement = "Odchody z obce {town} do obce {name} ({peer}), opačný směr"
-    else:
-        caption = f"Kam se lidé z obce {town} odstěhovali (součet za doložené roky)"
-        peer_label, reverse_label = "Obec cíle", "Opačný směr – příchody"
-        movement = "Odchody z obce {town} do obce {name} ({peer})"
-        reverse_movement = "Příchody do obce {town} z obce {name} ({peer}), opačný směr"
-    columns = [
-        (peer_label, "text"),
-        ("Počet evidovaných stěhování", "num"),
-        ("Pokrytí obce", "text"),
-    ]
-    if reverse_documented:
-        columns.append((reverse_label, "num"))
+def _side(flows, coverage_rows, direction, code):
+    """Moves of one direction by municipality and year, within the years with coverage."""
+    _, statuses, sources = migration_coverage(coverage_rows, direction)
+    years = sorted(year for year, status in statuses.items() if status in TABLE_COVERED_STATUSES)
+    peers, names, peer_sources = migration_rows(flows, direction, code, years)
+    return {
+        "direction": direction, "statuses": statuses, "sources": sources, "years": years,
+        "peers": peers, "names": names, "peer_sources": peer_sources,
+    }
+
+
+def _peer_total(side, peer, code):
+    """Moves of one municipality in one direction with their evidence; ``None`` if unknown."""
+    by_year = side["peers"].get(peer)
+    if not by_year:
+        return None
+    covered = sorted(by_year)
+    statuses = side["statuses"]
+    partial_years = any(statuses[year] == "partial" for year in covered)
+    origin, destination = (peer, code) if side["direction"] == "in" else (code, peer)
+    return {
+        "value": sum(by_year.values()),
+        "covered": covered,
+        "coverage": ALL_YEARS if covered == side["years"] and not partial_years
+        else peer_coverage_text(covered, side["years"], statuses),
+        "limited": len(covered) < len(statuses) or partial_years,
+        "findings": [flow_finding_id(year, origin, destination) for year in covered],
+        "sources": sorted({side["peer_sources"][peer].get(year, "") for year in covered}),
+        "place": (
+            f"year=[{','.join(map(str, covered))}],"
+            f"origin_code={origin},destination_code={destination}"
+        ),
+    }
+
+
+def _peer_rows(sides, code):
+    """Municipalities with at least one move, the most important first."""
     rows = []
+    for peer in sorted({peer for side in sides for peer in side["peers"]}):
+        arrivals, departures = (_peer_total(side, peer, code) for side in sides)
+        known = [total for total in (arrivals, departures) if total]
+        moves = sum(total["value"] for total in known)
+        if not moves:
+            continue
+        both = len(known) == 2
+        # Sums over different years cannot be subtracted.
+        comparable = both and arrivals["covered"] == departures["covered"]
+        same = both and arrivals["coverage"] == departures["coverage"]
+        rows.append({
+            "peer": peer,
+            "name": next(side["names"][peer] for side in sides if peer in side["names"]),
+            "moves": moves,
+            "arrivals": arrivals,
+            "departures": departures,
+            "balance": arrivals["value"] - departures["value"] if comparable else None,
+            "coverage": arrivals["coverage"] if same else "; ".join(
+                f"{label}: {total['coverage']}"
+                for label, total in (("přistěhovalí", arrivals), ("odstěhovalí", departures))
+                if total
+            ),
+        })
+    return sorted(rows, key=lambda row: (-row["moves"], row["name"].casefold(), row["peer"]))
+
+
+def _claim_status(limited):
+    return "reproduced_with_limitations" if limited else "new_independent_calculation"
+
+
+def _table_claims(rows, town, claim, source_prefix):
+    """Every displayed total and difference with its evidence."""
     claims = []
-    for total, name, peer, reverse, coverage_text_value, covered in ranked[:10]:
-        evidence = sorted(
-            {peer_sources.get(peer, {}).get(year, "") for year in covered}
-        )
-        if not evidence or any(not source or source not in verified_sources for source in evidence):
-            raise ValueError(
-                f"Domestic migration claim references a source not listed in sources.json: {peer}"
-            )
-        row = [f"{name} ({peer})", cz_number(total), coverage_text_value]
-        origin = peer if direction == "in" else code
-        destination = code if direction == "in" else peer
-        years_text = ",".join(map(str, covered))
-        covered_partial = any(statuses.get(year) == "partial" for year in covered)
-        claim_status = (
-            "reproduced_with_limitations"
-            if covered_partial or len(covered) < len(period_years)
-            else "new_independent_calculation"
-        )
-        if direction == "in":
-            finding_ids = [flow_finding_id(year, peer, code) for year in covered]
-        else:
-            finding_ids = [flow_finding_id(year, code, peer) for year in covered]
-        claims.append(
-            migration_claim(
-                page,
-                section,
-                movement.format(town=town, name=name, peer=peer) + " za doložené roky",
-                total,
-                finding_ids,
-                evidence,
-                f"{source_prefix}:year=[{years_text}],"
-                f"origin_code={origin},destination_code={destination}; "
-                f"{sources_reference(source_prefix)}",
-                f"Pokrytí obce: {coverage_text_value}. Chybějící roky jsou neznámé, nikoli nula.",
-                claim_status,
-            )
-        )
-        if reverse_documented:
-            row.append(cz_number(reverse) if reverse is not None else "—")
-            if reverse is not None:
-                reverse_evidence = sorted(
-                    {reverse_sources.get(peer, {}).get(year, "") for year in covered}
-                )
-                if not reverse_evidence or any(
-                    not source or source not in verified_sources for source in reverse_evidence
-                ):
-                    raise ValueError(
-                        "Reverse domestic migration claim references a source not listed "
-                        f"in sources.json: {peer}"
-                    )
-                if direction == "in":
-                    reverse_finding_ids = [
-                        flow_finding_id(year, code, peer) for year in covered
-                    ]
-                else:
-                    reverse_finding_ids = [
-                        flow_finding_id(year, peer, code) for year in covered
-                    ]
-                claims.append(
-                    migration_claim(
-                        page,
-                        section,
-                        reverse_movement.format(town=town, name=name, peer=peer)
-                        + " za doložené roky",
-                        reverse,
-                        reverse_finding_ids,
-                        reverse_evidence,
-                        f"{source_prefix}:year=[{years_text}],"
-                        f"origin_code={destination},destination_code={origin}; "
-                        f"{sources_reference(source_prefix)}",
-                        "Opačný směr je uveden jen za roky s doloženými řádky v obou "
-                        f"směrech. Pokrytí obce: {coverage_text_value}.",
-                        claim_status,
-                    )
-                )
-        rows.append(row)
-    if not rows:
-        empty = ["Žádné kladné doložené toky", "—", "—"]
-        if reverse_documented:
-            empty.append("—")
-        rows.append(empty)
-    displayed_years = table_years or period_years
-    table_sources = [coverage_sources.get(year, "") for year in table_years]
-    if any(not source or source not in verified_sources for source in table_sources):
+    for row in rows:
+        peer = f"{row['name']} ({row['peer']})"
+        totals = [row["arrivals"], row["departures"]]
+        labels = f"Příchody do obce {town} z obce {peer}", f"Odchody z obce {town} do obce {peer}"
+        for label, total in zip(labels, totals, strict=True):
+            if total is None:
+                continue
+            claims.append(claim(
+                f"{label} za doložené roky", total["value"], total["findings"], total["sources"],
+                f"{source_prefix}:{total['place']}; {sources_reference(source_prefix)}",
+                f"Pokrytí obce: {total['coverage']}. Chybějící roky jsou neznámé, nikoli nula.",
+                _claim_status(total["limited"]),
+            ))
+        if row["balance"] is not None:
+            claims.append(claim(
+                f"Rozdíl příchodů a odchodů – {peer}", row["balance"],
+                [finding for total in totals for finding in total["findings"]],
+                [source for total in totals for source in total["sources"]],
+                f"{source_prefix}:peer={row['peer']}; {sources_reference(source_prefix)}",
+                f"Příchody minus odchody za stejné roky. Pokrytí obce: {row['coverage']}.",
+                _claim_status(any(total["limited"] for total in totals)), kind="migration_balance",
+            ))
+    return claims
+
+
+def _coverage_claim(side, claim, verified_sources, source_prefix):
+    """How many years of one direction the table is based on."""
+    statuses, sources = side["statuses"], side["sources"]
+    if any(sources.get(year, "") not in verified_sources for year in side["years"]):
         raise ValueError(
             "Domestic migration coverage claim references a source not listed in sources.json"
         )
-    timeinfo_evidence = sorted(
-        source for source in verified_sources if source.startswith("mobility_timeinfo_")
-    )
-    period_sources = [
-        coverage_sources.get(year, "")
-        for year in period_years
-        if coverage_sources.get(year) in verified_sources
-    ]
-    coverage_evidence = sorted(set(period_sources) | set(timeinfo_evidence))
-    coverage_claim = migration_claim(
-        page,
-        section,
-        f"Pokrytí tabulky: {caption}",
-        len(table_years),
-        coverage_finding_ids(statuses, direction, period_years),
-        coverage_evidence,
+    evidence = {source for source in sources.values() if source in verified_sources}
+    evidence |= {name for name in verified_sources if name.startswith("mobility_timeinfo_")}
+    complete = all(status in VERIFIED_COVERAGE_STATUSES for status in statuses.values())
+    label = "přistěhovalí" if side["direction"] == "in" else "odstěhovalí"
+    return claim(
+        f"Pokrytí tabulky stěhování podle obcí: {label}", len(side["years"]),
+        coverage_finding_ids(statuses, side["direction"], sorted(statuses)), sorted(evidence),
         coverage_source_reference(source_prefix),
-        f"Období {years_label(period_years)}; {coverage_text(table_years, statuses)}.",
-        "new_independent_calculation"
-        if set(table_years) == set(period_years)
-        and all(status in VERIFIED_COVERAGE_STATUSES for status in statuses.values())
-        else "reproduced_with_limitations",
-        unit="doložených let",
-        kind="migration_coverage",
+        f"Období {years_label(sorted(statuses))}; {coverage_text(side['years'], statuses)}.",
+        _claim_status(not complete),
+        unit="doložených let", kind="migration_coverage",
     )
-    claims.append(coverage_claim)
-    coverage_values = {row[2] for row in rows}
-    shared_coverage = len(rows) > 1 and len(coverage_values) == 1
-    if shared_coverage:
-        # The same coverage for every listed municipality is stated once, not per row.
-        shared = next(iter(coverage_values))
-        caption = f"{caption}; pokrytí všech uvedených obcí: {shared}"
-        columns = [column for index, column in enumerate(columns) if index != 2]
-        rows = [[cell for index, cell in enumerate(row) if index != 2] for row in rows]
+
+
+def migration_table(flows, coverage_rows, code, town, verified_sources, sources, *, page,
+                    section, source_prefix="domestic_migration.csv", flow_href):
+    """One table with both directions; its years and sources stand below it."""
+    claim = partial(migration_claim, page, section)
+    sides = [_side(flows, coverage_rows, direction, code) for direction in ("in", "out")]
+    ranked = _peer_rows(sides, code)
+    rows = ranked[:TABLE_ROWS]
+    claims = _table_claims(rows, town, claim, source_prefix)
+    for item in claims:
+        if not item["source_ids"] or not set(item["source_ids"]) <= set(verified_sources):
+            raise ValueError(
+                f"Domestic migration claim references a source not listed in sources.json: "
+                f"{item['label']}"
+            )
+    claims += [_coverage_claim(side, claim, verified_sources, source_prefix) for side in sides]
+    labels = peer_labels((row["name"], row["peer"]) for row in rows)
+    coverages = {row["coverage"] for row in rows}
+    columns = [
+        ("Obec", "text"), ("Přistěhovali se", "num"), ("Odstěhovali se", "num"),
+        ("Rozdíl", "num"),
+    ]
+    cells = [
+        [
+            labels[row["peer"]],
+            *(cz_number(total["value"]) if total else "—"
+              for total in (row["arrivals"], row["departures"])),
+            "—" if row["balance"] is None else cz_number(row["balance"], signed=True),
+        ]
+        for row in rows
+    ]
+    if len(coverages) > 1:
+        columns.append(("Za které roky", "text"))
+        cells = [[*line, row["coverage"]] for line, row in zip(cells, rows, strict=True)]
+    years = sorted({year for side in sides for year in side["years"]})
+    caption = f"Stěhování podle obcí, součet za {years_phrase(years)}"
     return _migration(
         "flow_table",
-        years_label(displayed_years),
-        coverage_text(table_years, statuses),
-        migration_source_links(coverage_rows, table_years, sources, code),
-        Markup(table_html(caption, columns, rows)),
-        shared_coverage,
+        Markup(table_html(caption, columns, cells)) if rows else "",
+        next(iter(coverages)) if len(coverages) == 1 and ALL_YEARS not in coverages else "",
+        [coverage_text(side["years"], side["statuses"]) for side in sides],
+        len(rows),
         len(ranked),
         flow_href,
+        migration_source_links(coverage_rows, years, sources, code),
     ), claims
 
 
@@ -913,28 +884,23 @@ def migration_section(flows, coverage_rows, code, town, verified_sources, source
                       page, section, flow_href, coverage_href,
                       method_href="zdroje-metodika-a-omezeni.html",
                       source_prefix="domestic_migration.csv",
-                      flow_link_label="Úplné CSV se všemi řádky",
-                      coverage_link_label="Přehled pokrytí po roce a směru (CSV)"):
-    chart_html, chart_claims = migration_chart(
+                      flow_link_label="Všechny obce po letech (CSV)",
+                      coverage_link_label="Za které roky data máme (CSV)"):
+    chart_html, claims = migration_chart(
         flows, coverage_rows, code, town, verified_sources, sources,
         page=page, section=section, source_prefix=source_prefix,
     )
-    arrivals, arrival_claims = migration_table(
-        flows, coverage_rows, "in", "out", code, town, verified_sources, sources,
+    table, table_claims = migration_table(
+        flows, coverage_rows, code, town, verified_sources, sources,
         page=page, section=section, source_prefix=source_prefix, flow_href=flow_href,
     )
-    departures, departure_claims = migration_table(
-        flows, coverage_rows, "out", "in", code, town, verified_sources, sources,
-        page=page, section=section, source_prefix=source_prefix, flow_href=flow_href,
-    )
-    claims = chart_claims + arrival_claims + departure_claims
+    claims += table_claims
     validate_claim_sources(claims, verified_sources)
     return _migration(
         "section",
         section,
         Markup(chart_html),
-        Markup(arrivals),
-        Markup(departures),
+        Markup(table),
         [(flow_href, flow_link_label), (coverage_href, coverage_link_label)],
         method_href,
     ), claims

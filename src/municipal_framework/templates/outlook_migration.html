@@ -10,21 +10,16 @@ V referenčním scénáři „{{ scenarios.reference.label }}“ představuje
 ročně saldo {{ scenarios.reference.net_migration | number(0, true) }} lidí ročně.
 {% endif %}
 {% if scenarios.worst %}
-V nepříznivé variantě „{{ scenarios.worst.label }}“ je to {{ scenarios.worst.arrivals | number }} příchodů a
+V nepříznivém scénáři „{{ scenarios.worst.label }}“ je to {{ scenarios.worst.arrivals | number }} příchodů a
 {{ scenarios.worst.departures | number }} odchodů, tedy {{ scenarios.worst.net_migration | number(0, true) }} lidí ročně.
 {% endif %}
-{% if scenarios.constant %}
-Budoucí roční počty jsou v těchto scénářích konstantní. Podrobné křivky
-a přesné roční tabulky jsou v detailu.
-{% else %}
-Roční počty se v některých scénářích v čase mění; v tabulce jsou průměrné
-roční hodnoty za efektivní horizont.
+{% if not scenarios.constant %}
+Roční počty se v některých scénářích mění; tohle je jejich průměr.
 {% endif %}
-</p>
-{{ table("Předpoklady a saldo stěhování podle scénářů (roční hodnoty)",
-         [("Scénář", "text"), ("Přistěhovalí ročně", "num"), ("Vystěhovalí ročně", "num"),
-          ("Saldo ročně", "num")], scenarios.rows) }}
-<p><a href="obyvatelstvo.html#stehovani-podle-scenaru">Podrobné křivky a přesné roční tabulky stěhování podle scénářů</a></p>
+<a href="obyvatelstvo.html#stehovani-podle-scenaru">Stěhování a počet lidí ve všech scénářích</a></p>
+{% endif %}
+{% if nearby %}
+<p class="topic-route"><a href="obyvatelstvo.html#srovnani-s-obcemi">Jak si obec vede proti podobně velkým obcím v okolí</a></p>
 {% endif %}
 {% if by_municipality %}
 <p class="topic-route"><a href="obyvatelstvo.html#stehovani">Odkud se lidé do obce stěhují a kam odcházejí (podle obcí)</a></p>

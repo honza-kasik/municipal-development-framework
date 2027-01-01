@@ -58,7 +58,6 @@ from municipal_framework.publication_checks import (
     verify_composition_publication,
 )
 from municipal_framework.publication_common import (
-    CROSS_PAGE,
     DOMAIN_ORDER,
     DOMAIN_PAGES,
     MAP_PAGE,
@@ -82,9 +81,6 @@ from municipal_framework.publication_maps import (
 )
 from municipal_framework.publication_pages.commuting import (
     build_commuting_page,
-)
-from municipal_framework.publication_pages.cross_domain import (
-    build_cross_domain_page,
 )
 from municipal_framework.publication_pages.demography import (
     build_demography_page,
@@ -145,6 +141,7 @@ from municipal_framework.publication_pages.transport import (
 from municipal_framework.publication_pages.waste import (
     build_waste_page,
 )
+from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_readability import page_readability_problems
 from municipal_framework.publication_values import matches_findings
 
@@ -1918,8 +1915,10 @@ def _write_text(path: Path, text: str):
 
 # Reader topics for primary navigation (issue #38): pages stay at their URLs and are
 # grouped under a handful of questions a resident recognises.
+# Addresses of earlier editions and their new place.
+MOVED_PAGES = {"souvislosti": "index.html"}
 TOPIC_GROUPS = (
-    ("Přehled", ("index", CROSS_PAGE)),
+    ("Přehled", ("index",)),
     ("Lidé", ("obyvatelstvo", "sluzby", "dojizdka", "spojeni", "odpady")),
     ("Bydlení", ("bydleni", "potreba-bydleni", "kapacita")),
     ("Peníze obce", ("finance", "rud", "fiskalni-scenare")),
@@ -1929,7 +1928,6 @@ TOPIC_GROUPS = (
 )
 SUBPAGE_LABELS = {
     "index": "Shrnutí",
-    CROSS_PAGE: "Jak témata souvisejí",
     "obyvatelstvo": "Obyvatelé",
     "sluzby": "Školy, lékaři a lékárny",
     "dojizdka": "Dojížďka",
@@ -1960,7 +1958,6 @@ PAGE_QUESTIONS = {
     "uzemi": "Jak je území obce členěno a co je na něm postaveno?",
     "uzemni-plany": "Co připouští územní plán a jaká omezení v území platí?",
     "kapacita": "Kolik bytů by se mohlo vejít na rozvojové plochy?",
-    CROSS_PAGE: "Jak spolu témata souvisejí?",
     MAP_PAGE: "Kde se v obci co nachází?",
     METHOD_PAGE: "Odkud data pocházejí a jak jsme počítali?",
 }
@@ -2042,6 +2039,7 @@ def _page_contents(body, *, compact=False):
             "vyhled-stehovani": "Stěhování",
             "vyhled-bydleni": "Bydlení a výstavba",
             "vyhled-finance": "Příjmy města",
+            "vyhled-scenare": "Všechny scénáře",
         }
         if anchor in labels:
             topics.append((anchor, labels[anchor]))
@@ -2098,7 +2096,7 @@ def _with_plain_intro(body, slug, *, after_marker=None):
     return aside + body
 
 
-def _build_page_html(context, slug, title, body, scripts=()):
+def _build_page_html(context, slug, title, body, scripts=(), moved_to=""):
     nav = _page_nav(context)
     if slug == MAP_PAGE:
         prepared = _with_plain_intro(body, slug, after_marker="<!--geo-map-after-->")
@@ -2125,6 +2123,7 @@ def _build_page_html(context, slug, title, body, scripts=()):
         footer_note=_release_footer_note(context),
         navigation_html=_topic_navigation_html(context, slug),
         body_end_html=publication_analytics.body_html(getattr(context, "analytics", None)),
+        moved_to=moved_to,
     )
 
 
@@ -2347,6 +2346,11 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
     return checks
 
 
+def _write_page(context, out, slug, title, body, scripts=(), moved_to=""):
+    text = _build_page_html(context, slug, title, body, scripts, moved_to)
+    _write_text(out / f"{slug}.html", _versioned_asset_references(out, text))
+
+
 def publish_composition(
     run: Path, out: Path, interpretation=None, ai_tools=(), *, release_record=None,
     analytics=None,
@@ -2412,7 +2416,6 @@ def publish_composition(
         "commuting": build_commuting_page,
         "transport": build_transport_page,
         "waste": build_waste_page,
-        CROSS_PAGE: build_cross_domain_page,
         MAP_PAGE: build_maps_page,
         METHOD_PAGE: build_method_page,
     }
@@ -2453,12 +2456,10 @@ def publish_composition(
         ):
             scripts = scripts + ("assets/capacity-areas.js",)
         title = f"{context.town} · {result.get('title') or slug}"
-        _write_text(
-            out / f"{slug}.html",
-            _versioned_asset_references(
-                out, _build_page_html(context, slug, title, result["body"], scripts)
-            ),
-        )
+        _write_page(context, out, slug, title, result["body"], scripts)
+    for old, target in MOVED_PAGES.items():
+        body = render_body("moved.html", page=target)
+        _write_page(context, out, old, "Stránka se přesunula", body, moved_to=target)
     if context.interpretation_text is not None:
         _write_text(out / "interpretation.md", context.interpretation_text)
     # provisional attribution (without inventory file); final inventory adds all files

@@ -5,9 +5,7 @@
 {%- endmacro %}
 
 {% macro _answer(slug) -%}
-{% if slug == "obyvatelstvo" %}
-Stránka ukazuje minulý vývoj a několik {% call _term("podmineny-scenar") %}podmíněných scénářů{% endcall %}. Scénář není předpověď: ukazuje, co by se stalo za určitých předpokladů o stěhování, narozených dětech a délce života.
-{% elif slug == "finance" %}
+{% if slug == "finance" %}
 Údaje jsou za skutečné rozpočtové roky v běžných cenách. Srovnání s podobně velkými obcemi je jen orientační – ukazuje, jak si obec stojí, ne kdo je lepší.
 {% elif slug == "rud" %}
 Zákonný podíl je vypočtený z ověřených pravidel. {% call _term("rud-rozdil") %}Modelový výnos{% endcall %} je jen podmíněný odhad, ne slib, že obec přesně tolik peněz dostane.
@@ -23,8 +21,6 @@ Registrované kategorie pozemků jsou úřední evidence, ne skutečné využit�
 Do budoucí kapacity vstupují jen účinné ověřené plochy – návrhy a překonané dokumenty se nepoužívají. Plocha označená jako rozvojová ještě neznamená, že na ní lze hned stavět.
 {% elif slug == "kapacita" %}
 Výsledek je podmíněný: závisí na hustotě zástavby, podílu bydlení, omezeních a tempu výstavby. Čísla jsou {% call _term("meze") %}meze a odhady{% endcall %}, ne hotový plán ani zaručená výstavba.
-{% elif slug == "souvislosti" %}
-Stejný scénář znamená stejné předpoklady o vývoji populace. Souvislost ale neznamená příčinu a podmíněný požadavek na bydlení není poptávka na trhu.
 {% elif slug == "mapy" %}
 Mapy ukazují zjednodušené ověřené vrstvy pro přehled. Nejsou právním výstupem pro stavební povolení ani rozhodnutím úřadu.
 {% elif slug == "zdroje-metodika-a-omezeni" %}

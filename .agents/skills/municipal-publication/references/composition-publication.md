@@ -168,8 +168,8 @@ page. Do not depend on external fonts, CDNs, scripts or network requests. On the
 overview, the first population chart must show actual observed history first and
 keep conditional scenarios visually separate (distinct band/divider, solid
 observed line versus scenario lines, separate exact tables). Also show observed
-immigration/emigration history and scenario arrivals/departures in separate line
-charts with exact tables, and use time-series line charts for housing occupancy,
+immigration/emigration history in a line chart with its exact table and the annual
+arrivals/departures of every scenario in one table on the population page, and use time-series line charts for housing occupancy,
 occupied dwellings and cumulative new construction instead of end-state bar
 charts. Interactive maps
 must zoom toward the pointer and smoothly support drag/pinch pan and zoom with
@@ -177,8 +177,8 @@ clear instructions; map detail property names/values stay translated or wrapped
 so left/right detail columns never overlap.
 
 For conditional age composition (issue #28), render the validated
-`demography:AGE-*` findings on `obyvatelstvo.html` as “Jak se může změnit věkové složení
-obyvatel?”: default chart and exact table for children 0–14, residents 15–64 and seniors
+`demography:AGE-*` findings on `obyvatelstvo.html` as “Jak se změní věk obyvatel?”:
+rounded changes of the three main groups, default chart and exact table for children 0–14, residents 15–64 and seniors
 65+ in the reference scenario; controls with actual counts of displayed/available
 groups and scenarios, a “Vybrat věkové skupiny” control, a wrapping accessible HTML
 legend with unique color/dash styles, overlap warning without an additive total,
@@ -391,12 +391,11 @@ means what a reader sees on first render: text inside closed `<details>` other t
 summary and labels inside SVG charts are not counted. Long exact-value tables (annual
 scenario series, layer source overview) start collapsed in `details.exact-values`
 ("Zobrazit přesné roční hodnoty"), map layer cards show the layer's meaning with
-coverage, validity and verification status in `details.layer-details`, and the
-demographic scenario catalogue on the population page is collapsed under the results
-(it is complete on the methodology page). Disclosures are native `<details>`, so every
+coverage, validity and verification status in `details.layer-details`. The demographic
+scenario catalogue is only on the methodology page; the population page links to it. Disclosures are native `<details>`, so every
 exact value stays available without JavaScript. Coverage gaps are written as year ranges
 ("2011–2020 nedostupné"), and a coverage shared by every listed municipality is stated
-once in the table caption. `reader_text_editorial` fails a topic page over the word
+once below the table. `reader_text_editorial` fails a topic page over the word
 budget.
 
 ## Ordinary-reader homepage and derived indicators
@@ -418,8 +417,8 @@ by the sum of midyear populations per 1,000, take the median of municipal rates,
 exclude the focus municipality, incomplete/rejected/territorially incomparable
 observations (never zero-substitute), and disclose period, selection rule and
 included count. Compute this in one shared layer used by both the web page and a
-CSV export and cover all new numbers with claims. Keep detailed scenario migration
-curves and exact tables on the demography detail page rather than the overview.
+CSV export and cover all new numbers with claims. Keep the scenario migration
+table on the population page; the overview names only the main and the worst scenario.
 
 In the housing section put the occupancy conclusion before the charts, use short
 variant names in legends with full meanings beside the charts, and explain new

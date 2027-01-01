@@ -182,8 +182,6 @@ def build_demography_migration_section(context, page_slug):
         coverage_href="data/domestic-migration-coverage.csv",
         method_href=f"{METHOD_PAGE}.html",
         source_prefix="upstream:demography:domestic_migration.csv",
-        flow_link_label="CSV s ročními řádky v rozsahu publikace",
-        coverage_link_label="Přehled pokrytí v rozsahu publikace (CSV)",
     )
     for claim in claims:
         _add_claim(context, page_slug, claim)

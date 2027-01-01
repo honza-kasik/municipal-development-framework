@@ -3,8 +3,7 @@
 import re
 from types import SimpleNamespace
 
-from municipal_framework.publication_pages import cross_domain, fiscal_yearly
-from municipal_framework.publication_parts import render_body
+from municipal_framework.publication_pages import fiscal_yearly
 
 MILLION = 1_000_000
 
@@ -91,20 +90,3 @@ def test_a_scenario_that_ends_earlier_is_not_counted_as_agreeing():
 def test_one_year_has_no_course():
     context = _context({"recent": {2026: 1}, "zero": {2026: 2}})
     assert fiscal_yearly.build_fiscal_course(context) == ""
-
-
-def test_connections_link_only_to_charts_that_exist():
-    series = {"recent": {2026: 0, 2027: 1}}
-    datasets = {"obyvatelstvo": {"demograficke_scenare": {}}}
-    context = _context(series, domains={"fiscal": {}}, page_datasets=datasets)
-    courses = cross_domain._courses(context)
-    assert [label for label, _href in courses["scenarios"]] == ["počet obyvatel", "rozdíl příjmů"]
-    assert courses["housing"] == []
-    linkage = {"scenarios": {"columns": [("Rok", "num")], "rows": [[2027]]}, "evidence_ids": []}
-    page = render_body("cross_domain.html", linkage=linkage | {
-        "housing": None, "capacity": None, "comparison": None, "comparison_withheld": False,
-    }, courses=courses, title="", checks=None, boundaries=None, unavailable_areas="")
-    assert 'href="obyvatelstvo.html#explorer-demograficke_scenare"' in page
-    assert 'href="fiskalni-scenare.html#rozdil-po-letech"' in page
-    context = _context({"recent": {2026: 0}}, domains={"fiscal": {}}, page_datasets={})
-    assert cross_domain._courses(context) == {"scenarios": [], "housing": []}

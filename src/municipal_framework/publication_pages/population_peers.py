@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from markupsafe import Markup
 
-from municipal_framework import publication_series
+from municipal_framework import publication_outlook, publication_series
+from municipal_framework.peer_migration import peer_migration_comparison
 from municipal_framework.population_peers_publication import DATASET, GROUP, SECTION_ANCHOR
 from municipal_framework.publication_common import (
     _cz_count,
@@ -100,6 +101,14 @@ def _metric_rows(context, slug, metric, named):
     ]
 
 
+def _has_country_comparison(context):
+    """Whether the overview compares migration with similar municipalities anywhere."""
+    if "housing" not in context.domains or not publication_outlook.has_outlook(context):
+        return False
+    data = getattr(context, "peer_migration", None) or peer_migration_comparison(context)
+    return bool(data and data.get("available"))
+
+
 def population_peers(context, slug) -> dict | None:
     """Values for the template, or ``None`` when the run has no comparison."""
     data = population_peers_publication_data(context)
@@ -125,6 +134,7 @@ def population_peers(context, slug) -> dict | None:
         evidence_ids=count["ids"],
         source_reference="upstream:population-peers:peer_comparison.csv",
         band=GROUP if has_band else None,
+        scope=False,
     )
     exclusions, change = data["exclusion_counts"], data["focus_territorial_change_year"]
     members = data["members"]
@@ -132,6 +142,7 @@ def population_peers(context, slug) -> dict | None:
         "section": SECTION,
         "anchor": SECTION_ANCHOR,
         "town": context.town,
+        "country": _has_country_comparison(context),
         "count": count["value"],
         "baseline_year": baseline_year,
         "band": band_limits(selection),

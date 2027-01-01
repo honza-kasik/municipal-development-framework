@@ -1,4 +1,4 @@
-{# Domestic migration between municipalities: chart, tables and their section. #}
+{# Domestic migration between municipalities: chart, table and their section. #}
 {% macro sources(links) -%}
 ČSÚ – API Mobilita (DojizdkovyProud, matice migrace, ukazatel POCET); připnuté roční odpovědi: {% for text, url in links.annual %}{{ _link(text, url) }}{% if not loop.last %}, {% endif %}{% else %}žádná potvrzená roční odpověď{% endfor %}
 {%- if links.timeinfo %}; dostupnost let podle {% for url in links.timeinfo %}{{ _link("/TimeInfo", url) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
@@ -6,40 +6,36 @@
 
 {% macro _link(text, url) %}{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endmacro %}
 
-{% macro chart(links) -%}
-<figure class="static-figure migration-chart" id="migracni-graf"><figcaption>Příchody a odchody podle obcí</figcaption><div class="bar-chart" role="group" aria-label="Příchody a odchody podle obcí">{{ caller() }}<p class="migration-chart-source">Zdroj: {{ sources(links) }}.</p></div></figure>
+{% macro chart(town, years) -%}
+<figure class="static-figure migration-chart" id="migracni-graf"><figcaption>Stěhování mezi obcí {{ town }} a ostatními obcemi
+{%- if years %}, součet za {{ years }}{% endif %}</figcaption><div class="bar-chart" role="group" aria-label="Stěhování podle obcí">{{ caller() }}</div></figure>
 {%- endmacro %}
 
-{% macro empty_chart(message, excluded, links) -%}
-{% call chart(links) -%}
-<p class="migration-chart-meta">{{ message }}</p>
-{%- if excluded %}<p class="migration-chart-meta">Mimo společné potvrzené pokrytí: {{ excluded }}.</p>{% endif %}
-{%- endcall %}
+{% macro empty_chart(town, message) -%}
+{% call chart(town, "") %}<p class="migration-chart-meta">{{ message }}</p>{% endcall %}
 {%- endmacro %}
 
-{% macro peer_chart(period, excluded, shown, total, bars, links) -%}
-{% call chart(links) -%}
-<p class="migration-chart-meta">Období: <strong>{{ period }}</strong>. Jednotka: počet evidovaných stěhování.
-{%- if excluded %} Mimo společné potvrzené pokrytí: {{ excluded }}.{% endif %}
-{%- if total > shown %} Zobrazeno {{ shown }} z {{ total }} vyhovujících obcí seřazených podle součtu příchodů a odchodů sestupně.{% endif -%}
-</p>{{ bars }}
-{%- endcall %}
+{% macro peer_chart(town, years, bars) -%}
+{% call chart(town, years) %}{{ bars }}{% endcall %}
 {%- endmacro %}
 
-{% macro flow_table(period, coverage, links, table, shared_coverage, total, flow_href) -%}
-<p class="migration-meta">Období zobrazených čísel: {{ period }}. Pokrytí: {{ coverage }}. Zdroj: {{ sources(links) }}.</p>{{ table }}
+{# ``coverage`` is the text that holds for every row, ``periods`` those of both directions. #}
+{% macro flow_table(table, coverage, periods, shown, total, flow_href, links) -%}
+{% if table %}{{ table }}{% else %}<p>Žádné stěhování není v podkladech doložené.</p>{% endif %}
 {#- -#}
-<p data-text-key="migration-flow-subtotal-note">Zobrazen je doložený mezisoučet za roky, které zdroj pro danou obec uvádí. Chybějící roky zůstávají neznámé a nejsou považovány za nulu; {% if shared_coverage %}pokrytí je pro všechny uvedené obce stejné a je uvedeno v popisku tabulky{% else %}pokrytí každé obce je uvedeno přímo v tabulce{% endif %}. Pomlčka v opačném směru znamená, že zdroj pro daný směr nebo rok řádek neuvedl.</p>
-{%- if total > 10 %}<p>Zobrazeno prvních 10 z {{ total }} obcí podle doloženého mezisoučtu; úplný seznam v rozsahu publikace je v souboru <a href="{{ flow_href }}">{{ flow_href }}</a>.</p>{% endif %}
+<p data-text-key="migration-flow-subtotal-note">{% if coverage %}Pro všechny uvedené obce platí: {{ coverage }}. {% endif %}Pokrytí: {% if periods[0] == periods[1] %}{{ periods[0] }}{% else %}přistěhovalí – {{ periods[0] }}; odstěhovalí – {{ periods[1] }}{% endif %}. Chybějící roky neznáme a nepočítáme je jako nulu. Pomlčka znamená, že zdroj údaj neuvádí nebo že jsou oba směry za jiné roky.</p>
+{%- if total > shown %}<p>Zobrazeno je {{ shown }} z {{ total }} obcí s nejvíc stěhováními; všechny jsou v souboru <a href="{{ flow_href }}">{{ flow_href }}</a>.</p>{% endif %}
+{#- -#}
+<p class="migration-chart-source">Zdroj: {{ sources(links) }}.</p>
 {%- endmacro %}
 
-{% macro section(title, chart, arrivals, departures, downloads, method_href) -%}
-<section class="domestic-migration" id="stehovani"><h2>{{ title }}</h2><p>Přehled vnitrostátního stěhování mezi českými obcemi podle ČSÚ. Jednotkou je počet evidovaných stěhování mezi českými obcemi. Jedna osoba může být započtena vícekrát.</p><p>
+{% macro section(title, chart, table, downloads, method_href) -%}
+<section class="finding domestic-migration" id="stehovani"><h2>{{ title }}</h2><p>Jde jen o stěhování mezi obcemi v Česku. Kdo se stěhoval víckrát, je započítaný víckrát. Stěhování do ciziny a z ciziny tu není.</p>{{ chart }}<details class="exact-values"><summary>Víc obcí a přesná čísla</summary>{{ table }}<p>
 {%- for href, label in downloads %}<a href="{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor -%}
-</p>{{ chart }}<h3>Odkud se lidé přistěhovali</h3>{{ arrivals }}<h3>Kam se lidé odstěhovali</h3>{{ departures }}<p>Zdrojová data a podmínky užití jsou uvedeny v oddílu <a href="{{ method_href }}">Zdroje a metodika</a>.</p></section>
+</p><p>Zdrojová data a podmínky užití popisuje oddíl <a href="{{ method_href }}">Zdroje a metodika</a>.</p></details></section>
 {%- endmacro %}
 
 {# States in the place of the section why it has no chart and tables. #}
 {% macro missing_section(title, message) -%}
-<section class="domestic-migration" id="stehovani"><h2>{{ title }}</h2><p class="migration-meta">{{ message }}</p></section>
+<section class="finding domestic-migration" id="stehovani"><h2>{{ title }}</h2><p class="migration-meta">{{ message }}</p></section>
 {%- endmacro %}

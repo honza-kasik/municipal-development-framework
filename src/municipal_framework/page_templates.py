@@ -5,7 +5,15 @@ from __future__ import annotations
 from jinja2 import Environment, PackageLoader, StrictUndefined
 from markupsafe import Markup
 
-from municipal_framework.publication_render import cz_about, cz_change, cz_number, cz_percent
+from municipal_framework.publication_render import (
+    cz_about,
+    cz_about_range,
+    cz_change,
+    cz_compact,
+    cz_exact,
+    cz_number,
+    cz_percent,
+)
 
 
 def environment(**parts) -> Environment:
@@ -21,7 +29,11 @@ def environment(**parts) -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters.update(number=cz_number, about=cz_about, change=cz_change, percent=cz_percent)
+    env.filters.update(
+        number=cz_number, exact=cz_exact, about=cz_about, change=cz_change, percent=cz_percent,
+        money=lambda value: cz_compact(value, money=True),
+        about_range=lambda ends: cz_about_range(*ends),
+    )
     env.globals.update(parts)
     return env
 

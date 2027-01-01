@@ -1,0 +1,13 @@
+{# Residents next to occupied dwellings and why they change differently. #}
+{% macro moved(value) %}{% if value | abs < 0.5 %}se skoro nezmění{% else %}{{ "klesne" if value < 0 else "vzroste" }} asi o {{ value | abs | number }} %{% endif %}{% endmacro %}
+{# Compared as the reader sees them, with two decimals. #}
+{% set smaller = before | round(2) - after | round(2) %}
+<p>Ve scénáři „{{ scenario }}“ počet obyvatel do roku {{ horizon }} {{ moved(people) }}, počet obydlených bytů {{ moved(homes) }}.
+{% if smaller >= 0.005 %}
+Domácnosti se totiž zmenšují: na jeden obydlený byt připadá v roce {{ opening_year }} průměrně {{ before | number(2) }} obyvatele, v roce {{ horizon }} to bude {{ after | number(2) }}. Stejný počet lidí tak potřebuje víc bytů.
+{% elif smaller <= -0.005 %}
+Domácnosti se totiž zvětšují: na jeden obydlený byt připadá v roce {{ opening_year }} průměrně {{ before | number(2) }} obyvatele, v roce {{ horizon }} to bude {{ after | number(2) }}. Stejnému počtu lidí tak stačí méně bytů.
+{% else %}
+Na jeden obydlený byt připadá po celou dobu průměrně asi {{ after | number(2) }} obyvatele, proto se obojí mění podobně.
+{% endif %}</p>
+{{ chart }}

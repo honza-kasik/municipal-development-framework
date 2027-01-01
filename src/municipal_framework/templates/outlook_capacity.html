@@ -1,40 +1,12 @@
-{# How many dwellings could be built, next to the modelled requirement. #}
-{% from "parts.html" import caveat, no_loss_note %}
-{% if not available %}
+{# How many dwellings fit on the land of the plan, next to the need for new ones. #}
+{% from "capacity_verdict.html" import verdict %}
+{% if not answer %}
 <p><a href="kapacita.html">Co víme o možnostech výstavby</a></p>
 {% else %}
 <h3>{{ section }}</h3>
-<p>Ve střední variantě je hrubý potenciál posuzovaných ploch
-<strong>{{ capacity | number }} bytů</strong> (statická kapacita za celé plánovací období).
-{% if comparison %}
-Ve zbývajícím období do roku {{ horizon }} odpovídá uvažovanému tempu výstavby
-přibližně <strong>{{ comparison.deliverable | number }} bytů</strong> a modelová potřeba
-nové výstavby v hlavní variantě bydlení za totéž zbývající období je
-<strong>{{ comparison.requirement | number }} bytů</strong>.
-{% else %}
-Ověřené srovnání s podmíněnou potřebou bydlení pro tento horizont není
-k dispozici; statická kapacita zůstává podmíněně použitelná.
-{% endif %}
-</p>
-{% if comparison %}
-<dl class="outlook-totals">
-<div><dt>Hrubý potenciál ploch – statická kapacita, střední scénář</dt>
-<dd>{{ capacity | number }} bytů</dd></div>
-<div><dt>Uvažované tempo ve zbývajícím období do roku {{ horizon }} (scénář „{{ scenario }}“)</dt>
-<dd>přibližně {{ comparison.deliverable | number }} bytů</dd></div>
-<div><dt>Modelová potřeba nové výstavby v hlavní variantě bydlení za totéž zbývající období</dt>
-<dd>{{ comparison.requirement | number }} bytů</dd></div>
-</dl>
-{% call caveat() %}
-Tyto tři údaje je potřeba číst společně. Statická kapacita (hrubý potenciál
-posuzovaných ploch) platí pro celé plánovací období, kdežto údaje o uvažovaném
-tempu a modelové potřebě se vztahují ke zbývajícímu období do roku
-{{ horizon }}. Čísla proto nesrovnáváme jako stejné období. Nulový modelový
-požadavek neznamená nulovou poptávku po bytech.
-{% if no_loss %}{{ no_loss_note(has_range) }}{% endif %}
-{% endcall %}
-{% endif %}
-<p><a href="kapacita.html">Předpoklady kapacity a další varianty</a>
+<p>Na plochy, které územní plán určuje pro bydlení, by se ve střední variantě vešlo asi
+<strong>{{ answer.central.gross | about }} nových bytů</strong>{% if answer.span %} (podle varianty {{ answer.span }}){% endif %}.{% if answer.need %} {{ verdict(answer, brief=true) | trim }}{% endif %} Není to slib, že se byty postaví.</p>
+<p><a href="kapacita.html">Jak jsme kapacitu počítali a jestli bude stačit</a>
 {%- if coverage_anchor %} · <a href="kapacita.html#{{ coverage_anchor }}">Které plochy se do kapacity počítají</a>{% endif %}
 {%- if has_map %} · <a href="mapy.html#geo-map">Mapa územního plánu a posuzovaných ploch</a>{% endif %}</p>
 {% endif %}

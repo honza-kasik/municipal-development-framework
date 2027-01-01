@@ -19,6 +19,13 @@ from municipal_framework.publication_common import (
     cz_number_or_dash,
     scenario_label,
 )
+from municipal_framework.publication_pages.capacity_answer import (
+    build_answer,
+    build_enough,
+    capacity_answer,
+    capacity_chart,
+    differences,
+)
 from municipal_framework.publication_pages.capacity_coverage import (
     build_capacity_coverage_section,
 )
@@ -32,6 +39,8 @@ from municipal_framework.publication_values import finding_or_reference, usable_
 
 SCENARIOS = ("low", "central", "high")
 PROFILE = "kapacitni_scenare"
+DETAILS = "Podrobné hodnoty variant"
+ENOUGH, ENOUGH_ANCHOR = "Bude to stačit?", "stacilo-by-to"
 GROSS = "gross_new_stock_capacity_dwellings"
 EXACT = "potential_additional_dwellings"
 NET_AREA = "conditional_net_residential_area_m2"
@@ -171,7 +180,7 @@ def _metric_rows(context, slug, scenarios):
             if evidence_id := entry.get("evidence_id"):
                 evidence_ids.append(evidence_id)
                 context.add_claim(
-                    slug, f"Kapacitní scénář {name}", f"{label} – {name}",
+                    slug, DETAILS, f"{label} – {name}",
                     evidence_ids=[evidence_id], value=value, unit=unit,
                     status=entry.get("consumption_status"),
                 )
@@ -224,8 +233,8 @@ def _joint_reading(context, slug, static):
     if compared and difference is not None:
         context.defer_claim(
             slug,
-            "Kapacitní scénáře a meze",
-            "Hrubá kapacita minus požadavek (statická kapacita, střední scénář)",
+            DETAILS,
+            "Hrubá kapacita minus požadavek (statická kapacita, střední varianta)",
             value=difference,
             unit="bytů",
             status="conditional",
@@ -259,7 +268,7 @@ def _claim_comparison(context, slug, row, label, values):
             continue
         context.add_claim(
             slug,
-            "Srovnání s podmíněnou potřebou bydlení",
+            "Přesné srovnání s potřebou bytů od data plánu",
             f"{metric} – {label}",
             value=values[column],
             unit=unit,
@@ -350,7 +359,7 @@ def _add_profile(context, slug, scenarios):
     }
     if metrics:
         context.page_profiles.setdefault(slug, {})[PROFILE] = {
-            "title": "Kapacitní scénáře podle ukazatelů",
+            "title": "Varianty kapacity podle ukazatelů",
             "unit": "byty / m²",
             "groups": list(rows),
             "group_labels": {name: scenario_label(name, "capacity") for name in SCENARIOS},
@@ -379,9 +388,21 @@ def _results(context, slug, highlights):
     """Everything that needs a usable capacity. Claims keep the order of the page."""
     static = _capacity_static_requirement(context)
     scenarios = _scenarios(highlights)
+    answer = capacity_answer(context)
+    shown = dict.fromkeys(("answer", "fits", "enough"))
+    if answer:
+        shown = {
+            "answer": Markup(build_answer(context, slug, answer)),
+            "fits": {
+                "chart": capacity_chart(answer), "central": answer["central"],
+                "differences": differences(context, answer),
+            },
+            "enough": Markup(build_enough(context, slug, ENOUGH, ENOUGH_ANCHOR, answer)),
+        }
     metrics, evidence_ids = _metric_rows(context, slug, scenarios)
     layers = context.map_data.get("layers") or []
     return {
+        **shown,
         "capacity": {
             "bars": _bars(scenarios),
             "summary": _summary_rows(scenarios, static),
@@ -416,7 +437,7 @@ def build_spatial_capacity_page(context: PublicationContext):
         slug = DOMAIN_PAGES["spatial-capacity"][0]
         page |= _results(context, slug, highlights)
         summary = (
-            "Podmíněná rozvojová kapacita, meze nejistoty a slučitelné srovnání s potřebou bydlení."
+            "Kolik nových bytů by se vešlo na plochy v územním plánu a jestli by to stačilo."
         )
     else:
         reason = "nedostupné kvůli chybějící účinné geometrii plánu nebo kapacitním vstupům"

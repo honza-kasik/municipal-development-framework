@@ -403,6 +403,23 @@ def _map_data_problems(site: Path, context: PublicationContext) -> list[str]:
     return sorted(set(problems))
 
 
+# Claims whose value is computed from their findings instead of repeating one of them.
+DERIVED_CLAIM_KINDS = frozenset({
+    "census_aggregate",
+    "census_share",
+    "spatial_aggregate",
+    "services_aggregate",
+    "commuting_aggregate",
+    "spatial_share",
+    "derived_scenario_linkage",
+    "manifest_highlight",
+    "migration_aggregate",
+    "migration_balance",
+    "migration_coverage",
+    "migration_dataset",
+})
+
+
 def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
     problems = []
     available_pages = {path.stem for path in site.glob("*.html")}
@@ -425,19 +442,7 @@ def _claim_problems(context: PublicationContext, site: Path) -> list[str]:
             value = claim.get("value")
             kind = claim.get("kind")
             if (
-                kind not in {
-                    "census_aggregate",
-                    "census_share",
-                    "spatial_aggregate",
-                    "services_aggregate",
-                    "commuting_aggregate",
-                    "spatial_share",
-                    "derived_scenario_linkage",
-                    "manifest_highlight",
-                    "migration_aggregate",
-                    "migration_coverage",
-                    "migration_dataset",
-                }
+                kind not in DERIVED_CLAIM_KINDS
                 and isinstance(value, (int, float))
                 and isinstance(finding.get("value"), (int, float))
             ):

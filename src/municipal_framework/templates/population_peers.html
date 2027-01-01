@@ -4,7 +4,8 @@
 které měly v roce {{ baseline_year }} podobný počet obyvatel
 {%- if band %} ({{ band[0] | number }}–{{ band[1] | number }}){% endif %}
 {%- if radius is not none %} a leží do {{ radius | number }} km{% endif -%}
-. Výběr obcí je po celé období stejný.</p>
+. Výběr obcí je po celé období stejný.
+{%- if country %} Jak se lidé stěhují proti podobně velkým obcím bez ohledu na vzdálenost, ukazuje <a href="index.html#vyhled-stehovani">úvodní stránka</a>.{% endif %}</p>
 {% if index %}
 <p>V roce {{ last_year }} měla obec <strong>{{ index.town | number(1) }} %</strong>
 počtu obyvatel z roku {{ first_year }}, typická srovnávací obec (medián)

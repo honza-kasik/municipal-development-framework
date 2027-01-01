@@ -76,6 +76,21 @@ def _card(gate, label, unit):
     }
 
 
+def gated_figure(context, slug, title, domain, metric, label, unit):
+    """``{value, status, evidence_id}`` of one registered number.
+
+    The status is given only when it changes the reading.
+    """
+    gate = context.highlight_gate(domain, metric, unit=unit)
+    value = _number(gate["value"]) if gate.get("usable") else None
+    if value is not None:
+        _claim(context, slug, title, domain, metric, label, unit, gate)
+    return {
+        "value": value, "status": _card(gate, label, unit)["status"],
+        "evidence_id": gate.get("evidence_id"),
+    }
+
+
 def key_figures(context, slug, domain, metrics, title="Klíčové ukazatele"):
     """Render and register ``(metric, label, unit, digits)`` of one domain."""
     cards, evidence = [], []

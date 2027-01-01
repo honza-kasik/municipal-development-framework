@@ -17,7 +17,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_outlook import endpoints
 from municipal_framework.publication_pages.housing_profile import housing_profile_data
-from municipal_framework.publication_render import cz_about, cz_percent
+from municipal_framework.publication_render import cz_about, cz_about_range, cz_percent
 from municipal_framework.publication_values import defer_derived
 
 GROSS = "cumulative_gross_new_construction"
@@ -34,6 +34,12 @@ def _span(cells):
     return [(cell["gross"], [cell["ids"]["gross"]]) for cell in (low, high)]
 
 
+def _household_cells(data):
+    """Results of the main population scenario for every household size."""
+    cells, main = data["cells"], data["main"]
+    return [cells[main, name] for name in data["profiles"] if (main, name) in cells]
+
+
 def _influences(data, rows):
     """``(label, (low, high))`` of every influence that has a range, each changed alone."""
     cells = data["cells"]
@@ -41,13 +47,9 @@ def _influences(data, rows):
         cells[name, data["published"]]
         for name in data["scenarios"] if (name, data["published"]) in cells
     ]
-    households = [
-        cells[data["main"], name]
-        for name in data["profiles"] if (data["main"], name) in cells
-    ]
     found = [
         ("Jiný vývoj počtu obyvatel", _span(population)),
-        ("Jiná velikost domácností", _span(households)),
+        ("Jiná velikost domácností", _span(_household_cells(data))),
         (
             f"Zánik bytů od {cz_percent(rows[0]['loss'])} do {cz_percent(rows[-1]['loss'])} ročně",
             [(row["dwellings"], row["evidence_ids"]) for row in (rows[0], rows[-1])],
@@ -74,6 +76,23 @@ def _together(context, data, highest):
     return {
         "dwellings": value, "loss": loss, "source": source,
         "scenario": scenario_label(name, "demography"),
+    }
+
+
+def other_needs(context, rows):
+    """Needs above the range ``rows`` of the main scenario, for a page that shows only the range.
+
+    ``population`` is the example of another population with lost dwellings and ``households``
+    the highest need with another household size; each is ``None`` when it is not higher.
+    """
+    data = housing_profile_data(context)
+    most = max(row["dwellings"] for row in rows)
+    span = _span(_household_cells(data))
+    value, evidence_ids = span[1] if span else (None, [])
+    return {
+        "population": _together(context, data, most),
+        "households": {"dwellings": value, "evidence_ids": evidence_ids}
+        if value is not None and value > most else None,
     }
 
 
@@ -110,15 +129,10 @@ def _empty_dwellings(context, page, section, data):
     return {"share": share, "loss": loss, "unused": unused, "used": used}
 
 
-def _range_text(low, high):
-    low, high = cz_about(low), cz_about(high)
-    return low if low == high else f"{low} až {high}"
-
-
 def _chart(influences):
     ends = [value for _label, pair in influences for value, _ids in pair]
     domain = chart_components.bar_domain(ends)
-    texts = [_range_text(low[0], high[0]) for _label, (low, high) in influences]
+    texts = [cz_about_range(low[0], high[0]) for _label, (low, high) in influences]
     return Markup(chart_components.bar_chart(
         "Kolik bytů by bylo potřeba postavit, když se změní jen jedna věc",
         [

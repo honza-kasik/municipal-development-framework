@@ -15,7 +15,7 @@ Přehled ověřených údajů o obci a dostupných scénářů dalšího vývoje
 {% for part in outlook %}
 {{ part }}
 {% endfor %}
-{% if outlook %}
+{% if yearly %}
 <p><a href="data/scenario-series.csv">Stáhnout roční data scénářů (CSV)</a>
 {%- if peer_export %} · <a href="{{ peer_export }}">Stáhnout srovnání stěhování mezi obcemi (CSV)</a>{% endif %}</p>
 {% endif %}

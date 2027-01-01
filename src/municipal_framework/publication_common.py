@@ -67,7 +67,6 @@ DOMAIN_ORDER = (
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
 MAP_PAGE = "mapy"
-CROSS_PAGE = "souvislosti"
 
 DOMAIN_PAGES = {
     "demography": ("obyvatelstvo", "Obyvatelstvo"),
@@ -226,9 +225,9 @@ HOUSING_CONSTRUCTION_LABELS_CS = {
 }
 
 CAPACITY_SCENARIO_LABELS_CS = {
-    "low": "Nízký scénář",
-    "central": "Střední (základní) scénář",
-    "high": "Vysoký scénář",
+    "low": "Nízká varianta",
+    "central": "Střední varianta",
+    "high": "Vysoká varianta",
 }
 
 CAPACITY_PARAMETER_LABELS_CS = {
@@ -324,7 +323,7 @@ def scenario_label(name, family="demography"):
     if family == "construction":
         return HOUSING_CONSTRUCTION_LABELS_CS.get(text, "Ověřený scénář výstavby")
     if family == "capacity":
-        return CAPACITY_SCENARIO_LABELS_CS.get(text, "Ověřený kapacitní scénář")
+        return CAPACITY_SCENARIO_LABELS_CS.get(text, "Ověřená varianta kapacity")
     return text
 
 
@@ -561,8 +560,6 @@ class PublicationContext:
         for domain in self.domains:
             if domain in DOMAIN_PAGES:
                 specs.append(DOMAIN_PAGES[domain])
-        if len(self.domains) > 1:
-            specs.append((CROSS_PAGE, "Souvislosti a scénáře"))
         if set(self.domains) & set(SPATIAL_DOMAINS):
             specs.append((MAP_PAGE, "Mapy"))
         specs.append((METHOD_PAGE, "Zdroje, metodika a omezení"))
@@ -1023,15 +1020,14 @@ def _explorer_scope_note(data, indicators, title, entity_forms=None):
     return part("explorer_scope", title, offered, shown, labels, source="explorer.html")
 
 
-def _dataset_exact_tables(data, groups, summary):
+def _dataset_exact_tables(data, groups, summary, *, together=False):
     """Complete exact tables for a single-municipality explorer dataset (issue #35).
 
     The cells are read from the dataset itself, so every chart value appears in a table
     with the same rounding. ``groups`` is a sequence of ``(title, keys)`` or
     ``(title, keys, anchor)``; each group becomes its own collapsed, script-free
     disclosure. Every indicator of the dataset must belong to exactly one group,
-    otherwise rendering is refused, so a newly added chart metric cannot be left
-    without its exact values.
+    otherwise rendering is refused. ``together`` puts all tables into one disclosure.
     """
     indicators = data["indicators"]
     grouped = [key for group in groups for key in group[1] if key in indicators]
@@ -1065,8 +1061,10 @@ def _dataset_exact_tables(data, groups, summary):
         count = _cz_count(len(keys), "ukazatel", "ukazatele", "ukazatelů")
         lowered = title[:1].lower() + title[1:]
         label = f"{summary}: {lowered} ({count})" if len(groups) > 1 else f"{summary} ({count})"
-        blocks.append(_exact_values(table_html(title, columns, rows), label, anchor))
-    return "".join(blocks)
+        table = table_html(title, columns, rows)
+        blocks.append(table if together else _exact_values(table, label, anchor))
+    joined = "".join(blocks)
+    return _exact_values(Markup(joined), summary) if together and joined else joined
 
 
 def _format_cell(value, digits=0):
@@ -1574,7 +1572,7 @@ def capacity_scenario_catalogue(context):
                         "source_basis": "composition manifest scenario metadata",
                     }
                 )
-    return {"family": "scénář rozvojové kapacity", "rows": parameter_rows, "density_context": density_context}
+    return {"family": "varianty rozvojové kapacity", "rows": parameter_rows, "density_context": density_context}
 
 
 SCENARIO_CARD_FIELDS = (
@@ -1672,7 +1670,7 @@ def _human_unavailable(item):
         else:
             area_label = "další výslovně nedostupná část"
     if reason == "reported_by_domain_validation":
-        reason_label = "nahlášeno ověřením příslušné analytické domény"
+        reason_label = "údaj v podkladech chybí nebo neprošel kontrolou"
     elif reason.startswith("omitted_requested_years:"):
         reason_label = "vynechané požadované roky: " + reason.split(":", 1)[1]
     elif reason.startswith("unsupported_requested_years:"):
@@ -1853,6 +1851,7 @@ def _explorer_block(
     note="",
     entity_forms=None,
     band=None,
+    scope=True,
 ):
     if not indicators:
         indicators = list(data["indicators"])
@@ -1885,9 +1884,8 @@ def _explorer_block(
         + dataset_name
         + ".json.",
     )
-    return explorer_html(spec, {dataset_name: data}) + _explorer_scope_note(
-        data, indicators, title, entity_forms
-    )
+    note = _explorer_scope_note(data, indicators, title, entity_forms) if scope else ""
+    return explorer_html(spec, {dataset_name: data}) + note
 
 
 # ---------------------------------------------------------------------- domain pages

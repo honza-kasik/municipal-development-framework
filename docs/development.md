@@ -161,6 +161,8 @@ cards (`scenario_cards.html`) and charts (`charts.html`, `explorer.html`).
 - Where values exist for each year, show their course in a chart and all of them in a table below
   it. The first and the last year alone hide when a change happens. A summary of the last year can
   be added, but not as the only view.
+- One word has one meaning for the reader. "Scénář" is how the number of residents develops;
+  another assumption of a calculation is a "varianta".
 - Do not show an outlook by one scenario alone. Check which assumption causes a visible turn, and
   show a scenario with another assumption next to it.
 - The template may name a source only when the calculation always uses that one. Its edition,
