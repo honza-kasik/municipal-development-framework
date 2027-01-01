@@ -323,7 +323,7 @@ def test_publication_composition_unavailable_geometry_does_not_invent_capacity(t
     assert manifest["published_scope"]["maps_available"] is False
     assert manifest["published_scope"]["map_layers"] == []
     capacity = (site / "kapacita.html").read_text(encoding="utf-8")
-    assert "Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné" in capacity
+    assert "Varianty kapacity nejsou v tomto ověřeném běhu použitelné" in capacity
     assert "kapacitní mapa se nevytváří" in capacity.lower() or "kapacitní mapa" in capacity.lower()
     planning = (site / "uzemni-plany.html").read_text(encoding="utf-8")
     assert "není k dispozici účinná strojově čitelná geometrie" in planning.lower()
@@ -357,6 +357,18 @@ def test_publication_composition_rejects_failed_and_tampered_upstream(tmp_path):
     with pytest.raises(ValueError, match="rejected|hash differs"):
         publish_composition(out, bad_site)
     assert not bad_site.exists()
+
+
+def test_capacity_page_without_the_central_gross_capacity(tmp_path, monkeypatch):
+    from municipal_framework.publication_pages import spatial_capacity as page
+
+    monkeypatch.setattr(page, "capacity_answer", lambda _context: None)
+    out, _runs, _checkpoint = _compose(tmp_path, ["spatial", "spatial-planning", "spatial-capacity"])
+    publish_composition(out, tmp_path / "site")
+    capacity = (tmp_path / "site" / "kapacita.html").read_text(encoding="utf-8")
+    assert "vešlo ve střední variantě, tento výpočet neobsahuje" in capacity
+    assert "Bude to stačit?" not in capacity
+    assert "Podrobné hodnoty variant" in capacity
 
 
 def test_publication_composition_withholds_longer_horizon_comparison(tmp_path):
@@ -472,7 +484,7 @@ def test_publication_composition_does_not_publish_rejected_capacity_values(tmp_p
     manifest = publish_composition(out, site)
     capacity = (site / "kapacita.html").read_text(encoding="utf-8")
     # Rejected central scenario values are gated and never shown as facts.
-    assert "Kapacitní scénáře nejsou v tomto ověřeném běhu použitelné" in capacity
+    assert "Varianty kapacity nejsou v tomto ověřeném běhu použitelné" in capacity
     # The fingerprint of a linked file can contain any digits.
     shown = re.sub(r"\?v=[0-9a-f]+", "", capacity)
     assert "361" not in shown and "531" not in shown
@@ -568,7 +580,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         max_columns = max(max_columns, count)
     assert max_columns <= 6
     assert "Statická rozvojová kapacita (nezávislá na demografickém scénáři)" in cross
-    assert "Střední (základní) scénář" in cross
+    assert "Střední varianta" in cross
     assert "Kontrola konzistence mezi doménami" in cross
     assert "v pořádku" in cross
     assert "Technické diagnostické údaje kontrol" in cross
@@ -633,9 +645,9 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert phrase in fiscal
     capacity = pages["kapacita.html"]
     for phrase in (
-        "Kapacitní scénáře: předpoklady a význam",
+        "Všechny předpoklady variant",
         "Hustota bydlení na čistý rezidenční hektar",
-        "Střední (základní) scénář",
+        "Střední varianta",
         "Meze nejsou přesné odhady",
         "zdroje-metodika-a-omezeni.html#scenare-kapacity",
     ):
@@ -677,7 +689,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         "Roční průběh demografických scénářů",
         "Roční průběh scénářů bydlení",
         "Fiskální předpoklady a jejich charakter",
-        "Kapacitní scénáře – použité předpoklady a jejich charakter",
+        "Varianty kapacity – použité předpoklady a jejich charakter",
     ):
         assert any(table_caption in page for page in pages.values())
     assert "Slovník pojmů" in method

@@ -1,0 +1,26 @@
+{# Capacity against the need for new dwellings and against the pace of construction. #}
+{% from "parts.html" import in_section, unavailable %}
+{% from "capacity_verdict.html" import verdict %}
+{% call in_section(section, anchor) %}
+{% if answer.need %}
+{{ verdict(answer) | trim }}
+{{ chart }}
+{% else %}
+{% call unavailable() %}Kolik bytů bude potřeba, tento výpočet neobsahuje, proto kapacitu nemáme s čím porovnat.{% endcall %}
+{% endif %}
+<h3>Stihlo by se to postavit?</h3>
+{% if pace.real is not none %}
+<p>Místo na plochách ještě neznamená, že byty vzniknou.
+{{ "Za posledních " ~ pace.real_years ~ " let, za která máme údaje," if pace.real_years else "V minulosti" }} se v celé obci dokončilo
+průměrně <strong>{{ pace.real | number(1 if pace.real < 10 else 0) }} bytů ročně</strong>.
+{% if pace.total is not none %}
+Stejným tempem by jich {{ "za " ~ answer.need.period if answer.need.period else "za stejné období jako potřeba" }} přibylo asi <strong>{{ pace.total | about }}</strong>, a to v celé obci, nejen na těchto plochách.
+{% endif %}</p>
+{% else %}
+{% call unavailable() %}Kolik bytů se v obci ročně dokončuje, tento výpočet neobsahuje.{% endcall %}
+{% endif %}
+{% if pace.model is not none and pace.share is not none and pace.model_years %}
+<p>Výpočet pro tyto plochy předpokládá, že se za {{ pace.model_years | number }} let zastaví {{ pace.share | percent }} z toho, co by se na ně vešlo,
+tedy asi <strong>{{ pace.model | number(1 if pace.model < 10 else 0) }} bytů ročně</strong>. Je to zvolený předpoklad, ne zjištěné tempo.</p>
+{% endif %}
+{% endcall %}

@@ -56,8 +56,8 @@ počet, proto se součty nemusí shodovat s počty v kategoriích.
 {% endif %}
 {% if areas %}
 <h3>Seznam {{ areas.count | number }} ploch, pro které model počítá kapacitu</h3>
-<p>U každé plochy uvádíme hrubou novou kapacitu ve středním scénáři a rozsah mezi
-nízkým a vysokým scénářem. „Dodatečné byty“ odečítají byty, které už na ploše stojí;
+<p>U každé plochy uvádíme hrubou novou kapacitu ve střední variantě a rozsah mezi
+nízkou a vysokou variantou. „Dodatečné byty“ odečítají byty, které už na ploše stojí;
 protože stávající byty neznáme u všech budov úplně, uvádíme je jako rozpětí.
 {% if areas.on_map %}
 Odkaz u názvu plochy ji ukáže na mapě.
@@ -71,10 +71,10 @@ stanoví právě pro tuto plochu (například výšku zástavby nebo pořadí v�
 <p>Všechny tyto plochy mají v územním plánu stejné funkční využití: {{ areas.single_use[0] }} ({{ areas.single_use[1] }}).</p>
 {% endif %}
 {% call exact_values("Zobrazit všech " ~ areas.count | number ~ " ploch s kapacitou") %}
-{{ table("Plochy, pro které model počítá kapacitu (byty; střední scénář a rozsah nízký–vysoký)",
+{{ table("Plochy, pro které model počítá kapacitu (byty; střední varianta a rozsah nízká–vysoká)",
          [("Plocha", "text"), ("Typ", "text")]
          + ([] if areas.single_use else [("Funkční využití", "text")])
-         + [("Výměra (ha)", "num"), ("Hrubá nová kapacita", "num"), ("Rozsah nízký–vysoký", "text"),
+         + [("Výměra (ha)", "num"), ("Hrubá nová kapacita", "num"), ("Rozsah nízká–vysoká", "text"),
             ("Dodatečné byty", "text"), ("Pravidla plochy", "text"),
             ("Podmínky ke konkrétní ploše", "text")], areas.rows, ident=areas.table_id) }}
 {% endcall %}

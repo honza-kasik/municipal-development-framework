@@ -1,0 +1,22 @@
+{# The answer to the question of the capacity page: what fits on the land and what is needed. #}
+{% from "parts.html" import unavailable %}
+{% set need = answer.need %}
+<section class="page-result" aria-label="Hlavní výsledek">
+<div class="kpi-grid">
+<div class="kpi"><span class="kpi-label">Kolik nových bytů by se vešlo na plochy v územním plánu</span>
+<span class="kpi-value"><span class="kpi-number">asi {{ answer.central.gross | about }}</span> <span class="unit">bytů</span></span>
+<p class="kpi-status">Střední varianta.{% if answer.span %} Podle toho, jak hustě by se stavělo a kolik místa by zbylo na bydlení, to může být {{ answer.span }}.{% endif %}</p></div>
+{% if need %}
+<div class="kpi"><span class="kpi-label">Kolik bytů by bylo potřeba postavit{{ " za " ~ need.period if need.period }}</span>
+<span class="kpi-value"><span class="kpi-number">asi {{ need.text }}</span> <span class="unit">bytů</span></span>
+<p class="kpi-status">Platí pro scénář „{{ need.scenario }}“ a záleží na tom, kolik bytů zanikne. <a href="potreba-bydleni.html#potreba-vystavby">Jak jsme k tomu došli</a></p></div>
+{% endif %}
+</div>
+{% if not need %}
+{% call unavailable() %}Kolik bytů bude potřeba, tento výpočet neobsahuje, proto nejde říct, jestli plochy stačí.{% endcall %}
+{% endif %}
+<p class="outlook-answer"><strong>Jak moc je to jisté?</strong>
+Je to odhad, kolik by se na plochy vešlo, ne slib, že se to postaví. Nevíme, komu pozemky patří,
+zda k nim vedou sítě ani zda se na nich vyplatí stavět.
+{% if need %}Jestli plochy stačí, rozebírá část <a href="#stacilo-by-to">Bude to stačit?</a>{% endif %}</p>
+</section>

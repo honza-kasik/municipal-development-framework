@@ -11,7 +11,7 @@ kde vstup v běhu není k dispozici, je to výslovně uvedeno.
 ["Předpoklady bydlení (profil domácností a zásoba bytů)", "velikost a počet domácností, obsazenost bytů, uvolňování a obnovu zásoby"],
 ["Srovnání nové výstavby", "dodávku nových bytů vůči historické intenzitě výstavby"],
 ["Fiskální scénáře", "populační vstup spolu s právním rámcem, daňovým základem a jeho citlivostí"],
-["Kapacitní scénáře", "analytické předpoklady hustoty, podílu bydlení, srážek, realizace a doby dodání"],
+["Varianty kapacity", "analytické předpoklady hustoty, podílu bydlení, srážek, realizace a doby dodání"],
 ]) }}
 {% if scenarios.demography %}
 <section class="method-subsection" id="scenare-demografie">
@@ -89,12 +89,12 @@ rozpočtem ani čistým přínosem a nezahrnují kauzalitu.
 {% endif %}
 {% if scenarios.capacity %}
 <section class="method-subsection" id="scenare-kapacity">
-<p class="scenario-family">Rodina: <strong>scénář rozvojové kapacity</strong>.
+<p class="scenario-family">Rodina: <strong>varianty rozvojové kapacity</strong>.
 Hodnoty jsou podmíněné analytické předpoklady modelu, nikoli zákonné limity.</p>
 {% if scenarios.capacity.rows %}
-{{ table("Kapacitní scénáře – hodnoty předpokladů", [("Kapacitní scénář", "text"), ("Předpoklad", "text"), ("Hodnota", "text"), ("Jednotka", "text"), ("Charakter", "text")], scenarios.capacity.rows) }}
+{{ table("Varianty kapacity – hodnoty předpokladů", [("Varianta", "text"), ("Předpoklad", "text"), ("Hodnota", "text"), ("Jednotka", "text"), ("Charakter", "text")], scenarios.capacity.rows) }}
 {% else %}
-{% call unavailable() %}Číselné předpoklady kapacitních scénářů nejsou v ověřeném souboru k dispozici.{% endcall %}
+{% call unavailable() %}Číselné předpoklady variant kapacity nejsou v ověřeném souboru k dispozici.{% endcall %}
 {% endif %}
 {% if scenarios.capacity.has_density %}
 <h3>Pozorovaný kontext hustoty (hrubá mřížka)</h3>

@@ -77,6 +77,12 @@ def cz_about(value):
     return cz_number(about(value))
 
 
+def cz_about_range(low, high):
+    """Two rounded ends of a range; one number when they look the same."""
+    low, high = cz_about(low), cz_about(high)
+    return low if low == high else f"{low} až {high}"
+
+
 def cz_period(first, last):
     return f"roky {first}–{last}" if first != last else f"rok {first}"
 

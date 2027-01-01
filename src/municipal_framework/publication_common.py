@@ -226,9 +226,9 @@ HOUSING_CONSTRUCTION_LABELS_CS = {
 }
 
 CAPACITY_SCENARIO_LABELS_CS = {
-    "low": "Nízký scénář",
-    "central": "Střední (základní) scénář",
-    "high": "Vysoký scénář",
+    "low": "Nízká varianta",
+    "central": "Střední varianta",
+    "high": "Vysoká varianta",
 }
 
 CAPACITY_PARAMETER_LABELS_CS = {
@@ -324,7 +324,7 @@ def scenario_label(name, family="demography"):
     if family == "construction":
         return HOUSING_CONSTRUCTION_LABELS_CS.get(text, "Ověřený scénář výstavby")
     if family == "capacity":
-        return CAPACITY_SCENARIO_LABELS_CS.get(text, "Ověřený kapacitní scénář")
+        return CAPACITY_SCENARIO_LABELS_CS.get(text, "Ověřená varianta kapacity")
     return text
 
 
@@ -1574,7 +1574,7 @@ def capacity_scenario_catalogue(context):
                         "source_basis": "composition manifest scenario metadata",
                     }
                 )
-    return {"family": "scénář rozvojové kapacity", "rows": parameter_rows, "density_context": density_context}
+    return {"family": "varianty rozvojové kapacity", "rows": parameter_rows, "density_context": density_context}
 
 
 SCENARIO_CARD_FIELDS = (

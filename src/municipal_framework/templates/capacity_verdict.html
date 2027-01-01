@@ -1,0 +1,36 @@
+{# Whether the land is enough. The capacity page lists the reasons for doubt, the overview only
+   says that they exist. #}
+{% macro _reasons(answer) %}
+{% set doubts, need = answer.doubts, answer.need %}
+{% if "replaced" in doubts %}
+<li>Až {{ doubts.replaced | about }} z nových bytů by jen nahradilo ty, které na plochách už stojí.</li>
+{% elif "unknown" in doubts %}
+<li>Nevíme přesně, kolik bytů na plochách už stojí. Nové byty by mohly část z nich jen nahradit.</li>
+{% endif %}
+{% if "low" in doubts %}
+<li>V nízké variantě by se vešlo jen asi {{ doubts.low | about }} bytů.</li>
+{% endif %}
+{% if "population" in doubts %}
+<li>Při jiném vývoji počtu obyvatel může být potřeba víc bytů: ve scénáři „{{ need.population.scenario }}“ a při zániku {{ need.population.loss | percent }} bytů ročně asi {{ need.population.dwellings | about }}.</li>
+{% endif %}
+{% if "households" in doubts %}
+<li>Při jiné velikosti domácností může být potřeba až {{ need.households.dwellings | about }} bytů.</li>
+{% endif %}
+{% endmacro %}
+{% macro verdict(answer, brief=false) %}
+{% set need, gross = answer.need, answer.central.gross %}
+{% if not brief %}<p>{% endif %}
+{% if answer.verdict == "none" %}
+Ve scénáři „{{ need.scenario }}“ není potřeba stavět žádné nové byty, plochy tedy stačí.
+{%- elif answer.verdict == "covers" %}
+Ve střední variantě by se na plochy vešlo i nejvíc bytů, kolik jich může být ve scénáři „{{ need.scenario }}“ potřeba (asi {{ need.most.dwellings | about }}).
+{%- elif answer.verdict == "partly" %}
+Záleží na tom, kolik bytů zanikne. Ve střední variantě by se na plochy vešlo asi {{ gross | about }} bytů, ve scénáři „{{ need.scenario }}“ jich ale může být potřeba až {{ need.most.dwellings | about }}.
+{%- else %}
+Ve střední variantě by plochy nestačily: vešlo by se na ně asi {{ gross | about }} bytů, ve scénáři „{{ need.scenario }}“ jich ale bude potřeba nejméně {{ need.least.dwellings | about }}.
+{%- endif %}
+{%- if brief %}{% if answer.doubts %} Jisté to ale není, <a href="kapacita.html#stacilo-by-to">tady je proč</a>.{% endif %}
+{%- else %}{% if answer.doubts %} <strong>Jisté to ale není:</strong>{% endif %}</p>
+{% if answer.doubts %}<ul>{{ _reasons(answer) }}</ul>{% endif %}
+{% endif %}
+{% endmacro %}

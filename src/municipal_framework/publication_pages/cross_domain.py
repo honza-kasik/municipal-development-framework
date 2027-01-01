@@ -270,7 +270,7 @@ def _static_capacity(context, highlight):
     if rows and difference is not None:
         context.defer_claim(
             CROSS_PAGE, "Statická rozvojová kapacita (nezávislá na demografickém scénáři)",
-            "Hrubá kapacita minus požadavek (statická kapacita, střední scénář)",
+            "Hrubá kapacita minus požadavek (statická kapacita, střední varianta)",
             evidence_ids=context.usable_evidence_ids(static.get("difference_evidence_ids") or []),
             value=difference, unit="bytů", status="conditional", kind="derived_scenario_linkage",
             source_reference=(

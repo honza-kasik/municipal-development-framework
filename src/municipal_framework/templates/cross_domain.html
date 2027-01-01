@@ -42,12 +42,12 @@ proveditelnou výstavbou ani právně dostupnou kapacitou.
 {% call in_section("Statická rozvojová kapacita (nezávislá na demografickém scénáři)") %}
 <p class="scenario-family">Statická kapacita vychází z účinných plánovacích ploch
 a nezávisí na zvoleném demografickém scénáři. Pro srovnání s potřebou bydlení
-je výslovně vybrán <strong>{{ linkage.compared_capacity }}</strong>; hodnoty nízkého
-a vysokého scénáře jsou uvedeny jako citlivostní meze. Sloupec
-„Hrubá kapacita minus požadavek“ náleží ke statické kapacitě středního
-scénáře a modelovému požadavku za zbývající období; nejde o srovnání
+je výslovně vybrána <strong>{{ linkage.compared_capacity }}</strong>; hodnoty nízké
+a vysoké varianty jsou uvedeny jako citlivostní meze. Sloupec
+„Hrubá kapacita minus požadavek“ náleží ke statické kapacitě střední
+varianty a modelovému požadavku za zbývající období; nejde o srovnání
 za stejné období.</p>
-{{ table("Rozvojová kapacita podle kapacitních scénářů (byty)", [("Kapacitní scénář", "text"), ("Hrubá nová kapacita (byty)", "num"), ("Přesné dodatečné byty (pokud dostupné)", "num"), ("Meze dodatečných bytů (byty)", "text"), ("Hrubá kapacita minus požadavek (byty)", "num")], linkage.capacity) }}
+{{ table("Rozvojová kapacita podle variant (byty)", [("Varianta", "text"), ("Hrubá nová kapacita (byty)", "num"), ("Přesné dodatečné byty (pokud dostupné)", "num"), ("Meze dodatečných bytů (byty)", "text"), ("Hrubá kapacita minus požadavek (byty)", "num")], linkage.capacity) }}
 {% call caveat() %}
 Hrubá nová kapacita, přesné dodatečné byty a intervalové meze
 jsou odlišné pojmy. Meze nejsou přesná hodnota; kapacita není
@@ -57,8 +57,8 @@ právně dostupným pozemkem ani zaručenou dodávkou. Podrobnosti jsou na
 {% endcall %}
 {% endif %}
 {% if linkage.comparison %}
-{% call in_section("Srovnání vybraného kapacitního scénáře s podmíněnou potřebou bydlení") %}
-<p class="scenario-family">Vybraný kapacitní scénář pro srovnání: <strong>{{ linkage.compared_capacity }}</strong>.
+{% call in_section("Srovnání vybrané varianty kapacity s podmíněnou potřebou bydlení") %}
+<p class="scenario-family">Vybraná varianta kapacity pro srovnání: <strong>{{ linkage.compared_capacity }}</strong>.
 Srovnání se použije pouze při shodném efektivním horizontu a odpovídajícím
 validovaném scénáři potřeby bydlení.</p>
 {{ table("Srovnání podmíněného hrubého požadavku na výstavbu a podmíněně dodatelných hrubých bytů ve zbývajícím překryvu horizontu", [("Demografický scénář", "text"), ("Horizont", "num"), ("Zbývající překryv (roky)", "num"), ("Zbývající hrubý požadavek (byty)", "num"), ("Podmíněně dodatelné hrubé byty", "num")], linkage.comparison.rows) }}

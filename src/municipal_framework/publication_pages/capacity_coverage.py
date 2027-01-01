@@ -36,9 +36,9 @@ CATEGORY_CLAIMS = (
 )
 AREA_CLAIMS = (
     ("unique_area_m2", "výměra bez překryvů", "m²"),
-    ("gross_new_central", "hrubá nová kapacita, střední scénář", "bytů"),
-    ("gross_new_low", "hrubá nová kapacita, nízký scénář", "bytů"),
-    ("gross_new_high", "hrubá nová kapacita, vysoký scénář", "bytů"),
+    ("gross_new_central", "hrubá nová kapacita, střední varianta", "bytů"),
+    ("gross_new_low", "hrubá nová kapacita, nízká varianta", "bytů"),
+    ("gross_new_high", "hrubá nová kapacita, vysoká varianta", "bytů"),
     ("additional_exact", "dodatečné byty", "bytů"),
     ("additional_lower", "dodatečné byty – dolní mez", "bytů"),
     ("additional_upper", "dodatečné byty – horní mez", "bytů"),

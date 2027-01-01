@@ -68,6 +68,7 @@ def construction_range(context):
         "period": cz_period(opening + 1, _year_from_value(context.effective_horizon))
         if opening
         else None,
+        "years": _year_from_value(context.effective_horizon) - opening if opening else None,
         "rows": [
             {"loss": loss, "dwellings": value, "evidence_ids": evidence_ids, "source": source}
             for loss, (value, evidence_ids, source) in sorted(found.items())
