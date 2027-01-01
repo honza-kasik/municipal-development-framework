@@ -67,7 +67,6 @@ DOMAIN_ORDER = (
 SPATIAL_DOMAINS = ("spatial", "spatial-planning", "spatial-capacity")
 METHOD_PAGE = "zdroje-metodika-a-omezeni"
 MAP_PAGE = "mapy"
-CROSS_PAGE = "souvislosti"
 
 DOMAIN_PAGES = {
     "demography": ("obyvatelstvo", "Obyvatelstvo"),
@@ -561,8 +560,6 @@ class PublicationContext:
         for domain in self.domains:
             if domain in DOMAIN_PAGES:
                 specs.append(DOMAIN_PAGES[domain])
-        if len(self.domains) > 1:
-            specs.append((CROSS_PAGE, "Souvislosti a scénáře"))
         if set(self.domains) & set(SPATIAL_DOMAINS):
             specs.append((MAP_PAGE, "Mapy"))
         specs.append((METHOD_PAGE, "Zdroje, metodika a omezení"))
@@ -1672,7 +1669,7 @@ def _human_unavailable(item):
         else:
             area_label = "další výslovně nedostupná část"
     if reason == "reported_by_domain_validation":
-        reason_label = "nahlášeno ověřením příslušné analytické domény"
+        reason_label = "údaj v podkladech chybí nebo neprošel kontrolou"
     elif reason.startswith("omitted_requested_years:"):
         reason_label = "vynechané požadované roky: " + reason.split(":", 1)[1]
     elif reason.startswith("unsupported_requested_years:"):

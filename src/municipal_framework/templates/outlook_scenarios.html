@@ -1,0 +1,14 @@
+{# What the population scenarios mean in the other topics, and what no calculation says. #}
+{% from "parts.html" import in_section %}
+{% call in_section("Co by znamenaly jednotlivé scénáře?", "vyhled-scenare") %}
+<p>Každý řádek je jeden možný vývoj počtu obyvatel do roku {{ horizon }}.{% if found.has.dwellings %} U bytů je změna od začátku výhledu.{% endif %}{% if found.has.revenue %} U příjmů je rozdíl v součtu za celé období proti stálému počtu obyvatel.{% endif %} Co který scénář znamená, vysvětluje <a href="zdroje-metodika-a-omezeni.html#scenare-demografie">přehled scénářů</a>.</p>
+<div class="outlook-figure">{{ table("Obyvatelé v roce " ~ horizon ~ " a co by to znamenalo", overview.columns, overview.rows) }}</div>
+{{ evidence_note(found.evidence_ids) }}
+<h3>Co z výhledu neumíme říct</h3>
+<ul>
+<li><strong>Jestli by nové byty přivedly nové obyvatele.</strong> Počítáme jen opačným směrem: kolik bytů bude potřeba podle počtu lidí.{% if capacity %} Kolik by se jich vešlo na plochy v územním plánu, ukazuje <a href="kapacita.html">kapacita ploch</a>.{% endif %}</li>
+<li><strong>Proč se lidé stěhují.</strong> Může to záležet na práci, bydlení nebo dopravě, ale žádný z našich výpočtů to neurčuje.{% if apart %} Tato témata popisujeme zvlášť: {% for label, href in apart %}<a href="{{ href }}">{{ label }}</a>{{ "." if loop.last else ", " }}{% endfor %}{% endif %}</li>
+<li><strong>Jak dopadne celý rozpočet obce.</strong> Víc nebo méně lidí změní i výdaje a další příjmy a ty tu spočítané nejsou.</li>
+</ul>
+{% if boundaries %}<p>Podrobněji: <a href="zdroje-metodika-a-omezeni.html#co-nerikaji">co výsledky neříkají</a>.</p>{% endif %}
+{% endcall %}

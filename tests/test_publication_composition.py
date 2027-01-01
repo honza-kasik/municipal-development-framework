@@ -166,6 +166,15 @@ def test_owner_release_record_is_bound_to_the_reviewed_build(tmp_path, monkeypat
     assert not changed.exists()
 
 
+def test_overview_keeps_the_table_of_scenarios_without_the_input_runs(tmp_path):
+    out, runs, _checkpoint = _compose(tmp_path, ["demography", "fiscal", "housing-demand"])
+    runs.rename(tmp_path / "elsewhere")
+    publish_composition(out, tmp_path / "site")
+    page = (tmp_path / "site/index.html").read_text(encoding="utf-8")
+    assert 'id="vyhled-scenare"' in page
+    assert "Stáhnout roční data scénářů" not in page
+
+
 def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
     out, runs, checkpoint = _compose(tmp_path, ["demography", "finance"])
     first, second = tmp_path / "site-one", tmp_path / "site-two"
@@ -220,6 +229,8 @@ def test_publication_composition_subset_is_reproducible_and_complete(tmp_path):
                 assert link.split("#", 1)[0] != "tisk.html"
                 assert (first / link.split("#", 1)[0].split("?", 1)[0]).exists(), f"{path.name}: {link}"
     assert "tisk.html" not in manifest["files"]
+    # A former address is not a page of the publication.
+    pages.remove("souvislosti.html")
     assert set(manifest["published_pages"]) == pages
     assert set(manifest["published_scope"]["pages"]) == pages
     assert (first / "ATTRIBUTION.md").is_file()
@@ -571,21 +582,17 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
         assert 'role="region"' in page_html, path.name
         assert 'tabindex="0"' in page_html, path.name
         assert "table-hint" in page_html, path.name
-    # Cross-domain page: domain-specific compact tables, explicit central capacity, Czech summary.
-    cross = pages["souvislosti.html"]
-    rows = re.findall(r"<tr>(.*?)</tr>", cross, flags=re.DOTALL)
-    max_columns = 0
-    for row in rows:
-        count = len(re.findall(r'<th scope="col"', row))
-        max_columns = max(max_columns, count)
-    assert max_columns <= 6
-    assert "Statická rozvojová kapacita (nezávislá na demografickém scénáři)" in cross
-    assert "Střední varianta" in cross
-    assert "Kontrola konzistence mezi doménami" in cross
-    assert "v pořádku" in cross
-    assert "Technické diagnostické údaje kontrol" in cross
-    assert "Podmínky" not in cross
-    visible_cross = re.sub(r"<details.*?</details>", "", cross, flags=re.DOTALL)
+    # The former page on links between topics only leads to the overview.
+    moved = pages["souvislosti.html"]
+    assert 'content="0; url=index.html"' in moved and '<a href="index.html">' in moved
+    assert all("souvislosti" not in text for text in pages.values())
+    assert 'id="vyhled-scenare"' in pages["index.html"]
+    method = pages["zdroje-metodika-a-omezeni.html"]
+    assert 'id="kontroly"' in method and 'id="co-nerikaji"' in method
+    assert "v pořádku" in method
+    assert "Technické diagnostické údaje kontrol" in method
+    assert "strukturovaném důkazu" not in method
+    visible_cross = re.sub(r"<details.*?</details>", "", method, flags=re.DOTALL)
     visible_cross = re.sub(r"<[^>]+>", " ", visible_cross)
     assert "municipality_identity" not in visible_cross
     assert "joint_stress" not in visible_cross
@@ -676,7 +683,7 @@ def test_publication_composition_scenario_guides_layout_and_claims(tmp_path):
     ):
         assert anchor in method
     # P4: collapsed verification details, honest non-script tables and substantial claim coverage.
-    assert cross.count('<details class="verification-details">') >= 2
+    assert method.count('<details class="verification-details">') >= 2
     # #38: evidence stays machine-readable in data-evidence, readers get one quiet
     # source line per block and no visible evidence identifiers or badges.
     assert '<p class="source-line" data-evidence="' in demography

@@ -26,6 +26,7 @@ from municipal_framework.publication_pages.housing_construction import (
     build_construction_range,
     construction_range,
 )
+from municipal_framework.publication_pages.outlook_people_homes import build_people_homes
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about
 from municipal_framework.publication_values import defer_derived
@@ -122,7 +123,7 @@ def build_outlook_capacity(context):
     answer = capacity_answer(context)
     if answer is None:
         return render_body("outlook_capacity.html", answer=None)
-    claim_answer(context, "index", CAPACITY_SECTION, answer)
+    claim_answer(context, "index", CAPACITY_SECTION, answer, brief=True)
     coverage = capacity_coverage_publication_data(context).get("status") == "available"
     return render_body(
         "outlook_capacity.html",
@@ -162,7 +163,8 @@ def build_outlook_housing(context):
     ]
     built = [*compared, replacement]
     variants = {name: _variant(context, name) for name in built}
-    census = _census_occupancy(context)
+    people_homes = build_people_homes(context, SECTION, demographic, base)
+    census = None if people_homes else _census_occupancy(context)
     census_data = census_household_dwelling_data(context)
     return render_body(
         "outlook_housing.html",
@@ -171,9 +173,11 @@ def build_outlook_housing(context):
         scenario=scenario_label(demographic),
         census=census,
         charts={
-            name: _chart(context, name, built if name == "gross" else compared, variants)
+            name: "" if people_homes and name == "occupancy"
+            else _chart(context, name, built if name == "gross" else compared, variants)
             for name in CHARTS
         },
+        people_homes=Markup(people_homes),
         difference=_difference(
             claim, occupied.get(unchanged), occupied[base] if unchanged != base else None
         ),

@@ -6,7 +6,7 @@
 {{ verdict(answer) | trim }}
 {{ chart }}
 {% else %}
-{% call unavailable() %}Kolik bytů bude potřeba, tento výpočet neobsahuje, proto kapacitu nemáme s čím porovnat.{% endcall %}
+{% call unavailable() %}{% if answer.need_calculated %}Rozpětí potřeby podle toho, kolik bytů zanikne, z podkladů určit nejde, proto ji tu s kapacitou neporovnáváme.{% else %}Kolik bytů bude potřeba, tento výpočet neobsahuje, proto kapacitu nemáme s čím porovnat.{% endif %}{% endcall %}
 {% endif %}
 <h3>Stihlo by se to postavit?</h3>
 {% if pace.real is not none %}
@@ -20,7 +20,7 @@ Stejným tempem by jich {{ "za " ~ answer.need.period if answer.need.period else
 {% call unavailable() %}Kolik bytů se v obci ročně dokončuje, tento výpočet neobsahuje.{% endcall %}
 {% endif %}
 {% if pace.model is not none and pace.share is not none and pace.model_years %}
-<p>Výpočet pro tyto plochy předpokládá, že se za {{ pace.model_years | number }} let zastaví {{ pace.share | percent }} z toho, co by se na ně vešlo,
+<p>Výpočet pro tyto plochy předpokládá, že se za {{ pace.model_years | exact }} let zastaví {{ pace.share | percent }} z toho, co by se na ně vešlo,
 tedy asi <strong>{{ pace.model | number(1 if pace.model < 10 else 0) }} bytů ročně</strong>. Je to zvolený předpoklad, ne zjištěné tempo.</p>
 {% endif %}
 {% endcall %}

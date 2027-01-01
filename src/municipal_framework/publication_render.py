@@ -77,6 +77,11 @@ def cz_about(value):
     return cz_number(about(value))
 
 
+def cz_about_change(value):
+    """Rounded change with its sign; a change that rounds to nothing is ``0``."""
+    return cz_number(about(value) * (-1 if value < 0 else 1), signed=True)
+
+
 def cz_about_range(low, high):
     """Two rounded ends of a range; one number when they look the same."""
     low, high = cz_about(low), cz_about(high)
@@ -87,11 +92,15 @@ def cz_period(first, last):
     return f"roky {first}–{last}" if first != last else f"rok {first}"
 
 
+def cz_exact(value):
+    """A number with as few of two decimal places as it needs."""
+    digits = next((n for n in (0, 1) if abs(value - round(value, n)) < 1e-9), 2)
+    return cz_number(value, digits)
+
+
 def cz_percent(share):
     """A share of one as a percentage with as few of two decimal places as it needs."""
-    percent = share * 100
-    digits = next((n for n in (0, 1) if abs(percent - round(percent, n)) < 1e-9), 2)
-    return f"{cz_number(percent, digits)} %"
+    return f"{cz_exact(share * 100)} %"
 
 
 COMPACT_SCALES = ((1e9, "mld."), (1e6, "mil."), (1e3, "tis."))

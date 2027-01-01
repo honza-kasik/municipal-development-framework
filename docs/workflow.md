@@ -288,8 +288,8 @@ namespaced input-finding lineage; incomplete inputs are marked by actual coverag
 
 `fiskalni-scenare.html` shows the difference in shared taxes year by year: a chart of
 scenarios that differ in migration and births, and a table with every year and scenario. A year
-known only by its bounds is in the table, not in the chart. `souvislosti.html` keeps the
-values of the last year and links to these charts.
+known only by its bounds is in the table, not in the chart. The overview ends with
+the last year of every scenario in all topics. The former `souvislosti.html` leads there.
 
 On `fiskalni-scenare.html`, `publish-composition` adds “Jak výsledek závisí na
 předpokladech?” from admitted fiscal sensitivity findings (`conditional_sensitivity`)

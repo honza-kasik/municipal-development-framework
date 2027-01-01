@@ -82,6 +82,7 @@ období; není to srovnání kapacity a požadavku za stejné období a nulový 
 požadavek neznamená nulovou poptávku po bytech.</p>
 {% endif %}
 {% endcall %}
+{% include "method_checks.html" %}
 {% call in_section("Význam stavů a datových druhů") %}
 {{ table("Legenda stavů", [("Stav", "text"), ("Význam", "text")], [
 ["pozorováno / ověřeno", "zaznamenaný nebo ověřený údaj z validovaného zdroje"],

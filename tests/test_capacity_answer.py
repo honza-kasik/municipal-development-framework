@@ -36,6 +36,7 @@ def answer(central, need_, *, low=100, high=900):
     found = {
         "low": variant(low), "central": central, "high": variant(high),
         "span": None if None in (low, high) else page.cz_about_range(low, high), "need": need_,
+        "need_calculated": bool(need_),
         "verdict": need_ and page.verdict(central, need_),
     }
     return {**found, "doubts": page.doubts(found)}
@@ -151,6 +152,15 @@ def test_every_number_of_the_answer_is_registered_in_reading_order():
     assert [value for _label, value in records.claims] == [538, 100, 900, 1, 480, 690]
 
 
+@pytest.mark.parametrize("gross, expected", [(538, [538, 100, 900, 480]), (30, [30, 100, 900, 50])])
+def test_overview_registers_only_the_numbers_it_shows(gross, expected):
+    records = context()
+    least = 1 if gross > 50 else 50
+    data = answer(variant(gross), need(least, 480, population=690, households=700))
+    page.claim_answer(records, "index", "S", data, brief=True)
+    assert [value for _label, value in records.claims] == expected
+
+
 def test_rejected_capacity_gives_no_answer():
     summary = {"central": {page.GROSS: 538}}
     rejected = {"central": {page.GROSS: {"usable": False}}}
@@ -162,12 +172,12 @@ def test_differences_skip_an_assumption_that_some_variant_lacks():
     density, share = page.DIFFERENCES[0][0], page.DIFFERENCES[1][0]
     rows = [
         {"row_type": "scenario_parameter", "scenario_id": name, "parameter": parameter, "value": v}
-        for parameter, values in ((density, "12 20 30"), (share, "0.65 0.8"))
+        for parameter, values in ((density, "12.5 20 30"), (share, "0.65 0.8"))
         for name, v in zip(page.VARIANTS, values.split(), strict=False)
     ]
     found = page.differences(context(assumptions=rows), answer(variant(538), None, high=None))
     assert found == [
-        ["Bytů na hektar pro bydlení", "12", "20", "30"],
+        ["Bytů na hektar pro bydlení", "12,5", "20", "30"],
         ["Vešlo by se asi bytů", "100", "540", "—"],
     ]
 
@@ -185,3 +195,13 @@ def test_overview_gives_the_same_result_without_the_reasons():
     assert "690" not in tight and "180" not in tight
     assert "Jisté" not in overview(answer(variant(800, (800, 800)), need(1, 480), low=500))
     assert "Co víme o možnostech výstavby" in overview(None)
+
+
+@pytest.mark.parametrize("calculated, phrase", [
+    (True, "Rozpětí potřeby podle toho, kolik bytů zanikne, z podkladů určit nejde"),
+    (False, "Kolik bytů bude potřeba, tento výpočet neobsahuje"),
+])
+def test_a_need_without_a_range_is_not_called_missing(calculated, phrase):
+    data = answer(variant(500), None) | {"need_calculated": calculated}
+    shown = [enough(data), text(page.build_answer(context(), "kapacita", data))]
+    assert all(phrase in part for part in shown)

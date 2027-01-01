@@ -13,7 +13,7 @@
 {% endif %}
 </div>
 {% if not need %}
-{% call unavailable() %}Kolik bytů bude potřeba, tento výpočet neobsahuje, proto nejde říct, jestli plochy stačí.{% endcall %}
+{% call unavailable() %}{% if answer.need_calculated %}Rozpětí potřeby podle toho, kolik bytů zanikne, z podkladů určit nejde, proto nejde říct, jestli plochy stačí. Co o potřebě víme, ukazuje <a href="potreba-bydleni.html">potřeba bydlení</a>.{% else %}Kolik bytů bude potřeba, tento výpočet neobsahuje, proto nejde říct, jestli plochy stačí.{% endif %}{% endcall %}
 {% endif %}
 <p class="outlook-answer"><strong>Jak moc je to jisté?</strong>
 Je to odhad, kolik by se na plochy vešlo, ne slib, že se to postaví. Nevíme, komu pozemky patří,

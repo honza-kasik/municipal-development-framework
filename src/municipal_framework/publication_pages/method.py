@@ -32,6 +32,10 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_demography import safe_inline
 from municipal_framework.publication_pages.demography_migration import has_domestic_migration
+from municipal_framework.publication_pages.method_checks import (
+    consistency_checks,
+    interpretation_boundaries,
+)
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import markdown_body, wrap_tables
 
@@ -242,6 +246,8 @@ def method_page(context: PublicationContext) -> dict:
         "domestic_migration": has_domestic_migration(context),
         "peer_migration": getattr(context, "peer_migration", None) or {},
         "limitations": _limitation_lists(context.manifest.get("limitations")),
+        "checks": consistency_checks(context.consistency_checks),
+        "boundaries": interpretation_boundaries(context),
         "unavailable_areas": Markup(
             _unavailable_table_html(context, limit=100, caption="Nedostupné oblasti vstupů")
         ),

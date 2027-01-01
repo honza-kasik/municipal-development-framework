@@ -68,6 +68,7 @@ def page(
     print_link: bool = True,
     navigation_html: str | None = None,
     body_end_html: str = "",
+    moved_to: str = "",
 ) -> str:
     """Render one page with ``templates/base.html``.
 
@@ -92,6 +93,7 @@ def page(
         print_link=print_link,
         navigation=None if navigation_html is None else Markup(navigation_html),
         body_end=Markup(body_end_html),
+        moved_to=moved_to,
     )
 
 

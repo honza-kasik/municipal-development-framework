@@ -18,7 +18,7 @@ from municipal_framework.publication_render import (
     about,
     cz_about,
     cz_about_range,
-    cz_number,
+    cz_exact,
     cz_percent,
 )
 from municipal_framework.publication_values import defer_derived, number, usable_number
@@ -127,13 +127,17 @@ def capacity_answer(context):
         **variants,
         "span": None if None in ends else cz_about_range(*ends),
         "need": need,
+        "need_calculated": bool(context.highlights.get("housing-demand")),
         "verdict": need and verdict(central, need),
     }
     return {**answer, "doubts": doubts(answer)}
 
 
-def claim_answer(context, page, section, answer):
-    """Register the numbers of the answer in the order in which the page shows them."""
+def claim_answer(context, page, section, answer, *, brief=False):
+    """Register the numbers of the answer in the order in which the page shows them.
+
+    The brief text of the overview names one end of the need and no higher needs.
+    """
     for name in ("central", "low", "high"):
         row = answer[name]
         defer_derived(
@@ -144,11 +148,16 @@ def claim_answer(context, page, section, answer):
     need = answer["need"]
     if not need:
         return
-    for label, row in (("nejméně", need["least"]), ("nejvíce", need["most"])):
+    ends = [("nejméně", need["least"]), ("nejvíce", need["most"])]
+    if brief:
+        ends = ends[:1] if answer["verdict"] == "short" else ends[1:]
+    for label, row in ends:
         defer_derived(
             context, page, section, f"Potřeba nových bytů – {label}", row["dwellings"], "bytů",
             row["source"], status="conditional", evidence_ids=row["evidence_ids"],
         )
+    if brief:
+        return
     if other := need["population"]:
         defer_derived(
             context, page, section, "Potřeba nových bytů při jiném vývoji obyvatel",
@@ -179,7 +188,7 @@ def differences(context, answer):
     for parameter, label, share in DIFFERENCES:
         values = [assumed.get(parameter, {}).get(name) for name in VARIANTS]
         if None not in values:
-            rows.append([label, *(cz_percent(v) if share else cz_number(v) for v in values)])
+            rows.append([label, *(cz_percent(v) if share else cz_exact(v) for v in values)])
     if rows:
         grosses = [answer[name]["gross"] for name in VARIANTS]
         rows.append(["Vešlo by se asi bytů", *(

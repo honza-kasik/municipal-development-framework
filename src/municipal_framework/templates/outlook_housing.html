@@ -1,5 +1,6 @@
 {% from "parts.html" import in_section %}
 {% call in_section(section, "vyhled-bydleni") %}
+{{ people_homes }}
 {% if difference %}
 <p class="outlook-answer"><strong>Závěr:</strong> Při stejném počtu obyvatel
 vychází v hlavní variantě vývoje domácností
@@ -11,8 +12,7 @@ přibližně stejně obydlených bytů
 v roce {{ horizon }} než při domácnostech stejně velkých jako v roce 2021. Měří se rozdíl v počtu obydlených bytů;
 počet nových bytů se počítá zvlášť.</p>
 {% endif %}
-<p>Když v jednom bytě bydlí méně lidí, stejný počet obyvatel potřebuje více bytů.
-Srovnání drží stejný demografický scénář ({{ scenario }})
+<p>{% if not people_homes %}Když v jednom bytě bydlí méně lidí, stejný počet obyvatel potřebuje více bytů. {% endif %}Srovnání drží stejný demografický scénář ({{ scenario }})
 a mění předpoklady o domácnostech či obnově fondu.</p>
 {% if census %}
 <p>Při sčítání v roce {{ census.year }} připadalo na obydlený byt
