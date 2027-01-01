@@ -593,6 +593,7 @@ def _effective_horizon_scope_problems(site: Path, context: PublicationContext) -
         SCENARIO_SERIES_EXPORT,
         "data/domestic-migration.csv",
         "data/domestic-migration-coverage.csv",
+        "data/international-migration.csv",
         "data/vekove-slozeni.csv",
         "data/fiskalni-citlivosti.csv",
         FUNCTIONAL_EXPORT,

@@ -84,6 +84,7 @@ from municipal_framework.publication_pages.commuting import (
 from municipal_framework.publication_pages.demography import (
     build_demography_page,
 )
+from municipal_framework.publication_pages.demography_migration import migration_components
 from municipal_framework.publication_pages.finance import (
     FUNCTIONAL_EXPORT,
     build_finance_page,
@@ -1353,29 +1354,8 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
     )
     migration = demography_migration_data(context)
     migration_present = (migration.get("status") == "present" and bool(migration.get("coverage")))
-    if migration_present:
-        add_component(
-            "demography-migration-extracts",
-            "derived_extract",
-            ["data/domestic-migration.csv", "data/domestic-migration-coverage.csv"],
-            rights_status=(
-                "cleared_owner_approved_release"
-                if approved
-                else "source_terms_verification_pending_owner_release"
-            ),
-            rights_decision=(
-                "derived_factual_extract_from_csu_public_api_with_attribution"
-            ),
-            license="ČSÚ Mobilita public API data – source terms apply; attribution required",
-            attribution="Český statistický úřad – API Mobilita (DojizdkovyProud, "
-            "matice migrace, ukazatel POCET)",
-            source_reference="upstream:demography:sources.json; claim-register.csv",
-            transformation="validated annual origin–destination rows and coverage statuses "
-            "clipped to the publication observation scope; missing rows not zero-filled; "
-            "raw API responses and caches not distributed",
-            note="Both domestic_migration.csv and domestic_migration_coverage.csv are "
-            "required together; the extracts mirror the verified upstream demography run.",
-        )
+    for component_id, members, meta in migration_components(approved):
+        add_component(component_id, "derived_extract", members, **meta)
     if "data/vekove-slozeni.csv" in base_files:
         add_component(
             "demography-age-composition-extracts",

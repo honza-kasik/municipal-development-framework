@@ -22,6 +22,7 @@ from municipal_framework.migration_evidence import (
     finding_is_usable,
     flow_finding_id,
     verify_migration_aggregate,
+    without_other_municipalities,
 )
 from municipal_framework.migration_publication import (
     MIGRATION_FILES,
@@ -789,13 +790,12 @@ def publish_demography(run: Path, out: Path, interpretation=None, ai_tools=()):
                    f'<ul>{download_links}</ul>')
     if sources.get("verified_objects"):
         source_note += '<h3>Použité zdroje ČSÚ</h3><ul>'
-        for name, info in sorted(sources["verified_objects"].items()):
-            target = info.get("url", "")
-            label = safe_inline(f"[{name}]({target})", downloads)
+        for name, info in sorted(
+            without_other_municipalities(sources["verified_objects"], code).items()):
+            label = safe_inline(f"[{name}]({info.get('url', '')})", downloads)
             source_note += (
                 f'<li>{label} · {html.escape(str(info.get("downloaded_at", "")))} · '
-                f'<code>{html.escape(str(info.get("sha256", "")))}</code></li>'
-            )
+                f'<code>{html.escape(str(info.get("sha256", "")))}</code></li>')
         source_note += '</ul>'
     limitations = validation.get("projection_limitations", [])
     coverage = validation.get("annual_coverage", {})

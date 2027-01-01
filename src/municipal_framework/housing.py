@@ -841,6 +841,7 @@ def run(
         cache=demography_cache,
         offline=offline,
         refresh=refresh,
+        abroad=False,
     )
     demo_result = out / "demography" / demo_checkpoint["result_directory"]
     demo_validation = json.loads((demo_result / "validation.json").read_text(encoding="utf-8"))

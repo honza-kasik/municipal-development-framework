@@ -54,6 +54,14 @@ def export_rows(path, fields, rows):
         writer.writerows(rows)
 
 
+def accepted_moves(coverage_rows):
+    """``{(year, direction): moves}`` of the complete and accepted directions."""
+    return {
+        (row["year"], row["direction"]): row["observed_moves"]
+        for row in coverage_rows if row["status"] in VERIFIED_COVERAGE_STATUSES
+    }
+
+
 def _coordinated_url(url, code, year):
     return url == mobility_year_source(code, year)["url"]
 

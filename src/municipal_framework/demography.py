@@ -10,6 +10,7 @@ from polars.exceptions import PolarsError
 
 from municipal_framework import run_store
 from municipal_framework.analyze import make_panel
+from municipal_framework.cz import international_migration as international
 from municipal_framework.cz import normalize
 from municipal_framework.cz.demographic_sources import count, select, unique_map
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
@@ -24,6 +25,7 @@ from municipal_framework.cz.demography_sources import (
 from municipal_framework.cz.domestic_migration import (
     COVERAGE_FIELDS,
     FLOW_FIELDS,
+    accepted_moves,
     build_domestic_migration,
     export_rows,
 )
@@ -61,6 +63,7 @@ REQUIRED_RESULTS = (
     "domestic_migration.csv",
     "domestic_migration_coverage.csv",
     "evidence.json",
+    international.DATASET,
     "mos_observations.csv",
     "report.md",
     "run_identity.json",
@@ -586,6 +589,47 @@ def fingerprint(parameters, manifest, missing):
     return run_store.analytical_fingerprint(inputs), inputs
 
 
+def _acquire_migration(sources, code, years, cache, *, offline, refresh):
+    """Add the sources of migration to the acquired ones; return the years they cover."""
+    paths = sources[0]
+    *mobility, available, timeinfo_name = acquire_mobility(
+        code, years, cache, offline=offline, refresh=refresh, acquire_func=acquire
+    )
+    for target, values in zip(sources, mobility, strict=True):
+        target.update(values)
+    district = international.acquire_district(
+        paths, code, [year for year in years if year in available], cache,
+        offline=offline, refresh=refresh, acquire_func=acquire,
+    )
+    for target, values in zip(sources, district, strict=True):
+        target.update(values)
+    return available, timeinfo_name
+
+
+def _migration(sources, code, first, last, available, timeinfo_name, destination, abroad):
+    """Write domestic moves and moves across the state border; return their findings.
+
+    Without ``abroad`` the file of moves across the border has no rows.
+    """
+    paths, manifest, missing = sources
+    flows, coverage, summary, issues = build_domestic_migration(
+        paths, manifest, missing, code=code, first=first, last=last,
+        available_years=available, timeinfo_name=timeinfo_name,
+    )
+    export_rows(destination / "domestic_migration.csv", FLOW_FIELDS, flows)
+    export_rows(destination / "domestic_migration_coverage.csv", COVERAGE_FIELDS, coverage)
+    rows, abroad_issues = international.build_international_migration(
+        paths, code, range(first, last + 1) if abroad else (),
+        None if timeinfo_name in missing else available, accepted_moves(coverage),
+    )
+    export_rows(destination / international.DATASET, international.FIELDS, rows)
+    findings = [
+        *build_migration_findings(flows, coverage, code),
+        *international.build_international_findings(rows),
+    ]
+    return findings, summary, [*issues, *abroad_issues]
+
+
 def run(
     query,
     *,
@@ -598,13 +642,17 @@ def run(
     offline=False,
     refresh=False,
     backtest=False,
+    abroad=True,
 ):
+    """Population study.  ``abroad=False`` leaves out moves from and to abroad, which need
+    the sources of the whole district."""
     if not 2000 <= first <= last < date.today().year:
         raise ValueError("Historical window must cover complete calendar years from 2000")
     config = catalogue(first, last)
     if horizon is None:
         config = {
-            key: spec for key, spec in config.items() if key.startswith("mos_") or key == "OBY02E"
+            key: spec for key, spec in config.items() if key.startswith("mos_")
+            or key in {"OBY02E", *(international.SOURCES if abroad else ())}
         }
     key = "mos_territories"
     paths, manifest, missing = acquire(
@@ -623,19 +671,10 @@ def run(
     paths.update(rest)
     manifest.update(other_manifest)
     missing.update(other_missing)
-    mobility_paths, mobility_manifest, mobility_missing, mobility_years, timeinfo_name = (
-        acquire_mobility(
-            municipality["code"],
-            range(first, last + 1),
-            cache,
-            offline=offline,
-            refresh=refresh,
-            acquire_func=acquire,
-        )
+    mobility_years, timeinfo_name = _acquire_migration(
+        (paths, manifest, missing), municipality["code"], range(first, last + 1), cache,
+        offline=offline, refresh=refresh,
     )
-    paths.update(mobility_paths)
-    manifest.update(mobility_manifest)
-    missing.update(mobility_missing)
     params = {
         "municipality": municipality,
         "first": first,
@@ -663,19 +702,9 @@ def run(
     code = municipality["code"]
     LOG.info("Zpracovávám historické řady a kontroluji bilanci")
     panel, annual, broad, notes = history(paths, territories, code, first, last, destination)
-    flow_rows, coverage_rows, mobility_summary, mobility_issues = build_domestic_migration(
-        paths,
-        manifest,
-        missing,
-        code=code,
-        first=first,
-        last=last,
-        available_years=mobility_years,
-        timeinfo_name=timeinfo_name,
-    )
-    export_rows(destination / "domestic_migration.csv", FLOW_FIELDS, flow_rows)
-    export_rows(
-        destination / "domestic_migration_coverage.csv", COVERAGE_FIELDS, coverage_rows
+    migration_findings, mobility_summary, mobility_issues = _migration(
+        (paths, manifest, missing), code, first, last, mobility_years, timeinfo_name,
+        destination, abroad,
     )
     notes.extend(mobility_issues)
     closing = max(row["year"] for row in annual if row["population"] is not None)
@@ -716,7 +745,7 @@ def run(
     elif horizon is not None and (parameters["limitations"]):
         status = RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS
     evidence = summary(annual, projections, municipality)
-    evidence["findings"].extend(build_migration_findings(flow_rows, coverage_rows, code))
+    evidence["findings"].extend(migration_findings)
     evidence.update(
         {
             "source_registry": "sources.json",

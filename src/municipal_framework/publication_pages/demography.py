@@ -24,6 +24,12 @@ from municipal_framework.publication_pages.demography_scenarios import (
     build_demography_scenarios,
     usable_scenarios,
 )
+from municipal_framework.publication_pages.international_migration import (
+    ANCHOR as ABROAD,
+)
+from municipal_framework.publication_pages.international_migration import (
+    build_international_migration_section,
+)
 from municipal_framework.publication_pages.population_answer import build_answer
 from municipal_framework.publication_pages.population_peers import build_population_peers_section
 from municipal_framework.publication_parts import domain_page
@@ -202,11 +208,15 @@ def demography_page(context: PublicationContext) -> dict:
     highlights = context.highlights.get("demography") or {}
     start_year, end_year = (highlights.get(f"observed_{end}_year") for end in ("start", "end"))
     scenarios = usable_scenarios(context, highlights.get("scenarios") or {})
+    abroad = build_international_migration_section(context, slug)
     return {
         "answer": Markup(build_answer(context, slug, highlights, scenarios)),
         "history": _history(context, slug, start_year, end_year),
         "breaks": _breaks(highlights.get("breaks") or {}),
-        "migration": Markup(build_demography_migration_section(context, slug)),
+        "abroad": Markup(abroad),
+        "migration": Markup(build_demography_migration_section(
+            context, slug, f"#{ABROAD}" if abroad else "",
+        )),
         "peers": Markup(build_population_peers_section(context, slug)),
         "scenarios": Markup(build_demography_scenarios(
             context, slug, scenarios,
