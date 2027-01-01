@@ -406,7 +406,7 @@ def test_publication_integrates_age_findings_chart_table_csv_and_claims(tmp_path
     manifest = publish_composition(out, site)
     assert manifest["status"] == "generated"
     html = (site / "obyvatelstvo.html").read_text(encoding="utf-8")
-    assert "Jak se může změnit věkové složení obyvatel?" in html
+    assert "Jak se změní věk obyvatel?" in html
     assert html.count('id="vekove-slozeni"') == 1
     assert "Vybrat věkové skupiny" in html
     assert "Přesné hodnoty" in html
@@ -435,7 +435,7 @@ def test_publication_integrates_age_findings_chart_table_csv_and_claims(tmp_path
     assert any(row["population"] != "" for row in tree)
     claims = list(csv.DictReader((site / "claim-register.csv").open(encoding="utf-8")))
     age_claims = [
-        row for row in claims if row["section"] == "Jak se může změnit věkové složení obyvatel?"
+        row for row in claims if row["section"] == "Jak se změní věk obyvatel?"
     ]
     assert age_claims
     assert any(row["evidence_ids"].startswith("demography:AGE-") for row in age_claims)

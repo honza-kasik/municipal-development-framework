@@ -285,7 +285,7 @@ evidence/registers are checked for that provenance. Unavailable values stay null
 observed zeros stay zero; incomplete inputs are labelled by actual coverage. Overlapping
 groups are never summed.
 
-`publish-composition` adds “Jak se může změnit věkové složení obyvatel?” to
+`publish-composition` adds “Jak se změní věk obyvatel?” to
 `obyvatelstvo.html` when the findings are available. The static default chart and exact
 table show children 0–14, residents 15–64 and seniors 65+ in the reference scenario.
 Progressive controls expose exactly the actually available groups, scenarios and

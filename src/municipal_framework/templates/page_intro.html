@@ -5,9 +5,7 @@
 {%- endmacro %}
 
 {% macro _answer(slug) -%}
-{% if slug == "obyvatelstvo" %}
-Stránka ukazuje minulý vývoj a několik {% call _term("podmineny-scenar") %}podmíněných scénářů{% endcall %}. Scénář není předpověď: ukazuje, co by se stalo za určitých předpokladů o stěhování, narozených dětech a délce života.
-{% elif slug == "finance" %}
+{% if slug == "finance" %}
 Údaje jsou za skutečné rozpočtové roky v běžných cenách. Srovnání s podobně velkými obcemi je jen orientační – ukazuje, jak si obec stojí, ne kdo je lepší.
 {% elif slug == "rud" %}
 Zákonný podíl je vypočtený z ověřených pravidel. {% call _term("rud-rozdil") %}Modelový výnos{% endcall %} je jen podmíněný odhad, ne slib, že obec přesně tolik peněz dostane.

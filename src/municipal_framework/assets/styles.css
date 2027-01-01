@@ -812,7 +812,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 
 /* Age composition section – progressive enhancement with static no-JS fallback */
 .composition-publication .age-composition [hidden] { display: none !important; }
-.composition-publication .age-composition .age-intro { max-width: 80ch; }
 .composition-publication .age-controls { display: none; border: 1px solid #d9e6f3; border-radius: 14px; background: #f7fbff; padding: 12px 14px; margin: 12px 0; }
 .composition-publication .age-composition.is-ready .age-controls { display: block; }
 .composition-publication .age-controls-main { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
@@ -842,10 +841,6 @@ svg.geo-svg { border: 0; background: #fbfdff; }
 .composition-publication .age-all-values { border: 1px solid #d9e6f3; border-radius: 12px; padding: 8px 12px; margin: 12px 0; background: #fbfdff; }
 .composition-publication .age-table-note { font-size: .88rem; color: #3b4e64; margin: 6px 0 8px; }
 .composition-publication .age-downloads a { font-weight: 600; }
-.composition-publication .age-explanation { border-left: 4px solid #1b64be; padding: 4px 0 4px 12px; margin: 14px 0; }
-.composition-publication .age-explanation h3 { margin: 0 0 6px; font-size: 1.05rem; }
-.composition-publication .age-explanation p { margin: 6px 0; max-width: 88ch; }
-.composition-publication .age-explanation-note { font-size: .9rem; color: #40536b; }
 @media (max-width: 600px) {
   .composition-publication .age-controls-main { align-items: stretch; }
   .composition-publication .age-field { min-width: 100%; }

@@ -1,36 +1,27 @@
-{% from "parts.html" import caveat, exact_values, glossary_link, in_section, note, unavailable %}
-{% from "scenario_cards.html" import scenario_cards %}
-{% call in_section("Podmíněné demografické scénáře") %}
-{% if results %}
+{% from "parts.html" import caveat, exact_values, figure, in_section, unavailable %}
+{% call in_section(title, "jak-to-muze-byt-dal") %}
+{% if outcomes %}
+<p>{% if migration_decides %}Nejvíc záleží na stěhování. {% endif %}{% if migration_years == "same" %}Každý scénář počítá se stejným počtem přistěhovalých v každém roce a stejně tak se stejným počtem odstěhovalých. {% endif %}{% if has_catalogue %}Co který scénář znamená, vysvětluje <a href="zdroje-metodika-a-omezeni.html#scenare-demografie">přehled scénářů</a>.{% endif %}</p>
 {{ annual.explorer }}
-{% if catalogue %}
-{{ glossary_link("scenare-demografie") }}
-{# The full catalogue is secondary to the results and repeated on the method page, so it
-   starts collapsed. #}
-<details class="scenario-assumptions"><summary>Co předpokládají jednotlivé scénáře ({{ catalogue.count }})</summary>
-{% call note("Společná nastavení demografických scénářů") %}{{ catalogue.common }}{% endcall %}
-{{ scenario_cards(catalogue.cards) }}
-</details>
-{% endif %}
-<h3>Výsledek scénářů na efektivním horizontu</h3>
-{{ table("Podmíněné scénáře – koncový stav obyvatel (efektivní horizont " ~ horizon ~ ")", [("Scénář", "text"), ("Rok", "num"), ("Obyvatelé", "num"), ("Stav", "text")], results) }}
-{% call caveat() %}
-Scénáře jsou podmíněné kohortní výpočty podle zadaných předpokladů;
-nevyjadřují pravděpodobnost ani doporučení a nejde o předpověď.
+{% call figure() %}
+{{ table(outcomes.caption, [("Scénář vývoje obyvatel", "text"), ("Přistěhuje se ročně", "num"), ("Odstěhuje se ročně", "num"), ("Rozdíl", "num"), (outcomes.last_column, "num")], outcomes.rows, "stehovani-podle-scenaru") }}
 {% endcall %}
+{% if migration_years == "vary" %}
+<p>Roční počty se v některých scénářích mění; v tabulce je jejich průměr za všechny roky.</p>
+{% endif %}
 {% if annual.rows %}
+{% call exact_values("Přesné hodnoty po letech") %}
+{{ table("Scénáře po letech do roku " ~ horizon, [("Scénář", "text"), ("Rok", "num"), ("Počet obyvatel", "num"), ("Narození", "num"), ("Zemřelí", "num"), ("Přistěhovalí", "num"), ("Vystěhovalí", "num"), ("Saldo stěhování", "num")], annual.rows) }}
+{% endcall %}
 {% if birth_errors %}
 <h3>Jak přesný je odhad počtu narozených?</h3>
 <p>Kolik se narodí dětí, se odhaduje těžko. Vyzkoušeli jsme to na minulých letech
 ve více než 5 800 českých obcích. V obcích {{ birth_errors.group }} se odhad počtu narozených
-za tři roky dohromady lišil od skutečnosti asi o {{ birth_errors.total }} %, v jednotlivých
-letech asi o {{ birth_errors.single }} %. Když po roce 2022 porodnost prudce klesla, byl rozdíl
-za tři roky asi {{ birth_errors.turn }} %. Zkoušeli jsme jen odhad porodnosti, se skutečným
+za tři roky dohromady lišil od skutečnosti asi o {{ birth_errors.total }}&nbsp;%, v jednotlivých
+letech asi o {{ birth_errors.single }}&nbsp;%. Když po roce 2022 porodnost prudce klesla, byl rozdíl
+za tři roky asi {{ birth_errors.turn }}&nbsp;%. Zkoušeli jsme jen odhad porodnosti, se skutečným
 počtem žen. Scénáře odhadují i stěhování, a proto se mohou splést víc.</p>
 {% endif %}
-{% call exact_values() %}
-{{ table("Roční průběh demografických scénářů do efektivního horizontu " ~ horizon, [("Scénář", "text"), ("Rok", "num"), ("Počet obyvatel", "num"), ("Narození", "num"), ("Zemřelí", "num"), ("Přistěhovalí", "num"), ("Vystěhovalí", "num"), ("Saldo stěhování", "num")], annual.rows) }}
-{% endcall %}
 {% endif %}
 {% else %}
 {% call unavailable() %}
@@ -39,10 +30,9 @@ Podmíněné demografické scénáře nejsou v tomto ověřeném běhu k dispozi
 Historická data zůstávají dostupná.
 {% endcall %}
 {% endif %}
-{% endcall %}
-{% if migration_charts %}
-{% call in_section("Stěhování podle scénářů", "stehovani-podle-scenaru") %}
-<p>Roční počty přistěhovalých a vystěhovalých podle vybraných scénářů.</p>
-{{ migration_charts }}
+{% if missing_scenarios %}
+{% call caveat() %}
+Na efektivním horizontu {{ horizon_year }} chybí scénáře: {{ missing_scenarios | join(", ") }}.
 {% endcall %}
 {% endif %}
+{% endcall %}

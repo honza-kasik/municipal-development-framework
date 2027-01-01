@@ -1,52 +1,27 @@
-{% from "parts.html" import caveat, exact_values, in_section, note, unavailable %}
+{% from "parts.html" import exact_values, in_section, unavailable %}
 <h1>{{ title }}</h1>
-<p class="lead">Historický vývoj počtu obyvatel, přirozené a migrační bilance,
-věkové struktury a podmíněné demografické scénáře.</p>
-{{ scope }}
-{{ key_figures }}
-{% if has_annual_rows %}
+{{ answer }}
+{% call in_section("Jak se počet lidí měnil a proč?", "jak-se-pocet-menil") %}
 {% if history %}
-{% call in_section("Historický vývoj v čase") %}
+<p>Graf začíná počtem obyvatel. V nabídce „Ukazatel“ si můžete přepnout třeba na narozené,
+zemřelé, přistěhovalé nebo věk.</p>
 {{ history.explorer }}
 {{ history.tables }}
-{% call note() %}
-Roční hodnoty pocházejí z ověřeného demografického běhu.
-Případné metodické a územní zlomy jsou uvedeny níže; nejsou slučovány
-do srovnatelných intervalů.
-{% endcall %}
-{% endcall %}
-{% endif %}
-{% if breaks %}
-{% call note() %}
-Zjištěné zlomy časové řady: {{ breaks | join("; ") }}. Hodnoty před a po zlomu nejsou bez vysvětlení slučovány.
-{% endcall %}
-{% endif %}
 {% else %}
 {% call unavailable() %}
 Podrobná roční řada není v ověřeném upstream běhu k dispozici;
 zobrazujeme pouze konsolidované ukazatele z kompozičního běhu.
 {% endcall %}
 {% endif %}
-{{ peers }}
+{% if breaks %}
+{% call exact_values("Kdy nejdou roky úplně srovnat") %}
+<p>Zjištěné zlomy časové řady: {{ breaks | join("; ") }}. Hodnoty před zlomem a po něm nejsou
+plně srovnatelné.</p>
+{% endcall %}
+{% endif %}
+{% endcall %}
 {{ migration }}
-{{ age_composition }}
-{% if opening %}
-{% call in_section("Věková struktura na počátku projekce") %}
-<figure class="static-figure"><figcaption>Rekonstruovaná výchozí věková
-struktura podle pohlaví (osoby). Podrobná tabulka je alternativou k obrázku.</figcaption>
-{{ opening.pyramid }}</figure>
-{% call exact_values("Zobrazit přesné hodnoty") %}
-{{ table("Výchozí věková struktura (rekonstrukce, osoby)", [("Věk", "text"), ("Muži", "num"), ("Ženy", "num")], opening.rows) }}
-{% endcall %}
-{% call caveat() %}
-Věková struktura je rekonstruovaný modelový vstup, nikoli přímo
-pozorovaný census osob v jednotlivých pásmech.
-{% endcall %}
-{% endcall %}
-{% endif %}
+{{ peers }}
 {{ scenarios }}
-{% if missing_scenarios %}
-{% call caveat() %}
-Na efektivním horizontu {{ horizon_year }} chybí scénáře: {{ missing_scenarios | join(", ") }}.
-{% endcall %}
-{% endif %}
+{{ age_composition }}
+{{ scope }}

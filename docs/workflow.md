@@ -313,9 +313,9 @@ lower/upper bounds around a visible zero axis, and selected CSV downloads share 
 same canonical fields and actual status/consumption values as the full CSV. The overview page includes a short link to this
 question in coordination with the overview question links.
 
-On `obyvatelstvo.html` this produces the section “Jak se může změnit věkové složení
-obyvatel?” with a clear default chart for children 0–14, residents 15–64 and seniors 65+
-in the reference scenario, controls for the other actually available groups, scenarios
+On `obyvatelstvo.html` this produces the section “Jak se změní věk obyvatel?” with
+three rounded changes and a clear default chart for children 0–14, residents 15–64 and
+seniors 65+ in the reference scenario, controls for the other actually available groups, scenarios
 and in-horizon period, a wrapping accessible HTML legend with unique color/dash styles,
 explicit overlap warnings, exact tables for the selected range and a full no-JavaScript
 table of all available groups/scenarios. The downloadable
@@ -413,16 +413,17 @@ limitation, while the chart uses only complete comparable coverage in both direc
 opening age pyramid when available, numerical tables, the deterministic report,
 diagnostics, source references and downloadable evidence. When the run contains the
 verified Mobilita internal-migration outputs, the site adds the Czech section “Odkud se lidé
-přistěhovali a kam se odstěhovali?” with two ranked tables, period and coverage
-metadata, verified source links and the complete CSV downloads. A static offline
-grouped bar chart “Příchody a odchody podle obcí” appears above the tables for up to
-eight municipalities with verified values in both directions for all displayed years,
-sorted by the combined total and then by municipality code; exact values and patterns
-keep it readable without JavaScript or colour, and missing comparable data leaves a
-short explanation with the tables still available. Table and chart source links point to
+stěhují a kam odcházejí?”. A static offline grouped bar chart shows up to eight
+municipalities with verified values in both directions for all displayed years, sorted by
+the combined total and then by municipality code; missing comparable data leaves a short
+explanation. One collapsed table below it gives arrivals, departures and their difference
+for up to fifteen municipalities, with the coverage, the verified source links and the
+complete CSV downloads. A difference is given only when both directions cover the same
+years; rows with other years name them. Municipalities that share their name keep their
+code. Table and chart source links point to
 the pinned annual API responses used for the displayed numbers and to `/TimeInfo` as the
-evidence of available years. The reverse direction is shown only when its coverage is
-documented, and missing source rows are not treated as zeros. A municipality with a documented partial subtotal remains in the ranking with
+evidence of available years. Missing source rows are not treated as zeros.
+A municipality with a documented partial subtotal remains in the ranking with
 its per-municipality coverage label; missing years stay unknown. `publish-demography`
 also writes `claim-register.csv` with the provenance of displayed migration values and
 CSV files and `distribution-inventory.json` with component- and file-level rights

@@ -9,6 +9,8 @@ never summed into an additive total.
 
 from __future__ import annotations
 
+import math
+
 from markupsafe import Markup
 
 from municipal_framework.age_composition import (
@@ -23,10 +25,10 @@ from municipal_framework.chart_components import line_chart
 from municipal_framework.page_templates import part
 from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_parts import render_body
-from municipal_framework.publication_render import cz_number
+from municipal_framework.publication_render import about, cz_number
 from municipal_framework.publication_values import csv_export
 
-SECTION_TITLE = "Jak se může změnit věkové složení obyvatel?"
+SECTION_TITLE = "Jak se změní věk obyvatel?"
 SECTION_ANCHOR = "vekove-slozeni"
 CSV_PATH = "data/vekove-slozeni.csv"
 CSV_FIELDS = (
@@ -45,6 +47,19 @@ CSV_FIELDS = (
     "finding_id",
 )
 DEFAULT_SCENARIO = "recent"
+EXPLAINED_GROUPS = {
+    "total": "Celkový počet obyvatel",
+    "children_0_14": "Počet dětí 0–14 let",
+    "school_6_14": "Počet obyvatel ve školním věku 6–14 let",
+    "working_age_15_64": "Počet obyvatel 15–64 let",
+    "age_65_plus": "Počet seniorů 65+",
+    "age_85_plus": "Počet obyvatel 85+",
+}
+CARDS = {
+    "children_0_14": "Děti 0–14 let",
+    "working_age_15_64": "Lidé 15–64 let",
+    "age_65_plus": "Senioři 65+",
+}
 
 
 def age_composition_data(context):
@@ -240,136 +255,97 @@ def _control_options(presentation):
     }
 
 
-def _explanation(context, slug, presentation):
-    """Return the evidence-linked sentences that explain the reference scenario."""
+def _claim_finding(context, slug, label, finding, value):
+    context.add_claim(
+        slug,
+        SECTION_TITLE,
+        label,
+        kind="finding_value",
+        evidence_ids=[finding["id"]],
+        value=float(value),
+        unit="osob",
+        status=finding.get("consumption_status") or finding.get("status")
+        or "conditional_scenario",
+        source_reference=finding.get("source_reference")
+        or (
+            "upstream:demography:projection_groups.csv:"
+            f"scenario={finding.get('scenario')}:year={finding.get('year')}"
+            f":age_group={finding.get('age_group')}"
+        ),
+    )
+
+
+def _changes(context, slug, presentation):
+    """First and last number and the change of every explained group in the main scenario.
+
+    A group without a usable finding for both years is left out; ``change`` is ``None``
+    when only the finding of the change is missing.
+    """
     years = presentation.get("years") or []
     scenario = presentation.get("reference_scenario") or DEFAULT_SCENARIO
-    scenario_ids = [item["id"] for item in presentation.get("scenarios") or []]
-    if len(years) < 2 or scenario not in scenario_ids:
-        return []
-    start_year, end_year = years[0], years[-1]
-    scenario_text = scenario_label_cs(scenario)
-    claims_added = []
-
-    def claim(label, finding, value):
-        if finding is None or value is None:
-            return None
-        finding_id = finding.get("id")
-        if not finding_id:
-            return None
-        context.add_claim(
-            slug,
-            SECTION_TITLE,
-            label,
-            kind="finding_value",
-            evidence_ids=[finding_id],
-            value=float(value),
-            unit="osob",
-            status=(
-                finding.get("consumption_status")
-                or finding.get("status")
-                or "conditional_scenario"
-            ),
-            source_reference=finding.get("source_reference")
-            or (
-                "upstream:demography:projection_groups.csv:"
-                f"scenario={scenario}:year={end_year}:age_group={finding.get('age_group')}"
-            ),
-        )
-        claims_added.append(finding_id)
-        return finding_id
-
-    def value_data(group_id):
-        start = _value_at(presentation, group_id, scenario, start_year)
-        end = _value_at(presentation, group_id, scenario, end_year)
-        if start is None or end is None:
-            return None
-        start_finding = _finding_for(context, group_id, scenario, start_year)
-        end_finding = _finding_for(context, group_id, scenario, end_year)
-        change_finding = _finding_for(
-            context, group_id, scenario, end_year, baseline_year=start_year
-        )
-        if start_finding is None or end_finding is None:
-            return None
-        return {
+    known = {item["id"] for item in presentation.get("scenarios") or []}
+    if len(years) < 2 or scenario not in known:
+        return {}
+    first, last = years[0], years[-1]
+    changes = {}
+    for group_id, subject in EXPLAINED_GROUPS.items():
+        start, end = (_value_at(presentation, group_id, scenario, year) for year in (first, last))
+        findings = [_finding_for(context, group_id, scenario, year) for year in (first, last)]
+        if None in (start, end, *findings):
+            continue
+        change = _finding_for(context, group_id, scenario, last, baseline_year=first)
+        for year, finding, value in zip((first, last), findings, (start, end), strict=True):
+            _claim_finding(context, slug, f"{subject} ({year})", finding, value)
+        if change is not None:
+            _claim_finding(
+                context, slug, f"Změna – {subject} ({first}–{last})", change, end - start
+            )
+        changes[group_id] = {
+            "subject": subject,
             "start": start,
             "end": end,
-            "change": end - start,
-            "start_finding": start_finding,
-            "end_finding": end_finding,
-            "change_finding": change_finding,
-            "label": CATALOG_BY_ID[group_id]["label"],
+            "change": None if change is None else end - start,
         }
-
-    def trend_sentence(data, subject, start_label="", end_label=""):
-        if data is None:
-            return None
-        difference = data["change"]
-        if abs(difference) < 0.5:
-            phrase = (
-                f"{subject} zůstává přibližně na {_format(data['start'], 0)} obyvatelích "
-                f"na konci roku {start_year} i {_format(data['end'], 0)} na konci roku {end_year}."
-            )
-            claim(f"Vysvětlení – {subject} ({start_year})", data["start_finding"], data["start"])
-            claim(f"Vysvětlení – {subject} ({end_year})", data["end_finding"], data["end"])
-            return phrase
-        claim(f"Vysvětlení – {subject} ({start_year})", data["start_finding"], data["start"])
-        claim(f"Vysvětlení – {subject} ({end_year})", data["end_finding"], data["end"])
-        if data["change_finding"] is None:
-            return (
-                f"{subject} je {_format(data['start'], 0)} (konec roku {start_year}) "
-                f"a {_format(data['end'], 0)} (konec roku {end_year})."
-            )
-        verb = "klesá" if difference < 0 else "roste"
-        direction = "méně" if difference < 0 else "více"
-        phrase = (
-            f"{subject} {verb} z {_format(data['start'], 0)} (konec roku {start_year}) "
-            f"na {_format(data['end'], 0)} (konec roku {end_year}), tedy o "
-            f"{_format(abs(difference), 0)} osob {direction}."
-        )
-        claim(
-            f"Vysvětlení – změna {subject} ({start_year}–{end_year})",
-            data["change_finding"],
-            difference,
-        )
-        return phrase
-
-    total = value_data("total")
-    children = value_data("children_0_14")
-    school = value_data("school_6_14")
-    working = value_data("working_age_15_64")
-    seniors = value_data("age_65_plus")
-    oldest = value_data("age_85_plus")
-    sentences = []
-    subjects = {
-        "total": f"Celkový počet obyvatel ve scénáři „{scenario_text}“",
-        "children_0_14": "Počet dětí 0–14 let",
-        "school_6_14": "Počet obyvatel ve školním věku 6–14 let",
-        "working_age_15_64": "Počet obyvatel 15–64 let",
-        "age_65_plus": "Počet seniorů 65+",
-        "age_85_plus": "Počet obyvatel 85+",
-    }
-    for group_id, data in (
-        ("total", total),
-        ("children_0_14", children),
-        ("school_6_14", school),
-        ("working_age_15_64", working),
-        ("age_65_plus", seniors),
-        ("age_85_plus", oldest),
-    ):
-        if data is not None:
-            sentence = trend_sentence(data, subjects[group_id])
-            if sentence:
-                sentences.append(sentence)
-    return sentences
+    return changes
 
 
-def build_age_composition_section(context, slug="obyvatelstvo"):
-    """Return HTML for the age composition section (or an unavailable explanation)."""
+def _sentence(group, first, last):
+    """What happens with one group between the two years."""
+    start, end, change = (group[key] for key in ("start", "end", "change"))
+    course = f"{_format(start, 0)} (konec roku {first}) na {_format(end, 0)} (konec roku {last})"
+    if change is None:
+        return f"{group['subject']} se mění z {course}."
+    if abs(change) < 0.5:
+        return f"{group['subject']} se téměř nemění: z {course}."
+    verb, direction = ("klesá", "méně") if change < 0 else ("roste", "více")
+    return (
+        f"{group['subject']} {verb} z {course}, tedy o {_format(abs(change), 0)} osob {direction}."
+    )
+
+
+def _cards(changes):
+    """Changes of the main groups; each is the difference of the two displayed numbers.
+
+    Only numbers over a thousand are rounded to tens, so a small change stays visible.
+    """
+    cards = []
+    for group_id, label in CARDS.items():
+        group = changes.get(group_id)
+        if group is None or group["change"] is None:
+            continue
+        ends = group["start"], group["end"]
+        start, end = (about(value, 1000 if min(ends) >= 1000 else math.inf) for value in ends)
+        cards.append({"label": label, "start": start, "end": end, "change": end - start})
+    return cards
+
+
+def build_age_composition_section(context, slug="obyvatelstvo", opening=None):
+    """The age section; ``opening`` is the age structure at the start of the projection."""
     presentation = age_composition_data(context)
     if presentation.get("status") != "available":
         return render_body(
-            "age_composition.html", available=False, anchor=SECTION_ANCHOR, title=SECTION_TITLE
+            "age_composition.html", available=False, anchor=SECTION_ANCHOR, title=SECTION_TITLE,
+            opening=opening,
         )
     years = presentation["years"]
     default_groups = list(presentation.get("default_groups") or [])
@@ -378,8 +354,8 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
     all_table = _all_values_table(presentation)
     default_table = _default_static_table(presentation, reference, years)
     chart_title = (
-        f"Podmíněný vývoj věkových skupin – {scenario_label_cs(reference)}, "
-        f"{years[0]}–{years[-1]} (osoby, stav k 31. 12.)"
+        f"Počet obyvatel podle věku – {scenario_label_cs(reference)}, "
+        f"{years[0]}–{years[-1]} (stav k 31. 12.)"
     )
     lines = []
     for group_id in default_groups:
@@ -388,14 +364,7 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
         if values:
             lines.append((CATALOG_BY_ID[group_id]["label"], values))
     static_chart = line_chart(chart_title, lines, zero=True) if lines else ""
-    # Default summary values (readable before any JavaScript interaction).
-    summary_parts = []
-    for group_id in default_groups:
-        value = _value_at(presentation, group_id, reference, years[-1])
-        if value is not None:
-            summary_parts.append(
-                f"{CATALOG_BY_ID[group_id]['label']}: {_format(value, 0)}"
-            )
+    changes = _changes(context, slug, presentation)
     # Claims for default chart/table values and dataset linkage.
     default_finding_ids = []
     for group_id in default_groups:
@@ -439,18 +408,18 @@ def build_age_composition_section(context, slug="obyvatelstvo"):
         available=True,
         anchor=SECTION_ANCHOR,
         title=SECTION_TITLE,
-        units=units,
         first_year=years[0],
         last_year=years[-1],
         horizon=presentation.get("effective_horizon") or years[-1],
         scenario=scenario_label_cs(reference),
         options=_control_options(presentation),
-        summary=summary_parts,
+        cards=_cards(changes),
+        opening=opening,
         chart=Markup(static_chart),
         default_table=Markup(default_table),
         all_table=Markup(all_table),
         csv_path=CSV_PATH,
-        sentences=_explanation(context, slug, presentation),
+        sentences=[_sentence(group, years[0], years[-1]) for group in changes.values()],
     )
 
 

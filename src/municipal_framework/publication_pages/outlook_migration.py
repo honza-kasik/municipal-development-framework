@@ -7,7 +7,10 @@ from markupsafe import Markup
 from municipal_framework import chart_components
 from municipal_framework import publication_outlook as outlook
 from municipal_framework.peer_migration import RATES, peer_migration_comparison
-from municipal_framework.publication_common import scenario_label
+from municipal_framework.publication_common import (
+    population_peers_publication_data,
+    scenario_label,
+)
 from municipal_framework.publication_pages.demography_migration import has_domestic_migration
 from municipal_framework.publication_pages.outlook_population import (
     PREFERRED_SCENARIOS,
@@ -144,19 +147,6 @@ def build_peer_migration(context, data):
     )
 
 
-def _annual_level(points):
-    """Usual annual number of a scenario: its constant, or the mean when it changes."""
-    if not points:
-        return {"value": None, "constant": False}
-    values = [row["value"] for row in points.values()]
-    constant = max(values) - min(values) <= 1e-6
-    return {
-        "value": values[0] if constant else sum(values) / len(values),
-        "constant": constant,
-        "reference": next(iter(points.values()))["source_reference"],
-    }
-
-
 def _scenario_levels(context, scenarios):
     """``{scenario: {metric: level}}`` of the scenarios with at least one known number."""
     points = {
@@ -164,15 +154,14 @@ def _scenario_levels(context, scenarios):
         for metric in SCENARIO_FIELDS
     }
     return {
-        name: {metric: _annual_level(rows.get(name)) for metric, rows in points.items()}
+        name: {
+            metric: outlook.annual_level([row["value"] for row in rows.get(name, {}).values()])
+            | {"reference": next(iter(rows.get(name, {}).values()), {}).get("source_reference")}
+            for metric, rows in points.items()
+        }
         for name in scenarios
         if any(name in rows for rows in points.values())
     }
-
-
-def _shown_number(value, signed):
-    whole = value is None or abs(value - round(value)) < 1e-6
-    return cz_number(value, 0 if whole else 1, signed)
 
 
 def _worst(values):
@@ -190,7 +179,7 @@ def _worst(values):
 
 
 def _scenario_migration(context, scenarios):
-    """Annual arrivals and departures that the scenarios assume."""
+    """Annual arrivals and departures of the main and of the worst scenario."""
     levels = _scenario_levels(context, scenarios)
     if not levels:
         return None
@@ -198,20 +187,17 @@ def _scenario_migration(context, scenarios):
         name: {metric: level["value"] for metric, level in metrics.items()}
         for name, metrics in levels.items()
     }
-    for name, metrics in levels.items():
-        for metric, level in metrics.items():
-            if level["value"] is not None:
-                defer_derived(
-                    context, "index", "Stěhování podle scénářů",
-                    f"{SCENARIO_FIELDS[metric]} – {scenario_label(name)}",
-                    round(level["value"], 4), "osob/rok", level["reference"],
-                    status="conditional",
-                )
 
     def complete(name):
         item = values.get(name)
         if not item or None in item.values():
             return None
+        for metric, level in levels[name].items():
+            defer_derived(
+                context, "index", "Stěhování podle scénářů",
+                f"{SCENARIO_FIELDS[metric]} – {scenario_label(name)}",
+                round(level["value"], 4), "osob/rok", level["reference"], status="conditional",
+            )
         return {"label": scenario_label(name), **item}
 
     return {
@@ -219,15 +205,8 @@ def _scenario_migration(context, scenarios):
         "worst": complete(_worst(values)),
         "constant": all(
             level["constant"] for metrics in levels.values() for level in metrics.values()
+            if level["value"] is not None
         ),
-        "rows": [
-            [
-                scenario_label(name),
-                *(_shown_number(value, metric == "net_migration")
-                  for metric, value in item.items()),
-            ]
-            for name, item in values.items()
-        ],
     }
 
 
@@ -254,4 +233,5 @@ def build_outlook_migration(context):
         peers=Markup(peers),
         scenarios=scenarios,
         by_municipality=has_domestic_migration(context),
+        nearby=population_peers_publication_data(context).get("status") == "available",
     )

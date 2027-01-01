@@ -13,15 +13,15 @@ from municipal_framework import publication_outlook, publication_series
 from municipal_framework.publication_common import (
     DEMOGRAPHIC_SCENARIO_ORDER,
     _explorer_block,
-    _format_cell,
     _number,
-    _status_label,
     _year_from_value,
     demographic_scenario_catalogue,
-    scenario_cards,
     scenario_label,
 )
+from municipal_framework.publication_pages.population_answer import main_scenario
 from municipal_framework.publication_parts import render_body
+from municipal_framework.publication_render import cz_about, cz_number
+from municipal_framework.publication_values import defer_derived
 
 DATASET = "demograficke_scenare"
 PROJECTION_FILE = "upstream:demography:projection.csv"
@@ -34,6 +34,8 @@ FIELDS = {
     "departures": ("Vystěhovalí", "osob", 0),
     "net_migration": ("Saldo stěhování", "osob", 0),
 }
+
+MIGRATION_FIELDS = ("arrivals", "departures", "net_migration")
 
 # Population limit, name of the group and errors of projected births in per cent: of three
 # years in total, of single years, and of three years after the turn in 2022. How they were
@@ -57,8 +59,10 @@ def birth_errors(population):
     return {"group": group, "total": total, "single": single, "turn": turn}
 
 
-def _usable_scenarios(scenarios, horizon):
+def usable_scenarios(context, scenarios):
     """Usable scenarios that end within the horizon, by their name in the usual order."""
+    horizon = _year_from_value(context.effective_horizon)
+
     def within(info):
         year = _year_from_value(info.get("year"))
         return horizon is not None and year is not None and year <= horizon
@@ -73,46 +77,25 @@ def _usable_scenarios(scenarios, horizon):
     }
 
 
-def _results(context, slug, scenarios):
-    """Table rows with the population of every scenario in its last year."""
-    rows = []
+def _claim_results(context, slug, section, scenarios):
+    """Register the population of every scenario in its last year."""
     for name, info in scenarios.items():
-        label, year, population = (
-            scenario_label(name, "demography"), info.get("year"), info.get("closing_population")
-        )
-        rows.append([
-            label,
-            _format_cell(year, 0),
-            _format_cell(population, 1),
-            _status_label(info.get("status"), info.get("consumption_status")),
-        ])
-        if population is None:
+        if info.get("closing_population") is None:
             continue
         evidence_ids = [info["evidence_id"]] if info.get("evidence_id") else []
-        reference = f"{PROJECTION_FILE}:scenario={name}:year={year}"
+        year = info.get("year")
         context.add_claim(
             slug,
-            "Podmíněné scénáře",
-            f"Koncový stav obyvatel scénáře {label} ({year})",
+            section,
+            f"Koncový stav obyvatel scénáře {scenario_label(name)} ({year})",
             evidence_ids=evidence_ids,
-            value=float(population),
+            value=float(info["closing_population"]),
             unit="osob",
             status=info.get("consumption_status"),
-            source_reference="" if evidence_ids else reference,
+            source_reference=(
+                "" if evidence_ids else f"{PROJECTION_FILE}:scenario={name}:year={year}"
+            ),
         )
-    return rows
-
-
-def _catalogue(context):
-    catalogue = demographic_scenario_catalogue(context)
-    entries = catalogue.get("entries")
-    if not entries:
-        return None
-    return {
-        "count": len(entries),
-        "common": catalogue["common_cs"],
-        "cards": scenario_cards(entries),
-    }
 
 
 def _projection(context, scenarios, horizon):
@@ -131,9 +114,8 @@ def _projection(context, scenarios, horizon):
     return {name: projection[name] for name in scenarios if name in projection}
 
 
-def _annual(context, slug, scenarios, horizon):
+def _annual(context, slug, section, scenarios, projection):
     """The chart of annual values and its exact table; both are empty without a projection."""
-    projection = _projection(context, scenarios, horizon)
     names = {name: scenario_label(name, "demography") for name in projection}
     shown_horizon = context.effective_horizon
     dataset = publication_series.scenario_dataset(
@@ -147,7 +129,7 @@ def _annual(context, slug, scenarios, horizon):
         return {"explorer": "", "rows": []}
     context.page_datasets.setdefault(slug, {})[DATASET] = dataset
     rows = publication_series.scenario_rows(
-        context, slug, "Roční průběh demografických scénářů", names, projection, FIELDS,
+        context, slug, section, names, projection, FIELDS,
         dataset["years"], file=PROJECTION_FILE,
     )
     explorer = _explorer_block(
@@ -155,9 +137,9 @@ def _annual(context, slug, scenarios, horizon):
         slug,
         DATASET,
         dataset,
-        f"Vývoj podle podmíněných scénářů do horizontu {shown_horizon}",
+        "Počet obyvatel podle scénářů",
         "Scénář",
-        entity_forms=("scénář", "scénáře", "scénářů"),
+        scope=False,
         evidence_ids=[
             scenarios[name]["evidence_id"]
             for name in projection
@@ -172,32 +154,108 @@ def _annual(context, slug, scenarios, horizon):
     return {"explorer": Markup(explorer), "rows": rows}
 
 
-def _migration_charts(context, slug, scenarios):
-    """Annual arrivals and departures of the scenarios that differ in migration."""
-    shown = [name for name in ("recent", "zero", "stress") if name in scenarios]
-    shown = shown or list(scenarios)[:3]
-    return Markup("".join(
-        publication_outlook.scenario_chart(
-            context, shown, "demography", field, f"{label} ročně podle scénářů",
-            unit="osob/rok", digits=0, page=slug,
-        )
-        for field, label in (("arrivals", "Přistěhovalí"), ("departures", "Vystěhovalí"))
-    ))
+def _levels(context, slug, section, projection):
+    """Annual arrivals, departures and balance that every scenario assumes."""
+    levels = {}
+    for name, years in projection.items():
+        levels[name] = {}
+        for field in MIGRATION_FIELDS:
+            level = publication_outlook.annual_level([row[field] for row in years.values()])
+            levels[name][field] = level
+            defer_derived(
+                context, slug, section, f"{FIELDS[field][0]} ročně – {scenario_label(name)}",
+                level["value"], "osob/rok", f"{PROJECTION_FILE}:scenario={name}:field={field}",
+                status="conditional",
+            )
+    return levels
 
 
-def build_demography_scenarios(context, slug, scenarios):
-    """Sections with the scenarios of the ``scenarios`` highlight."""
+def _migration_years(levels):
+    """Whether the known annual numbers are the ``same`` every year or ``vary``."""
+    known = [
+        level["constant"] for fields in levels.values() for level in fields.values()
+        if level["value"] is not None
+    ]
+    return ("same" if all(known) else "vary") if known else None
+
+
+def _migration_decides(scenarios, levels):
+    """Whether scenarios with the migration of the main one differ much less than all."""
+    known = {
+        name: info["closing_population"] for name, info in scenarios.items()
+        if info.get("closing_population") is not None and name in levels
+    }
+    main = main_scenario(scenarios)
+    balance = (levels.get(main) or {}).get("net_migration", {}).get("value")
+    if main not in known or balance is None:
+        return False
+    alike = [
+        value for name, value in known.items()
+        if (other := levels[name]["net_migration"]["value"]) is not None
+        and abs(other - balance) < 0.5
+    ]
+
+    def spread(values):
+        return max(values) - min(values)
+
+    return 1 < len(alike) < len(known) and spread(alike) < spread(known.values()) / 2
+
+
+def _outcomes(scenarios, levels):
+    """Migration and the last population of every scenario, from the most residents."""
+    years = {info.get("year") for info in scenarios.values()}
+    shared = next(iter(years)) if len(years) == 1 else None
+
+    def residents(info):
+        value = info.get("closing_population")
+        if value is None:
+            return "—"
+        return cz_about(value) if shared else f"{cz_about(value)} ({info.get('year')})"
+
+    def people(name, field):
+        value = (levels.get(name) or {}).get(field, {}).get("value")
+        return "—" if value is None else cz_number(value, 0, signed=field == "net_migration")
+
+    ranked = sorted(
+        scenarios.items(), key=lambda item: -(item[1].get("closing_population") or 0)
+    )
+    return {
+        "caption": "S jakým stěhováním scénáře počítají a co z toho vychází",
+        "last_column": f"Lidí v roce {shared}" if shared else "Lidí na konci scénáře",
+        "rows": [
+            [
+                scenario_label(name),
+                *(people(name, field) for field in MIGRATION_FIELDS),
+                residents(info),
+            ]
+            for name, info in ranked
+        ],
+    }
+
+
+def build_demography_scenarios(context, slug, scenarios, *, missing=(), horizon_year=None):
+    """Section with the usable scenarios and what they assume about migration."""
     horizon = _year_from_value(context.effective_horizon)
-    usable = _usable_scenarios(scenarios, horizon)
-    page = {"results": _results(context, slug, usable)}
-    if usable:
-        page |= {
-            "horizon": context.effective_horizon,
-            "catalogue": _catalogue(context),
-            "annual": _annual(context, slug, usable, horizon),
-            "birth_errors": birth_errors(
-                _number(context.highlight_gate("demography", "observed_end_population")["value"])
-            ),
-        }
-    charts = _migration_charts(context, slug, usable) if usable else ""
-    return render_body("demography_scenarios.html", migration_charts=charts, **page)
+    title = f"Kolik lidí tu může žít v roce {horizon}?" if horizon else (
+        "Kolik lidí tu může žít v budoucnu?"
+    )
+    page = {"title": title, "missing_scenarios": missing, "horizon_year": horizon_year}
+    if not scenarios:
+        return render_body("demography_scenarios.html", outcomes=None, **page)
+    projection = _projection(context, scenarios, horizon)
+    annual = _annual(context, slug, title, scenarios, projection)
+    levels = _levels(context, slug, title, projection)
+    _claim_results(context, slug, title, scenarios)
+    return render_body(
+        "demography_scenarios.html",
+        horizon=horizon,
+        annual=annual,
+        outcomes=_outcomes(scenarios, levels),
+        migration_years=_migration_years(levels),
+        migration_decides=_migration_decides(scenarios, levels),
+        has_catalogue=bool(demographic_scenario_catalogue(context).get("entries")),
+        birth_errors=birth_errors(
+            _number(context.highlight_gate("demography", "observed_end_population")["value"])
+        ),
+        **page,
+    )

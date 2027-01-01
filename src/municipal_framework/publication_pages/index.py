@@ -41,8 +41,7 @@ OUTLOOK_SECTIONS = (
 
 def _outlook(context):
     """Sections of the outlook, or nothing without a scenario value at the horizon."""
-    horizon = _year_from_value(context.effective_horizon)
-    if not any(row["year"] == horizon for row in context.scenario_series):
+    if not outlook.has_outlook(context):
         return []
     sections = [build(context) for build in OUTLOOK_SECTIONS]
     return [Markup(section) for section in sections if section]

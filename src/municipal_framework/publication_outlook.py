@@ -76,6 +76,21 @@ def scenario_points(context, domain, metric, scenarios):
     return {name: dict(sorted(years.items())) for name, years in points.items() if years}
 
 
+def has_outlook(context):
+    """Whether the overview has an outlook: a scenario value at the horizon."""
+    horizon = _year_from_value(context.effective_horizon)
+    return any(row["year"] == horizon for row in context.scenario_series)
+
+
+def annual_level(values):
+    """Usual annual number: the constant, or the mean when the years differ."""
+    known = [value for value in values if value is not None]
+    if not known:
+        return {"value": None, "constant": False}
+    constant = max(known) - min(known) <= 1e-6
+    return {"value": known[0] if constant else sum(known) / len(known), "constant": constant}
+
+
 def endpoints(context, domain, metric):
     """``{scenario: row}`` at the effective horizon."""
     horizon = _year_from_value(context.effective_horizon)

@@ -1,4 +1,4 @@
-{% from "parts.html" import caveat %}
+{% from "parts.html" import caveat, exact_values %}
 {% macro controls(options) %}
 <div class="age-controls">
 <div class="age-controls-main">
@@ -37,34 +37,45 @@ Překrývající se skupiny se zobrazují odděleně a nikdy se nesčítají do 
 věkových skupin; scénář <strong class="age-scenario-count">1</strong> z <strong>{{ scenario_count }}</strong> dostupných scénářů. <span class="age-selected-labels">{{ options.selected_labels | join(", ") }}</span></p>
 </div>
 {% endmacro %}
+{% macro opening_structure(opening) %}
+{% call exact_values("Jaký věk měli lidé na začátku výpočtu") %}
+<figure class="static-figure"><figcaption>Věk a pohlaví obyvatel na začátku výpočtu (osoby)</figcaption>
+{{ opening.pyramid }}</figure>
+{{ table("Výchozí věková struktura (rekonstrukce, osoby)", [("Věk", "text"), ("Muži", "num"), ("Ženy", "num")], opening.rows) }}
+<p>Věková struktura je rekonstruovaný vstup výpočtu, nikoli přímo zjištěné počty
+osob v jednotlivých věkových skupinách.</p>
+{% endcall %}
+{% endmacro %}
 {% if not available %}
 <section class="finding" id="{{ anchor }}"><h2>{{ title }}</h2>
 {% call caveat() %}
 Věkové složení podmíněných scénářů není v tomto ověřeném běhu k dispozici
 v dostupném horizontu. Chybějící údaje nejsou nahrazeny nulou.
 {% endcall %}
+{% if opening %}{{ opening_structure(opening) }}{% endif %}
 </section>
 {% else %}
 <section class="finding age-composition" id="{{ anchor }}"><h2>{{ title }}</h2>
-<p class="age-intro">Podmíněné scénáře ukazují, jak by se mohlo měnit
-věkové složení obyvatel obce podle zadaných předpokladů. Podkladová data
-pocházejí z ověřeného demografického běhu (projection_groups.csv). Hodnoty
-jsou v {{ units }} ke stavu k 31. 12. příslušného roku; referenční datum
-udává počet obyvatel ke konci kalendářního roku, nikoli během roku.
-Zobrazené období je {{ first_year }}–{{ last_year }} a končí efektivním horizontem {{ horizon }}.</p>
+{% if cards %}
+<p>Čísla platí pro scénář „{{ scenario }}“ a ukazují změnu od konce roku {{ first_year }} do konce roku {{ last_year }}.</p>
+<div class="kpi-grid">
+{% for card in cards %}
+<div class="kpi"><span class="kpi-label">{{ card.label }}</span>
+<span class="kpi-value">{% if card.change == 0 %}<span class="kpi-number">téměř beze změny</span>{% else %}<span class="kpi-number">asi {{ card.change | number(0, true) }}</span> <span class="unit">lidí</span>{% endif %}</span>
+<p class="kpi-status">Z {{ card.start | number }} na {{ card.end | number }}.</p></div>
+{% endfor %}
+</div>
+{% endif %}
+<p>Jiný scénář nebo jiné věkové skupiny si můžete vybrat tady:</p>
 {{ controls(options) }}
-<p class="age-summary" aria-live="polite">
-{%- if summary -%}
-V posledním zobrazeném roce {{ last_year }} podle scénáře „{{ scenario }}“: {{ summary | join("; ") }} osob.
-{%- endif -%}
-</p>
+<p class="age-summary" aria-live="polite" hidden></p>
 <p class="age-overlap-warning" role="status" hidden>Vybrané skupiny se věkově překrývají; zobrazují se odděleně a nelze je
 sčítat do společného celku.</p>
 <div class="age-chart-layout">
 <div class="age-static-figure">{% if chart %}{{ chart }}{% else %}<p>Graf nelze zobrazit: nejsou dostupné žádné hodnoty.</p>{% endif %}</div>
 <div class="age-interactive-chart" hidden></div>
 </div>
-<details class="age-exact" open><summary>Zobrazit přesné hodnoty</summary>
+<details class="age-exact"><summary>Zobrazit přesné hodnoty</summary>
 <p class="age-table-note">Tabulka obsahuje plné přesné hodnoty pro zvolený
 scénář, věkové skupiny a období. Pomlčka znamená nedostupnou hodnotu, nikoli nulu.
 Skupiny se překrývají pouze tehdy, pokud to ukazuje upozornění; nikdy se
@@ -76,23 +87,22 @@ nesčítají do společného celku.</p>
 <details class="age-all-values"><summary>Všechny dostupné věkové skupiny a scénáře (přesné hodnoty bez JavaScriptu)</summary>
 {{ all_table }}
 </details>
+{% call exact_values("Podrobnější popis a omezení") %}
 {% if sentences %}
-<div class="age-explanation"><h3>Co z výsledků vyplývá</h3>
-<p>{{ sentences | join(" ") }}</p>
-<p class="age-explanation-note">Jde o podmíněný scénář podle zadaných předpokladů,
-nikoli o předpověď. Čísla popisují obyvatele podle věku; školní věk 6–14 let
-není počtem žáků a věková struktura sama o sobě nevyjadřuje skutečnou poptávku
-po školách, zdravotních nebo sociálních službách.</p>
-</div>
+<p>Ve scénáři „{{ scenario }}“: {{ sentences | join(" ") }}</p>
 {% endif %}
+<p>Podkladová data pocházejí z ověřeného demografického výpočtu (projection_groups.csv).
+Hodnoty jsou počty lidí k 31. 12. každého roku. Zobrazené období je
+{{ first_year }}–{{ last_year }} a končí rokem {{ horizon }}.</p>
 {% call caveat() %}
-Věkové skupiny popisují podmíněný budoucí počet obyvatel podle věku;
-nejde o předpověď ani o podmíněnou pravděpodobnost. Školní věk 6–14 let
+Jde o podmíněný scénář podle zadaných předpokladů, nejde o předpověď. Školní věk 6–14 let
 označuje obyvatele podle věku, nikoli skutečný počet žáků nebo školních míst,
 a věková struktura sama nevyjadřuje skutečnou poptávku po službách.
 Pokud vyberete překrývající se skupiny (například 0–14 a 5–9), zobrazí se
 odděleně s upozorněním a jejich hodnoty se nikdy nesčítají do celku.
 Hodnoty za efektivním horizontem nejsou součástí publikace.
 {% endcall %}
+{% endcall %}
+{% if opening %}{{ opening_structure(opening) }}{% endif %}
 </section>
 {% endif %}

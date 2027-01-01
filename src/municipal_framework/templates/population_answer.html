@@ -1,0 +1,35 @@
+{# The answer to the question of the page: residents now, the past change and the outlook. #}
+{% from "parts.html" import unavailable %}
+{% macro card(label, figure, note, signed=false) %}
+<div class="kpi"><span class="kpi-label">{{ label }}</span>
+<span class="kpi-value">{% if figure.value is none %}<span class="kpi-unavailable">—</span>{% else %}<span class="kpi-number">{{ figure.value | number(0, signed) }}</span> <span class="unit">lidí</span>{% endif %}</span>
+{% if figure.value is none %}<p class="kpi-status">Údaj není v ověřených datech k dispozici.</p>{% elif note or figure.status %}<p class="kpi-status">{{ note }}{% if figure.status %} Stav údaje: {{ figure.status }}.{% endif %}</p>{% endif %}</div>
+{% endmacro %}
+<section class="page-result" aria-label="Hlavní výsledek">
+<div class="kpi-grid">
+{{ card("Kolik lidí tu žije", end, "Na konci roku " ~ last ~ ".") }}
+{{ card("Jak se počet změnil od roku " ~ first, change, "Na konci roku " ~ first ~ " tu žilo " ~ (start.value | number) ~ " lidí." if start.value is not none else "", true) }}
+{% if outlook %}
+<div class="kpi"><span class="kpi-label">Kolik jich může být v roce {{ outlook.year }}</span>
+<span class="kpi-value"><span class="kpi-number">asi {{ outlook.population | about }}</span> <span class="unit">lidí</span></span>
+<p class="kpi-status">Ve scénáři „{{ outlook.scenario }}“.{% if outlook.others %} Podle ostatních scénářů {{ outlook.others | about_range }}.{% endif %}</p></div>
+{% endif %}
+</div>
+{% if causes or outlook %}
+<p class="outlook-answer">
+{% if causes %}
+<strong>{% if causes.change < 0 %}Proč lidí ubylo?{% elif causes.change > 0 %}Proč lidí přibylo?{% else %}Co za tím je?{% endif %}</strong>
+Od konce roku {{ first }} {% if causes.natural < 0 %}zemřelo o {{ people(causes.natural) }} víc, než se narodilo{% elif causes.natural > 0 %}se narodilo o {{ people(causes.natural) }} víc, než zemřelo{% else %}se narodilo stejně lidí, jako zemřelo{% endif %}, a {% if causes.migration < 0 %}odstěhovalo se o {{ people(causes.migration) }} víc, než přistěhovalo{% elif causes.migration > 0 %}přistěhovalo se o {{ people(causes.migration) }} víc, než odstěhovalo{% else %}přistěhovalo se stejně lidí, jako odstěhovalo{% endif %}.
+{% if causes.residual %}
+O {{ people(causes.residual) }} počet {{ "snížila" if causes.residual < 0 else "zvýšila" }} {{ "oprava, kterou statistici udělali podle sčítání lidu" if causes.census else "úprava statistiky, kterou roční data nevysvětlují" }}.
+{% endif %}
+{% endif %}
+{% if outlook %}
+Jak to bude dál, nikdo neví. <a href="#jak-to-muze-byt-dal">Scénáře</a> ukazují, co by se stalo za určitých předpokladů, nejsou to předpovědi.
+{% endif %}</p>
+{% endif %}
+{% if not outlook %}
+{% call unavailable() %}Kolik lidí tu může žít v budoucnu, tento výpočet neobsahuje.{% endcall %}
+{% endif %}
+{{ source }}
+</section>

@@ -154,7 +154,7 @@ def test_site_is_reproducible_complete_and_not_authorized(run, tmp_path):
         assert "Rekonstruovaná výchozí věková struktura" in text
         assert "Oddělený komentář agenta." in text
         # An older run without the optional migration outputs remains publishable.
-        assert "Odkud se lidé přistěhovali" not in text
+        assert "Odkud se lidé stěhují" not in text
     old_inventory = json.loads(
         (first / "distribution-inventory.json").read_text(encoding="utf-8")
     )
@@ -289,17 +289,13 @@ def test_publication_renders_migration_tables_and_excludes_rejected(run, tmp_pat
     out = tmp_path / "site-migration"
     publish_demography(root, out)
     text = (out / "index.html").read_text(encoding="utf-8")
-    assert "Odkud se lidé přistěhovali a kam se odstěhovali?" in text
-    assert "Jednotka je počet evidovaných stěhování" in text or (
-        "Jednotkou je počet evidovaných stěhování" in text
-    )
-    assert "Soused (222222)" in text
-    assert "15" in text
+    assert "Odkud se lidé stěhují a kam odcházejí?" in text
+    assert "je započítaný víckrát" in text
+    row = '<th scope="row" class="text-cell"><span class="cell-text">Soused</span></th>'
+    assert row + "".join(f'<td class="num">{value}</td>' for value in ("15", "6", "+9")) in text
     assert "Odmítnutá" not in text
     assert "Nedostupná" not in text
     assert "Potlačená" not in text
-    assert "Opačný směr – odchody" in text
-    assert "Opačný směr – příchody" in text
     assert "pokryto 2 z 2 let" in text
     assert "https://example.test/DojizdkovyProud?TimeExtent=2024" in text
     assert (out / "domestic_migration.csv").is_file()
@@ -332,8 +328,7 @@ def test_publication_hides_reverse_direction_without_documented_coverage(run, tm
     out = tmp_path / "site-reverse"
     publish_demography(root, out)
     text = (out / "index.html").read_text(encoding="utf-8")
-    assert "Opačný směr – odchody" not in text
-    assert "Opačný směr – příchody" not in text
+    assert '<td class="num">10</td><td class="num">—</td><td class="num">—</td>' in text
     assert "nedostupné" in text
 
 
@@ -384,7 +379,7 @@ def test_publication_shows_documented_subtotal_with_peer_coverage_and_registers(
     manifest = publish_demography(root, out)
     text = (out / "index.html").read_text(encoding="utf-8")
     # Přerov-like partial peer is ranked with its documented subtotal, not dropped.
-    assert "Částečná (333333)" in text
+    assert "Částečná" in text
     assert "16" in text
     assert "doloženo 1 z 2 let (2024); 2025 neznámý" in text
     claims = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
@@ -594,26 +589,23 @@ def test_migration_chart_sorting_tie_zero_limit_and_partial_exclusion(run, tmp_p
     page = (out / "index.html").read_text(encoding="utf-8")
     chart = _chart_fragment(page)
     for expected in (
-        "Příchody a odchody podle obcí",
-        "Příchody do obce Zkušební obec",
-        "Odchody z obce Zkušební obec",
-        "Jednotka: počet evidovaných stěhování",
-        "Období: <strong>2024</strong>",
+        "Stěhování mezi obcí Zkušební obec a ostatními obcemi, součet za rok 2024",
+        "Přistěhovali se",
+        "Odstěhovali se",
         "bar-main",
         "bar-second",
-        "Druhá (200001)",
-        "Shoda (200002)",
-        "Nula (400001)",
+        "Druhá",
+        "Shoda",
+        "Nula",
         'bar-value">0<',
     ):
         assert expected in chart, expected
     assert chart.count('class="bar-label"') == 8
-    assert chart.index("Druhá (200001)") < chart.index("Shoda (200002)")
-    assert chart.index("Shoda (200002)") < chart.index("Třetí (300001)")
+    assert chart.index("Druhá") < chart.index("Shoda")
+    assert chart.index("Shoda") < chart.index("Třetí")
     # Partially documented peer is excluded from the chart but remains in the tables.
-    assert "Částečná (500001)" not in chart
-    assert "Částečná (500001)" in page
-    assert "500001" in page
+    assert "Částečná" not in chart
+    assert "Částečná" in page
     claims = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
     chart_claims = [
         claim for claim in claims if claim["label"].startswith("Graf Příchody a odchody podle obcí")
@@ -663,9 +655,8 @@ def test_migration_chart_explains_missing_comparable_data_and_keeps_tables(run, 
     page = (out / "index.html").read_text(encoding="utf-8")
     chart = _chart_fragment(page)
     assert "nelze sestavit srovnatelný graf" in chart
-    assert "2024 nedostupné" in chart
-    assert page.count("<table") >= 2
-    assert "Soused (222222)" in page
+    assert "2024 nedostupné" in page
+    assert "Soused" in page
     claims = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
     availability = next(
         claim for claim in claims
@@ -721,8 +712,9 @@ def test_migration_chart_excludes_incomplete_direction_year(run, tmp_path):
     publish_demography(root, out)
     page = (out / "index.html").read_text(encoding="utf-8")
     chart = _chart_fragment(page)
-    assert "Období: <strong>2023</strong>" in chart
-    assert "Mimo společné potvrzené pokrytí: 2024 neúplné" in chart
+    assert "součet za rok 2023" in chart
+    # One direction of 2024 is incomplete, so the table names the years of the row.
+    assert "neúplné pokrytí směru (2024)" in page
     assert 'bar-value">5<' in chart
     assert 'bar-value">2<' in chart
     assert 'bar-value">9<' not in chart
@@ -768,7 +760,7 @@ def test_migration_links_pinned_annual_responses_and_timeinfo(run, tmp_path):
     assert annual_url in page
     assert timeinfo_url in page
     assert "2020 nedostupné" in page
-    assert "Období zobrazených čísel: 2024" in page
+    assert "Stěhování podle obcí, součet za rok 2024" in page
     assert "období 2020, 2024; pokryto 1 z 2 let" in page
     assert "dostupnost let podle" in page
     claim_rows = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
@@ -880,7 +872,7 @@ def test_unavailable_chart_source_links_cover_both_directions(run, tmp_path):
     end = page.index("</figure>", start) + len("</figure>")
     chart = page[start:end]
     assert "nelze sestavit srovnatelný graf" in chart
-    assert url in chart
+    assert url in page
 
 
 def test_publication_rejects_invalid_migration_status_semantics(run, tmp_path):
@@ -946,7 +938,7 @@ def test_publication_accepts_emitter_suppressed_coverage_rows(run, tmp_path):
     out = tmp_path / "site-emitter-suppressed"
     publish_demography(root, out)
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert "Odkud se lidé přistěhovali a kam se odstěhovali?" in page
+    assert "Odkud se lidé stěhují a kam odcházejí?" in page
     assert (out / "domestic_migration_coverage.csv").is_file()
 
 
@@ -1008,7 +1000,7 @@ def test_table_preserves_partial_documented_subtotal_with_limitation(run, tmp_pa
     out = tmp_path / "site-partial-table"
     publish_demography(root, out)
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert "Soused (222222)" in page
+    assert "Soused" in page
     assert '<td class="num">7</td>' in page
     assert "neúplné pokrytí směru" in page
     claims = list(csv.DictReader((out / "claim-register.csv").open(encoding="utf-8")))
