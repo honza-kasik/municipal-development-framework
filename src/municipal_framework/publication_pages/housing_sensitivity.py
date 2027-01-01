@@ -264,7 +264,7 @@ def _sensitivities(context, slug, data):
     bars = [
         (f"{_changed(row).capitalize()} – {what}", row[key])
         for row in rows
-        for key, what in (("occupied", "obydlené byty"), ("gross", "hrubá výstavba"))
+        for key, what in (("occupied", "obydlené byty"), ("gross", "nové byty"))
         if _is_visible(row, key)
     ]
     return {

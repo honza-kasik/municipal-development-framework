@@ -7,8 +7,9 @@ precomputed values, are hidden from screen readers and always carry their value 
 
 Mark kinds: ``main`` (the municipality, first series), ``second`` (opposite or negative
 part, hatched), ``third`` (another part of the same total, hatched), ``context`` (similar
-municipalities), ``unknown`` (not determined or not counted), ``range`` (bounds, never an
-exact value) and ``near``/``slower``/``much`` (ordered steps from good to bad).
+municipalities), ``other`` (scenarios next to the emphasised one), ``unknown`` (not
+determined or not counted), ``range`` (bounds, never an exact value) and
+``near``/``slower``/``much`` (ordered steps from good to bad).
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from municipal_framework.publication_render import cz_change, cz_number
 _chart = partial(part, source="charts.html")
 
 MARK_KINDS = frozenset(
-    {"main", "second", "third", "context", "unknown", "range", "near", "slower", "much"}
+    {"main", "second", "third", "context", "other", "unknown", "range", "near", "slower", "much"}
 )
 
 
@@ -95,22 +96,29 @@ def amount_chart(caption, rows, *, legend=()):
     )
 
 
-def change_chart(caption, rows, scale):
+def change_chart(caption, rows, scale, *, main=None, others=""):
     """Changes from a baseline as ``(label, value)``; a missing change is named, not drawn.
 
-    Charts with the same ``scale`` can be compared.
+    Charts with the same ``scale`` can be compared.  ``main`` names the emphasised row and
+    ``others`` the rest in the legend; the side of the axis then shows the sign.
     """
+    def kind(label, value):
+        if main is not None:
+            return "main" if label == main else "other"
+        return "second" if value < 0 else "main"
+
     texts = ["nelze určit" if value is None else cz_change(value) for _label, value in rows]
     domain = bar_domain([scale], symmetric=True)
     return bar_chart(
         caption,
         [
             bar_row(label, bar_line(
-                [(0, value, "second" if value < 0 else "main")] if value else [], text, domain
+                [(0, value, kind(label, value))] if value else [], text, domain
             ))
             for (label, value), text in zip(rows, texts, strict=True)
         ],
         value_chars=max(map(len, texts), default=0) + 1,
+        legend=() if main is None else (("main", main), ("other", others)),
     )
 
 
@@ -225,7 +233,8 @@ def _line_ends(lines, x, y, bottom, digits):
 
 
 def line_chart(
-    caption, series, *, digits=0, zero=False, split=None, description="", context=()
+    caption, series, *, digits=0, zero=False, split=None, description="", context=(),
+    main=None,
 ):
     """Static line chart from ``(label, {year: value})`` pairs; a missing year is a gap.
 
@@ -233,12 +242,15 @@ def line_chart(
     Series whose label is in ``context`` describe similar municipalities.
     A series without values is not drawn, but keeps its style free, so that the same series
     looks the same in charts next to each other.
+    ``main`` names a line drawn thicker and over the others.  In a chart of more than four
+    lines only the main one has its value at the end, because the values would overlap.
     """
     years = sorted({year for _label, values in series for year in values})
     numbers = [value for _label, values in series for value in values.values()]
     ticks = _ticks(numbers + [0] * zero, digits)
     left, right, top = 66, 382, 38 if split else 24
-    bottom = top + 166
+    crowded = main is not None and len(series) > 4
+    bottom = top + (250 if crowded else 166)
     area = {"left": left, "right": right, "top": top, "bottom": bottom, "height": bottom + 32}
 
     def x(year):
@@ -251,12 +263,17 @@ def line_chart(
         if split and index == 0:
             return "line-series-observed"
         name = "context" if label in context else index + (0 if split else 1)
-        return f"line-series-{name}"
+        return f"line-series-{name}" + (" line-main" if label == main else "")
 
     styled = [
         (css(index, label), label, values)
         for index, (label, values) in enumerate(series) if values
     ]
+    legend = [(name, label) for name, label, _values in styled]
+    ends = styled[1 if split else 0 :]
+    if crowded:
+        ends = [line for line in styled if line[1] == main]
+    styled.sort(key=lambda line: line[1] == main)
     return _chart(
         "line_chart",
         caption,
@@ -267,9 +284,9 @@ def line_chart(
         [(f"{x(year):.2f}", year) for year in _year_ticks(years, 7 if split else 5)],
         [_line(label, values, name, x, y) for name, label, values in styled],
         _line_ends(
-            [(name, values) for name, _label, values in styled[1 if split else 0 :]],
-            x, y, bottom, digits,
+            [(name, values) for name, _label, values in ends], x, y, bottom, digits,
         ),
+        legend,
     )
 
 

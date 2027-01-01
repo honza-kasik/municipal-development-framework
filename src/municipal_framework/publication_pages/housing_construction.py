@@ -6,12 +6,16 @@ The same range is on the page of the housing need and in the outlook of the over
 
 from __future__ import annotations
 
+from markupsafe import Markup
+
+from municipal_framework import chart_components
 from municipal_framework.publication_common import _housing_stock_loss_rate, _year_from_value
 from municipal_framework.publication_outlook import endpoints
+from municipal_framework.publication_pages.housing_influences import construction_influences
 from municipal_framework.publication_pages.housing_profile import housing_profile_data
 from municipal_framework.publication_pages.housing_sensitivity import housing_sensitivity_data
 from municipal_framework.publication_parts import render_body
-from municipal_framework.publication_render import cz_percent, cz_period
+from municipal_framework.publication_render import cz_about, cz_percent, cz_period
 from municipal_framework.publication_values import defer_derived
 
 ANCHOR = "potreba-vystavby"
@@ -71,6 +75,28 @@ def construction_range(context):
     }
 
 
+def _loss_label(loss):
+    return "Žádný byt nezanikne" if loss == 0 else f"Každý rok zanikne {cz_percent(loss)} bytů"
+
+
+def _chart(found):
+    period = found["period"] or "celé období"
+    return chart_components.amount_chart(
+        f"Kolik bytů by bylo potřeba postavit za {period} podle toho, kolik jich zanikne",
+        [
+            (_loss_label(row["loss"]), row["dwellings"], cz_about(row["dwellings"]), "", "main")
+            for row in found["rows"]
+        ],
+    )
+
+
+def _fewer_occupied(context, scenario):
+    """Whether the scenario of the range ends with fewer occupied dwellings than today."""
+    data = housing_profile_data(context)
+    cell = data["cells"].get((scenario, data["published"])) or {}
+    return (cell.get("additional") or 0) < -0.5
+
+
 def build_construction_range(context, page, section=SECTION, *, heading=True):
     """The range in words and in a table; empty when the results do not contain it."""
     found = construction_range(context)
@@ -94,6 +120,10 @@ def build_construction_range(context, page, section=SECTION, *, heading=True):
         anchor=ANCHOR,
         period=found["period"],
         rows=found["rows"],
+        chart=Markup(_chart(found)) if heading else None,
+        fewer_occupied=_fewer_occupied(context, found["scenario"]),
+        influences=construction_influences(context, page, section, found["rows"])
+        if heading else None,
         evidence_ids=sorted({name for row in found["rows"] for name in row["evidence_ids"]}),
     )
 

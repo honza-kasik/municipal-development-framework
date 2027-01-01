@@ -1,8 +1,34 @@
 {# How many dwellings to build, as a range by the yearly loss of dwellings. #}
-{% from "parts.html" import in_section %}
+{% from "parts.html" import exact_values, in_section %}
 {% macro lost(share) %}{% if share == 0 %}žádný byt nezanikne{% else %}každý rok zanikne {{ share | percent }} bytů{% endif %}{% endmacro %}
 {% macro body() %}
 {% set least, most = rows | first, rows | last %}
+{% if influences %}
+<p>Počet nových bytů závisí hlavně na třech věcech: kolik bude v obci žít lidí, po kolika budou bydlet
+a kolik dnešních bytů zanikne. Graf vychází z hlavního scénáře „{{ influences.scenario }}“ a mění vždy jen jednu z nich.</p>
+{{ influences.chart }}
+<p>Čísla z grafu nejde jednoduše sečíst.
+{% if influences.together %}
+Když se změní víc věcí najednou, může být potřeba i vyšší. Například při scénáři „{{ influences.together.scenario }}“ a zániku {{ influences.together.loss | percent }} bytů ročně
+by bylo potřeba postavit asi <strong>{{ influences.together.dwellings | about }}</strong> bytů.
+{% else %}
+Když se změní víc věcí najednou, může být výsledek vyšší i nižší než v grafu.
+{% endif %}</p>
+{% set empty = influences.empty %}
+{% if empty %}
+<p><strong>Prázdné byty:</strong> hlavní čísla nepočítají s tím, že by se zaplnily byty prázdné už při sčítání,
+protože nevíme, kolik by se jich dalo obydlet. Kdyby se například využilo {{ empty.share | percent }} z nich a každý rok
+zaniklo {{ empty.loss | percent }} bytů,
+{% if empty.used < 0.5 %}
+nebylo by v hlavním scénáři potřeba stavět. Bez nich by bylo potřeba postavit asi {{ empty.unused | about }} bytů.</p>
+{% else %}
+bylo by v hlavním scénáři potřeba postavit asi <strong>{{ empty.used | about }}</strong> bytů místo {{ empty.unused | about }}.</p>
+{% endif %}
+{% endif %}
+<p><strong>S čím nepočítáme:</strong> volné nebo levnější byty by mohly přilákat nové obyvatele.
+Spolehlivá data o tom nemáme, proto to v žádném výsledku není.</p>
+<h3>Kolik bytů postavit podle toho, kolik jich zanikne</h3>
+{% endif %}
 <p>Nové byty jsou potřeba i jako náhrada za byty, které zaniknou nebo přestanou sloužit k bydlení.
 Kolik jich bude, spolehlivě nevíme, proto ukazujeme rozpětí.
 {{ "Za " ~ period if period else "Za celé období" }}
@@ -13,9 +39,15 @@ do {{ most.loss | percent }} zaniklých bytů ročně.
 by bylo potřeba postavit <strong>asi {{ least.dwellings | about }}</strong>, když {{ lost(least.loss) }},
 a <strong>asi {{ most.dwellings | about }}</strong>, když {{ lost(most.loss) }}.
 {% endif %}</p>
+{% if chart %}
+{% if fewer_occupied and most.dwellings >= 0.5 %}<p>Proto může být potřeba stavět, i když obydlených bytů ubude.</p>{% endif %}
+{{ chart }}
+{% endif %}
 {% set cells = [] %}
 {% for row in rows %}{% set _ = cells.append([row.loss | percent, row.dwellings | about]) %}{% endfor %}
-{{ table("Potřeba nových bytů podle toho, kolik bytů zanikne", [("Zanikne bytů ročně", "text"), ("Je potřeba postavit bytů", "num")], cells) }}
+{% set exact = table("Potřeba nových bytů podle toho, kolik bytů zanikne", [("Zanikne bytů ročně", "text"), ("Je potřeba postavit bytů", "num")], cells) %}
+{% if chart %}{% call exact_values("Zobrazit tabulku") %}{{ exact }}{% endcall %}{% else %}{{ exact }}{% endif %}
+
 <p>Procenta jsou příklady, ne odhad pro tuto obec. Vývoj obyvatel a velikost domácností jsou ve všech
 řádcích stejné jako v hlavní variantě.</p>
 {{ evidence_note(evidence_ids) }}

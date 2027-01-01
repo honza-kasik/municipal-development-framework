@@ -55,14 +55,6 @@ a od té doby se podle každé varianty mění jinak.</p>
 {{ table(annual.title ~ " (scénář „" ~ scenario ~ "“)", annual.columns, annual.rows) }}
 {% endcall %}
 {% endif %}
-{% call exact_values("Zobrazit všechny scénáře vývoje obyvatel") %}
-{{ table("Potřeba obydlených bytů podle velikosti domácností, " ~ opening_year ~ "–" ~ horizon,
-         [("Demografický scénář", "text"), ("Velikost domácností", "text"),
-          ("Obyvatel na domácnost " ~ horizon, "num"), ("Domácnosti " ~ horizon, "num"),
-          ("Změna potřeby obydlených bytů " ~ opening_year ~ "–" ~ horizon, "num"),
-          ("Hrubá nová výstavba " ~ opening_year ~ "–" ~ horizon, "num")], rows) }}
-{% endcall %}
-<p class="method-note"><a href="{{ export }}">Data (CSV)</a></p>
 {{ evidence_note(evidence_ids) }}
 {% if below_observed %}
 {% call caveat(key="housing-profile-observed") %}

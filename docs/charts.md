@@ -15,6 +15,8 @@ style or a separate legend to a page. `chart_components.py` computes the positio
 | `--chart-2` to `--chart-7` | further series in this order; an interactive line past the seventh repeats them with a line pattern |
 | `--chart-observed` | observed history next to scenarios |
 | `--chart-context`, `bar-context`, `line-series-context`, `--chart-band` | median and middle half of similar municipalities |
+| `bar-other` | the other scenarios next to one emphasised scenario |
+| `line-main` | the main line of a chart, thicker, solid and over the others |
 | `bar-unknown` | not determined or not counted (hatched grey) |
 | `bar-range` | lower and upper bound, never an exact value (outlined) |
 | `--chart-near`, `--chart-slower`, `--chart-much` | ordered steps from good to bad |
@@ -32,6 +34,9 @@ distinction, and an exact table accompanies every chart.
 | Dwellings, distances, plan areas, commuting flows | territory, services, capacity, commuting | page builders | `amount_chart` |
 | Expenditure by function | finance | `_functional_bars_html` | `bar_chart` |
 | Changes from a baseline | housing demand | page builders | `change_chart` |
+| Occupied dwellings by scenario, main one emphasised | housing demand | `housing_answer` | `line_chart` and `change_chart` with `main` |
+| What changes the number of dwellings to build | housing demand | `housing_influences` | `bar_chart` with `bar-range` |
+| Dwellings to build by yearly loss | housing demand | `housing_construction` | `amount_chart` |
 | Journeys by travel time | transport | `_transport_bars` | `bar_list` |
 | Waste per resident by year | waste | `build_waste_page` | `chart_components.line_chart` |
 | Municipality next to the median of similar ones | finance, waste | page builders | `comparison_chart` |
@@ -45,7 +50,9 @@ distinction, and an exact table accompanies every chart.
 
 Maps keep their own layer colours and are not part of this palette.
 
-Every line chart ends each line with a marker and its last value; names are in the legend
+Every line chart ends each line with a marker and its last value, except in a chart of
+more than four lines with a main one, where only the main line has it and the others are in
+the bars next to them; names are in the legend
 below the chart, never shortened next to the line.
 
 Lines are drawn in two places only: `line_chart` for charts that are part of the page and

@@ -21,10 +21,16 @@ from municipal_framework.publication_common import (
     scenario_label,
     status_cs,
 )
-from municipal_framework.publication_pages.housing_construction import build_construction_range
+from municipal_framework.publication_pages.housing_answer import build_answer, occupied_charts
+from municipal_framework.publication_pages.housing_construction import (
+    assumes_no_loss,
+    build_construction_range,
+)
 from municipal_framework.publication_pages.housing_profile import (
+    HOUSING_PROFILE_EXPORT,
     build_housing_profile_section,
     housing_profile_data,
+    main_household_change,
     other_profiles,
 )
 from municipal_framework.publication_pages.housing_sensitivity import (
@@ -34,7 +40,7 @@ from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import finding_or_reference, usable_number, usable_rows
 
-REQUIREMENT_SECTION = "Podmíněné požadavky na bydlení"
+REQUIREMENT_SECTION = "Kolik bytů bude obydlených?"
 DATASET = "potreba_bydleni"
 ANNUAL_FILE = "upstream:housing-demand:demand_scenarios_annual.csv"
 # Label, unit and decimal places.
@@ -54,13 +60,13 @@ ANNUAL_FIELDS = {
     "population": ("Počet obyvatel", "osob", 0),
     "households": ("Domácnosti", "domácností", 0),
     "occupied_dwellings": ("Obydlené byty", "bytů", 0),
-    "cumulative_gross_new_construction": ("Kumulativní hrubá nová výstavba", "bytů", 1),
+    "cumulative_gross_new_construction": ("Nové byty celkem od výchozího roku", "bytů", 1),
 }
 CHANGE = "additional_occupied_requirement"
 GROSS = "cumulative_gross_new_construction"
 HORIZON_FIELDS = {
     CHANGE: ("Změna počtu potřebných obydlených bytů", "bytů"),
-    GROSS: ("Kumulativní hrubá nová výstavba", "bytů"),
+    GROSS: ("Kolik bytů by bylo potřeba postavit", "bytů"),
     "horizon_population": ("Konečná populace", "osob"),
     "horizon_households": ("Konečné domácnosti", "domácností"),
     "horizon_occupied_dwellings": ("Konečné obydlené byty", "bytů"),
@@ -92,6 +98,13 @@ def _opening(context, slug, highlights):
             source_reference="" if evidence_id else reference,
         )
     return {"rows": rows, "evidence_ids": evidence_ids}
+
+
+def _scenario_id(context, row):
+    highlights = context.highlights.get("housing-demand") or {}
+    profile = str(highlights.get("baseline_profile") or "reference")
+    stock = str(highlights.get("baseline_stock_scenario") or "reference")
+    return row.get("scenario_id") or f"{row.get('demographic_scenario')}|{profile}|{stock}"
 
 
 def _horizon_rows(context, highlights):
@@ -157,7 +170,7 @@ def _requirement(context, slug, horizon_rows, horizon_label):
     """Requirement of every scenario at the horizon, also in the other household variants."""
     data = housing_profile_data(context)
     others = other_profiles(data) if data["status"] == "available" else []
-    rows, bars, evidence_ids = [], [], []
+    rows, results, evidence_ids = [], [], []
     for row in horizon_rows:
         name = str(row.get("demographic_scenario") or row.get("scenario_id") or "—")
         scenario = name if name == "—" else scenario_label(name, "demography")
@@ -169,29 +182,37 @@ def _requirement(context, slug, horizon_rows, horizon_label):
         cells = [data["cells"].get((name, profile)) for profile in others]
         for cell in filter(None, cells):
             _claim_other(context, slug, row, scenario, cell)
+            evidence_ids.append(cell["ids"]["additional"])
         _claim_horizon(context, slug, row, scenario, values)
-        if values[CHANGE] is not None:
-            bars.append((scenario, values[CHANGE], None, None, "conditional", ""))
+        results.append({
+            "name": name,
+            "id": _scenario_id(context, row),
+            "scenario": scenario,
+            "year": _year_from_value(row.get("horizon_year")),
+            "occupied": values["horizon_occupied_dwellings"],
+            "change": values[CHANGE],
+        })
         rows.append([
-            scenario,
+            scenario + (" (hlavní)" if name == data["main"] else ""),
             _format_cell(row.get("horizon_year"), 0),
             *(
-                _format_cell(values[f"horizon_{field}"], 1)
+                _format_cell(values[f"horizon_{field}"], 0)
                 for field in ("population", "households", "occupied_dwellings")
             ),
-            _format_cell(values[CHANGE], 1),
-            *(_format_cell(cell and cell["additional"], 1) for cell in cells),
-            _format_cell(values[GROSS], 1),
+            _format_cell(values[CHANGE], 0),
+            *(_format_cell(cell and cell["additional"], 0) for cell in cells),
+            _format_cell(values[GROSS], 0),
             _status_label(row.get("consumption_status")),
         ])
-    changes = [bar[1] for bar in bars]
+    changes = [row["change"] for row in results if row["change"] is not None]
     return {
         "rows": rows,
-        "bars": bars,
+        "results": results,
         "others": [
             HOUSING_PROFILE_SHORT_CS.get(name) or scenario_label(name, "profile")
             for name in others
         ],
+        "export": HOUSING_PROFILE_EXPORT if data["status"] == "available" else None,
         "notes": Markup(build_change_notes(context, data, changes, horizon_label)),
         "evidence_ids": [evidence_id for evidence_id in evidence_ids if evidence_id],
     }
@@ -225,7 +246,7 @@ def _annual_series(context, highlights, horizon_rows):
     names = {}
     for row in horizon_rows:
         scenario = row.get("demographic_scenario")
-        scenario_id = row.get("scenario_id") or f"{scenario}|{profile}|{stock}"
+        scenario_id = _scenario_id(context, row)
         names[scenario_id] = scenario_label(str(scenario or scenario_id), "demography")
     expected = {
         "assumption_profile": profile,
@@ -248,14 +269,13 @@ def _annual_series(context, highlights, horizon_rows):
     return {name: names[name] for name in sorted(series)}, series
 
 
-def _annual(context, slug, highlights, horizon_rows, evidence_ids):
+def _annual(context, slug, names, series, evidence_ids):
     """The chart of the annual course and its exact table, or ``None`` without a value."""
-    names, series = _annual_series(context, highlights, horizon_rows)
     dataset = publication_series.scenario_dataset(
         names, series, ANNUAL_FIELDS, zero={GROSS},
         source=(
             "Podmíněné scénáře vývoje bydlení (vybraný profil a zásoba); "
-            f"zobrazeno do efektivního horizontu {context.effective_horizon}"
+            f"zobrazeno do roku {context.effective_horizon}"
         ),
     )
     if dataset is None:
@@ -270,14 +290,14 @@ def _annual(context, slug, highlights, horizon_rows, evidence_ids):
         slug,
         DATASET,
         dataset,
-        f"Demografické scénáře a obydlené byty do horizontu {context.effective_horizon}",
+        f"Obyvatelé, domácnosti a byty podle scénářů do roku {context.effective_horizon}",
         "Scénář",
         entity_forms=("scénář", "scénáře", "scénářů"),
         evidence_ids=evidence_ids,
         source_reference=ANNUAL_FILE,
         note=(
-            f"Hodnoty jsou omezeny na roky do efektivního horizontu {context.effective_horizon} "
-            "a vybraný profil a zásobu bytů."
+            f"Hodnoty končí rokem {context.effective_horizon} a platí pro hlavní variantu "
+            "velikosti domácností a zásoby bytů."
         ),
     )
     return {"explorer": Markup(explorer), "rows": rows}
@@ -294,16 +314,30 @@ def build_housing_demand_page(context: PublicationContext):
     )
     horizon_rows = _horizon_rows(context, highlights)
     stock_flow = highlights.get("stock_flow_identities")
+    names, series = _annual_series(context, highlights, horizon_rows)
+    data = housing_profile_data(context)
+    opening_year = data["opening_year"] or _year_from_value(highlights.get("opening_year"))
     # Claims are registered in the order of the page.
+    requirement = _requirement(context, slug, horizon_rows, horizon_label)
+    answer = Markup(
+        build_answer(context, slug, requirement["results"], data["main"], opening_year)
+    )
+    construction = Markup(build_construction_range(context, slug))
     household_profiles = Markup(build_housing_profile_section(context, slug))
     opening = _opening(context, slug, highlights)
-    requirement = _requirement(context, slug, horizon_rows, horizon_label)
-    construction = Markup(build_construction_range(context, slug))
     return domain_page(
         context,
         "housing-demand",
         "housing_demand.html",
         "Podmíněné požadavky na bydlení podle demografických scénářů; nejde o tržní poptávku.",
+        answer=answer,
+        charts=occupied_charts(
+            requirement["results"], series, data["main"], opening_year,
+            _year_from_value(horizon_label),
+        ),
+        opening_year=opening_year,
+        household_change=main_household_change(context, data),
+        no_loss=assumes_no_loss(context),
         opening=opening,
         requirement=requirement,
         horizon_label=horizon_label,
@@ -311,6 +345,6 @@ def build_housing_demand_page(context: PublicationContext):
         construction=construction,
         sensitivity=Markup(build_housing_sensitivity_section(context, slug)),
         catalogue=housing_scenario_catalogue(context),
-        annual=_annual(context, slug, highlights, horizon_rows, requirement["evidence_ids"]),
+        annual=_annual(context, slug, names, series, requirement["evidence_ids"]),
         stock_flow=stock_flow and {key: stock_flow.get(key) for key in ("status", "checked_rows")},
     )

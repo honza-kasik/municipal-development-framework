@@ -38,7 +38,7 @@
 {{ caller() }}</figure>
 {%- endmacro %}
 
-{% macro line_chart(caption, description, area, phases, grid, years, series, ends) -%}
+{% macro line_chart(caption, description, area, phases, grid, years, series, ends, legend) -%}
 <figure class="line-chart static-figure"><figcaption>{{ caption }}</figcaption>
 {#- -#}
 <svg viewBox="0 0 440 {{ area.height }}" aria-hidden="true">
@@ -67,8 +67,8 @@
 <circle class="chart-end {{ end.css }}" cx="{{ end.x }}" cy="{{ end.y }}" r="4"/><text class="chart-end-value" x="{{ end.text_x }}" y="{{ end.text_y }}">{{ end.text }}</text>
 {%- endfor -%}
 </svg><ul class="line-legend">
-{%- for line in series -%}
-<li><span class="{{ line.css }}" aria-hidden="true"></span>{{ line.label }}</li>
+{%- for css, label in legend -%}
+<li><span class="{{ css }}" aria-hidden="true"></span>{{ label }}</li>
 {%- endfor -%}
 </ul></figure>
 {%- endmacro %}

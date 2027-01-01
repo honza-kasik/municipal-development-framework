@@ -1,18 +1,18 @@
 {# How much the housing requirement depends on each single assumption. #}
-{% from "parts.html" import exact_values, in_section, note, unavailable %}
-{% call in_section(section, anchor) %}
+{% from "parts.html" import exact_values, folded_section, note, unavailable %}
+{% call folded_section(section, anchor, "Zobrazit vliv jednotlivých předpokladů") %}
 {% if not available %}
 {% call unavailable() %}Číselné citlivosti potřeby bytů nejsou v tomto ověřeném běhu k dispozici.{% endcall %}
 {% else %}
 <p>Každá citlivost mění jen jeden předpoklad ve scénáři „{{ scenario }}“
 s profilem domácností „{{ profile }}“ a ukazuje, o kolik se v roce
-{{ horizon }} změní potřeba obydlených bytů a součet hrubé nové výstavby.
+{{ horizon }} změní potřeba obydlených bytů a počet bytů, které je potřeba postavit.
 {% if baseline %}
-Bez změny předpokladů jde o zhruba {{ baseline.occupied | about }} obydlených bytů
-a hrubou novou výstavbu {{ baseline.gross | about }} bytů.
+Bez změny předpokladů by bylo zhruba {{ baseline.occupied | about }} bytů obydlených
+a počet bytů, které je potřeba postavit, by byl {{ baseline.gross | about }}.
 {% endif %}
 {% if strongest.gross %}
-Hrubou novou výstavbu mění nejvíc předpoklad, že {{ strongest.gross.assumption }}: pak by bylo
+Potřebu nové výstavby mění nejvíc předpoklad, že {{ strongest.gross.assumption }}: pak by bylo
 potřeba postavit zhruba {{ strongest.gross.value | about }} bytů {{ "navíc" if strongest.gross.value > 0 else "méně" }}.
 {% if quiet_losses %}
 Menší roční úbytek ({{ quiet_losses | join(" a ") }}) by výstavbu nevyvolal, protože zbylé byty
@@ -36,7 +36,7 @@ nemění nebo jejich vliv nelze určit; všechny jsou v tabulce.</p>
 {% call exact_values("Zobrazit všech " ~ rows | length ~ " citlivostí v tabulce") %}
 {{ table("Citlivosti potřeby bytů v roce " ~ horizon ~ " (scénář " ~ scenario ~ ")",
          [("Oblast a výchozí předpoklad", "text"), ("Změněný předpoklad", "text"),
-          ("Změna obydlených bytů", "num"), ("Změna hrubé nové výstavby", "num")], rows) }}
+          ("Změna obydlených bytů", "num"), ("Změna potřeby nových bytů", "num")], rows) }}
 {% endcall %}
 <p class="method-note"><a href="{{ export }}">Data (CSV)</a></p>
 {{ evidence_note(evidence_ids) }}

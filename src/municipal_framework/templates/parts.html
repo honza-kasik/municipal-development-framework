@@ -4,6 +4,12 @@
 <section class="finding"{% if anchor %} id="{{ anchor }}"{% endif %}><h2>{{ title }}</h2>{{ caller() }}</section>
 {%- endmacro %}
 
+{# A section for the reader who wants to check more: the heading stays visible, so a link to
+   the section always leads to something. #}
+{% macro folded_section(title, anchor, summary) -%}
+<section class="finding" id="{{ anchor }}"><h2>{{ title }}</h2><details class="section-details"><summary>{{ summary }}</summary>{{ caller() }}</details></section>
+{%- endmacro %}
+
 {# A limitation that changes how the numbers of a section are read. ``key`` marks a general
    statement that a page shows at most once. #}
 {% macro caveat(title="Důležité omezení", key=none) -%}
