@@ -38,6 +38,13 @@ def test_the_last_published_year_is_used(published, expected, caplog):
     assert ("Poslední rok s daty je 2025" in caplog.text) == (expected == 2025)
 
 
+def test_the_source_is_asked_only_once():
+    asked = []
+    acquire = server([2025], asked=asked)
+    assert newest(acquire) == newest(acquire) == 2025
+    assert asked == ["mos_2026", "mos_2025"]
+
+
 def test_budgets_need_both_files_of_the_year():
     def only_budgets(sources, _cache, **_options):
         return {}, {}, {"monitor_rozv_2026": NOT_FOUND} if "monitor_rozv_2026" in sources else {}

@@ -588,7 +588,9 @@ def finance_page(context: PublicationContext) -> dict:
     latest_year = highlights.get("latest_actual_year")
     key_figures = _key_figures(context, slug, latest_year)
     findings, evidence_ids = _annual_findings(context)
-    years = sorted({year for by_year in findings.values() for year in by_year})
+    found = {year for by_year in findings.values() for year in by_year}
+    # A year left out of the run stays on the axis, so that no line leads across it.
+    years = list(range(min(found), max(found) + 1)) if found else []
     price = highlights.get("price_index") or {}
     return {
         "town": context.town,
