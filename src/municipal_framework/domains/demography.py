@@ -265,8 +265,11 @@ class Demography(HistoricalDomain):
 
     def calculate(self, query, district, request, runs_root):
         window = super().requested_scope(request)["observation_window"]
-        first, last = int(window["first"]), int(window["through"])
         horizon, cache = request.requested_to, Path(request.options["demography_cache"])
+        first, last = int(window["first"]), request.options.get("through")
+        if last is None:
+            last = self.workflow.published_years.last_demographic_year(cache)
+        last = int(last)
         suffix = f"from-{first}-through-{last}-to-{horizon or 'history'}"
         out = run_directory(runs_root, self.kind, suffix)
         used = {"first": first, "last": last, "horizon": horizon, "cache": cache}

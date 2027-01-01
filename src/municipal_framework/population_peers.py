@@ -36,7 +36,7 @@ from statistics import quantiles
 from xml.etree import ElementTree
 
 from municipal_framework import finance_peers, run_store
-from municipal_framework.cz import normalize
+from municipal_framework.cz import normalize, published_years
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
 from municipal_framework.demography import INDICATORS, MOS_UNITS
 from municipal_framework.domain_statuses import PeerSelection
@@ -692,7 +692,8 @@ def run(
     if offline and refresh:
         raise ValueError("--offline and --refresh are mutually exclusive")
     today = today or date.today()
-    last = today.year - 1 if last is None else int(last)
+    last = int(last or published_years.last_demographic_year(
+        cache, offline=offline, acquire_func=acquire, today=today))
     first = int(first)
     if not 2000 <= first < last < today.year:
         raise ValueError("The window must cover at least two complete calendar years from 2000")

@@ -38,7 +38,8 @@ is excluded. Explicit peers are validated against the official municipal registe
 Read `runs/mohelnice/checkpoint.json` for the result directory. Use `--from YEAR` and
 `--through YEAR` for an explicit complete-year window. Use a district or official code
 when the municipality name is ambiguous. The default window is 2010 through the last
-complete calendar year; an incomplete current year is rejected.
+year whose budgets and balance sheets are published; the run says so when it is not the last
+complete calendar year. An incomplete current year is rejected.
 
 The first online run downloads shared national sources and annual archives, including
 the UCJED codelist. Subsequent studies can share the content-addressed cache. `--offline`

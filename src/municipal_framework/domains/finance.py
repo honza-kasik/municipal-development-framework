@@ -188,7 +188,10 @@ class Finance(HistoricalDomain):
             if through is not None and request.is_requested(self.kind):
                 last = max(last, int(through))
             return first, last
-        return first, int(through) if through is not None else date.today().year - 1
+        if through is not None:
+            return first, int(through)
+        cache = Path(request.options["finance_cache"])
+        return first, self.workflow.published_years.last_budget_year(cache)
 
     def calculate(self, query, district, request, runs_root):
         first, last = self._requested_years(request)

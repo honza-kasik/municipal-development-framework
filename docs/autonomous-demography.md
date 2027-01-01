@@ -22,7 +22,10 @@ municipality workspace:
 `municipal-framework demography Telč --to 2040 --out runs/telc`. Read
 `runs/telc/checkpoint.json` for the result directory. Use `--from 2016` for a shorter
 observed series. Use a district or official code when the municipality name is ambiguous.
-The normal default requests annual MOS tables from 2000 through the last complete calendar year.
+The normal default requests annual MOS tables from 2000 through the last published year. Early in
+a year the data of the previous one are not published yet; the run then uses the year before and
+says so. An outage is not taken for an unpublished year: the run stops and asks for `--through`.
+A year given with `--through` is never changed.
 An unpublished table is recorded as unavailable and the last usable observed year is reported.
 
 A first online run may download several gigabytes of shared national tables. Subsequent
