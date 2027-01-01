@@ -15,6 +15,9 @@ from municipal_framework.migration_publication import (
 )
 from municipal_framework.page_templates import part
 from municipal_framework.publication_common import METHOD_PAGE, demography_migration_data
+from municipal_framework.publication_pages.international_migration import (
+    CSV_PATH as INTERNATIONAL_CSV,
+)
 from municipal_framework.status_rules import Value
 
 UPSTREAM_UNAVAILABLE = (
@@ -42,6 +45,36 @@ COVERAGE_FILE = (
     "roce a směru včetně ověřených součtů a zdrojových odkazů, oříznuté na rozsah "
     "publikace.",
 )
+
+
+def migration_components(approved):
+    """Rights and origin of the public migration files: ``(name, files, description)``."""
+    shared = {
+        "rights_status": "cleared_owner_approved_release" if approved
+        else "source_terms_verification_pending_owner_release",
+        "source_reference": "upstream:demography:sources.json; claim-register.csv",
+    }
+    yield "demography-migration-extracts", [
+        "data/domestic-migration.csv", "data/domestic-migration-coverage.csv",
+    ], shared | {
+        "rights_decision": "derived_factual_extract_from_csu_public_api_with_attribution",
+        "license": "ČSÚ Mobilita public API data – source terms apply; attribution required",
+        "attribution": "Český statistický úřad – API Mobilita (DojizdkovyProud, "
+        "matice migrace, ukazatel POCET)",
+        "transformation": "validated annual origin–destination rows and coverage statuses "
+        "clipped to the publication observation scope; missing rows not zero-filled; "
+        "raw API responses and caches not distributed",
+        "note": "Both domestic_migration.csv and domestic_migration_coverage.csv are "
+        "required together; the extracts mirror the verified upstream demography run.",
+    }
+    yield "demography-international-migration-extract", [INTERNATIONAL_CSV], shared | {
+        "rights_decision": "derived_factual_extract_from_csu_public_data_with_attribution",
+        "license": "ČSÚ public data – source terms apply; attribution required",
+        "attribution": "Český statistický úřad – API Mobilita, otevřená data MOS "
+        "a datová sada OBY06; výpočet Municipal Development Framework",
+        "transformation": "all moves of a municipality without the domestic ones, checked "
+        "against the published figure of its district; missing values blank, never zero-filled",
+    }
 
 
 def has_domestic_migration(context):
@@ -154,7 +187,7 @@ def _claim_files(context, page_slug, data):
     _claim_file(context, page_slug, COVERAGE_FILE, data["coverage"], coverage, verified)
 
 
-def build_demography_migration_section(context, page_slug):
+def build_demography_migration_section(context, page_slug, abroad_href=""):
     data = demography_migration_data(context)
     status = data.get("status")
     if status == "absent":
@@ -183,6 +216,7 @@ def build_demography_migration_section(context, page_slug):
         coverage_href="data/domestic-migration-coverage.csv",
         method_href=f"{METHOD_PAGE}.html",
         source_prefix="upstream:demography:domestic_migration.csv",
+        abroad_href=abroad_href,
     )
     for claim in claims:
         _add_claim(context, page_slug, claim)

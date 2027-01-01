@@ -423,6 +423,11 @@ years; rows with other years name them. Municipalities that share their name kee
 code. Table and chart source links point to
 the pinned annual API responses used for the displayed numbers and to `/TimeInfo` as the
 evidence of available years. Missing source rows are not treated as zeros.
+
+With `international_migration.csv` in the demography run, the population page also has the
+section “Kolik lidí přichází z ciziny a kolik do ní odchází?” with a chart, an annual table and
+`data/international-migration.csv`. It shows only years in which both directions are known.
+Older demography runs do not have the file, and their website stays without the section.
 A municipality with a documented partial subtotal remains in the ranking with
 its per-municipality coverage label; missing years stay unknown. `publish-demography`
 also writes `claim-register.csv` with the provenance of displayed migration values and

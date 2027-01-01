@@ -24,6 +24,7 @@ from municipal_framework.publication_common import (
     transport_publication_data,
     waste_publication_data,
 )
+from municipal_framework.publication_pages import international_migration
 from municipal_framework.publication_values import csv_export
 
 # Each module names its file and columns and arranges the rows from the data.
@@ -36,6 +37,7 @@ DOMAIN_DATA = {
     transport_publication: transport_publication_data,
     waste_publication: waste_publication_data,
     capacity_coverage_publication: capacity_coverage_publication_data,
+    international_migration: international_migration.international_migration_data,
 }
 
 

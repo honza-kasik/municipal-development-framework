@@ -881,7 +881,7 @@ def migration_table(flows, coverage_rows, code, town, verified_sources, sources,
 
 
 def migration_section(flows, coverage_rows, code, town, verified_sources, sources, *,
-                      page, section, flow_href, coverage_href,
+                      page, section, flow_href, coverage_href, abroad_href="",
                       method_href="zdroje-metodika-a-omezeni.html",
                       source_prefix="domestic_migration.csv",
                       flow_link_label="Všechny obce po letech (CSV)",
@@ -902,5 +902,5 @@ def migration_section(flows, coverage_rows, code, town, verified_sources, source
         Markup(chart_html),
         Markup(table),
         [(flow_href, flow_link_label), (coverage_href, coverage_link_label)],
-        method_href,
+        method_href, abroad_href,
     ), claims

@@ -100,6 +100,21 @@ The manifest alone cannot recover superseded bytes.
   The payload has no separate year field, so the reference year is verified by the
   pinned `TimeExtent` request and `/TimeInfo`
   coverage.
+- Moves from and to abroad are in `international_migration.csv`, one row for each year and
+  direction. ČSÚ publishes them directly only for districts of municipalities with extended
+  powers (ORP; data set `OBY06`, indicators `5403WZCI` and `5404WCIZ`). The number of a
+  municipality is calculated: all its moves (MOS indicators `110400` and `110500`) minus its
+  moves from or to other Czech municipalities (Mobilita). The same calculation is made for
+  every municipality of the district, and its sum has to equal the published figure of the
+  district. A run therefore also
+  downloads the Mobilita responses of the whole district; the population part of a housing
+  run does not need them and leaves these numbers out.
+- A calculated number has the status `calculated`; a calculated zero is a known number. When
+  a part is missing the status is `unavailable`, and when the sum differs or a remainder is
+  negative it is `rejected`. The column `reason` says why, and the other direction and years
+  stay usable. Years without Mobilita data, now those before 2021, are not estimated.
+  Departures that people do not report are missing in the source. ČSÚ has no breakdown by
+  country for municipalities in these data sets. Findings are named `MIG-ABROAD-*`.
 - The calculation provides a local Markdown report, tables, evidence, validation and
   input parameters. The agent writes its own interpretation separately. The existing
   profile-driven site generator remains available for pinned editions. `publish-demography`

@@ -66,6 +66,23 @@ class MissingTaxData(StrEnum):
     """The national tax collections are not known for another reason."""
 
 
+class MissingForeignMoves(StrEnum):
+    """Why moves from or to abroad are not known for a municipality and a year."""
+
+    NO_DOMESTIC_DATA = "domestic_moves_not_published_for_year"
+    """Moves between municipalities are not published for the year."""
+    UNKNOWN_YEARS = "list_of_years_unavailable"
+    """The list of years with published domestic moves could not be read."""
+    NO_DISTRICT_TOTAL = "district_total_unavailable"
+    """There is no published figure of the district to check the calculation with."""
+    INCOMPLETE = "incomplete_municipal_data"
+    """Some number of the municipality or of another one in its district is missing."""
+    NEGATIVE = "negative_remainder"
+    """More domestic moves than all moves. The sources do not fit together."""
+    MISMATCH = "district_sum_mismatch"
+    """The municipalities of the district do not add up to its published figure."""
+
+
 class DateMatch(StrEnum):
     """Whether the spatial data used together describe the same day."""
 

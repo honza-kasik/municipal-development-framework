@@ -14,7 +14,7 @@
 - Show both gross flows next to net migration. For peer-relative claims compare each gross
   flow against a justified peer distribution. A place-only study can describe absolute flows.
 - Keep apart: domestic flows (ČSÚ mobility origin–destination), the derived international
-  remainder, citizenship, commuting and registered residence.
+  remainder (`international_migration.csv`, from 2021), citizenship, commuting and registered residence.
 - Counts are registered moving events, not persons. Flows do not reveal motives.
 - Age-specific emigration rates use the origin population at risk; destination-normalised
   immigration intensity is not a propensity of destination residents.

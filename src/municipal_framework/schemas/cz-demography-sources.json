@@ -87,6 +87,15 @@
       "limitations": "National live births by sex are used to allocate newborns.",
       "schema": "https://data.csu.gov.cz/opendata/sady/OBY03/schema/csv"
     },
+    "OBY06": {
+      "provider": "Czech Statistical Office",
+      "url": "https://data.csu.gov.cz/opendata/sady/OBY06/distribuce/csv",
+      "documentation": "https://data.csu.gov.cz/datastat/info/SADA/OBY06",
+      "reference_period": "provider coverage",
+      "revision_status": "Public distribution; exact bytes pinned on retrieval",
+      "limitations": "Moves from and to abroad for districts of municipalities with extended powers and larger areas; no municipal detail.",
+      "schema": "https://data.csu.gov.cz/opendata/sady/OBY06/schema/csv"
+    },
     "OBY06A": {
       "provider": "Czech Statistical Office",
       "url": "https://data.csu.gov.cz/opendata/sady/OBY06A/distribuce/csv",

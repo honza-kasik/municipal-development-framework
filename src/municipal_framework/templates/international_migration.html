@@ -1,0 +1,33 @@
+{# Moves across the state border next to the moves within Czechia. #}
+{% from "parts.html" import exact_values, in_section, unavailable %}
+{% macro change(balance) %}
+{% if balance > 0 %}získala {{ people(balance) }}{% elif balance < 0 %}ztratila {{ people(balance) }}{% else %}nezískala ani neztratila nikoho{% endif %}
+{% endmacro %}
+{% call in_section(section, anchor) %}
+{% if years %}
+<p class="outlook-answer">Za {{ period }} bylo přistěhovalých z ciziny celkem <strong>{{ arrivals | number }}</strong>
+a vystěhovalých do ciziny <strong>{{ departures | number }}</strong>.
+Stěhováním přes hranice tak obec {{ change(abroad) | trim }}.
+Stěhováním v rámci Česka {{ change(home) | trim }}.</p>
+{% if gaps %}<p>Chybí {{ "rok" if gaps | length == 1 else "roky" }} {{ gaps | join(", ") }}: číslo se nepodařilo spočítat nebo ověřit a v součtech není. Důvod je v <a href="{{ csv_href }}">CSV souboru</a>.</p>{% endif %}
+{{ chart }}
+<p>Kdo odejde do ciziny a neodhlásí se, v datech chybí. Skutečných odchodů je proto nejspíš víc.
+{% if years[-1] >= 2022 %}
+Od roku 2022 se počítají i lidé s dočasnou ochranou, hlavně z Ukrajiny.
+{% endif %}</p>
+{% call exact_values("Jak jsme k číslům došli") %}
+<p>Český statistický úřad počty lidí z ciziny a do ciziny za jednotlivé obce nezveřejňuje. Spočítali
+jsme je: od všech přistěhovalých jsme odečetli ty, kdo přišli z jiné české obce, a stejně tak
+u vystěhovalých. Stejný výpočet jsme udělali pro všechny obce ve správním obvodu a jejich součet
+porovnali s číslem, které úřad zveřejňuje za celý obvod. Ukazujeme jen roky, ve kterých se obě
+čísla přesně shodují.</p>
+<p>{% if older_missing %}Starší roky tu nejsou, protože za ně úřad stěhování mezi obcemi nezveřejňuje. {% endif %}Data: <a href="{{ csv_href }}">{{ csv_href }}</a>.</p>
+{% endcall %}
+{{ source }}
+{% else %}
+{% call unavailable() %}
+Pro žádný rok nemáme ověřené číslo.
+Důvody po letech jsou v souboru <a href="{{ csv_href }}">{{ csv_href }}</a>.
+{% endcall %}
+{% endif %}
+{% endcall %}

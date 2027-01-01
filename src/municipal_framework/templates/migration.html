@@ -29,8 +29,8 @@
 <p class="migration-chart-source">Zdroj: {{ sources(links) }}.</p>
 {%- endmacro %}
 
-{% macro section(title, chart, table, downloads, method_href) -%}
-<section class="finding domestic-migration" id="stehovani"><h2>{{ title }}</h2><p>Jde jen o stěhování mezi obcemi v Česku. Kdo se stěhoval víckrát, je započítaný víckrát. Stěhování do ciziny a z ciziny tu není.</p>{{ chart }}<details class="exact-values"><summary>Víc obcí a přesná čísla</summary>{{ table }}<p>
+{% macro section(title, chart, table, downloads, method_href, abroad_href="") -%}
+<section class="finding domestic-migration" id="stehovani"><h2>{{ title }}</h2><p>Jde jen o stěhování mezi obcemi v Česku. Kdo se stěhoval víckrát, je započítaný víckrát. {% if abroad_href %}Stěhování do ciziny a z ciziny je <a href="{{ abroad_href }}">v samostatné části</a>.{% else %}Stěhování do ciziny a z ciziny tu není.{% endif %}</p>{{ chart }}<details class="exact-values"><summary>Víc obcí a přesná čísla</summary>{{ table }}<p>
 {%- for href, label in downloads %}<a href="{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor -%}
 </p><p>Zdrojová data a podmínky užití popisuje oddíl <a href="{{ method_href }}">Zdroje a metodika</a>.</p></details></section>
 {%- endmacro %}

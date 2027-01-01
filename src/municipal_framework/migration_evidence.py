@@ -1,5 +1,7 @@
 """Shared analytical findings for verified inter-municipal migration outputs."""
 
+import re
+
 from municipal_framework.status_rules import Coverage, Value, is_usable
 
 MIGRATION_UNIT = "events"
@@ -7,6 +9,19 @@ MIGRATION_EXPORT_UNIT = "registered_internal_migration_events"
 USABLE_FINDING_STATUSES = frozenset(
     {Value.OBSERVED, Value.OBSERVED_ZERO, Value.CALCULATED, Value.PARTIAL}
 )
+
+
+def without_other_municipalities(sources, code):
+    """Sources by name, without the yearly migration of other municipalities.
+
+    It only checks the sum of a district and has hundreds of files, so a list for readers leaves
+    it to the complete register.
+    """
+    def own(name):
+        place = re.search(r"\bmobility_(\d{6})_\d{4}$", str(name))
+        return place is None or place[1] == code
+
+    return {name: info for name, info in sources.items() if own(name)}
 
 
 def flow_finding_id(year, origin_code, destination_code):

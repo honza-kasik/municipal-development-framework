@@ -13,6 +13,7 @@ from municipal_framework import (
     publication_analytics,
     publication_release,
 )
+from municipal_framework.migration_evidence import without_other_municipalities
 from municipal_framework.publication_common import (
     METHOD_PAGE,
     SCOPE_ISSUE_CS,
@@ -32,6 +33,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_demography import safe_inline
 from municipal_framework.publication_pages.demography_migration import has_domestic_migration
+from municipal_framework.publication_pages.international_migration import international_sources
 from municipal_framework.publication_pages.method_checks import (
     consistency_checks,
     interpretation_boundaries,
@@ -62,9 +64,11 @@ def narrative(text, downloads=()):
 
 
 def _source_attribution_rows(context):
+    """Rows of the source table."""
     rows = []
     seen = set()
-    for source_id, info in _public_source_entries(context).items():
+    sources = without_other_municipalities(_public_source_entries(context), context.code)
+    for source_id, info in sources.items():
         key = (
             info.get("provider"),
             info.get("title") or info.get("metadata_title"),
@@ -281,6 +285,7 @@ def _public_source_entries(context):
             source_id = row.get("source_id", "")
             if source_id:
                 allowed_migration_sources.add(source_id)
+        allowed_migration_sources |= international_sources(context)
     entries = {}
     for source_id, info in sorted((context.sources.get("sources") or {}).items()):
         if not isinstance(info, dict):
