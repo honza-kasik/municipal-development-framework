@@ -43,6 +43,14 @@ After taking large code apart, run `python tests/test_code_size.py` to lower the
 sizes. Raising a size or adding an entry needs the maintainer's agreement, for example
 for a long table of labels that is a module's only content.
 
+`assets/styles.css` stays in one file. Later rules override earlier ones, so parts in the same
+order would follow its history and not responsibilities. It may only shrink, and it has its own
+rules, enforced by `tests/test_styles.py`:
+
+- Write a colour only as a variable in `:root`. Use an existing one by its role, such as
+  `--text-note`, `--line` or `--soft`. Add a variable only for a colour with a new meaning.
+- Remove the rules of a class together with its last use.
+
 ## Functions and classes
 
 Use a class when several functions pass the same group of values to each other, or when
