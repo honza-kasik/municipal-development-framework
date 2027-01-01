@@ -19,7 +19,7 @@ from collections import defaultdict
 
 from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
-from municipal_framework.status_rules import Consumption, Value
+from municipal_framework.status_rules import Consumption, Coverage, Value
 
 TOLERANCE = 1e-4
 
@@ -426,10 +426,10 @@ def _numeric_components(index, scenario, date, resolution, components, sex="all"
         item is not None and item.get("value") is not None for _name, item in entries
     ]
     if all(numeric):
-        return sum(item["value"] for _name, item in entries), "complete", entries
+        return sum(item["value"] for _name, item in entries), Coverage.COMPLETE, entries
     if any(item is not None for _name, item in entries):
-        return None, "partial", entries
-    return None, "unavailable", entries
+        return None, Coverage.PARTIAL, entries
+    return None, Coverage.UNAVAILABLE, entries
 
 
 def _children_numeric(index, scenario, date):
@@ -441,7 +441,7 @@ def _children_numeric(index, scenario, date):
     )
     if (
         policy_cov == "complete"
-        and five_cov == "complete"
+        and five_cov == Coverage.COMPLETE
         and not math.isclose(
             policy_sum, five_sum, rel_tol=1e-9, abs_tol=TOLERANCE
         )
@@ -453,7 +453,7 @@ def _children_numeric(index, scenario, date):
         )
     if policy_cov == "complete":
         return policy_sum, "policy", policy_items
-    if five_cov == "complete":
+    if five_cov == Coverage.COMPLETE:
         return five_sum, "five_year", five_items
     if any(item is not None for _name, item in policy_items):
         return None, "policy", policy_items
@@ -485,7 +485,7 @@ def _validate_main_groups(index):
                     f"to total for scenario={scenario!r}, reference_date={date!r}: "
                     f"{sum(parts)} vs {total}"
                 )
-            status = "complete"
+            status = Coverage.COMPLETE
         elif any(part is not None for part in parts) or total is not None:
             status = Value.PARTIAL
         else:
@@ -510,7 +510,7 @@ def _validate_five_groups(index):
             policy_value = (
                 policy_item.get("value") if policy_item is not None else None
             )
-            if five_cov == "complete" and policy_value is not None:
+            if five_cov == Coverage.COMPLETE and policy_value is not None:
                 if not math.isclose(
                     five_sum, policy_value, rel_tol=1e-9, abs_tol=TOLERANCE
                 ):
@@ -521,11 +521,11 @@ def _validate_five_groups(index):
                         f"{policy_value} vs {five_sum}"
                     )
                 checks[policy_id] = "matched"
-            elif five_cov == "complete" and policy_item is not None:
+            elif five_cov == Coverage.COMPLETE and policy_item is not None:
                 checks[policy_id] = "policy_value_unavailable"
-            elif five_cov == "complete":
+            elif five_cov == Coverage.COMPLETE:
                 checks[policy_id] = "policy_group_missing"
-            elif five_cov == "partial":
+            elif five_cov == Coverage.PARTIAL:
                 checks[policy_id] = "five_year_bands_partial"
             else:
                 checks[policy_id] = "five_year_bands_unavailable"
@@ -1545,7 +1545,7 @@ def _presentation_from_facts(
         }
     )
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "years": years,
         "scenarios": [
             {"id": scenario, "label": scenario_label_cs(scenario)}

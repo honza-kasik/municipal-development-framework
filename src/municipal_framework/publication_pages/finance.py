@@ -34,7 +34,7 @@ from municipal_framework.publication_key_figures import key_figures
 from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import band_limits
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 FUNCTIONAL_EXPORT = "data/vydaje-podle-oblasti.csv"
 FUNCTIONAL_SECTION = "Na co obec vydává peníze?"
@@ -288,7 +288,7 @@ def functional_expenditure(context, slug) -> dict:
         "base_year": data.get("price_base_year") or "—",
         "export": FUNCTIONAL_EXPORT,
     }
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return {**page, "years": []}
     latest = max(data["years"])
     summary = _functional_summary(context, slug, latest, data["years"][latest])

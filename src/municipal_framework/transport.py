@@ -39,7 +39,7 @@ from zipfile import ZipFile
 from municipal_framework import dependencies, run_store, services
 from municipal_framework.cz import normalize, spatial_sources
 from municipal_framework.cz.demography_sources import identify
-from municipal_framework.status_rules import RunState, Value
+from municipal_framework.status_rules import Coverage, RunState, Value
 
 LOGGER = logging.getLogger(__name__)
 KIND = "transport"
@@ -1642,7 +1642,7 @@ def run(
     for item in coverage.values():
         item["bus_lines_without_netex"] = sorted(set(missing_netex))
         item["bus_lines_with_unmatched_stop_names"] = sorted(mismatched_calls)
-    rail_status = "available" if rail_base and sr70_path and boundary_path else Value.UNAVAILABLE
+    has_rail = rail_base and sr70_path and boundary_path
     station_count = 0
     # Stations that may belong to a relevant municipality, or to a part of this one, but
     # cannot be assigned: never counted, only used to find the counts they would change.
@@ -1650,7 +1650,7 @@ def run(
     possible_municipality = {}
     # Stops at a relevant station under a name that is not its SR70 name are not counted.
     mismatched_stations = {}
-    if rail_status == "available":
+    if has_rail:
         sr70 = read_sr70(sr70_path)
         train_files = []
         station_names = {}
@@ -1868,7 +1868,7 @@ def run(
                             )
                         )
                     limitations = []
-                    if rail_status != "available":
+                    if not has_rail:
                         limitations.append("rail_timetable_or_station_list_unavailable")
                     if lower_bound:
                         limitations.append("some_relevant_bus_lines_not_counted_on_day")
@@ -1954,7 +1954,7 @@ def run(
         ),
         "coverage": coverage,
         "rail": {
-            "status": rail_status,
+            "status": Coverage.AVAILABLE if has_rail else Coverage.UNAVAILABLE,
             "relevant_stations": station_count,
             "stations_not_assigned": stations_not_assigned,
             "stations_with_unmatched_names": dict(sorted(mismatched_stations.items())),

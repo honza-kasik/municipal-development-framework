@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from municipal_framework.status_rules import Coverage
+
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
 # Files that a file manager adds on its own; they are no part of a result.
@@ -93,7 +95,7 @@ CHECKS_OF_INPUT_RUNS = (
 def code_hashes(*names):
     """Hashes of the modules that decide the result, with those that write and check any run."""
     root = Path(__file__).resolve().parent
-    shared = ["run_store.py", "run_candidates.py"]
+    shared = ["run_store.py", "run_candidates.py", "status_rules.py"]
     if "dependencies.py" in names:
         shared += CHECKS_OF_INPUT_RUNS
         shared += sorted(f"domains/{path.name}" for path in root.glob("domains/*.py"))
@@ -175,7 +177,7 @@ def verified_objects(records, specs):
             "provider": specs[name]["provider"],
             "license": specs[name].get("license", ""),
             "reference_period": specs[name]["reference_period"],
-            "status": "available",
+            "status": Coverage.AVAILABLE,
         }
         for name, record in sorted(records.items())
     }

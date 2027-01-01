@@ -7,7 +7,7 @@ import pandas as pd
 import shapely
 from pyproj import CRS
 
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 METRIC_CRS = CRS.from_epsg(5514)
 WEB_CRS = CRS.from_epsg(4326)
@@ -466,7 +466,7 @@ def _district_audit(row, code, source_id, parcels):
     return {
         "source_id": source_id,
         "cadastral_code": code,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "records": len(parcels),
         "coverage_of_ruian_district_pct": 100
         * footprint.intersection(row.geometry).area

@@ -9,7 +9,7 @@ one usable finding; a value without evidence is unavailable, never zero.
 from __future__ import annotations
 
 from municipal_framework.publication_values import empty_cell, gated_cell, number, whole_number
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION_ANCHOR = "srovnani-s-obcemi"
 DATASET = "srovnani_obci"
@@ -140,7 +140,7 @@ def peers_data(highlight):
     if not metrics:
         return {"status": Value.UNAVAILABLE}
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "years": years,
         "count": count,
         "selection": selection,

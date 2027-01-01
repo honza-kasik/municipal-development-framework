@@ -27,7 +27,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import claim_cell
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION = "Které plochy se do kapacity počítají?"
 CATEGORY_CLAIMS = (
@@ -266,7 +266,7 @@ def _areas(context, slug, data, rules, evidence_ids):
 
 def build_capacity_coverage_section(context, slug):
     data = capacity_coverage_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return ""
     evidence_ids = []
     categories = _categories(context, slug, data, evidence_ids)

@@ -20,6 +20,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_values import band_limits, claim_cell, empty_cell, number
+from municipal_framework.status_rules import Coverage
 
 SECTION = "Jak si obec vede proti podobně velkým obcím v okolí?"
 UNVERIFIED = ("area_unavailable_in_window", "missing_from_territory_register_in_window")
@@ -112,7 +113,7 @@ def _has_country_comparison(context):
 def population_peers(context, slug) -> dict | None:
     """Values for the template, or ``None`` when the run has no comparison."""
     data = population_peers_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return None
     selection, count, years = data["selection"], data["count"], data["years"]
     names = {member["code"]: member["name"] for member in data["members"]}

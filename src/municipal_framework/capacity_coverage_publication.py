@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION_ANCHOR = "plochy-v-kapacite"
 AREA_TABLE_ID = "kapacita-plochy-tabulka"
@@ -313,7 +313,7 @@ def capacity_coverage_data(findings, functional_use_names=None, total_plan_areas
         sum(central_values) if central_values and None not in central_values else None
     )
     usable_counts = [entry for entry in categories if entry["count"]["value"] is not None]
-    status = "available" if usable_counts else Value.UNAVAILABLE
+    status = Coverage.AVAILABLE if usable_counts else Coverage.UNAVAILABLE
     return {
         "status": status,
         "categories": categories,

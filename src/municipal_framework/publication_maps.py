@@ -37,6 +37,7 @@ from municipal_framework.publication_pages.spatial_planning import (
     CONSTRAINT_STATUS_LABELS_CS,
 )
 from municipal_framework.publication_render import cz_day
+from municipal_framework.status_rules import Coverage
 
 SAFE_LAYER_PROPERTIES = {
     "municipality_boundary": (
@@ -1183,9 +1184,7 @@ def _build_constraint_derived_layers(
                     statuses=validity_statuses,
                     known_values=known_values,
                 ),
-                "source": _filter_sources_for_constraint(
-                    all_sources, soil_group["source_ids"]
-                ),
+                "source": _filter_sources_for_constraint(all_sources, soil_group["source_ids"]),
                 "source_reference_dates": {},
                 "snapshot_or_as_of": None,
                 "parent_layer": "constraint_layers",
@@ -2177,7 +2176,7 @@ def _service_map_layers(context, payload, skipped):
         skipped.append({"domain": "services", "layer": "service_points", "reason": "web_layer_file_missing"})
         return []
     data = services_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         # The map follows the same gate as the page: no usable services data, no points.
         skipped.append({"domain": "services", "layer": "service_points", "reason": "domain_values_not_consumable"})
         return []

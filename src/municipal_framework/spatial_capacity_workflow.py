@@ -49,7 +49,7 @@ from municipal_framework.spatial_layers import (
     coordinate_extent,
     validate_layer,
 )
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 SUPPORTED_SPATIAL_CONTRACTS = {"1.2.0"}
 SUPPORTED_PLANNING_CONTRACTS = {"1.1.0"}
@@ -1271,14 +1271,14 @@ def _load_planning_data(planning_info, spatial_info, issues):
         applicable_coverage_status = (
             "advisory_only_unavailable"
             if advisory_only_numeric
-            else "unavailable"
+            else Coverage.UNAVAILABLE
         )
     elif len(applicable_numeric_rows) < len(applicable_rows) or not all(
         descriptor_complete(row) for row in applicable_numeric_rows
     ):
-        applicable_coverage_status = "partial"
+        applicable_coverage_status = Coverage.PARTIAL
     else:
-        applicable_coverage_status = "complete"
+        applicable_coverage_status = Coverage.COMPLETE
     numeric_constraint_layers = constraint_layers
     if not constraint_layers.empty and "constraint_descriptor_id" in constraint_layers:
         if numeric_descriptor_ids:
@@ -1762,7 +1762,7 @@ def _allocate_unique_capacity_geometries(inventory_rows, plan_geometries):
 
 
 def _allocate_existing_dwellings(inventory_rows, upstream):
-    point_status = upstream.get("point_data_status", "unavailable")
+    point_status = upstream.get("point_data_status", Coverage.UNAVAILABLE)
     points = upstream.get("building_points")
     assigned_ids = set()
     assignment_counts = {}
@@ -1778,7 +1778,7 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
             "missing_attributes": 0,
             "assigned_ids": set(),
             "boundary_tie_breaks": 0,
-            "status": Value.UNAVAILABLE if point_status == "unavailable" else "complete",
+            "status": Coverage.UNAVAILABLE if point_status == Coverage.UNAVAILABLE else Coverage.COMPLETE,
         }
         for row in inventory_rows
     }
@@ -1790,14 +1790,14 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
         row["existing_dwelling_missing_attribute_count"] = None
         row["existing_dwelling_missing_geometry_count"] = missing_geometry_count
         row["existing_dwelling_data_status"] = (
-            "unavailable" if point_status == "unavailable" else "partial"
+            Coverage.UNAVAILABLE if point_status == Coverage.UNAVAILABLE else Coverage.PARTIAL
         )
         row["existing_dwelling_assignment_rule"] = (
             "global_building_id_interior_then_boundary_lexicographic_tie_break"
         )
         row["existing_assigned_building_count"] = None
         row["existing_dwelling_boundary_tie_break_count"] = 0
-    if point_status == "unavailable":
+    if point_status == Coverage.UNAVAILABLE:
         return inventory_rows, {
             "assigned_building_count": 0,
             "assigned_dwelling_count": None,
@@ -1919,8 +1919,8 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
         key = (str(row.get("plan_id")), str(row.get("area_id")))
         stats = area_stats[key]
         observed = int(round(stats["observed"]))
-        status = "complete"
-        if point_status == "unavailable":
+        status = Coverage.COMPLETE
+        if point_status == Coverage.UNAVAILABLE:
             status = Value.UNAVAILABLE
         elif missing_geometry_count > 0:
             status = "partial_missing_point_geometry"
@@ -1928,10 +1928,10 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
             status = "partial_duplicate_building_ids"
         elif stats["missing_attributes"] > 0:
             status = "partial_missing_dwelling_attributes"
-        elif point_status == "available":
+        elif point_status == Coverage.AVAILABLE:
             status = "partial_point_coverage_available_only"
-        elif point_status == "complete":
-            status = "complete"
+        elif point_status == Coverage.COMPLETE:
+            status = Coverage.COMPLETE
         else:
             status = "partial_point_coverage"
         if key in missing_area_geometry_keys:
@@ -1953,7 +1953,7 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
         row["existing_dwelling_count"] = observed
         row["existing_dwelling_count_lower_bound"] = observed
         row["existing_dwelling_count_upper_bound"] = (
-            observed if status == "complete" else None
+            observed if status == Coverage.COMPLETE else None
         )
         row["existing_dwelling_missing_attribute_count"] = int(
             stats["missing_attributes"]
@@ -2145,7 +2145,7 @@ def _prepare_inventory(
     _allocate_unique_capacity_geometries(rows, plan_geoms)
     rows, assignment_summary = _allocate_existing_dwellings(rows, spatial_info)
     planning_data["existing_assignment_summary"] = assignment_summary
-    if assignment_summary.get("point_data_status") != "unavailable" and not assignment_summary.get(
+    if assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE and not assignment_summary.get(
         "assignment_reconciled", False
     ):
         _issue(
@@ -2644,11 +2644,11 @@ def _prepare_capacity(
         else ""
     )
     upstream = spatial_info
-    point_status = upstream.get("point_data_status", "unavailable")
-    footprint_status_upstream = upstream.get("footprint_data_status", "unavailable")
+    point_status = upstream.get("point_data_status", Coverage.UNAVAILABLE)
+    footprint_status_upstream = upstream.get("footprint_data_status", Coverage.UNAVAILABLE)
     all_constraint_union = planning_data["all_constraint_union"]
     applicable_constraint_union = planning_data["applicable_constraint_union"]
-    applicable_coverage_status = planning_data.get("applicable_coverage_status", "unavailable")
+    applicable_coverage_status = planning_data.get("applicable_coverage_status", Coverage.UNAVAILABLE)
     advisory_only = bool(planning_data.get("advisory_only_numeric_descriptors"))
     unions_by_status = planning_data["constraint_unions_by_status"]
     capacity_rows = []
@@ -2810,14 +2810,14 @@ def _prepare_capacity(
                         unique_geom, applicable_constraint_union
                     )
                     existing_status = str(
-                        area.get("existing_dwelling_data_status") or "unavailable"
+                        area.get("existing_dwelling_data_status") or Coverage.UNAVAILABLE
                     )
                     area_constraint_status = str(
                         area.get("constraint_coverage_status") or ""
                     ).strip().casefold()
                     if (
                         applicable_coverage_status
-                        in {"unavailable", "advisory_only_unavailable"}
+                        in {Coverage.UNAVAILABLE, "advisory_only_unavailable"}
                         or area_constraint_status == Value.UNAVAILABLE
                     ):
                         base_status = "unavailable_missing_applicable_constraint_coverage"
@@ -2826,7 +2826,7 @@ def _prepare_capacity(
                             if advisory_only
                             else "verified_applicable_constraint_coverage_unavailable"
                         )
-                    elif occupied_area is None or footprint_status == "unavailable":
+                    elif occupied_area is None or footprint_status == Coverage.UNAVAILABLE:
                         base_status = "unavailable_missing_building_occupation"
                         limitations.append(
                             "mapped building footprint occupation is unavailable; unknown not zero"
@@ -2870,17 +2870,17 @@ def _prepare_capacity(
                             else constraint_nonoccupied_area
                         )
                         base_status = "conditional_capacity"
-                        if footprint_status != "complete" or footprint_status_upstream != "complete":
+                        if footprint_status != Coverage.COMPLETE or footprint_status_upstream != Coverage.COMPLETE:
                             limitations.append(
                                 "phase_8A_mapped_footprint_coverage_partial_observed_lower_bound"
                             )
                             base_status = "conditional_capacity_partial_inputs"
-                        if applicable_coverage_status != "complete":
+                        if applicable_coverage_status != Coverage.COMPLETE:
                             limitations.append(
                                 "applicable_constraint_coverage_partial_observed_layers_only"
                             )
                             base_status = "conditional_capacity_partial_inputs"
-                        if parcel_status != "complete":
+                        if parcel_status != Coverage.COMPLETE:
                             limitations.append("parcel_structure_incomplete")
                             base_status = "conditional_capacity_partial_inputs"
                         if existing_status.startswith("partial"):
@@ -2920,7 +2920,7 @@ def _prepare_capacity(
                                 or 0
                             ),
                             "existing_dwelling_status": existing_status,
-                            "existing_complete": existing_status == "complete",
+                            "existing_complete": existing_status == Coverage.COMPLETE,
                         }
         active_review = [
             item for item in area.get("_citation_assertions", [])
@@ -3350,7 +3350,7 @@ def _prepare_summary(
             if unknown_eligibility_count > 0 or missing_geometry_candidates
             else "partial_non_modelled_opportunities_present"
             if non_modelled_count > 0
-            else "complete"
+            else Coverage.COMPLETE
         )
         limitations = []
         if unavailable_candidates:
@@ -5429,7 +5429,7 @@ def _build_checks(
     assignment_violations = []
     if existing_assignment_summary is not None:
         point_status = str(existing_assignment_summary.get("point_data_status") or "")
-        if point_status == "unavailable":
+        if point_status == Coverage.UNAVAILABLE:
             if existing_assignment_summary.get("assigned_building_count") not in (0, None):
                 assignment_violations.append("unavailable point data carries assigned buildings")
         else:
@@ -5468,12 +5468,12 @@ def _build_checks(
                     assignment_violations.append(
                         f"{row.get('plan_id')}::{row.get('area_id')}: partial lower bound differs from observed count"
                     )
-                if status == "complete":
+                if status == Coverage.COMPLETE:
                     if upper is None or not close_enough(upper, observed):
                         assignment_violations.append(
                             f"{row.get('plan_id')}::{row.get('area_id')}: complete stock lacks exact upper bound"
                         )
-                    if point_status != "complete":
+                    if point_status != Coverage.COMPLETE:
                         assignment_violations.append(
                             f"{row.get('plan_id')}::{row.get('area_id')}: stock marked complete from non-complete point coverage"
                         )
@@ -6721,7 +6721,7 @@ def _build_evidence(
             "EXISTING-ASSIGNMENT-RECONCILIATION",
             "existing_dwellings",
             Value.VALIDATED_WITH_LIMITATIONS
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
             else Value.UNAVAILABLE,
             existing_assignment_summary.get("assigned_dwelling_count"),
             "residential_area_inventory.csv",
@@ -6741,7 +6741,7 @@ def _build_evidence(
             "EXISTING-ASSIGNED-BUILDING-COUNT",
             "existing_dwellings",
             Value.VALIDATED_WITH_LIMITATIONS
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
             else Value.UNAVAILABLE,
             existing_assignment_summary.get("assigned_building_count"),
             "residential_area_inventory.csv",
@@ -6756,7 +6756,7 @@ def _build_evidence(
             "EXISTING-CAPACITY-ASSIGNED-BUILDINGS",
             "existing_dwellings",
             Value.VALIDATED_WITH_LIMITATIONS
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
             else Value.UNAVAILABLE,
             existing_assignment_summary.get("capacity_relevant_assigned_building_count"),
             "residential_area_inventory.csv",
@@ -6771,7 +6771,7 @@ def _build_evidence(
             "EXISTING-CAPACITY-ASSIGNED-DWELLINGS",
             "existing_dwellings",
             Value.VALIDATED_WITH_LIMITATIONS
-            if existing_assignment_summary.get("point_data_status") != "unavailable"
+            if existing_assignment_summary.get("point_data_status") != Coverage.UNAVAILABLE
             else Value.UNAVAILABLE,
             existing_assignment_summary.get("capacity_relevant_assigned_dwelling_count"),
             "residential_area_inventory.csv",
@@ -7449,7 +7449,7 @@ def _build_source_index(planning_info, demand_info):
         "spatial_8a_run": {
             "source_id": "spatial_8a_run",
             "family": "analytical_dependency",
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "provider": "validated phase 8A spatial run",
             "analytical_fingerprint": None,
             "contract_version": None,
@@ -7457,7 +7457,7 @@ def _build_source_index(planning_info, demand_info):
         "spatial_planning_run": {
             "source_id": "spatial_planning_run",
             "family": "analytical_dependency",
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "provider": "validated phase 8B spatial-planning run",
             "analytical_fingerprint": planning_info.get("analytical_fingerprint"),
             "contract_version": planning_info.get("contract_version"),
@@ -7465,7 +7465,7 @@ def _build_source_index(planning_info, demand_info):
         "housing_demand_run": {
             "source_id": "housing_demand_run",
             "family": "analytical_dependency",
-            "status": "available" if demand_info is not None else Value.UNAVAILABLE,
+            "status": Coverage.AVAILABLE if demand_info is not None else Coverage.UNAVAILABLE,
             "provider": "validated housing-demand run",
             "analytical_fingerprint": (
                 demand_info.get("analytical_fingerprint") if demand_info is not None else None

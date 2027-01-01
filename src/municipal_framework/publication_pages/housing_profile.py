@@ -18,7 +18,7 @@ from municipal_framework.publication_common import (
     scenario_label,
 )
 from municipal_framework.publication_parts import render_body
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 HOUSING_PROFILE_EXPORT = "data/potreba-bytu-podle-domacnosti.csv"
 SECTION = "Proč potřeba bytů závisí na velikosti domácností?"
@@ -124,7 +124,7 @@ def housing_profile_data(context):
     # Larger households first: from fewer to more required dwellings.
     profiles = sorted(sizes, key=lambda name: (-sizes[name], name != published, name))
     context._housing_profile_data = {
-        "status": "available" if published in profiles else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if published in profiles else Coverage.UNAVAILABLE,
         "cells": cells,
         "scenarios": scenarios,
         "profiles": profiles,
@@ -140,7 +140,7 @@ def housing_profile_data(context):
 
 def housing_profile_csv_export(context):
     data = housing_profile_data(context)
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return None
     fields = [
         "demographic_scenario",
@@ -329,7 +329,7 @@ def _household_variants(context, slug, data):
 
 def build_housing_profile_section(context, slug):
     data = housing_profile_data(context)
-    page = {"section": SECTION, "anchor": ANCHOR, "available": data["status"] == "available"}
+    page = {"section": SECTION, "anchor": ANCHOR, "available": data["status"] == Coverage.AVAILABLE}
     if page["available"]:
         page |= _household_variants(context, slug, data)
     return render_body("housing_profile.html", **page)

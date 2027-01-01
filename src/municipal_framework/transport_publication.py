@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from municipal_framework.publication_values import gated_cell
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage
 
 PAGE_SLUG = "spojeni"
 SECTION_ANCHOR = "spojeni-verejnou-dopravou"
@@ -102,7 +102,7 @@ def transport_data(highlight):
             }
         )
     return {
-        "status": "available" if available else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if available else Coverage.UNAVAILABLE,
         "days": highlight.get("representative_days") or {},
         "export_date": highlight.get("export_date"),
         "destinations": destinations,

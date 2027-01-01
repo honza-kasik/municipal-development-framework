@@ -37,7 +37,7 @@ from municipal_framework.finance_metrics import (
     fiscal_metrics,
 )
 from municipal_framework.profile import sha256
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 STAGES = finance_ingest.AMOUNTS
 LOG = logging.getLogger(__name__)
@@ -1976,7 +1976,7 @@ def run(
             row["peer_count_observed"] > 0 for row in comparison_rows
         )
         if not peer_codes or not observed_peer_values:
-            coverage_status = "unavailable"
+            coverage_status = Coverage.UNAVAILABLE
         else:
             limited = bool(comparable_year_gaps) or any(
                 row["financial_year_status"] != "processed"
@@ -2085,7 +2085,7 @@ def run(
                 }
             )
             limitations.add("peer_validation_failed_years")
-        if coverage_status == "unavailable":
+        if coverage_status == Coverage.UNAVAILABLE:
             issues.append(
                 {
                     "check": "peer_comparison_unavailable",

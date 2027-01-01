@@ -15,7 +15,7 @@ from municipal_framework.publication_pages.housing_profile import (
 )
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_change, cz_number, cz_percent
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 HOUSING_SENSITIVITY_EXPORT = "data/citlivost-potreby-bytu.csv"
 SECTION = "Jak výsledek závisí na dalších předpokladech?"
@@ -156,7 +156,7 @@ def housing_sensitivity_data(context):
     horizon = _year_from_value(context.effective_horizon)
     rows = _rows(context, horizon)
     context._housing_sensitivity_data = {
-        "status": "available" if any(row["ids"] for row in rows) else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if any(row["ids"] for row in rows) else Coverage.UNAVAILABLE,
         "rows": rows,
         "baseline": _baseline(context, rows[0], horizon) if rows else {},
         "horizon": horizon,
@@ -297,7 +297,7 @@ def _sensitivities(context, slug, data):
 
 def build_housing_sensitivity_section(context, slug):
     data = housing_sensitivity_data(context)
-    page = {"section": SECTION, "anchor": ANCHOR, "available": data["status"] == "available"}
+    page = {"section": SECTION, "anchor": ANCHOR, "available": data["status"] == Coverage.AVAILABLE}
     if page["available"]:
         page |= _sensitivities(context, slug, data)
     return render_body("housing_sensitivity.html", **page)

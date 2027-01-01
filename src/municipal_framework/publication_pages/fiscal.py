@@ -22,7 +22,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_pages.fiscal_yearly import build_fiscal_course
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_values import defer_derived, usable_number
-from municipal_framework.status_rules import Consumption, Value
+from municipal_framework.status_rules import Consumption, Coverage, Value
 
 EFFECT = "cumulative_demographic_effect_czk"
 REVENUE = "cumulative_revenue_czk"
@@ -139,7 +139,7 @@ def build_fiscal_page(context: PublicationContext):
     highlights = context.highlights.get("fiscal") or {}
     scenarios = _scenarios(context, slug, highlights.get("horizon_summary") or [])
     sensitivity = build_fiscal_sensitivity_section(context, slug)
-    if fiscal_sensitivity_data(context).get("status") == "available":
+    if fiscal_sensitivity_data(context).get("status") == Coverage.AVAILABLE:
         context.page_datasets.setdefault(slug, {})["fiskalni_citlivosti"] = (
             fiscal_sensitivity_public_payload(context)
         )

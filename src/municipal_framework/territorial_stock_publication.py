@@ -19,7 +19,7 @@ households or residents.
 from __future__ import annotations
 
 from municipal_framework.publication_values import gated_cell, number, sum_cells
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION_ANCHOR = "budovy-podle-casti-obce"
 CSV_PATH = "data/budovy-a-byty-podle-casti-obce.csv"
@@ -151,7 +151,7 @@ def territorial_stock_data(municipal_rows, part_rows, attribute_coverage=None):
         )
     reference_dates = sorted({unit["reference_date"] for unit in units if unit["reference_date"]})
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "parts": named,
         "unofficial": unofficial,
         "unassigned": unassigned,

@@ -15,6 +15,7 @@ from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import claim_cell, sum_cells
+from municipal_framework.status_rules import Coverage
 
 PURPOSES = (
     ("work", "do zaměstnání"),
@@ -69,7 +70,7 @@ def _flow(value, items, rest):
 def commuting_page(context: PublicationContext) -> dict:
     """Values of the page and the variants of its statements, without HTML."""
     data = commuting_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return {"available": False}
     day = date.fromisoformat(data["census_date"])
     section = f"Dojížďka do práce a do školy při sčítání {day.year}"

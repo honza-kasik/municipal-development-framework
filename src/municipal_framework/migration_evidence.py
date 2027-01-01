@@ -1,6 +1,6 @@
 """Shared analytical findings for verified inter-municipal migration outputs."""
 
-from municipal_framework.status_rules import Value, is_usable
+from municipal_framework.status_rules import Coverage, Value, is_usable
 
 MIGRATION_UNIT = "events"
 MIGRATION_EXPORT_UNIT = "registered_internal_migration_events"
@@ -100,7 +100,7 @@ def build_migration_findings(flows, coverage_rows, code):
             raise ValueError(f"Duplicate migration finding id {finding_id}")
         seen.add(finding_id)
         coverage = coverage_status.get((direction, year))
-        finding_status = Value.PARTIAL if coverage == "partial" else status
+        finding_status = Value.PARTIAL if coverage == Coverage.PARTIAL else status
         source_id = str(row.get("source_id") or "")
         findings.append(
             {

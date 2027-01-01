@@ -24,7 +24,7 @@ from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number, cz_share
 from municipal_framework.publication_values import claim_cell, usable_number
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 from municipal_framework.territorial_stock_publication import (
     BUILDING_TYPES as TERRITORIAL_BUILDING_TYPES,
 )
@@ -284,7 +284,7 @@ def territorial_stock_page(context, slug, data) -> dict:
 
 def build_territorial_stock_section(context, slug):
     data = territorial_stock_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return ""
     return render_body("territorial_stock.html", **territorial_stock_page(context, slug, data))
 

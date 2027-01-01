@@ -15,6 +15,7 @@ from municipal_framework.publication_common import census_household_dwelling_dat
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number, cz_share
+from municipal_framework.status_rules import Coverage
 
 CLAIM_SECTION = "Domácnosti a byty (sčítání 2021)"
 DWELLING_BLOCKS = ("building_type", "tenure", "floor", "rooms")
@@ -115,7 +116,7 @@ def _partition(claims, block, counted, extra=None):
 
 
 def _available(block):
-    return block["status"] == "available"
+    return block["status"] == Coverage.AVAILABLE
 
 
 def _households(claims, block):
@@ -277,7 +278,7 @@ def census_composition(context, slug) -> dict | None:
     Claims are registered in the order in which the page shows the values.
     """
     data = census_household_dwelling_data(context)
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return None
     blocks, claims = data["blocks"], _Claims(context, slug)
     available = [block for block in blocks.values() if _available(block)]

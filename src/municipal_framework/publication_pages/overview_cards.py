@@ -36,6 +36,7 @@ from municipal_framework.publication_common import (
 )
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_values import finding_or_reference, usable_rows
+from municipal_framework.status_rules import Coverage
 from municipal_framework.territorial_stock_publication import SECTION_ANCHOR as STOCK_ANCHOR
 
 SECTION = "Přehled podle domén"
@@ -221,7 +222,7 @@ def _capacity(_context):
 def build_functional_expenditure_overview_card(context):
     """Route to the expenditure by function (issue #30)."""
     data = functional_expenditure_data(context)
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return ""
     years = sorted(data["years"])
     rows = data["years"][years[-1]]["rows"]
@@ -234,27 +235,27 @@ def build_functional_expenditure_overview_card(context):
 
 def build_census_overview_card(context):
     """Route to the households and dwellings of the census (issue #32)."""
-    if census_household_dwelling_data(context)["status"] != "available":
+    if census_household_dwelling_data(context)["status"] != Coverage.AVAILABLE:
         return ""
     return _card("census", "bydleni", CENSUS_ANCHOR)
 
 
 def build_territorial_stock_overview_card(context):
     """Route to the comparison of municipality parts (issue #34)."""
-    if territorial_stock_publication_data(context).get("status") != "available":
+    if territorial_stock_publication_data(context).get("status") != Coverage.AVAILABLE:
         return ""
     return _card("stock", "uzemi", STOCK_ANCHOR)
 
 
 def build_services_overview_card(context):
-    if services_publication_data(context).get("status") != "available":
+    if services_publication_data(context).get("status") != Coverage.AVAILABLE:
         return ""
     return _card("services", DOMAIN_PAGES["services"][0], services_publication.SECTION_ANCHOR)
 
 
 def build_commuting_overview_card(context):
     data = commuting_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return ""
     return _card(
         "commuting", commuting_publication.PAGE_SLUG, commuting_publication.SECTION_ANCHOR,
@@ -264,7 +265,7 @@ def build_commuting_overview_card(context):
 
 def build_transport_overview_card(context):
     data = transport_publication_data(context)
-    if data.get("status") != "available" or not data["destinations"]:
+    if data.get("status") != Coverage.AVAILABLE or not data["destinations"]:
         return ""
     first, part = data["destinations"][0], data["main_part"]
     row = transport_publication.find_leading(data, "working", "to", first["code"])
@@ -279,7 +280,7 @@ def build_transport_overview_card(context):
 
 def build_waste_overview_card(context):
     data = waste_publication_data(context)
-    if data.get("status") != "available":
+    if data.get("status") != Coverage.AVAILABLE:
         return ""
 
     def latest(metric):

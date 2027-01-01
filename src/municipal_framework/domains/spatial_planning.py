@@ -15,7 +15,7 @@ from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import as_int, display_path, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState
 
 INVENTORY = "development_area_inventory.csv"
 NO_GEOMETRY = "no_effective_machine_readable_plan_geometry"
@@ -180,7 +180,7 @@ class SpatialPlanning(SpatialDomain):
             "upstream_spatial_fingerprint": candidate.get("upstream_spatial_fingerprint"),
             **values,
             "effective_plan_gross_area_m2": values["effective_plan_gross_area_sum_m2"],
-            "effective_plan_geometry_status": "available" if mapped else unmapped,
+            "effective_plan_geometry_status": Coverage.AVAILABLE if mapped else unmapped,
             "planning_summary_row_status": summary.get("status"),
             "planning_summary_row_usable": usable,
         }

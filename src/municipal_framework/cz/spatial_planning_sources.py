@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from municipal_framework.ingest import checksum
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 LOG = logging.getLogger(__name__)
 USER_AGENT = "MunicipalDevelopmentFramework/0.2"
@@ -424,7 +424,7 @@ def acquire_arcgis_layer(kind, municipality_code, bbox, cache, *, offline=False,
     analytical["accepted_query_crs"] = "EPSG:5514"
     return {
         "kind": kind,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "failure": None,
         "features": features,
         "metadata": metadata,
@@ -774,7 +774,7 @@ def discover_ngup(
         "license": spec["license"],
         "license_url": spec["license_url"],
         "limitations": spec["limitations"],
-        "status": "available" if failure is None else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if failure is None else Coverage.UNAVAILABLE,
     }
     if failure is not None:
         analytical["failure_class"] = failure["reason_class"]
@@ -823,7 +823,7 @@ def discover_ngup(
         }
     )
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "failure": None,
         "documents": documents,
         "records": records,

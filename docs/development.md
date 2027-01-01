@@ -143,6 +143,9 @@ A status that several modules decide by is a member of a `StrEnum`, such as `Con
 
 - Write below each member what the status means and how to treat a value that has it.
 - Give each kind of status its own class. The same word can be a member of two kinds.
+- Choose the kind by what the status describes: a missing value is `Value.UNAVAILABLE`, data that
+  nobody has are `Coverage.UNAVAILABLE`, and a value that must not be shown is
+  `Consumption.UNAVAILABLE`.
 - A member is written to JSON and CSV files as its text.
 
 `tests/test_status_constants.py` checks the kinds listed in its `KINDS`; add a new kind there.

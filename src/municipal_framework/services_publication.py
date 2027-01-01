@@ -16,7 +16,7 @@ school (IZO) and is never split between its places of education or parts.
 from __future__ import annotations
 
 from municipal_framework.publication_values import gated_cell, number
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION_ANCHOR = "skoly-lekari-lekarny"
 CSV_PATH = "data/skoly-lekari-lekarny-podle-casti-obce.csv"
@@ -171,7 +171,7 @@ def services_data(highlight):
     )
     return {
         "counts_lower_bound": counts_lower_bound,
-        "status": "available" if available else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if available else Coverage.UNAVAILABLE,
         "parts": units,
         "municipality": municipality,
         "facilities": facilities,

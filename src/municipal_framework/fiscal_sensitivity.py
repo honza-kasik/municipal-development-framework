@@ -17,7 +17,7 @@ from collections import defaultdict
 
 from municipal_framework import status_rules
 from municipal_framework.cz.demography_labels import SCENARIOS_CS
-from municipal_framework.status_rules import Consumption, Metric, Value
+from municipal_framework.status_rules import Consumption, Coverage, Metric, Value
 
 VOLATILE_TOLERANCE = 1e-4
 DEFAULT_PRICE_BASIS = "constant_real_czk_tax_base_year"
@@ -631,7 +631,7 @@ def build_fiscal_sensitivity_presentation(
     ]
     effective_first = first_fiscal_year or (min(first_year_values) if first_year_values else None)
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "reason": None,
         "horizon": horizon,
         "first_fiscal_year": effective_first,
@@ -1031,7 +1031,7 @@ def derive_horizon_sensitivity_findings(
             status = Value.EXACT
             cumulative_status = Value.EXACT
             final_year_status = Value.EXACT
-            coverage_status = "complete"
+            coverage_status = Coverage.COMPLETE
             aggregation_verified = math.isfinite(value) and all(
                 math.isclose(
                     value,
@@ -1065,7 +1065,7 @@ def derive_horizon_sensitivity_findings(
             if lower is None or upper is None:
                 complete = False
                 status = Value.PARTIAL_UNAVAILABLE
-                coverage_status = "partial"
+                coverage_status = Coverage.PARTIAL
                 cumulative_status = Value.PARTIAL_UNAVAILABLE
                 final_year_status = Value.PARTIAL_UNAVAILABLE
                 lower = None
@@ -1075,7 +1075,7 @@ def derive_horizon_sensitivity_findings(
                 status = Value.BOUNDED_UNCERTAIN_RAW_AREA
                 cumulative_status = Value.BOUNDED_UNCERTAIN_RAW_AREA
                 final_year_status = Value.BOUNDED_UNCERTAIN_RAW_AREA
-                coverage_status = "complete"
+                coverage_status = Coverage.COMPLETE
                 aggregation_verified = True
         else:
             value = None
@@ -1086,7 +1086,7 @@ def derive_horizon_sensitivity_findings(
             ) else Value.UNAVAILABLE
             cumulative_status = status
             final_year_status = status
-            coverage_status = "partial" if present_years else "unavailable"
+            coverage_status = Coverage.PARTIAL if present_years else Coverage.UNAVAILABLE
             aggregation_verified = False
         partial_cumulative = None
         if not complete and available_years and not bounded_years:
@@ -1114,7 +1114,7 @@ def derive_horizon_sensitivity_findings(
                 year for year in present_years
             ),
             "annual_lineage_status": (
-                "complete"
+                Coverage.COMPLETE
                 if complete
                 else "incomplete_due_to_unavailable_or_missing_years"
             ),
@@ -1250,7 +1250,7 @@ def fiscal_sensitivity_integrity_problems(findings):
         )
         status = str(finding.get("status") or "")
         complete_result = (
-            finding.get("coverage_status") == "complete"
+            finding.get("coverage_status") == Coverage.COMPLETE
             and status in {Value.EXACT, Value.BOUNDED, Value.BOUNDED_UNCERTAIN_RAW_AREA}
             and not status_rules.forbids_use(finding.get("consumption_status"))
         )

@@ -56,7 +56,7 @@ from municipal_framework.spatial_layers import (
     coordinate_extent,
     validate_layer,
 )
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 SUPPORTED_UPSTREAM_SPATIAL_CONTRACTS = {"1.2.0"}
 CHECK_STATUS_MAP = {
@@ -1033,20 +1033,20 @@ def _load_spatial_dependencies(
     if not inventory_status:
         status_raw = municipality_parcel_row.get("status")
         inventory_status = (
-            "complete"
+            Coverage.COMPLETE
             if status_raw == Value.VALIDATED
-            else "partial"
+            else Coverage.PARTIAL
             if status_raw == Value.VALIDATED_WITH_LIMITATIONS
-            else "unavailable"
+            else Coverage.UNAVAILABLE
         )
-    if parcels.empty and inventory_status == "complete":
+    if parcels.empty and inventory_status == Coverage.COMPLETE:
         inventory_status = "verified_empty_incomplete_status_check"
     if parcels.empty:
-        parcel_data_status = "unavailable"
-    elif inventory_status == "complete":
-        parcel_data_status = "complete"
+        parcel_data_status = Coverage.UNAVAILABLE
+    elif inventory_status == Coverage.COMPLETE:
+        parcel_data_status = Coverage.COMPLETE
     else:
-        parcel_data_status = "partial"
+        parcel_data_status = Coverage.PARTIAL
     land_categories = _read_csv_rows(destination / "land_categories.csv")
     land_municipality = [
         row
@@ -1054,7 +1054,7 @@ def _load_spatial_dependencies(
         if row.get("geography_level") == "municipality"
     ]
     if not land_municipality:
-        land_category_data_status = "unavailable"
+        land_category_data_status = Coverage.UNAVAILABLE
     else:
         incomplete_rows = 0
         for row in land_municipality:
@@ -1067,17 +1067,17 @@ def _load_spatial_dependencies(
                 continue
             if row.get("registered_area_missing_count") not in {"", "0", "0.0"}:
                 incomplete_rows += 1
-            if row.get("registered_denominator_status") not in {"", "complete"}:
+            if row.get("registered_denominator_status") not in {"", Coverage.COMPLETE}:
                 incomplete_rows += 1
-            if row.get("geometry_denominator_status") not in {"", "complete"}:
+            if row.get("geometry_denominator_status") not in {"", Coverage.COMPLETE}:
                 incomplete_rows += 1
-            if row.get("inventory_status") not in {"", "complete"}:
+            if row.get("inventory_status") not in {"", Coverage.COMPLETE}:
                 incomplete_rows += 1
         land_category_data_status = (
-            "complete" if incomplete_rows == 0 else "partial"
+            Coverage.COMPLETE if incomplete_rows == 0 else Coverage.PARTIAL
         )
     if (
-        parcel_data_status == "complete"
+        parcel_data_status == Coverage.COMPLETE
         and (
             municipality_parcel_row.get("raw_attribute_record_count")
             not in {"", None}
@@ -1087,13 +1087,13 @@ def _load_spatial_dependencies(
             != str(municipality_parcel_row.get("accepted_attribute_record_count"))
         )
     ):
-        parcel_data_status = "partial"
-    if land_category_data_status == "partial" and parcel_data_status == "complete":
-        parcel_attribute_classification_status = "partial"
-    elif parcel_data_status == "unavailable":
-        parcel_attribute_classification_status = "unavailable"
+        parcel_data_status = Coverage.PARTIAL
+    if land_category_data_status == Coverage.PARTIAL and parcel_data_status == Coverage.COMPLETE:
+        parcel_attribute_classification_status = Coverage.PARTIAL
+    elif parcel_data_status == Coverage.UNAVAILABLE:
+        parcel_attribute_classification_status = Coverage.UNAVAILABLE
     else:
-        parcel_attribute_classification_status = "complete"
+        parcel_attribute_classification_status = Coverage.COMPLETE
     building_stats = _read_csv_rows(
         destination / "registered_building_statistics.csv"
     )
@@ -1108,7 +1108,7 @@ def _load_spatial_dependencies(
     )
     vfr_available = False
     for entry in (info["sources"].get("verified_objects") or {}).values():
-        if entry.get("family") == "building_register" and entry.get("status") == "available":
+        if entry.get("family") == "building_register" and entry.get("status") == Coverage.AVAILABLE:
             vfr_available = True
     if not vfr_available and not building_points.empty:
         vfr_available = True
@@ -1121,33 +1121,33 @@ def _load_spatial_dependencies(
     except (TypeError, ValueError):
         total_buildings = missing_footprints = mapped_footprints = 0
     if not vfr_available:
-        point_data_status = "unavailable"
-        footprint_data_status = "unavailable"
-        building_data_status = "unavailable"
+        point_data_status = Coverage.UNAVAILABLE
+        footprint_data_status = Coverage.UNAVAILABLE
+        building_data_status = Coverage.UNAVAILABLE
     else:
         if total_buildings == 0 and building_points.empty:
-            point_data_status = "complete"
+            point_data_status = Coverage.COMPLETE
         elif building_points.empty:
-            point_data_status = "unavailable"
+            point_data_status = Coverage.UNAVAILABLE
         else:
-            point_data_status = "available"
+            point_data_status = Coverage.AVAILABLE
         if total_buildings == 0 and building_footprints.empty:
-            footprint_data_status = "complete"
+            footprint_data_status = Coverage.COMPLETE
         elif mapped_footprints == 0 and missing_footprints > 0:
-            footprint_data_status = "unavailable"
+            footprint_data_status = Coverage.UNAVAILABLE
         elif missing_footprints > 0:
-            footprint_data_status = "partial"
+            footprint_data_status = Coverage.PARTIAL
         elif building_footprints.empty and total_buildings > 0:
-            footprint_data_status = "unavailable"
+            footprint_data_status = Coverage.UNAVAILABLE
         else:
-            footprint_data_status = "complete"
+            footprint_data_status = Coverage.COMPLETE
         statuses_for_building = {point_data_status, footprint_data_status}
-        if all(value in {"complete", "available"} for value in statuses_for_building):
-            building_data_status = "complete"
-        elif all(value == "unavailable" for value in statuses_for_building):
-            building_data_status = "unavailable"
+        if all(value in {Coverage.COMPLETE, Coverage.AVAILABLE} for value in statuses_for_building):
+            building_data_status = Coverage.COMPLETE
+        elif all(value == Coverage.UNAVAILABLE for value in statuses_for_building):
+            building_data_status = Coverage.UNAVAILABLE
         else:
-            building_data_status = "partial"
+            building_data_status = Coverage.PARTIAL
     territory_rows = _read_csv_rows(destination / "territorial_structure.csv")
     territory = next(
         (
@@ -1694,10 +1694,10 @@ def _process_local_plan_data(
             affected_count=clipped_count,
         )
     inventory_status = (
-        "complete" if raw_count == accepted_count and accepted_count > 0 else
+        Coverage.COMPLETE if raw_count == accepted_count and accepted_count > 0 else
         "empty" if raw_count == 0 else
         "rejected" if accepted_count == 0 else
-        "partial"
+        Coverage.PARTIAL
     )
     if not accepted.empty:
         accepted["source_inventory_status"] = inventory_status
@@ -1706,11 +1706,11 @@ def _process_local_plan_data(
         failure_class = "source_invalid"
         coverage_status = "rejected_local_adapter_inventory"
     elif accepted_count < raw_count:
-        source_status = "available"
+        source_status = Coverage.AVAILABLE
         failure_class = None
         coverage_status = "partial_local_adapter_inventory"
     else:
-        source_status = "available"
+        source_status = Coverage.AVAILABLE
         failure_class = None
         coverage_status = "available_local_adapter"
     accepted = accepted.sort_values(
@@ -1927,7 +1927,7 @@ def _read_regulations_adapter(path, content, payload, digest, issues, municipali
         "license": "local workspace adapter; retain original source rights",
         "license_url": "",
         "limitations": "Documented local regulations adapter; missing regulations are reported, never fabricated from ambiguous documents.",
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "failure_class": None,
         "coverage_note": f"raw={len(records)}; accepted={len(normalized)}",
         "legal_status": None,
@@ -2000,7 +2000,7 @@ def _absence_semantics(coverage_status, coverage_semantics):
         return "no accepted geometry; absence is not verified"
     if coverage_status == "historical_coverage_unavailable_current_snapshot_only":
         return "present-day undated service snapshot is not historical coverage; historical absence is not verified"
-    if coverage_status == "unavailable":
+    if coverage_status == Coverage.UNAVAILABLE:
         return "source unavailable; absence is not verified"
     return "not_applicable"
 
@@ -2013,9 +2013,9 @@ def _descriptor_policy(descriptor):
     complete = bool(descriptor.get("complete", False))
     source_status = descriptor.get("source_status")
     if coverage_status in {
-        "unavailable",
+        Coverage.UNAVAILABLE,
         "historical_coverage_unavailable_current_snapshot_only",
-    } or source_status == "unavailable":
+    } or source_status == Coverage.UNAVAILABLE:
         mode = "unavailable"
         numeric_known = False
     elif coverage_status in {"source_features_rejected", "source_geometry_rejected"}:
@@ -2139,12 +2139,12 @@ def _build_constraint_descriptor(
         "repaired_geometry_count": 0,
         "municipality_feature_count": 0,
         "municipality_covered_area_m2": None,
-        "coverage_status": "unavailable",
+        "coverage_status": Coverage.UNAVAILABLE,
         "absence_semantics": "",
         "absence_authoritative": False,
         "numeric_known": False,
         "complete": False,
-        "source_status": "unavailable",
+        "source_status": Coverage.UNAVAILABLE,
         "failure_class": None,
         "status": Value.UNAVAILABLE,
     }
@@ -2154,28 +2154,28 @@ def _build_constraint_descriptor(
             numeric_known = False
             absence_authoritative = False
             complete = False
-            source_status = "available"
+            source_status = Coverage.AVAILABLE
             status = Value.VALIDATED_WITH_LIMITATIONS
         elif coverage_semantics == "declared_designations_only":
             coverage_status = "available_no_overlap_in_declared_layer"
             numeric_known = True
             absence_authoritative = False
             complete = False
-            source_status = "available"
+            source_status = Coverage.AVAILABLE
             status = Value.VALIDATED_WITH_LIMITATIONS
         elif coverage_semantics in COVERAGE_COMPLETE_SEMANTICS and source_date_known:
             coverage_status = "verified_absent"
             numeric_known = True
             absence_authoritative = True
             complete = True
-            source_status = "available"
+            source_status = Coverage.AVAILABLE
             status = Value.VALIDATED
         else:
             coverage_status = "available_no_overlap_not_verified_absence"
             numeric_known = True
             absence_authoritative = False
             complete = False
-            source_status = "available"
+            source_status = Coverage.AVAILABLE
             status = Value.VALIDATED_WITH_LIMITATIONS
         if coverage_status in {
             "verified_absent",
@@ -2328,14 +2328,14 @@ def _build_constraint_descriptor(
         absence_authoritative = False
         complete = False
         spatial_status = "historical_snapshot_only_not_historical_coverage"
-        source_status = "available"
+        source_status = Coverage.AVAILABLE
         status = Value.VALIDATED_WITH_LIMITATIONS
     elif not inventory_complete:
         if accepted_count > 0:
             coverage_status = "partial_source_inventory"
             numeric_known = True
             spatial_status = "partial_inventory"
-            source_status = "partial"
+            source_status = Coverage.PARTIAL
             status = Value.VALIDATED_WITH_LIMITATIONS
         else:
             coverage_status = "source_features_rejected"
@@ -2350,28 +2350,28 @@ def _build_constraint_descriptor(
         absence_authoritative = False
         complete = False
         spatial_status = "unverified_local_or_unknown_coverage"
-        source_status = "available"
+        source_status = Coverage.AVAILABLE
         status = Value.VALIDATED_WITH_LIMITATIONS
     elif coverage_status == "available_no_overlap_not_verified_absence":
         numeric_known = True
         absence_authoritative = False
         complete = False
         spatial_status = "unverified_local_or_unknown_coverage"
-        source_status = "available"
+        source_status = Coverage.AVAILABLE
         status = Value.VALIDATED_WITH_LIMITATIONS
     elif coverage_status == "available_no_overlap_in_declared_layer":
         numeric_known = True
         absence_authoritative = False
         complete = False
         spatial_status = "declared_designations_only"
-        source_status = "available"
+        source_status = Coverage.AVAILABLE
         status = Value.VALIDATED_WITH_LIMITATIONS
     elif coverage_status == "verified_absent":
         numeric_known = True
         absence_authoritative = bool(source_date_known)
         complete = bool(source_date_known)
         spatial_status = "verified_absent_in_complete_layer"
-        source_status = "available_with_limitations" if repaired else "available"
+        source_status = "available_with_limitations" if repaired else Coverage.AVAILABLE
         status = Value.VALIDATED if complete and repaired == 0 else Value.VALIDATED_WITH_LIMITATIONS
     else:
         numeric_known = True
@@ -2390,7 +2390,7 @@ def _build_constraint_descriptor(
             source_status = "available_with_limitations"
             status = Value.VALIDATED_WITH_LIMITATIONS
         else:
-            source_status = "available"
+            source_status = Coverage.AVAILABLE
             status = Value.VALIDATED if complete else Value.VALIDATED_WITH_LIMITATIONS
     base.update(
         {
@@ -2431,7 +2431,7 @@ def _official_result_descriptors(
     source_id = kind
     analytical = result["analytical"]
     historical_mode = as_of < date.today()
-    if result["status"] != "available":
+    if result["status"] != Coverage.AVAILABLE:
         return [
             {
                 "municipality_code": str(municipality_code),
@@ -2454,7 +2454,7 @@ def _official_result_descriptors(
                     spec.get("coverage_semantics") in COVERAGE_COMPLETE_SEMANTICS
                 ),
                 "inventory_complete": False,
-                "spatial_coverage_status": "unavailable",
+                "spatial_coverage_status": Coverage.UNAVAILABLE,
                 "source_id": source_id,
                 "source_reference": spec.get("query_url"),
                 "source_url": spec.get("query_url"),
@@ -2474,14 +2474,14 @@ def _official_result_descriptors(
                 "repaired_geometry_count": 0,
                 "municipality_feature_count": 0,
                 "municipality_covered_area_m2": None,
-                "coverage_status": "unavailable",
+                "coverage_status": Coverage.UNAVAILABLE,
                 "absence_semantics": _absence_semantics(
                     "unavailable", spec.get("coverage_semantics")
                 ),
                 "absence_authoritative": False,
                 "numeric_known": False,
                 "complete": False,
-                "source_status": "unavailable",
+                "source_status": Coverage.UNAVAILABLE,
                 "failure_class": (result.get("failure") or {}).get("reason_class"),
                 "status": Value.UNAVAILABLE,
                 "license": spec.get("license"),
@@ -2660,7 +2660,7 @@ def _official_result_descriptors(
             if historical_mode:
                 descriptor["complete"] = False
                 descriptor["absence_authoritative"] = False
-                if descriptor.get("source_status") == "available":
+                if descriptor.get("source_status") == Coverage.AVAILABLE:
                     descriptor["source_status"] = "available_with_limitations"
                 if descriptor.get("coverage_status") == "verified_absent":
                     descriptor["coverage_status"] = (
@@ -2916,7 +2916,7 @@ def _local_constraint_descriptors(
                     "license": "local workspace adapter; retain original source rights",
                     "license_url": "",
                     "limitations": "Documented local constraint adapter; empty layer; coverage depends on adapter declaration.",
-                    "status": "available",
+                    "status": Coverage.AVAILABLE,
                     "failure_class": None,
                     "coverage_note": "raw_features=0; accepted_features=0",
                     "legal_status": None,
@@ -3014,7 +3014,7 @@ def _local_constraint_descriptors(
                 "license": "local workspace adapter; retain original source rights",
                 "license_url": "",
                 "limitations": "Documented local constraint adapter; no official acquisition or PDF geometry inference.",
-                "status": "available" if total_accepted_layer or raw_count == 0 else Value.VALIDATED_WITH_LIMITATIONS,
+                "status": Coverage.AVAILABLE if total_accepted_layer or raw_count == 0 else Value.VALIDATED_WITH_LIMITATIONS,
                 "failure_class": None,
                 "coverage_note": f"raw_features={raw_count}; accepted_features={total_accepted_layer}",
                 "legal_status": None,
@@ -3037,12 +3037,12 @@ def _forest_land_descriptor(
     forest_layer_name = spec.get("constraint_name") or "Lesní pozemky (registrovaná kategorie 10)"
     parcels = upstream["parcels"]
     parcel_status = upstream["parcel_data_status"]
-    attribute_status = upstream.get("parcel_attribute_classification_status", "unavailable")
-    land_category_status = upstream.get("land_category_data_status", "unavailable")
+    attribute_status = upstream.get("parcel_attribute_classification_status", Coverage.UNAVAILABLE)
+    land_category_status = upstream.get("land_category_data_status", Coverage.UNAVAILABLE)
     inventory_complete = (
-        parcel_status == "complete"
-        and attribute_status == "complete"
-        and land_category_status == "complete"
+        parcel_status == Coverage.COMPLETE
+        and attribute_status == Coverage.COMPLETE
+        and land_category_status == Coverage.COMPLETE
     )
     coverage_semantics = (
         "complete_cadastral_inventory"
@@ -3067,7 +3067,7 @@ def _forest_land_descriptor(
         "coverage_semantics": coverage_semantics,
         "spatial_coverage_complete": inventory_complete,
         "inventory_complete": False,
-        "spatial_coverage_status": "unavailable",
+        "spatial_coverage_status": Coverage.UNAVAILABLE,
         "coverage_scope": spec["coverage_scope"],
         "source_id": "forest_land_8a",
         "source_reference": "phase8a://parcels.parquet?land_category_code=10",
@@ -3087,11 +3087,11 @@ def _forest_land_descriptor(
         "repaired_geometry_count": 0,
         "municipality_feature_count": 0,
         "municipality_covered_area_m2": None,
-        "coverage_status": "unavailable",
+        "coverage_status": Coverage.UNAVAILABLE,
         "absence_semantics": _absence_semantics("unavailable", coverage_semantics),
         "absence_authoritative": False,
         "numeric_known": False,
-        "source_status": "unavailable",
+        "source_status": Coverage.UNAVAILABLE,
         "failure_class": None,
         "status": Value.UNAVAILABLE,
         "complete": False,
@@ -3101,7 +3101,7 @@ def _forest_land_descriptor(
             columns=["geometry"], geometry="geometry", crs=METRIC_CRS
         ),
     }
-    if parcel_status == "unavailable":
+    if parcel_status == Coverage.UNAVAILABLE:
         return base
     if parcels.empty or "land_category_code" not in parcels:
         forest = parcels.iloc[0:0].copy()
@@ -3131,7 +3131,7 @@ def _forest_land_descriptor(
         geometries.append(row.geometry)
     territory_dates = str((upstream.get("territory_row") or {}).get("source_reference_dates") or "")
     source_date_known = bool(forest_dates) or (
-        parcel_status == "complete" and territory_dates and "unknown" not in territory_dates.lower()
+        parcel_status == Coverage.COMPLETE and territory_dates and "unknown" not in territory_dates.lower()
     )
     descriptor = _build_constraint_descriptor(
         municipality_code=municipality_code,
@@ -3171,7 +3171,7 @@ def _forest_land_descriptor(
         descriptor["absence_semantics"] = _absence_semantics(
             "partial_source_inventory", "upstream_cadastral_inventory_partial"
         )
-        descriptor["source_status"] = "partial"
+        descriptor["source_status"] = Coverage.PARTIAL
         descriptor["status"] = Value.VALIDATED_WITH_LIMITATIONS
         descriptor["spatial_coverage_status"] = "partial_inventory"
         descriptor["limitations"] = (
@@ -3215,7 +3215,7 @@ def _unavailable_placeholder_descriptor(
         "coverage_semantics": spec.get("coverage_semantics"),
         "spatial_coverage_complete": False,
         "inventory_complete": False,
-        "spatial_coverage_status": "unavailable",
+        "spatial_coverage_status": Coverage.UNAVAILABLE,
         "coverage_scope": spec.get("coverage_scope"),
         "source_id": kind,
         "source_reference": spec.get("url"),
@@ -3235,13 +3235,13 @@ def _unavailable_placeholder_descriptor(
         "repaired_geometry_count": 0,
         "municipality_feature_count": 0,
         "municipality_covered_area_m2": None,
-        "coverage_status": "unavailable",
+        "coverage_status": Coverage.UNAVAILABLE,
         "absence_semantics": _absence_semantics(
             "unavailable", spec.get("coverage_semantics")
         ),
         "absence_authoritative": False,
         "numeric_known": False,
-        "source_status": "unavailable",
+        "source_status": Coverage.UNAVAILABLE,
         "failure_class": failure_class,
         "status": Value.UNAVAILABLE,
         "complete": False,
@@ -3436,17 +3436,17 @@ def _local_plan_document_rows(
         if metadata_conflicts:
             geometry_availability = "conflict_unresolved_excluded"
             local_inventory_status = (
-                "rejected" if accepted_doc_count == 0 else "partial"
+                "rejected" if accepted_doc_count == 0 else Coverage.PARTIAL
             )
         elif accepted_doc_count == 0 and raw_doc_count > 0:
             geometry_availability = "rejected_or_unavailable_local_adapter"
             local_inventory_status = "rejected"
         elif accepted_doc_count < raw_doc_count:
             geometry_availability = "available_local_adapter_partial"
-            local_inventory_status = "partial"
+            local_inventory_status = Coverage.PARTIAL
         else:
             geometry_availability = "available_local_adapter"
-            local_inventory_status = "complete"
+            local_inventory_status = Coverage.COMPLETE
         source_reference = str(first.get("source_reference") or source_record["url"])
         source_url = str(first.get("source_url") or "")
         limitations = (
@@ -3454,7 +3454,7 @@ def _local_plan_document_rows(
             "effective date required; draft/superseded/non-effective features are "
             "retained in the inventory but excluded from effective spatial analysis."
         )
-        if local_inventory_status != "complete":
+        if local_inventory_status != Coverage.COMPLETE:
             limitations += (
                 f" Local adapter inventory is {local_inventory_status}: "
                 f"raw_features={raw_doc_count}; accepted_features={accepted_doc_count}."
@@ -3974,7 +3974,7 @@ def _resolve_plan_documents(
         )
         row["document_completeness"] = _document_completeness(row)
         geometry_available = row.get("geometry_availability") == "available_local_adapter"
-        local_complete = row.get("local_inventory_status") == "complete"
+        local_complete = row.get("local_inventory_status") == Coverage.COMPLETE
         if (
             row.get("plan_status") == "effective"
             and row.get("applicable_as_of")
@@ -4727,12 +4727,12 @@ def _category_coverage_status(all_descriptors, numeric_descriptors):
     if not all_descriptors:
         return "not_configured"
     if not numeric_descriptors:
-        return "unavailable"
+        return Coverage.UNAVAILABLE
     if len(numeric_descriptors) < len(all_descriptors):
-        return "partial"
+        return Coverage.PARTIAL
     if all(_descriptor_policy(item)["complete"] for item in numeric_descriptors):
-        return "complete"
-    return "partial"
+        return Coverage.COMPLETE
+    return Coverage.PARTIAL
 
 
 def _finish_constraint_intersections(
@@ -4929,11 +4929,11 @@ def _finish_constraint_intersections(
         else None
     )
     if not descriptors or available_count == 0:
-        coverage_status = "unavailable"
+        coverage_status = Coverage.UNAVAILABLE
     elif unavailable_count > 0 or partial_count > 0:
         coverage_status = "partial_sources_unavailable_or_limited"
     else:
-        coverage_status = "complete"
+        coverage_status = Coverage.COMPLETE
     return rows, {
         "required_count": len(descriptors),
         "available_count": available_count,
@@ -5014,7 +5014,7 @@ def _parcel_metrics_for_area(
             {"plan": area_row.get("effective_date"), "parcel": reference_date}
         )
         row_status = Value.VALIDATED
-        if status != "complete" or temporal["status"] != "same_reference_date":
+        if status != Coverage.COMPLETE or temporal["status"] != "same_reference_date":
             row_status = Value.VALIDATED_WITH_LIMITATIONS
         parcel_map[parcel_id] = {
             "parcel_id": parcel_id,
@@ -5076,7 +5076,7 @@ def _parcel_metrics_for_area(
         "forest_parcel_count": len(forest_intersections),
         "parcel_temporal_status": temporal_status,
         "parcel_limitations": (
-            [] if status == "complete" else ["phase 8A parcel inventory is partial"]
+            [] if status == Coverage.COMPLETE else ["phase 8A parcel inventory is partial"]
         ),
     }
 
@@ -5090,16 +5090,16 @@ def _building_metrics_for_area(
     municipality_code,
 ):
     rows = []
-    point_status = upstream.get("point_data_status", "unavailable")
-    footprint_status = upstream.get("footprint_data_status", "unavailable")
-    if point_status == "unavailable" and footprint_status == "unavailable":
+    point_status = upstream.get("point_data_status", Coverage.UNAVAILABLE)
+    footprint_status = upstream.get("footprint_data_status", Coverage.UNAVAILABLE)
+    if point_status == Coverage.UNAVAILABLE and footprint_status == Coverage.UNAVAILABLE:
         return rows, {
             "occupied_footprint_area_m2": None,
             "occupied_footprint_building_count": None,
             "occupied_footprint_coverage_pct": None,
             "registered_building_point_count": None,
             "point_data_status": point_status,
-            "building_intersection_status": "unavailable",
+            "building_intersection_status": Coverage.UNAVAILABLE,
             "footprint_data_status": footprint_status,
             "building_limitations": [
                 "phase 8A VFR building points and mapped footprints are unavailable"
@@ -5108,7 +5108,7 @@ def _building_metrics_for_area(
     total_area = float(area_geom.area)
     point_ids = {}
     if (
-        point_status != "unavailable"
+        point_status != Coverage.UNAVAILABLE
         and building_points is not None
         and not building_points.empty
     ):
@@ -5129,7 +5129,7 @@ def _building_metrics_for_area(
     footprint_ids = {}
     footprint_intersections = []
     if (
-        footprint_status != "unavailable"
+        footprint_status != Coverage.UNAVAILABLE
         and building_footprints is not None
         and not building_footprints.empty
     ):
@@ -5156,7 +5156,7 @@ def _building_metrics_for_area(
             building_id = str(row.get("building_id") or "")
             footprint_ids[building_id] = (row, intersection_area)
             footprint_intersections.append(intersection)
-    if footprint_status == "unavailable":
+    if footprint_status == Coverage.UNAVAILABLE:
         occupied_area = None
         occupied_count = None
     else:
@@ -5177,7 +5177,7 @@ def _building_metrics_for_area(
             occupancy_status = "point_inside_and_footprint_overlap"
         elif footprint_info:
             occupancy_status = "footprint_overlap"
-        elif footprint_status == "unavailable":
+        elif footprint_status == Coverage.UNAVAILABLE:
             occupancy_status = "point_inside_footprint_unavailable"
         else:
             occupancy_status = "point_inside_footprint_missing"
@@ -5187,8 +5187,8 @@ def _building_metrics_for_area(
         )
         row_status = Value.VALIDATED
         if (
-            footprint_status != "complete"
-            or point_status not in {"available", "complete"}
+            footprint_status != Coverage.COMPLETE
+            or point_status not in {Coverage.AVAILABLE, Coverage.COMPLETE}
             or not footprint_info
             or temporal["status"] != "same_reference_date"
         ):
@@ -5214,12 +5214,12 @@ def _building_metrics_for_area(
             }
         )
     limitations = []
-    if point_status not in {"available", "complete"}:
+    if point_status not in {Coverage.AVAILABLE, Coverage.COMPLETE}:
         limitations.append("phase 8A VFR registered building points are unavailable")
-    if footprint_status != "complete":
+    if footprint_status != Coverage.COMPLETE:
         limitations.append(
             "phase 8A mapped footprint coverage is partial"
-            if footprint_status == "partial"
+            if footprint_status == Coverage.PARTIAL
             else "phase 8A mapped footprints are unavailable; occupied footprint area is unknown, not zero"
         )
     if any(row["footprint_intersection_area_m2"] is None for row in rows):
@@ -5231,16 +5231,16 @@ def _building_metrics_for_area(
         limitations.append(
             f"phase 8A mapped_footprint_missing_count={quarantine['mapped_footprint_missing_count']}"
         )
-    if point_status == "unavailable" and footprint_status == "unavailable":
-        intersection_status = "unavailable"
-    elif footprint_status == "unavailable":
+    if point_status == Coverage.UNAVAILABLE and footprint_status == Coverage.UNAVAILABLE:
+        intersection_status = Coverage.UNAVAILABLE
+    elif footprint_status == Coverage.UNAVAILABLE:
         intersection_status = "registered_points_only_footprints_unavailable"
-    elif point_status == "unavailable":
+    elif point_status == Coverage.UNAVAILABLE:
         intersection_status = "footprints_only_points_unavailable"
-    elif footprint_status != "complete" or point_status != "available":
-        intersection_status = "partial"
+    elif footprint_status != Coverage.COMPLETE or point_status != Coverage.AVAILABLE:
+        intersection_status = Coverage.PARTIAL
     else:
-        intersection_status = "available"
+        intersection_status = Coverage.AVAILABLE
     return rows, {
         "occupied_footprint_area_m2": occupied_area,
         "occupied_footprint_building_count": occupied_count,
@@ -5248,7 +5248,7 @@ def _building_metrics_for_area(
         if occupied_area is not None and total_area
         else None,
         "registered_building_point_count": len(point_ids)
-        if point_status != "unavailable"
+        if point_status != Coverage.UNAVAILABLE
         else None,
         "point_data_status": point_status,
         "building_intersection_status": intersection_status,
@@ -5406,8 +5406,8 @@ def _build_inventory_rows(
                 "occupied_footprint_coverage_pct": None,
                 "registered_building_point_count": None,
                 "building_intersection_status": "not_analyzed_plan_not_effective",
-                "point_data_status": upstream.get("point_data_status", "unavailable"),
-                "footprint_data_status": upstream.get("footprint_data_status", "unavailable"),
+                "point_data_status": upstream.get("point_data_status", Coverage.UNAVAILABLE),
+                "footprint_data_status": upstream.get("footprint_data_status", Coverage.UNAVAILABLE),
                 "parcel_data_status": upstream["parcel_data_status"],
                 "upstream_parcel_inventory_status": upstream.get(
                     "parcel_inventory_status"
@@ -5508,7 +5508,7 @@ def _build_inventory_rows(
         limitations.extend(regulation_fields.get("regulation_limitations", []))
         limitations.extend(parcel_metrics.get("parcel_limitations", []))
         limitations.extend(building_metrics.get("building_limitations", []))
-        if str(accepted_row.get("source_inventory_status") or "complete") != "complete":
+        if str(accepted_row.get("source_inventory_status") or Coverage.COMPLETE) != "complete":
             limitations.append(
                 "local plan adapter inventory is partial; accepted geometry is an observed lower bound"
             )
@@ -5521,7 +5521,7 @@ def _build_inventory_rows(
             limitations.append(
                 "effective plan geometry is an unmerged amendment fragment, not a complete consolidated plan"
             )
-        if constraint_metrics["coverage_status"] != "complete":
+        if constraint_metrics["coverage_status"] != Coverage.COMPLETE:
             limitations.append(
                 "constraint coverage is partial or unavailable for one or more configured sources"
             )
@@ -5540,7 +5540,7 @@ def _build_inventory_rows(
         status = (
             Value.VALIDATED
             if not limitations
-            and constraint_metrics["coverage_status"] == "complete"
+            and constraint_metrics["coverage_status"] == Coverage.COMPLETE
             and temporal_status == "same_reference_date"
             else Value.VALIDATED_WITH_LIMITATIONS
         )
@@ -5572,7 +5572,7 @@ def _build_inventory_rows(
                 "building_intersection_status"
             ],
             "point_data_status": building_metrics.get(
-                "point_data_status", upstream.get("point_data_status", "unavailable")
+                "point_data_status", upstream.get("point_data_status", Coverage.UNAVAILABLE)
             ),
             "footprint_data_status": building_metrics["footprint_data_status"],
             "parcel_data_status": upstream["parcel_data_status"],
@@ -5730,8 +5730,8 @@ def _build_inventory_rows(
             "occupied_footprint_coverage_pct": None,
             "registered_building_point_count": None,
             "building_intersection_status": "not_analyzed_rejected_plan_geometry",
-            "point_data_status": upstream.get("point_data_status", "unavailable"),
-            "footprint_data_status": upstream.get("footprint_data_status", "unavailable"),
+            "point_data_status": upstream.get("point_data_status", Coverage.UNAVAILABLE),
+            "footprint_data_status": upstream.get("footprint_data_status", Coverage.UNAVAILABLE),
             "parcel_data_status": upstream["parcel_data_status"],
             "upstream_parcel_inventory_status": upstream.get("parcel_inventory_status"),
             "upstream_building_status": upstream.get("building_data_status"),
@@ -5940,7 +5940,7 @@ def _combined_constraint_rows(descriptors, municipality_code):
                         }
                     )
                 ),
-                "coverage_status": "complete" if complete else "partial",
+                "coverage_status": Coverage.COMPLETE if complete else Coverage.PARTIAL,
                 "status": Value.VALIDATED if complete else Value.VALIDATED_WITH_LIMITATIONS,
                 "geometry": union,
             }
@@ -6140,7 +6140,7 @@ def _build_checks(
             reference_date=as_of.isoformat(),
         )
     )
-    ngup_available = ngup_result.get("status") == "available"
+    ngup_available = ngup_result.get("status") == Coverage.AVAILABLE
     checks.append(
         _check_row(
             code,
@@ -6297,24 +6297,24 @@ def _build_checks(
             feature_class="parcel",
             check="parcel_intersection_coverage",
             status=Value.VALIDATED
-            if parcel_status == "complete"
+            if parcel_status == Coverage.COMPLETE
             else Value.VALIDATED_WITH_LIMITATIONS
-            if parcel_status == "partial"
+            if parcel_status == Coverage.PARTIAL
             else Value.UNAVAILABLE,
             observed_value=len(upstream["parcels"]),
             expected_or_threshold="complete validated phase 8A parcel inventory",
             unit="parcels",
-            affected_count=0 if parcel_status == "complete" else 1,
+            affected_count=0 if parcel_status == Coverage.COMPLETE else 1,
             detail=f"phase8a_parcel_data_status={parcel_status}; inventory={upstream['parcel_inventory_status']}",
             source_id="upstream_spatial_run",
             reference_date=as_of.isoformat(),
         )
     )
-    point_status = upstream.get("point_data_status", "unavailable")
-    footprint_status = upstream.get("footprint_data_status", "unavailable")
-    if point_status == "unavailable" and footprint_status == "unavailable":
+    point_status = upstream.get("point_data_status", Coverage.UNAVAILABLE)
+    footprint_status = upstream.get("footprint_data_status", Coverage.UNAVAILABLE)
+    if point_status == Coverage.UNAVAILABLE and footprint_status == Coverage.UNAVAILABLE:
         building_check_status = Value.UNAVAILABLE
-    elif point_status not in {"available", "complete"} or footprint_status != "complete":
+    elif point_status not in {Coverage.AVAILABLE, Coverage.COMPLETE} or footprint_status != Coverage.COMPLETE:
         building_check_status = Value.VALIDATED_WITH_LIMITATIONS
     else:
         building_check_status = Value.VALIDATED
@@ -6550,7 +6550,7 @@ def _build_evidence(
         if not plan_documents
         else Value.VALIDATED
         if any(
-            entry.get("status") == "available"
+            entry.get("status") == Coverage.AVAILABLE
             for entry in sources.values()
             if entry.get("family") == "plan_metadata"
         )
@@ -6584,7 +6584,7 @@ def _build_evidence(
         row.get("consolidated_plan_complete", False) for row in effective_docs
     )
     all_adapter_complete = all(
-        row.get("local_inventory_status") in {"complete", "not_applicable"}
+        row.get("local_inventory_status") in {Coverage.COMPLETE, "not_applicable"}
         for row in effective_docs
     )
     geometry_finding_status = (
@@ -6775,7 +6775,7 @@ def _build_evidence(
         else Value.VALIDATED
         if all(
             row.get("status") == Value.VALIDATED
-            and row.get("constraint_coverage_status") == "complete"
+            and row.get("constraint_coverage_status") == Coverage.COMPLETE
             for row in effective_areas
         )
         else Value.VALIDATED_WITH_LIMITATIONS
@@ -7238,7 +7238,7 @@ def _geospatial_contract_payload(municipality):
             "descriptor_identity": "Every constraint descriptor has a unique constraint_descriptor_id combining source, layer, legal group and subgroup; per-layer intersections and unions use the full descriptor identity.",
             "numeric_known": "Only descriptors with known accepted geometry may produce numeric intersections; unavailable, rejected, historical-coverage-unavailable and all-unknown descriptors yield null and are not counted available.",
             "partial_sources": "Partial inventories produce labelled lower-bound intersections and absence_authoritative=false; they never produce authoritative absence. Individual layers remain independently usable.",
-            "coverage_statuses": ["verified_absent", "available_with_overlap", "available_no_overlap_in_declared_layer", "available_no_overlap_not_verified_absence", "unverified_coverage_with_overlap", "partial_source_inventory", "source_features_rejected", "source_geometry_rejected", "historical_coverage_unavailable_current_snapshot_only", "unavailable"],
+            "coverage_statuses": ["verified_absent", "available_with_overlap", "available_no_overlap_in_declared_layer", "available_no_overlap_not_verified_absence", "unverified_coverage_with_overlap", "partial_source_inventory", "source_features_rejected", "source_geometry_rejected", "historical_coverage_unavailable_current_snapshot_only", Coverage.UNAVAILABLE],
             "pagination": "Official ArcGIS pagination reconciles feature counts and unique feature IDs across pages; duplicate IDs, missing IDs or truncated/contradictory pages are incomplete source inventories, not evidence of absence.",
             "hard_failures": "Descriptor identity, layer-union, combined/category-union, overlap-dissolution, unavailable-vs-absence and evidence-source-reference checks are hard failures: validation_failed, all consumer findings/values gated, CLI nonzero, never reused.",
         },
@@ -7531,7 +7531,7 @@ def _summary_payload(
     plan_documents,
     local_plan_raw_count,
     accepted_plan_count,
-    local_plan_inventory_status="unavailable",
+    local_plan_inventory_status=Coverage.UNAVAILABLE,
     inventory_rows,
     descriptors,
     constraint_coverage_rows,
@@ -7638,7 +7638,7 @@ def _fill_summary_geometry(
     summary["effective_plan_dissolved_area_m2"] = float(union.area)
     summary["effective_plan_overlap_area_m2"] = max(0.0, gross_sum - float(union.area))
     parcel_status = upstream["parcel_data_status"]
-    if parcel_status == "unavailable":
+    if parcel_status == Coverage.UNAVAILABLE:
         summary["effective_plan_parcel_intersection_area_m2"] = None
     elif upstream["parcels"].empty:
         summary["effective_plan_parcel_intersection_area_m2"] = 0.0
@@ -7650,15 +7650,15 @@ def _fill_summary_geometry(
     footprint_status = upstream.get(
         "footprint_data_status", upstream["building_data_status"]
     )
-    if footprint_status == "unavailable":
+    if footprint_status == Coverage.UNAVAILABLE:
         summary["effective_plan_occupied_footprint_area_m2"] = None
         summary["effective_plan_occupied_footprint_building_count"] = None
     elif upstream["building_footprints"].empty:
         summary["effective_plan_occupied_footprint_area_m2"] = (
-            0.0 if footprint_status in {"complete", "available"} else None
+            0.0 if footprint_status in {Coverage.COMPLETE, Coverage.AVAILABLE} else None
         )
         summary["effective_plan_occupied_footprint_building_count"] = (
-            0 if footprint_status in {"complete", "available"} else None
+            0 if footprint_status in {Coverage.COMPLETE, Coverage.AVAILABLE} else None
         )
     else:
         footprint_union = shapely.union_all(
@@ -7817,11 +7817,11 @@ def _unavailable_local_constraint_descriptor(
         "repaired_geometry_count": 0,
         "municipality_feature_count": 0,
         "municipality_covered_area_m2": None,
-        "coverage_status": "unavailable",
+        "coverage_status": Coverage.UNAVAILABLE,
         "absence_semantics": _absence_semantics("unavailable", "local_adapter_unverified_coverage"),
         "absence_authoritative": False,
         "numeric_known": False,
-        "source_status": "unavailable",
+        "source_status": Coverage.UNAVAILABLE,
         "failure_class": "source_invalid",
         "status": Value.UNAVAILABLE,
         "complete": False,
@@ -7942,7 +7942,7 @@ def run(
                 "Validated phase 8A output reused as upstream dependency; its source "
                 "dates and limitations remain applicable."
             ),
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "failure_class": None,
             "coverage_note": "validated_phase8a_upstream",
             "legal_status": None,
@@ -7985,8 +7985,8 @@ def run(
             f"raw={ngup_result.get('analytical', {}).get('raw_document_count')}"
         ),
         coverage_status="available_metadata_only"
-        if ngup_result["status"] == "available"
-        else "unavailable",
+        if ngup_result["status"] == Coverage.AVAILABLE
+        else Coverage.UNAVAILABLE,
         legal_status=None,
     )
 
@@ -8194,7 +8194,7 @@ def run(
             municipality,
             issues,
         )
-        if regulations_source is not None and regulations_source.get("status") == "available"
+        if regulations_source is not None and regulations_source.get("status") == Coverage.AVAILABLE
         else []
     )
     inline_regulation_rows = (
@@ -8206,7 +8206,7 @@ def run(
             as_of_date,
             issues,
         )
-        if local_plan_source is not None and local_plan_source.get("status") == "available"
+        if local_plan_source is not None and local_plan_source.get("status") == Coverage.AVAILABLE
         else []
     )
     regulation_rows = _combine_regulations(
@@ -8272,7 +8272,7 @@ def run(
                 f"pages={analytical.get('page_count')}; "
                 f"layer_statuses={';'.join(coverage_statuses)}"
             ),
-            coverage_status=";".join(coverage_statuses) or "unavailable",
+            coverage_status=";".join(coverage_statuses) or Coverage.UNAVAILABLE,
             legal_status=analytical.get("legal_status"),
         )
         sources[kind] = source_entry
@@ -8315,7 +8315,7 @@ def run(
                     "failure_class": "source_invalid",
                     "coverage_note": error.__class__.__name__,
                     "legal_status": "unknown",
-                    "coverage_status": "unavailable",
+                    "coverage_status": Coverage.UNAVAILABLE,
                 }
             )
             descriptors.append(
@@ -8356,10 +8356,10 @@ def run(
             "license": forest_spec["license"],
             "license_url": forest_spec["license_url"],
             "limitations": forest_spec["limitations"],
-            "status": "available"
-            if forest_descriptor.get("source_status") in {"available", "available_with_limitations"}
+            "status": Coverage.AVAILABLE
+            if forest_descriptor.get("source_status") in {Coverage.AVAILABLE, "available_with_limitations"}
             else Value.PARTIAL
-            if forest_descriptor.get("source_status") == "partial"
+            if forest_descriptor.get("source_status") == Coverage.PARTIAL
             else Value.UNAVAILABLE,
             "failure_class": forest_descriptor.get("failure_class"),
             "coverage_note": (
@@ -8410,7 +8410,7 @@ def run(
                 "failure_class": failure_class,
                 "coverage_note": detail,
                 "legal_status": spec.get("legal_status"),
-                "coverage_status": "unavailable",
+                "coverage_status": Coverage.UNAVAILABLE,
             }
         )
     _assign_descriptor_ids(descriptors)
@@ -8468,9 +8468,9 @@ def run(
         local_plan_raw_count=local_plan_raw_count,
         accepted_plan_count=local_plan_accepted_count,
         local_plan_inventory_status=(
-            local_plan_source.get("local_inventory_status", "unavailable")
+            local_plan_source.get("local_inventory_status", Coverage.UNAVAILABLE)
             if local_plan_source is not None
-            else "unavailable"
+            else Coverage.UNAVAILABLE
         ),
         inventory_rows=inventory_rows,
         descriptors=descriptors,
@@ -8514,7 +8514,7 @@ def run(
         summary["regulations_status"] = "present"
 
     limitations = []
-    if ngup_result["status"] != "available":
+    if ngup_result["status"] != Coverage.AVAILABLE:
         limitations.append("ngup_plan_registry_unavailable")
     if not effective_inventory:
         limitations.append(
@@ -8534,16 +8534,16 @@ def run(
         limitations.append("plan_documents_with_missing_or_unknown_effective_dates")
     if any(row.get("regulation_status") == "missing" for row in effective_inventory):
         limitations.append("plan_regulations_missing_for_some_effective_areas")
-    if upstream["parcel_data_status"] != "complete":
+    if upstream["parcel_data_status"] != Coverage.COMPLETE:
         limitations.append(
             "phase8a_parcel_inventory_partial_or_unavailable"
-            if upstream["parcel_data_status"] == "partial"
+            if upstream["parcel_data_status"] == Coverage.PARTIAL
             else "phase8a_parcel_inventory_unavailable"
         )
-    if upstream["building_data_status"] != "complete":
+    if upstream["building_data_status"] != Coverage.COMPLETE:
         limitations.append(
             "phase8a_building_footprint_coverage_partial"
-            if upstream["building_data_status"] == "partial"
+            if upstream["building_data_status"] == Coverage.PARTIAL
             else "phase8a_vfr_building_geometry_unavailable"
         )
     unavailable_layers = [
@@ -8714,12 +8714,12 @@ def run(
         "verified_objects": {
             source_id: entry
             for source_id, entry in sorted(sources.items())
-            if entry.get("status") == "available"
+            if entry.get("status") == Coverage.AVAILABLE
         },
         "rejected_or_unavailable": {
             source_id: entry
             for source_id, entry in sorted(sources.items())
-            if entry.get("status") != "available"
+            if entry.get("status") != Coverage.AVAILABLE
         },
         "source_state": _normalised_source_state(sources),
         "local_inputs": [
@@ -8868,10 +8868,10 @@ def run(
         "checks_summary": dict(sorted(checks_summary.items())),
         "source_coverage": {
             "available": sum(
-                1 for entry in sources.values() if entry.get("status") == "available"
+                1 for entry in sources.values() if entry.get("status") == Coverage.AVAILABLE
             ),
             "unavailable_or_rejected": sum(
-                1 for entry in sources.values() if entry.get("status") != "available"
+                1 for entry in sources.values() if entry.get("status") != Coverage.AVAILABLE
             ),
             "entries": source_coverage_rows,
         },

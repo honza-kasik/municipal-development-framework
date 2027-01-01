@@ -17,7 +17,7 @@ from municipal_framework.domains import demography_runs
 from municipal_framework.profile import sha256
 from municipal_framework.rud import json_ready
 from municipal_framework.run_values import stable_slug
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -1734,7 +1734,7 @@ def _report(
     else:
         lines.append(
             "- Stav porovnání: `"
-            + str(comparison.get("status", "unavailable"))
+            + str(comparison.get("status", Value.UNAVAILABLE))
             + "`; podrobnosti a omezení jsou ve [validation.json](validation.json)."
         )
     lines += [
@@ -2769,7 +2769,7 @@ def run(
                         for row in rows
                         if row["status"] != Value.EXACT
                     ),
-                    "coverage_status": "complete",
+                    "coverage_status": Coverage.COMPLETE,
                     "cumulative_status": cumulative_status,
                     "final_year_status": last["status"],
                     "final_year_effect_czk": last.get(
@@ -2866,12 +2866,12 @@ def run(
                     else Value.BOUNDED_UNCERTAIN_RAW_AREA
                 )
                 cumulative_effect = partial_point if cumulative_status == Value.EXACT else None
-                coverage_status = "complete"
+                coverage_status = Coverage.COMPLETE
             else:
                 cumulative_lower = None
                 cumulative_upper = None
                 cumulative_effect = None
-                coverage_status = "unavailable" if not available_years else "partial"
+                coverage_status = Coverage.UNAVAILABLE if not available_years else Coverage.PARTIAL
                 cumulative_status = (
                     Value.UNAVAILABLE if not available_years else Value.PARTIAL_UNAVAILABLE
                 )
@@ -2884,7 +2884,7 @@ def run(
                 and last_item.get("effect_vs_core_upper_czk") not in (None, "")
             )
             final_status = (
-                last_item.get("status", "unavailable")
+                last_item.get("status", Value.UNAVAILABLE)
                 if last_item is not None
                 else Value.UNAVAILABLE
             )

@@ -11,7 +11,7 @@ from __future__ import annotations
 from municipal_framework import waste
 from municipal_framework.population_peers_publication import peer_members, territorial_change
 from municipal_framework.publication_values import empty_cell, gated_cell, whole_number
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 PAGE_SLUG = "odpady"
 SECTION_ANCHOR = "kolik-odpadu"
@@ -85,7 +85,7 @@ def waste_data(highlight):
         for row in highlight.get("finance") or []
     }
     return {
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "years": list(range(first, last + 1)),
         "comparison": comparison,
         "quantities": quantities,

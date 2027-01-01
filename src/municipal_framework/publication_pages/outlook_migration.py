@@ -19,7 +19,7 @@ from municipal_framework.publication_pages.outlook_population import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import cz_number, cz_period
 from municipal_framework.publication_values import band_limits, defer_derived
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 HISTORY_TITLE = "Stěhování: skutečný vývoj"
 HISTORY_FIELDS = {
@@ -234,5 +234,5 @@ def build_outlook_migration(context):
         peers=Markup(peers),
         scenarios=scenarios,
         by_municipality=has_domestic_migration(context),
-        nearby=population_peers_publication_data(context).get("status") == "available",
+        nearby=population_peers_publication_data(context).get("status") == Coverage.AVAILABLE,
     )

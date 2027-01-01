@@ -18,7 +18,7 @@ from municipal_framework.analyze import make_panel
 from municipal_framework.cz import housing_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, identify, write_json
 from municipal_framework.profile import sha256
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, Metric, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -495,7 +495,7 @@ def _distribution(rows):
 def _comparison_rows(level, year, cohort, members, values, metric, unit, definition, focus_code):
     def unpack(item):
         if isinstance(item, dict):
-            return item.get("value"), item.get("status", "verified"), item.get("reason")
+            return item.get("value"), item.get("status", Metric.VERIFIED), item.get("reason")
         return item, (Metric.VERIFIED if item is not None else Value.UNAVAILABLE), None
 
     focus_raw = values.get(focus_code)
@@ -567,7 +567,7 @@ def _normalise_manifest(sources, manifest, missing):
                 for key in ("url", "reference_period", "revision_status", "limitations", "sha256")
                 if key in entry
             }
-            state[name] = {"status": "available", "sha256": digest}
+            state[name] = {"status": Coverage.AVAILABLE, "sha256": digest}
         else:
             clean[name] = {"status": Value.UNAVAILABLE, "url": spec.get("url")}
             state[name] = {"status": Value.UNAVAILABLE, "reason_class": "source_unavailable"}
@@ -1428,8 +1428,8 @@ def run(
                     "denominator": row.get("denominator"),
                     "value": row.get("value"),
                     "raw_value": row.get("value"),
-                    "status": row.get("evidence_status", "observed"),
-                    "evidence_status": row.get("evidence_status", "observed"),
+                    "status": row.get("evidence_status", Value.OBSERVED),
+                    "evidence_status": row.get("evidence_status", Value.OBSERVED),
                     "category_status": "unknown_or_unspecified"
                     if "Nezjištěno" in str(category)
                     else "reported",
@@ -1469,8 +1469,8 @@ def run(
                     "denominator": row.get("denominator"),
                     "value": row.get("value"),
                     "raw_value": row.get("value"),
-                    "status": row.get("evidence_status", "observed"),
-                    "evidence_status": row.get("evidence_status", "observed"),
+                    "status": row.get("evidence_status", Value.OBSERVED),
+                    "evidence_status": row.get("evidence_status", Value.OBSERVED),
                     "category_status": "unknown_or_unspecified"
                     if "Nezjištěno" in str(row.get("category"))
                     else "reported",
@@ -1777,7 +1777,7 @@ def run(
         if not _row_accepted(row):
             return (
                 None,
-                row.get("status", "rejected"),
+                row.get("status", Value.REJECTED),
                 row.get("rejection_reason") or row.get("status"),
             )
         status = Value.LIMITED if _row_limited(row) else Metric.VERIFIED
@@ -2460,16 +2460,16 @@ def run(
             period_annual = [annual_by_code[muni].get(y) for y in range(start, end + 1)]
             missing_years = [y for y, r in zip(range(start, end + 1), period_annual) if r is None]
             completion_statuses = [
-                r.get("completion_status", "unavailable") for r in period_annual if r
+                r.get("completion_status", Value.UNAVAILABLE) for r in period_annual if r
             ]
             exposure_statuses = [
-                r.get("population_exposure_status", "unavailable") for r in period_annual if r
+                r.get("population_exposure_status", Value.UNAVAILABLE) for r in period_annual if r
             ]
             population_statuses = [
-                r.get("population_status", "unavailable") for r in period_annual if r
+                r.get("population_status", Value.UNAVAILABLE) for r in period_annual if r
             ]
             migration_statuses = [
-                r.get("migration_status", "unavailable") for r in period_annual if r
+                r.get("migration_status", Value.UNAVAILABLE) for r in period_annual if r
             ]
             method_break = any(r.get("housing_method_break") for r in period_annual if r)
             territorial_break = any(r.get("territorial_break") for r in period_annual if r)

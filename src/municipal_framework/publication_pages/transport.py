@@ -19,6 +19,7 @@ from municipal_framework.publication_common import (
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_day, cz_number
 from municipal_framework.publication_values import claim_cell
+from municipal_framework.status_rules import Coverage
 
 SECTION = "Spojení veřejnou dopravou podle jízdních řádů"
 DAY_TYPES = ("working", "sunday")
@@ -229,7 +230,7 @@ def _gaps(data):
     return {
         "invalid_lines": len(invalid),
         "excluded_journeys": data.get("excluded_journeys"),
-        "rail_missing": data["rail_status"] != "available",
+        "rail_missing": data["rail_status"] != Coverage.AVAILABLE,
         "unmatched_names": data["stations_with_unmatched_names"],
         "stations": data["stations_not_assigned"],
         "stops_without_part": data["stops_without_part"],
@@ -239,7 +240,7 @@ def _gaps(data):
 def transport_page(context: PublicationContext) -> dict:
     """Values of the page and the variants of its statements, without HTML."""
     data = transport_publication_data(context)
-    if data.get("status") != "available" or not data["destinations"]:
+    if data.get("status") != Coverage.AVAILABLE or not data["destinations"]:
         return {"available": False}
     part = data["main_part"]
     times = {"first_departure", "last_departure", "shortest_minutes"}

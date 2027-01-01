@@ -143,7 +143,7 @@ def _name(text):
 
 def _of_check(check, source_ids):
     status, consumption = CHECK_STATUSES.get(
-        check["status"], ("validated", Consumption.VALIDATED)
+        check["status"], (Value.VALIDATED, Consumption.VALIDATED)
     )
     if check["is_contradiction"]:
         status, consumption = Value.REJECTED, Consumption.REJECTED

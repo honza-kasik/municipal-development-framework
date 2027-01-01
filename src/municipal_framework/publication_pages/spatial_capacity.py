@@ -196,7 +196,7 @@ def _bars(scenarios):
         lower, upper = _bounds(values, "additional_capacity")
         if values.get(GROSS) is not None:
             gross = f"{name}: hrubá nová kapacita"
-        bars.append((gross, values[GROSS], None, None, Value.LIMITED, ""))
+            bars.append((gross, values[GROSS], None, None, Value.LIMITED, ""))
         if values.get(EXACT) is not None:
             bars.append((f"{name}: přesné dodatečné", values[EXACT], None, None, Value.EXACT, ""))
         elif lower is not None and upper is not None:

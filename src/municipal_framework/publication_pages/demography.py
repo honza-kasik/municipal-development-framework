@@ -29,7 +29,7 @@ from municipal_framework.publication_pages.population_peers import build_populat
 from municipal_framework.publication_parts import domain_page
 from municipal_framework.publication_render import cz_number
 from municipal_framework.publication_values import defer_derived
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 # Label, unit and decimal places of every annual metric, by the exact table that lists it.
 MOVEMENT_FIELDS = {
@@ -191,7 +191,7 @@ def _opening_structure(context, slug):
 def _age_composition(context, slug):
     opening = _opening_structure(context, slug)
     section = build_age_composition_section(context, slug, opening)
-    if age_composition_data(context).get("status") == "available":
+    if age_composition_data(context).get("status") == Coverage.AVAILABLE:
         context.page_datasets.setdefault(slug, {})["vekove_slozeni"] = age_public_payload(context)
     return Markup(section)
 

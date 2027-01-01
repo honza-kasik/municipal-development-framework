@@ -16,7 +16,7 @@ from municipal_framework.domains.base import NOT_A_DEPENDENCY, calculation, effe
 from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.run_candidates import read_csv, read_csv_optional, read_json
 from municipal_framework.run_values import as_float, as_int, is_true, run_directory
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 FIRST_YEAR = 2000
 
@@ -58,7 +58,7 @@ def _endpoint_coverage(candidate, horizon):
     missing = sorted(scenarios - set(endpoints))
     return {
         "projection_available": True,
-        "projection_status": "incomplete_at_effective_horizon" if missing else "available",
+        "projection_status": "incomplete_at_effective_horizon" if missing else Coverage.AVAILABLE,
         "upstream_projection_end_year": candidate.get("end_year"),
         "effective_horizon": horizon,
         "scenarios": endpoints,

@@ -139,7 +139,7 @@ def migration_coverage(coverage_rows, direction):
             raise ValueError(
                 f"Duplicate domestic migration coverage row for {direction}/{year}"
             )
-        status = row.get("status", "unavailable")
+        status = row.get("status", Value.UNAVAILABLE)
         statuses[year] = status
         sources[year] = row.get("source_id", "")
         if status in VERIFIED_COVERAGE_STATUSES:

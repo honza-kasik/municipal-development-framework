@@ -27,7 +27,7 @@ from municipal_framework.publication_edition import table_html
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_render import about, cz_number
 from municipal_framework.publication_values import csv_export
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 SECTION_TITLE = "Jak se změní věk obyvatel?"
 SECTION_ANCHOR = "vekove-slozeni"
@@ -343,7 +343,7 @@ def _cards(changes):
 def build_age_composition_section(context, slug="obyvatelstvo", opening=None):
     """The age section; ``opening`` is the age structure at the start of the projection."""
     presentation = age_composition_data(context)
-    if presentation.get("status") != "available":
+    if presentation.get("status") != Coverage.AVAILABLE:
         return render_body(
             "age_composition.html", available=False, anchor=SECTION_ANCHOR, title=SECTION_TITLE,
             opening=opening,
@@ -427,7 +427,7 @@ def build_age_composition_section(context, slug="obyvatelstvo", opening=None):
 def build_age_overview_card(context, index_slug="index"):
     """Return compact overview card with a direct link to the new section."""
     presentation = age_composition_data(context)
-    if presentation.get("status") != "available":
+    if presentation.get("status") != Coverage.AVAILABLE:
         return ""
     years = presentation.get("years") or []
     if len(years) < 2:

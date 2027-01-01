@@ -8,7 +8,7 @@ from math import gcd
 from statistics import mean, pstdev
 
 from municipal_framework.cz.finance_ingest import AMOUNTS
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 from municipal_framework.validate import records
 
 ZERO = Decimal(0)
@@ -204,9 +204,7 @@ def empty_audit_bucket():
     }
 
 
-def audit_checks(
-    db, year, recap, financing, detail, codes=None, quantization_by_code=None
-):
+def audit_checks(db, year, recap, financing, detail, codes=None, quantization_by_code=None):
     mismatches = []
     quantization_by_code = quantization_by_code or {}
     summary = empty_audit_bucket()
@@ -727,7 +725,9 @@ def fiscal_metrics(data, stage):
         if not missing and not null_accounts:
             total = sum(stock[account] for account in DEBT_ACCOUNTS)
             summary["debt_balance"] = total
-            summary["debt_balance_status"] = "complete_zero_debt" if total == ZERO else "complete"
+            summary["debt_balance_status"] = (
+                "complete_zero_debt" if total == ZERO else Coverage.COMPLETE
+            )
         else:
             summary["debt_balance"] = None
             summary["debt_balance_status"] = "incomplete"
@@ -1134,7 +1134,7 @@ def functional_reconciliation(
                     "source_lines": source_lines,
                     "observed_lines": observed_lines,
                     "unmapped_source_lines": unmapped_source_lines,
-                    "source_status": "complete" if statement_complete else "incomplete",
+                    "source_status": Coverage.COMPLETE if statement_complete else "incomplete",
                     "detailed_source_total_czk": amount,
                     "mapped_total_czk": mapped_amount,
                     "excluded_total_czk": excluded_amount,
@@ -1252,7 +1252,7 @@ def functional_reconciliation(
                     per_type_totals[spending]["unmapped_source_lines"]
                     for spending in ("current", "capital")
                 ),
-                "source_status": "complete" if statement_complete else "incomplete",
+                "source_status": Coverage.COMPLETE if statement_complete else "incomplete",
                 "detailed_source_total_czk": total_source,
                 "mapped_total_czk": mapped_total,
                 "excluded_total_czk": excluded_total,

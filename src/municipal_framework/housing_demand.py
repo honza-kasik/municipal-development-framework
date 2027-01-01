@@ -29,7 +29,7 @@ from municipal_framework import (
 )
 from municipal_framework.domains import demography_runs
 from municipal_framework.run_values import stable_slug
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, Metric, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -588,7 +588,7 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
     housing_population = {}
     housing_population_breaks = {}
     for year_value, row in sorted(by_year.items()):
-        completed_status = row.get("completion_status") or row.get("status", "unavailable")
+        completed_status = row.get("completion_status") or row.get("status", Value.UNAVAILABLE)
         completed = None
         try:
             completed = _numeric(row.get("completed_dwellings"))
@@ -607,7 +607,7 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
             if _is_true(row.get("housing_method_break")):
                 method_breaks.append(year_value)
         raw = row.get("population")
-        population_status = row.get("population_status") or row.get("status", "unavailable")
+        population_status = row.get("population_status") or row.get("status", Value.UNAVAILABLE)
         if (
             raw not in (None, "")
             and population_status in {Metric.VERIFIED, Value.LIMITED}
@@ -1850,8 +1850,8 @@ def _extract_baseline(
             apartment = _numeric(row.get("completed_dwellings_apartment"))
         except ValueError:
             completed = exposure = family = apartment = None
-        completion_status = row.get("completion_status", row.get("status", "unavailable"))
-        exposure_status = row.get("population_exposure_status", "unavailable") or Value.UNAVAILABLE
+        completion_status = row.get("completion_status", row.get("status", Value.UNAVAILABLE))
+        exposure_status = row.get("population_exposure_status", Value.UNAVAILABLE) or Value.UNAVAILABLE
         method_break = _is_true(row.get("housing_method_break"))
         territorial_break = _is_true(row.get("territorial_break"))
         accepted_completion = (
@@ -2121,7 +2121,7 @@ def _extract_baseline(
         "observed_history"
         if historical_stats["mean_intensity_per_1000"] is not None
         else "unavailable_input",
-        historical_stats.get("intensity_status", "unavailable"),
+        historical_stats.get("intensity_status", Value.UNAVAILABLE),
         historical_stats["source_ids"],
         "Total completed dwellings times 1,000 divided by summed published population exposure over the contiguous window where all exposure statuses are accepted",
     )
@@ -2555,7 +2555,7 @@ def _load_demography_data(candidate, code, requested_to=None):
             "ages": age_by_year,
             "events": event_by_year,
             "projection": rows_for,
-            "status": "available",
+            "status": Coverage.AVAILABLE,
         }
     # Constant-population baseline is a transparent synthetic counterfactual.
     constant_events = {}
@@ -2971,10 +2971,10 @@ def _historical_comparison_fields(historical_stats):
         "historical_method_break_years": ";".join(
             str(item) for item in historical_stats.get("method_break_years", [])
         ),
-        "historical_completion_status": historical_stats.get("completion_status", "unavailable"),
-        "historical_intensity_status": historical_stats.get("intensity_status", "unavailable"),
+        "historical_completion_status": historical_stats.get("completion_status", Value.UNAVAILABLE),
+        "historical_intensity_status": historical_stats.get("intensity_status", Value.UNAVAILABLE),
         "historical_intensity_denominator_basis": "sum_published_population_exposure",
-        "historical_status": historical_stats.get("status", "unavailable"),
+        "historical_status": historical_stats.get("status", Value.UNAVAILABLE),
     }
 
 
@@ -3054,7 +3054,7 @@ def _construction_units_resolver(spec, historical_stats, years_projected):
             "kind": "constant_annual_units",
             "annual_units": value,
             "resolver": lambda year_value, value=value: value,
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "reason": "",
         }
     if "total_units" in spec:
@@ -3072,7 +3072,7 @@ def _construction_units_resolver(spec, historical_stats, years_projected):
             "total_units": float(spec["total_units"]),
             "annual_units": value,
             "resolver": lambda year_value, value=value: value,
-            "status": "available",
+            "status": Coverage.AVAILABLE,
             "reason": "",
         }
     factor = float(spec["historical_factor"])
@@ -3091,7 +3091,7 @@ def _construction_units_resolver(spec, historical_stats, years_projected):
         "historical_factor": factor,
         "annual_units": value,
         "resolver": lambda year_value, value=value: value,
-        "status": "available",
+        "status": Coverage.AVAILABLE,
         "reason": "",
     }
 
@@ -4467,7 +4467,7 @@ def run(
         for name, item in sorted(config["stock_scenarios"].items())
     }
     scenario_availability = {
-        name: {"status": info.get("status", "available")}
+        name: {"status": info.get("status", Coverage.AVAILABLE)}
         for name, info in sorted(demo_data["scenarios"].items())
     }
     for name, info in sorted(demo_data["unavailable_scenarios"].items()):
@@ -4893,7 +4893,7 @@ def run(
             resolved = _construction_units_resolver(
                 spec, baseline["historical_stats"], horizon - opening_year
             )
-            if resolved["status"] != "available":
+            if resolved["status"] != Coverage.AVAILABLE:
                 issues.append(
                     {
                         "check": "construction_scenario_unavailable",
@@ -4961,7 +4961,7 @@ def run(
                 base_parameter_value = None
                 overrides_dict = {}
                 effective_options_json = ""
-                definition_status = "available"
+                definition_status = Coverage.AVAILABLE
                 note = ""
                 variant_rows = []
                 if kind == "model_options":
@@ -5358,7 +5358,7 @@ def run(
                 "field": "status",
                 "value": demo_data["scenarios"][name].get("status"),
                 "unit": "status",
-                "status": "available",
+                "status": Coverage.AVAILABLE,
                 "description": "Validated demographic scenario used in conditional housing demand",
             }
         )
@@ -5523,9 +5523,9 @@ def run(
             "historical_intensity_status": baseline["historical_stats"].get(
                 "intensity_status", baseline["historical_stats"]["status"]
             ),
-            "building_age_context_status": "available"
+            "building_age_context_status": Coverage.AVAILABLE
             if baseline["building_age_structure"]
-            else Value.UNAVAILABLE,
+            else Coverage.UNAVAILABLE,
             "population_reference_check": population_reference_check,
             "cross_domain_population_reconciliation": cross_domain_population,
             "units": {
@@ -5855,7 +5855,7 @@ def _write_report(
                 label,
                 _fmt(row.get("value"), 2),
                 unit,
-                row.get("status", "unavailable"),
+                row.get("status", Value.UNAVAILABLE),
                 ", ".join(row.get("source_ids") or []),
             )
         )
@@ -6032,7 +6032,7 @@ def _write_report(
         f"- Průměrné roční dokončené byty (absolutní ukazatel nezávislý na jmenovateli): "
         f"{_fmt(hist.get('mean_annual_completions'), 2)} (stav `{hist.get('completion_status', hist.get('status'))}`); "
         f"intenzita: {_fmt(hist.get('mean_intensity_per_1000'), 2)} bytů na 1 000 obyvatel ročně "
-        f"(stav `{hist.get('intensity_status', 'unavailable')}`).",
+        f"(stav `{hist.get('intensity_status', Value.UNAVAILABLE)}`).",
         "- Historická intenzita používá součet publikované populace jako expozici; "
         "požadovaná průměrná intenzita scénářů používá průměr projekčního koncového stavu "
         "populace. Absolutní poměr roční výstavby a poměr intenzit jsou uvedeny odděleně.",
@@ -6359,7 +6359,7 @@ def _write_report(
         f"{len(validation.get('issues') or [])}.",
         f"- Dostupné demografické scénáře: {', '.join(sorted(params_identity['demographic_scenarios'].keys()))}.",
         f"- Vyloučené nebo nedostupné demografické scénáře: "
-        f"{', '.join(sorted(v for v, info in params_identity['demographic_scenarios'].items() if info.get('status') not in {'available', 'available_constant_population_baseline'})) or 'žádné'}.",
+        f"{', '.join(sorted(v for v, info in params_identity['demographic_scenarios'].items() if info.get('status') not in {Coverage.AVAILABLE, 'available_constant_population_baseline'})) or 'žádné'}.",
         f"- Výchozí demografický scénář: `{preferred}`. Kontrola bilančních identit fondu: "
         f"{validation['stock_flow_identities']['status']} "
         f"({validation['stock_flow_identities']['checked_rows']} řádků).",

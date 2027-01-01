@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 
 def number(value, *, decimal_comma=False):
@@ -141,5 +141,5 @@ def csv_export(data, fields, rows):
 
     ``rows`` arranges the rows from ``data``.
     """
-    exported = rows(data) if data.get("status") == "available" else None
+    exported = rows(data) if data.get("status") == Coverage.AVAILABLE else None
     return (list(fields), exported) if exported else None

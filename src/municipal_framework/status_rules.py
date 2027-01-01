@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The statuses of values and runs, and whether a value with a status may be used.
+"""The statuses of values, data and runs, and whether a value with a status may be used.
 
-Three different things carry a status:
+Four different things carry a status:
 
 - a *value* says how it was obtained (``Value``, or ``Metric`` in a table),
 - its *consumption status* says how readers may use it (``Consumption``),
+- the *data* behind the values say how complete they are (``Coverage``),
 - a *run* says how it ended (``RunState``).
 
 A status that is not listed here never makes a value usable.
@@ -40,6 +41,20 @@ USABLE_CONSUMPTION = frozenset(Consumption) - {Consumption.UNAVAILABLE, Consumpt
 SCENARIO_CONSUMPTION = frozenset(
     {Consumption.CONDITIONAL, Consumption.LIMITED, Consumption.BOUNDED}
 )
+
+
+class Coverage(StrEnum):
+    """How complete the data are: a source, a layer, an inventory or the items of a sum."""
+
+    COMPLETE = "complete"
+    """The data cover the whole territory or all items. Only then a missing item means zero."""
+    PARTIAL = "partial"
+    """Some of the data are missing. A sum covers only what is known, so it is a lower bound."""
+    AVAILABLE = "available"
+    """The data were read, but nothing says whether they are complete. Do not conclude from them
+    that something does not exist."""
+    UNAVAILABLE = "unavailable"
+    """There are no usable data. The values that need them are not known; they are not zero."""
 
 
 class RunState(StrEnum):

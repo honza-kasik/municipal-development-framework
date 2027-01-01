@@ -40,7 +40,14 @@ from municipal_framework.publication_edition import explorer_html
 from municipal_framework.publication_edition import table_html as _edition_table_html
 from municipal_framework.publication_render import cz_compact, cz_day, cz_number
 from municipal_framework.publication_values import defer_derived, number, whole_number
-from municipal_framework.status_rules import Consumption, RunState, Value, finding_usable, is_usable
+from municipal_framework.status_rules import (
+    Consumption,
+    Coverage,
+    RunState,
+    Value,
+    finding_usable,
+    is_usable,
+)
 from municipal_framework.territorial_stock_publication import (
     attribute_coverage_cells as territorial_attribute_coverage_cells,
 )
@@ -1920,8 +1927,7 @@ def demography_migration_data(context):
     if len(present) != len(MIGRATION_FILES):
         raise ValueError(
             "Incomplete domestic migration outputs in the composition demography domain: "
-            "domestic_migration.csv and domestic_migration_coverage.csv are required "
-            "together"
+            "domestic_migration.csv and domestic_migration_coverage.csv are required together"
         )
     if not context.upstream_available("demography"):
         data = {"status": "upstream_unavailable"}
@@ -1940,12 +1946,8 @@ def demography_migration_data(context):
         )
     sources = context.upstream_object("demography", "sources.json") or {}
     verified_sources = set((sources.get("verified_objects") or {}).keys())
-    flows = [
-        row for row in raw_flows if _migration_year_allowed(context, row.get("year"))
-    ]
-    coverage = [
-        row for row in raw_coverage if _migration_year_allowed(context, row.get("year"))
-    ]
+    flows = [row for row in raw_flows if _migration_year_allowed(context, row.get("year"))]
+    coverage = [row for row in raw_coverage if _migration_year_allowed(context, row.get("year"))]
     validate_migration_inputs(flows, coverage, verified_sources, code=context.code)
     data = {
         "status": "present",
@@ -2005,7 +2007,7 @@ def functional_expenditure_data(context):
         )
         published[year] = {"rows": rows, "reconciliation": reconciliation[year]}
     result = {
-        "status": "available" if published else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if published else Coverage.UNAVAILABLE,
         "years": published,
         "price_base_year": price_base_year,
     }
@@ -2111,7 +2113,7 @@ def services_publication_data(context):
     """Registered schools, doctors and pharmacies by municipality part (#47)."""
     def arrange():
         data = services_publication.services_data(context.highlights.get("services"))
-        if data.get("status") == "available":
+        if data.get("status") == Coverage.AVAILABLE:
             town = str(context.town or "").casefold()
             data["parts"].sort(
                 key=lambda unit: (unit["name"].casefold() != town, _cz_sort_key(unit["name"]))
@@ -2133,9 +2135,7 @@ def population_peers_publication_data(context):
     """Population comparison with similar-sized municipalities (#41)."""
     return domain_data(
         context, "population-peers", "_population_peers_cache",
-        lambda: population_peers_publication.peers_data(
-            context.highlights.get("population-peers")
-        ),
+        lambda: population_peers_publication.peers_data(context.highlights.get("population-peers")),
     )
 
 

@@ -8,21 +8,27 @@ from pathlib import Path
 import pytest
 
 from municipal_framework import status_rules
-from municipal_framework.status_rules import Consumption, Metric, RunState, Value
+from municipal_framework.status_rules import Consumption, Coverage, Metric, RunState, Value
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "municipal_framework"
 # Each kind of status, and the names that hold it.
-COVERAGE = "cover|inventor|footprint|point|denominator|parcel|geometry|building|dwelling_data"
-OTHER_NAMES = f"{COVERAGE}|land_|attribute|intersection|regulation|source_status"
-VALUE_NAME = rf"^(?!.*({OTHER_NAMES})).*status(es)?$"
+DATA = (
+    "cover|inventor|footprint|point|denominator|parcel|geometry|building|dwelling_data"
+    "|land_category|attribute_|intersection|source_status|_cov$"
+)
+NOT_A_STATUS = "basis|note|semantics|label|policy|href"
+VALUE_NAME = rf"^(?!.*({DATA}|land_|regulation)).*status(es)?$"
 KINDS = {
     Consumption: "consumption",
     Value: VALUE_NAME,
     Metric: VALUE_NAME,
+    Coverage: rf"^(?!.*({NOT_A_STATUS})).*({DATA})",
     RunState: r"^(state|states|validation_status)$",
 }
 # A check says "passed" or "failed", which is not the status of a value.
 NOT_VALUES = {Value.FAILED}
+# No other kind has these words, so they are checked in every status.
+ONLY_COVERAGE = (Coverage.COMPLETE, Coverage.AVAILABLE)
 # Modules with statuses of their own, which a person gives to claims of a strategy.
 OTHER_STATUSES = {"strategy_audit.py", "strategy_audit_evidence.py"}
 
@@ -65,6 +71,9 @@ def _pairs(tree):
             yield from ((target, node.value) for target in node.targets)
         elif isinstance(node, ast.BoolOp):
             yield node, node
+        elif isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "get":
+            if len(node.args) == 2:
+                yield node.args
         elif isinstance(node, ast.keyword) and node.arg:
             yield ast.Name(node.arg), node.value
         elif isinstance(node, ast.arguments):
@@ -74,21 +83,23 @@ def _pairs(tree):
             yield from ((ast.Name(a.arg), d) for a, d in zip(named, defaults) if d)
 
 
-def plain_statuses(source, kind, names):
+def plain_statuses(source, statuses, names):
     return sorted(
         {text for name, value in _pairs(ast.parse(source))
          if re.search(names, _name(name).casefold())
-         for text in _texts(value) & (set(kind) - NOT_VALUES)}
+         for text in _texts(value) & (set(statuses) - NOT_VALUES)}
     )
 
 
-@pytest.mark.parametrize(("kind", "names"), KINDS.items())
-def test_shared_statuses_are_not_written_as_text(kind, names):
+@pytest.mark.parametrize(
+    ("statuses", "names"), [*KINDS.items(), (ONLY_COVERAGE, r"status(es)?$")]
+)
+def test_shared_statuses_are_not_written_as_text(statuses, names):
     found = {
         str(path.relative_to(PACKAGE)): texts
         for path in sorted(PACKAGE.rglob("*.py"))
         if path.name not in OTHER_STATUSES
-        if (texts := plain_statuses(path.read_text("utf-8"), kind, names))
+        if (texts := plain_statuses(path.read_text("utf-8"), statuses, names))
     }
     assert found == {}
 
@@ -98,6 +109,7 @@ def test_shared_statuses_are_not_written_as_text(kind, names):
     "if row.get('consumption_status') in {'limited', 'other'}: pass",
     "row = {'consumption_status': 'limited' if x else None}",
     "status = row['consumption_status'] or 'limited'",
+    "row.get('consumption_status', 'limited')",
     "gate(consumption='limited')",
     "def gate(*, default_consumption='limited'): pass",
 ])

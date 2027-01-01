@@ -142,7 +142,7 @@ from municipal_framework.publication_pages.waste import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_readability import page_readability_problems
 from municipal_framework.publication_values import matches_findings
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Coverage, Value
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -610,7 +610,7 @@ FUNCTIONAL_EXPORT_FIELDS = [
 
 def functional_expenditure_csv_export(context):
     data = functional_expenditure_data(context)
-    if data["status"] != "available":
+    if data["status"] != Coverage.AVAILABLE:
         return None
     rows = []
     for year, block in data["years"].items():

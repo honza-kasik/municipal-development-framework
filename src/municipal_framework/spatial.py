@@ -34,7 +34,7 @@ from municipal_framework.spatial_layers import (
     ruian_layers,
     settlement_context,
 )
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -862,7 +862,7 @@ def _source_record(name, spec, record, extra=None):
         "license_url": spec.get("license_url"),
         "crs": spec.get("crs"),
         "sha256": record.get("sha256") if record else None,
-        "status": "available" if record else Value.UNAVAILABLE,
+        "status": Coverage.AVAILABLE if record else Coverage.UNAVAILABLE,
     }
     if extra:
         entry.update(extra)
@@ -1372,7 +1372,7 @@ def _process_cadastres(
         geometry_available = bool(
             geometry_subset is not None
             and not geometry_subset.empty
-            and audit.get("status") == "available"
+            and audit.get("status") == Coverage.AVAILABLE
         )
         geometry_ids = (
             set(geometry_subset["ID_2"].astype(str).str.strip())
@@ -1396,12 +1396,12 @@ def _process_cadastres(
         )
         audit["parcel_inventory_complete"] = parcel_complete
         audit["inventory_status"] = (
-            "complete"
+            Coverage.COMPLETE
             if parcel_complete
-            else "unavailable"
+            else Coverage.UNAVAILABLE
             if raw_attribute_count is None
             and audit.get("raw_geometry_record_count") is None
-            else "partial"
+            else Coverage.PARTIAL
         )
     empty_columns = [
         "ID_2",
@@ -1684,11 +1684,11 @@ def _group_land_categories(
     for row in rows:
         row["denominator_registered_area_m2"] = registered_denominator
         row["registered_denominator_status"] = (
-            "unavailable"
+            Coverage.UNAVAILABLE
             if registered_denominator is None
-            else "complete"
+            else Coverage.COMPLETE
             if registered_complete
-            else "partial"
+            else Coverage.PARTIAL
         )
         row["share_registered_area_pct"] = (
             100.0 * row["registered_area_m2"] / registered_denominator
@@ -1700,11 +1700,11 @@ def _group_land_categories(
         )
         row["denominator_geometry_area_m2"] = geometry_denominator
         row["geometry_denominator_status"] = (
-            "unavailable"
+            Coverage.UNAVAILABLE
             if geometry_denominator is None
-            else "complete"
+            else Coverage.COMPLETE
             if geometry_complete
-            else "partial"
+            else Coverage.PARTIAL
         )
         row["share_geometry_area_pct"] = (
             100.0 * row["geometry_area_m2"] / geometry_denominator
@@ -1823,11 +1823,11 @@ def _district_land_row_status(
         return Value.VALIDATED_WITH_LIMITATIONS
     if row.get("denominator_registered_area_m2") is None or row.get(
         "registered_denominator_status"
-    ) in {"partial", "unavailable"}:
+    ) in {Coverage.PARTIAL, Coverage.UNAVAILABLE}:
         return Value.VALIDATED_WITH_LIMITATIONS
     if row.get("denominator_geometry_area_m2") is None or row.get(
         "geometry_denominator_status"
-    ) in {"partial", "unavailable"}:
+    ) in {Coverage.PARTIAL, Coverage.UNAVAILABLE}:
         return Value.VALIDATED_WITH_LIMITATIONS
     return Value.VALIDATED
 
@@ -1858,7 +1858,7 @@ def _build_land_category_rows(
         )
         inventory_status = audit.get(
             "inventory_status",
-            "complete" if inventory_complete else "partial",
+            Coverage.COMPLETE if inventory_complete else Coverage.PARTIAL,
         )
         attrs = attrs_by_district.get(district_code)
         geometry_frame = (
@@ -1891,8 +1891,8 @@ def _build_land_category_rows(
                     "share_registered_area_pct": None,
                     "denominator_geometry_area_m2": None,
                     "share_geometry_area_pct": None,
-                    "registered_denominator_status": "unavailable",
-                    "geometry_denominator_status": "unavailable",
+                    "registered_denominator_status": Coverage.UNAVAILABLE,
+                    "geometry_denominator_status": Coverage.UNAVAILABLE,
                     "category_key": "__unavailable__",
                 }
             ]
@@ -1922,12 +1922,12 @@ def _build_land_category_rows(
                         "share_registered_area_pct": None,
                         "denominator_geometry_area_m2": None,
                         "share_geometry_area_pct": None,
-                        "registered_denominator_status": "partial"
+                        "registered_denominator_status": Coverage.PARTIAL
                         if attrs_available and not inventory_complete
-                        else "unavailable",
-                        "geometry_denominator_status": "partial"
+                        else Coverage.UNAVAILABLE,
+                        "geometry_denominator_status": Coverage.PARTIAL
                         if geometry_available and not inventory_complete
-                        else "unavailable",
+                        else Coverage.UNAVAILABLE,
                         "category_key": "__incomplete__"
                         if not inventory_complete
                         else "__unavailable__",
@@ -2134,12 +2134,12 @@ def _build_land_category_rows(
         for value in cadastral_codes
     ]
     municipality_inventory_status = (
-        "complete"
+        Coverage.COMPLETE
         if all_inventories_complete
-        else "unavailable"
+        else Coverage.UNAVAILABLE
         if district_inventory_statuses
         and all(value == "unavailable" for value in district_inventory_statuses)
-        else "partial"
+        else Coverage.PARTIAL
     )
 
     def inventory_count(field):
@@ -2203,12 +2203,12 @@ def _build_land_category_rows(
                 "share_registered_area_pct": None,
                 "denominator_geometry_area_m2": None,
                 "share_geometry_area_pct": None,
-                "registered_denominator_status": "partial"
+                "registered_denominator_status": Coverage.PARTIAL
                 if attrs_codes and not all_inventories_complete
-                else "unavailable",
-                "geometry_denominator_status": "partial"
+                else Coverage.UNAVAILABLE,
+                "geometry_denominator_status": Coverage.PARTIAL
                 if geometry_codes and not all_inventories_complete
-                else "unavailable",
+                else Coverage.UNAVAILABLE,
                 "required_cadastral_district_count": required_districts,
                 "registered_count_observed_district_count": 0,
                 "registered_area_observed_district_count": 0,
@@ -2445,16 +2445,16 @@ def _build_land_category_rows(
                 else None,
                 "mapped_parcel_count": mapped_count,
                 "geometry_area_m2": geometry_area,
-                "registered_denominator_status": "unavailable"
+                "registered_denominator_status": Coverage.UNAVAILABLE
                 if registered_area is None
-                else "complete"
+                else Coverage.COMPLETE
                 if registered_complete
-                else "partial",
-                "geometry_denominator_status": "unavailable"
+                else Coverage.PARTIAL,
+                "geometry_denominator_status": Coverage.UNAVAILABLE
                 if geometry_area is None
-                else "complete"
+                else Coverage.COMPLETE
                 if geometry_complete
-                else "partial",
+                else Coverage.PARTIAL,
                 "required_cadastral_district_count": required_districts,
                 "registered_count_observed_district_count": registered_count_observed_districts,
                 "registered_area_observed_district_count": registered_area_observed_districts,
@@ -2559,18 +2559,18 @@ def _build_land_category_rows(
             row["denominator_registered_area_m2"] = registered_denominator
             row["denominator_geometry_area_m2"] = geometry_denominator
             row["registered_denominator_status"] = (
-                "unavailable"
+                Coverage.UNAVAILABLE
                 if registered_denominator is None
-                else "complete"
+                else Coverage.COMPLETE
                 if registered_total_complete
-                else "partial"
+                else Coverage.PARTIAL
             )
             row["geometry_denominator_status"] = (
-                "unavailable"
+                Coverage.UNAVAILABLE
                 if geometry_denominator is None
-                else "complete"
+                else Coverage.COMPLETE
                 if geometry_total_complete
-                else "partial"
+                else Coverage.PARTIAL
             )
             row["share_registered_area_pct"] = (
                 100.0 * row["registered_area_m2"] / registered_denominator
@@ -2606,8 +2606,8 @@ def _build_land_category_rows(
                 and geometry_complete
                 and all_inventories_complete
                 and row.get("category_status") in {Value.OBSERVED, "observed_absent"}
-                and row.get("registered_denominator_status") == "complete"
-                and row.get("geometry_denominator_status") == "complete"
+                and row.get("registered_denominator_status") == Coverage.COMPLETE
+                and row.get("geometry_denominator_status") == Coverage.COMPLETE
                 and row.get("comparison_status") in {"matched", None}
                 else Value.VALIDATED_WITH_LIMITATIONS
             )
@@ -2720,7 +2720,7 @@ def _build_parcel_statistics_rows(
             if not parcels.empty and "cadastral_code" in parcels
             else parcels
         )
-        geometry_available = not geo.empty and audit.get("status") == "available"
+        geometry_available = not geo.empty and audit.get("status") == Coverage.AVAILABLE
         attribute_available = attrs is not None
         metadata = metadata_by_district.get(district_code) or {}
         reference_date = metadata.get("updated_date")
@@ -2835,7 +2835,7 @@ def _build_parcel_statistics_rows(
                 not geometry_available
                 or not attribute_available
                 or not audit.get("parcel_inventory_complete", False)
-                or (audit.get("status") not in (None, "available"))
+                or (audit.get("status") not in (None, Coverage.AVAILABLE))
                 or repaired
                 or excluded
                 or duplicate_geo
@@ -2917,7 +2917,7 @@ def _build_parcel_statistics_rows(
             ),
             "membership_excluded_count": audit.get("membership_excluded_count", 0),
             "attribute_records_raw": audit.get("attribute_records_raw"),
-            "inventory_status": audit.get("inventory_status", "unavailable"),
+            "inventory_status": audit.get("inventory_status", Coverage.UNAVAILABLE),
             "inventory_complete_district_count": 1
             if audit.get("parcel_inventory_complete")
             else 0,
@@ -3144,19 +3144,19 @@ def _build_parcel_statistics_rows(
         "inventory_complete_district_count": sum(
             1
             for item in geography_rows
-            if item.get("inventory_status") == "complete"
+            if item.get("inventory_status") == Coverage.COMPLETE
         ),
         "inventory_status": (
-            "complete"
+            Coverage.COMPLETE
             if geography_rows
-            and all(item.get("inventory_status") == "complete" for item in geography_rows)
-            else "unavailable"
+            and all(item.get("inventory_status") == Coverage.COMPLETE for item in geography_rows)
+            else Coverage.UNAVAILABLE
             if not geography_rows
             or all(
-                item.get("inventory_status") == "unavailable"
+                item.get("inventory_status") == Coverage.UNAVAILABLE
                 for item in geography_rows
             )
-            else "partial"
+            else Coverage.PARTIAL
         ),
     }
     if (
@@ -5015,7 +5015,7 @@ def _build_cadastral_rows(
         audit = audit_map.get(district_code, {})
         attrs = attrs_by_district.get(district_code)
         geo = parcels[parcels["cadastral_code"] == district_code] if not parcels.empty else parcels
-        geometry_available = not geo.empty and audit.get("status") == "available"
+        geometry_available = not geo.empty and audit.get("status") == Coverage.AVAILABLE
         attribute_available = attrs is not None
         metadata = metadata_by_district.get(district_code) or {}
         cad_reference_date = metadata.get("updated_date")
@@ -5229,7 +5229,7 @@ def _build_cadastral_rows(
                 "removed_cross_district_duplicates": audit.get(
                     "removed_cross_district_duplicates", 0
                 ),
-                "inventory_status": audit.get("inventory_status", "unavailable"),
+                "inventory_status": audit.get("inventory_status", Coverage.UNAVAILABLE),
                 "inventory_complete_district_count": 1
                 if audit.get("parcel_inventory_complete")
                 else 0,
@@ -5259,7 +5259,7 @@ def _build_cadastral_rows(
         "cadastral_code": "",
         "cadastral_name": municipality_name,
         "source_id": "cadastral_union",
-        "source_status": "available" if available_rows else "unavailable",
+        "source_status": Coverage.AVAILABLE if available_rows else Coverage.UNAVAILABLE,
         "source_reference_date": "",
         "ruian_reference_date": (
             None if ruian_reference_date is _UNSPECIFIED else ruian_reference_date
@@ -5404,16 +5404,16 @@ def _build_cadastral_rows(
             item.get("accepted_attribute_record_count") for item in rows
         ),
         "inventory_complete_district_count": sum(
-            1 for item in rows if item.get("inventory_status") == "complete"
+            1 for item in rows if item.get("inventory_status") == Coverage.COMPLETE
         ),
         "inventory_status": (
-            "complete"
+            Coverage.COMPLETE
             if rows
-            and all(item.get("inventory_status") == "complete" for item in rows)
-            else "unavailable"
+            and all(item.get("inventory_status") == Coverage.COMPLETE for item in rows)
+            else Coverage.UNAVAILABLE
             if not rows
-            or all(item.get("inventory_status") == "unavailable" for item in rows)
-            else "partial"
+            or all(item.get("inventory_status") == Coverage.UNAVAILABLE for item in rows)
+            else Coverage.PARTIAL
         ),
         "status": Value.UNAVAILABLE
         if not available_rows
@@ -5901,7 +5901,7 @@ def _build_validation_checks(ctx):
             f"cadastre_{district_code}",
             f"cadastre_{district_code}_attributes",
         ]
-        source_available = audit.get("status") == "available"
+        source_available = audit.get("status") == Coverage.AVAILABLE
         for layer in layers:
             rows.append(
                 _check_row(
@@ -5997,7 +5997,7 @@ def _build_validation_checks(ctx):
                 detail=(
                     f"raw_geometry={raw_geometry}; accepted_geometry={accepted_geometry}; "
                     f"raw_attributes={raw_attribute}; accepted_attributes={accepted_attribute}; "
-                    f"inventory_status={audit.get('inventory_status', 'unavailable')}; "
+                    f"inventory_status={audit.get('inventory_status', Coverage.UNAVAILABLE)}; "
                     "quarantined/excluded records make denominators partial and withhold shares, "
                     "observed-absent zeros and verified ÚHDP matches"
                 ),
@@ -6476,10 +6476,10 @@ def _build_validation_checks(ctx):
         denominator_statuses = {
             row.get("registered_denominator_status") for row in municipality_land
         }
-        if not registered_shares or denominator_statuses != {"complete"}:
+        if not registered_shares or denominator_statuses != {Coverage.COMPLETE}:
             share_status = (
                 Value.UNAVAILABLE
-                if not registered_shares and denominator_statuses <= {"unavailable"}
+                if not registered_shares and denominator_statuses <= {Coverage.UNAVAILABLE}
                 else Value.VALIDATED_WITH_LIMITATIONS
             )
             ok = False
@@ -6517,7 +6517,7 @@ def _build_validation_checks(ctx):
             row.get("registered_area_m2") or 0.0 for row in municipality_land
         )
         complete_areas = all(
-            row.get("registered_denominator_status") == "complete"
+            row.get("registered_denominator_status") == Coverage.COMPLETE
             for row in municipality_land
         )
         if denominator is None:
@@ -6867,7 +6867,7 @@ def _build_sources_outputs(
                 entry["failure_class"] = override.get("reason_class", "source_invalid")
                 entry["coverage_note"] = "source_bytes_verified_but_content_rejected"
             else:
-                entry["status"] = "available"
+                entry["status"] = Coverage.AVAILABLE
                 entry["failure_class"] = None
                 entry["coverage_note"] = "sha256_verified"
         else:
@@ -8330,9 +8330,9 @@ def _write_report(
     )
     lines.append(
         f"- Počet záznamů problémů: {len(validation.get('issues', []))}; zdroje: "
-        f"{sum(1 for entry in source_entries.values() if entry.get('status') == 'available')} "
+        f"{sum(1 for entry in source_entries.values() if entry.get('status') == Coverage.AVAILABLE)} "
         f"dostupné, "
-        f"{sum(1 for entry in source_entries.values() if entry.get('status') != 'available')} "
+        f"{sum(1 for entry in source_entries.values() if entry.get('status') != Coverage.AVAILABLE)} "
         "nedostupné či odmítnuté."
     )
     dates = validation.get("spatial_reference_dates", {})
@@ -8684,9 +8684,9 @@ def _terminal_failure_outputs(
         "limitations": limitations,
         "checks_summary": {"rejected": 1},
         "source_coverage": {
-            "available": sum(entry.get("status") == "available" for entry in entries.values()),
+            "available": sum(entry.get("status") == Coverage.AVAILABLE for entry in entries.values()),
             "unavailable_or_rejected": sum(
-                entry.get("status") != "available" for entry in entries.values()
+                entry.get("status") != Coverage.AVAILABLE for entry in entries.values()
             ),
             "entries": coverage_rows,
         },
@@ -8712,7 +8712,7 @@ def _terminal_failure_outputs(
                 "unit": None,
                 "denominator": None,
                 "source_ids": sorted(
-                    name for name, entry in entries.items() if entry.get("status") == "available"
+                    name for name, entry in entries.items() if entry.get("status") == Coverage.AVAILABLE
                 ),
                 "reference_date": None,
                 "spatial_reference": f"municipality:{code}",
@@ -8740,12 +8740,12 @@ def _terminal_failure_outputs(
             "verified_objects": {
                 name: entry
                 for name, entry in entries.items()
-                if entry.get("status") == "available"
+                if entry.get("status") == Coverage.AVAILABLE
             },
             "rejected_or_unavailable": {
                 name: entry
                 for name, entry in entries.items()
-                if entry.get("status") != "available"
+                if entry.get("status") != Coverage.AVAILABLE
             },
             "source_state": source_state,
         },
@@ -9728,7 +9728,7 @@ def run(
     if not vfr_available:
         limitations.append("vfr_building_register_unavailable")
     if any(
-        audit_map.get(district_code, {}).get("status") != "available"
+        audit_map.get(district_code, {}).get("status") != Coverage.AVAILABLE
         for district_code in cadastral_codes
     ):
         limitations.append("cadastral_coverage_partial")
@@ -9758,8 +9758,8 @@ def run(
             "mixed_vintage_cross_source_metrics_conditionally_labelled"
         )
     if any(
-        row.get("registered_denominator_status") != "complete"
-        or row.get("geometry_denominator_status") != "complete"
+        row.get("registered_denominator_status") != Coverage.COMPLETE
+        or row.get("geometry_denominator_status") != Coverage.COMPLETE
         for row in land_rows
         if row.get("geography_level") == "municipality"
     ):
@@ -9818,9 +9818,9 @@ def run(
         "limitations": limitations,
         "checks_summary": check_summary,
         "source_coverage": {
-            "available": sum(entry.get("status") == "available" for entry in entries.values()),
+            "available": sum(entry.get("status") == Coverage.AVAILABLE for entry in entries.values()),
             "unavailable_or_rejected": sum(
-                entry.get("status") != "available" for entry in entries.values()
+                entry.get("status") != Coverage.AVAILABLE for entry in entries.values()
             ),
             "entries": coverage_rows,
         },
@@ -9965,7 +9965,7 @@ def run(
         "source_coverage.csv": sorted(coverage_rows, key=lambda row: str(row.get("source_id") or "")),
     }
     available_sources = [
-        name for name, entry in sorted(entries.items()) if entry.get("status") == "available"
+        name for name, entry in sorted(entries.items()) if entry.get("status") == Coverage.AVAILABLE
     ]
     evidence = _build_evidence(
         municipality,
@@ -10009,12 +10009,12 @@ def run(
             "verified_objects": {
                 name: entry
                 for name, entry in sorted(entries.items())
-                if entry.get("status") == "available"
+                if entry.get("status") == Coverage.AVAILABLE
             },
             "rejected_or_unavailable": {
                 name: entry
                 for name, entry in sorted(entries.items())
-                if entry.get("status") != "available"
+                if entry.get("status") != Coverage.AVAILABLE
             },
             "source_state": source_state,
             "retrieval_timestamp_location": "execution.json: source_acquisition.records.*.downloaded_at",
