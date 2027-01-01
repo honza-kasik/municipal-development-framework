@@ -171,6 +171,13 @@ source pins to an approved reproduction bundle if the provider may revise them.
   peer comparison section. A checkpoint is reused only for accepted terminal states
   (`complete` or `complete_with_limitations`) with a usable actual year and a verified
   mandatory output inventory (including peer files when peer comparison was enabled).
+  A year of the focus municipality with an unexplained discrepancy in any stage, including
+  the planned budgets, is left out: it is listed in `years_rejected`, `validation.json` has
+  the reason under `year_accounting_validation_failed` and the differences in
+  `discrepancies`, and the other years stay usable. Five-year indicators need five
+  consecutive years, so they are not calculated across the gap. The whole run fails when a
+  year left out for a discrepancy is newer than every usable year, and when the functional
+  expenditure does not reconcile.
   Material validation failures produce `validation_failed` with a non-zero CLI exit;
   empty or unavailable runs fail as `no_usable_financial_year` and are never reused. The
   agent writes its own interpretation separately. This version does not implement fiscal

@@ -16,7 +16,7 @@ import yaml
 
 from municipal_framework import finance_metrics as metrics
 from municipal_framework import finance_peers as peer_analysis
-from municipal_framework import run_store
+from municipal_framework import finance_year_checks, run_store
 from municipal_framework.cz import finance_ingest, published_years
 from municipal_framework.cz.demography_sources import acquire, write_json
 from municipal_framework.cz.finance_sources import (
@@ -967,6 +967,7 @@ def report(
         "- Výpočet neprovádí fiskální projekce ani odhad RUD a neuděluje schválení "
         "k veřejné publikaci.",
     ]
+    lines += finance_year_checks.report_lines(validation["issues"])
     for discrepancy in validation["discrepancies"]:
         classification_text = {
             "possible_rounding_not_proven": "možné zaokrouhlení, neprokázáno",
@@ -987,9 +988,7 @@ def report(
     reconciliation = validation.get("functional_reconciliation", [])
     if reconciliation:
         statuses = sorted({item["status"] for item in reconciliation})
-        lines.append(
-            "- Funkční členění: stav kontroly " + ", ".join(statuses) + "."
-        )
+        lines.append("- Funkční členění: stav kontroly " + ", ".join(statuses) + ".")
         for item in reconciliation:
             if item["status"] == Reconciliation.NOT_RECONCILED:
                 lines.append(
@@ -1456,25 +1455,13 @@ def run(
             continue
         focus_audit = focus_audit_view(audit, code)
         local_errors = audit.get("local_errors", {})
-        focus_errors = local_errors.get(code, {})
-        if focus_errors.get("financial"):
-            reason = "; ".join(focus_errors["financial"])
-            issues.append(
-                {"check": "year_validation_rejected", "year": year, "reason": reason}
-            )
+        rejected = finance_year_checks.rejection(year_data, audit, code)
+        if rejected is not None:
+            year_skip_reason[year], issue = rejected
+            issues.append({"year": year, **issue})
             rejected_years.append(year)
-            year_skip_reason[year] = "focus_financial_validation_rejected"
-            continue
-        if code not in year_data:
-            issues.append(
-                {
-                    "check": "year_validation_rejected",
-                    "year": year,
-                    "reason": "Focus municipality data was not accepted",
-                }
-            )
-            rejected_years.append(year)
-            year_skip_reason[year] = "focus_data_not_accepted"
+            if issue["check"] == finance_year_checks.DIFFERENCE:
+                audits[str(year)] = json_ready(focus_audit)
             continue
         if focus_audit.get("balance_sheet_status") == Value.REJECTED:
             issues.append(
@@ -2115,7 +2102,10 @@ def run(
                 }
             )
             limitations.add("peer_comparable_year_gaps")
-    material_failure = unexplained > 0 or "functional_reconciliation_failed" in limitations
+    material_failure = (
+        finance_year_checks.hides_newer_year(issues, latest_year)
+        or "functional_reconciliation_failed" in limitations
+    )
     if material_failure:
         status = RunState.VALIDATION_FAILED
     elif issues or rejected_years or missing or limitations:

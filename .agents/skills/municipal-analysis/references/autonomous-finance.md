@@ -23,6 +23,8 @@ Read `checkpoint.json`, then open the run directory it identifies. Accept a chec
 for reuse only when its state is `complete` or `complete_with_limitations`, it has a
 usable actual year and its mandatory output inventory verifies. `validation_failed` and
 `no_usable_financial_year` are not successful results; the CLI exits non-zero for them.
+A year whose accounts have an unexplained difference is left out, unless it is the newest one
+(`year_accounting_validation_failed`); say which year is missing and why.
 The source manifest records actual retrieval dates, URLs, reference periods and the
 identity of source bytes. Examine `validation.json` before using `annual.csv`,
 `functional_expenditure.csv` or `functional_reconciliation.csv`. Check which years were
