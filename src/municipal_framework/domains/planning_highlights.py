@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from municipal_framework.domain_statuses import PlanStatus
 from municipal_framework.domains.base import indicator_status
 from municipal_framework.domains.spatial_runs import map_outputs
 from municipal_framework.evidence_policy import gate_row_value, status_entry
@@ -78,7 +79,7 @@ def latest_effective_date(inventory):
     dates = [
         str(row["effective_date"])
         for row in inventory
-        if row.get("plan_status") == "effective"
+        if row.get("plan_status") == PlanStatus.EFFECTIVE
         and is_true(row.get("applicable_as_of"))
         and row.get("effective_date")
     ]

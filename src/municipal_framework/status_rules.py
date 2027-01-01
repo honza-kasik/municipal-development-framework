@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The statuses of values, data and runs, and whether a value with a status may be used.
 
-Four different things carry a status:
+Five different things carry a status:
 
 - a *value* says how it was obtained (``Value``, or ``Metric`` in a table),
 - its *consumption status* says how readers may use it (``Consumption``),
 - the *data* behind the values say how complete they are (``Coverage``),
-- a *run* says how it ended (``RunState``).
+- a *run* says how it ended (``RunState``),
+- a *check* says what it found (``Check``).
+
+Statuses that only one area of analysis needs are in ``domain_statuses``.
 
 A status that is not listed here never makes a value usable.
 """
@@ -75,6 +78,27 @@ class RunState(StrEnum):
 # States in which another step may read the results of a domain.
 ACCEPTED_RUN_STATES = frozenset({RunState.COMPLETE, RunState.COMPLETE_WITH_LIMITATIONS})
 ACCEPTED_COMPOSITION_STATES = ACCEPTED_RUN_STATES | {RunState.PARTIAL_FAILURE}
+
+
+class Check(StrEnum):
+    """What a check of a run or a comparison of two runs found."""
+
+    PASSED = "passed"
+    """The rule holds."""
+    FAILED = "failed"
+    """The rule does not hold. Do not publish what it protects."""
+    CONSISTENT = "consistent"
+    """The compared results agree."""
+    METHOD_DIFFERENCE = "legitimate_methodological_difference"
+    """The results differ because they are defined differently. Use both and explain why."""
+    MISMATCH = "mismatch"
+    """The results should agree and do not. Do not combine them."""
+    SATISFIED = "satisfied"
+    """The run has at least what the domains that depend on it need."""
+    NOT_SATISFIED = "not_satisfied"
+    """The run lacks something that another domain needs, so that domain cannot use it."""
+    NOT_APPLICABLE = "not_applicable"
+    """No other domain needs anything from the run, so there is nothing to check."""
 
 
 class _Classified(StrEnum):

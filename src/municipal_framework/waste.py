@@ -35,6 +35,7 @@ from municipal_framework import population_peers as peers
 from municipal_framework import run_store
 from municipal_framework.cz import finance_ingest, finance_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.services import _acquire_dated, _month_end_candidates
 from municipal_framework.status_rules import RunState, Value
 
@@ -590,9 +591,7 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
     def add(identifier, dataset, key, field, value, unit, status, ids, definition, year, day):
         if value is None:
             return
-        findings.append(
-            {
-                "id": f"WASTE-{identifier}".upper().replace("_", "-"),
+        findings.append({"id": f"WASTE-{identifier}".upper().replace("_", "-"),
                 "dataset": dataset,
                 "row_key": key,
                 "field": field,
@@ -610,7 +609,8 @@ def build_evidence(municipality, selection, quantities, finance, comparison, sou
     add(
         "SELECTION", "peer_membership.csv", "selection", "peer_count",
         selection.get("peer_count"), "municipalities",
-        Value.VALIDATED if selection.get("status") == "ok" else Value.VALIDATED_WITH_LIMITATIONS,
+        Value.VALIDATED if selection.get("status") == PeerSelection.OK
+        else Value.VALIDATED_WITH_LIMITATIONS,
         peer_ids, "Počet podobně velkých obcí ve srovnání", selection["baseline_year"], "12-31",
     )
     for row in quantities:
@@ -683,7 +683,7 @@ def _report(municipality, selection, comparison, corrections, finance, years, te
         f"Podobně velké obce do {selection['effective_radius_km']:g} km: {count}."
         if count
         else f"Do {selection['effective_radius_km']:g} km není žádná podobně velká obec."
-        if selection.get("status") == "below_minimum_peers"
+        if selection.get("status") == PeerSelection.BELOW_MINIMUM
         else "Srovnávací obce nejsou k dispozici."
     )
     lines = [
@@ -848,9 +848,7 @@ def run(
         for name in ("monitor_ucjed", *(f"monitor_finm_{year}" for year in years))
     }
     money_paths, money_records, money_missing = acquire(money_specs, Path(finance_cache), **mode)
-    accounts, account_failures = load_accounts(
-        money_paths, [who[0] for who in everyone], years
-    )
+    accounts, account_failures = load_accounts(money_paths, [who[0] for who in everyone], years)
 
     quantities, finance, correction_rows = [], [], []
     for who in everyone:
@@ -905,7 +903,7 @@ def run(
         }
         for key, reason in sorted((k, v) for k, v in account_failures.items() if k not in years)
     ]
-    if selection["status"] != "ok":
+    if selection["status"] != PeerSelection.OK:
         issues.append(peers.limitation("peer_selection", selection["status"]))
     if focus_reason:
         issues.append(

@@ -33,6 +33,7 @@ from municipal_framework import (
     spatial_capacity,
     spatial_planning,
 )
+from municipal_framework.domain_statuses import DateMatch, LayerCoverage, PlanStatus
 from municipal_framework.ingest import checksum
 from municipal_framework.regulation_review import REVIEW_CONTRACT_VERSION
 from municipal_framework.spatial import (
@@ -49,7 +50,7 @@ from municipal_framework.spatial_layers import (
     coordinate_extent,
     validate_layer,
 )
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Coverage, RunState, Value
 
 SUPPORTED_SPATIAL_CONTRACTS = {"1.2.0"}
 SUPPORTED_PLANNING_CONTRACTS = {"1.1.0"}
@@ -60,11 +61,11 @@ ANALYTICAL_CONTRACT_VERSION = "1.1.0"
 GEOPARQUET_SCHEMA_VERSION = "1.1.0"
 DEFAULT_OUT = Path("runs/spatial-capacity")
 CHECK_STATUS_MAP = {
-    Value.VALIDATED: "passed",
+    Value.VALIDATED: Check.PASSED,
     Value.VALIDATED_WITH_LIMITATIONS: Value.LIMITED,
     Value.REJECTED: Value.REJECTED,
     Value.UNAVAILABLE: Value.UNAVAILABLE,
-    "passed": "passed",
+    Check.PASSED: Check.PASSED,
     Value.LIMITED: Value.LIMITED,
 }
 MIXED_USE_RESIDENTIAL_CODES = {"SU"}
@@ -76,13 +77,7 @@ MIXED_USE_MARKERS = (
     "mixed_residential",
     "mixed_use_housing",
 )
-RESIDENTIAL_MARKERS = (
-    "bydleni",
-    "rodinne_domy",
-    "rezidencni",
-    "obytne_plochy",
-    "pure_residential",
-)
+RESIDENTIAL_MARKERS = ("bydleni", "rodinne_domy", "rezidencni", "obytne_plochy", "pure_residential")
 REGULATORY_CONDITION_PATTERNS = {
     "planning_agreement_reference": r"pl[aá]novac[ií] smlouv|pl[aá]novací smlouv",
     "required_planning_study": r"územn[ií] studi|uzemn[ií] studi",
@@ -1230,10 +1225,10 @@ def _load_planning_data(planning_info, spatial_info, issues):
             return False
         status = str(row.get("coverage_status") or "")
         if status not in {
-            "available_with_overlap",
-            "verified_absent",
-            "available_no_overlap_in_declared_layer",
-            "available_no_overlap_not_verified_absence",
+            LayerCoverage.OVERLAP,
+            LayerCoverage.VERIFIED_ABSENT,
+            LayerCoverage.NO_DECLARED_OVERLAP,
+            LayerCoverage.NO_OVERLAP_UNVERIFIED,
         }:
             return False
         spatial = str(row.get("spatial_coverage_status") or "")
@@ -1396,7 +1391,7 @@ def _prepare_regulation_index(regulation_rows):
         if not _bool(row.get("applicable_as_of")):
             continue
         status = str(row.get("status") or "")
-        if status in {Value.VALIDATED, "passed"}:
+        if status in {Value.VALIDATED, Check.PASSED}:
             validated = True
             limited = False
         elif status in {Value.VALIDATED_WITH_LIMITATIONS, Value.LIMITED}:
@@ -1653,7 +1648,7 @@ def _opportunity_classification(row, reg_info, functional_class):
     plan_status = str(row.get("plan_status") or "")
     area_type = str(row.get("area_type") or "unknown").strip().casefold() or "unknown"
     eligibility = reg_info["eligible"]
-    if not analysis_included or plan_status != "effective":
+    if not analysis_included or plan_status != PlanStatus.EFFECTIVE:
         return "excluded_not_effective_plan", False, "plan_version_not_effective_or_excluded"
     if (
         reg_info.get("regulation_identifier_conflict_status")
@@ -1821,7 +1816,7 @@ def _allocate_existing_dwellings(inventory_rows, upstream):
             for row in inventory_rows
             if not row.get("_capacity_relevant")
             and _bool(row.get("analysis_included"))
-            and str(row.get("plan_status") or "") == "effective"
+            and str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
         ],
         key=lambda row: (str(row.get("plan_id") or ""), str(row.get("area_id") or "")),
     )
@@ -2719,7 +2714,7 @@ def _prepare_capacity(
         base_status = None
         capacity_values = None
         limitations = []
-        if area.get("plan_status") != "effective" or not _bool(area.get("analysis_included")):
+        if area.get("plan_status") != PlanStatus.EFFECTIVE or not _bool(area.get("analysis_included")):
             base_status = "excluded_not_effective_plan"
         elif area.get("residential_opportunity_type") == "existing_stabilized_residential":
             base_status = "existing_stabilized_not_additional_capacity"
@@ -2831,7 +2826,7 @@ def _prepare_capacity(
                         limitations.append(
                             "mapped building footprint occupation is unavailable; unknown not zero"
                         )
-                    elif existing_status in {Value.UNAVAILABLE, "unavailable_unique_geometry"}:
+                    elif existing_status == Coverage.UNAVAILABLE:
                         base_status = "unavailable_missing_existing_dwelling_data"
                         limitations.append(
                             "registered existing dwelling count is unavailable; unknown not zero"
@@ -2889,12 +2884,12 @@ def _prepare_capacity(
                             )
                             base_status = "conditional_capacity_partial_inputs"
                         if str(area.get("temporal_compatibility") or "") not in {
-                            "same_reference_date",
+                            DateMatch.SAME_DATE,
                             "not_applicable_document_effective_date",
                             "",
                         }:
                             limitations.append(
-                                "mixed_reference_dates_conditional_cross_vintage"
+                                DateMatch.MIXED_DATES
                             )
                             base_status = "conditional_capacity_partial_inputs"
                         capacity_values = {
@@ -3207,7 +3202,7 @@ def _prepare_summary(
     effective_inventory = [
         row
         for row in inventory_rows
-        if row.get("plan_status") == "effective" and _bool(row.get("analysis_included"))
+        if row.get("plan_status") == PlanStatus.EFFECTIVE and _bool(row.get("analysis_included"))
     ]
     effective_plan_area_count = len(effective_inventory)
     non_modelled_types = {
@@ -3383,7 +3378,7 @@ def _prepare_summary(
         if demand_info is None:
             limitations.append("housing_demand_dependency_unavailable")
         existing_complete = bool(evaluated) and all(
-            str(row.get("existing_dwelling_data_status") or "") == "complete"
+            str(row.get("existing_dwelling_data_status") or "") == Coverage.COMPLETE
             for row in evaluated
         )
         exact_stock_fields_present = bool(evaluated) and all(
@@ -4050,7 +4045,7 @@ def _prepare_demand_comparison(
         parsed
         for row in inventory_rows
         if _bool(row.get("analysis_included"))
-        and str(row.get("plan_status") or "") == "effective"
+        and str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
         for parsed in [_comparison_date(row.get("effective_date"))]
         if parsed is not None
     ]
@@ -4929,7 +4924,7 @@ def _build_checks(
         row
         for row in inventory_rows
         if _bool(row.get("analysis_included"))
-        and str(row.get("plan_status") or "") == "effective"
+        and str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
     ]
     effective_capacity_relevant = [
         row for row in effective_rows if _bool(row.get("capacity_relevant"))
@@ -5693,7 +5688,7 @@ def _build_checks(
                     f"{scenario_name}: exact {scenario_bound[2]} differs from bounds"
                 )
         existing_complete = bool(evaluated) and all(
-            str(row.get("existing_dwelling_data_status") or "") == "complete"
+            str(row.get("existing_dwelling_data_status") or "") == Coverage.COMPLETE
             for row in evaluated
         )
         exact_available = bool(evaluated) and all(
@@ -7715,7 +7710,7 @@ def _write_report(
             or "not_supplied_unverified"
         )
         for row in inventory_rows
-        if str(row.get("plan_status") or "") == "effective"
+        if str(row.get("plan_status") or "") == PlanStatus.EFFECTIVE
         and _bool(row.get("analysis_included"))
     )
     not_supplied_capacity_ids = sorted(
@@ -8221,7 +8216,7 @@ def run(
     else:
         validation_status = (
             RunState.COMPLETE
-            if all(row.get("status") == "passed" for row in checks)
+            if all(row.get("status") == Check.PASSED for row in checks)
             and not limitations
             else RunState.COMPLETE_WITH_LIMITATIONS
         )

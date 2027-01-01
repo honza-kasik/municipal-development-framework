@@ -23,6 +23,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from municipal_framework.domain_statuses import PlanStatus
 from municipal_framework.ingest import checksum
 from municipal_framework.status_rules import Coverage, Value
 
@@ -288,9 +289,7 @@ def _arcgis_record(
 def acquire_arcgis_layer(kind, municipality_code, bbox, cache, *, offline=False, refresh=False):
     """Acquire one complete paginated official ArcGIS polygon layer."""
     spec = source_spec(kind)
-    metadata, metadata_record, failure = _arcgis_metadata(
-        kind, spec, cache, offline, refresh
-    )
+    metadata, metadata_record, failure = _arcgis_metadata(kind, spec, cache, offline, refresh)
     records = [metadata_record] if metadata_record else []
     if failure:
         return {
@@ -608,9 +607,7 @@ def classify_ngup_documents(raw_documents, *, code, municipality_name, as_of):
         if row["is_plan_type"]:
             plan_groups.setdefault(row["plan_family"], []).append(row)
     for group in plan_groups.values():
-        full_effective = [
-            row
-            for row in group
+        full_effective = [row for row in group
             if not row["is_amendment"]
             and not row["is_draft"]
             and row["effective_date"] is not None
@@ -623,23 +620,24 @@ def classify_ngup_documents(raw_documents, *, code, municipality_name, as_of):
         )
         for row in group:
             if row["is_draft"]:
-                row["plan_status"] = "draft"
+                row["plan_status"] = PlanStatus.DRAFT
             elif row["effective_date"] is None:
-                row["plan_status"] = "undated_not_verified"
+                row["plan_status"] = PlanStatus.UNDATED
             elif row["effective_date"] > as_of.isoformat():
-                row["plan_status"] = "not_yet_effective"
+                row["plan_status"] = PlanStatus.NOT_YET_EFFECTIVE
             elif not row["is_amendment"]:
-                row["plan_status"] = "effective" if row is current_full else "superseded"
+                in_force = row is current_full
+                row["plan_status"] = PlanStatus.EFFECTIVE if in_force else PlanStatus.SUPERSEDED
             elif current_full is None:
-                row["plan_status"] = "effective"
+                row["plan_status"] = PlanStatus.EFFECTIVE
             elif row["effective_date"] < current_full["effective_date"]:
-                row["plan_status"] = "superseded"
+                row["plan_status"] = PlanStatus.SUPERSEDED
             else:
-                row["plan_status"] = "effective"
+                row["plan_status"] = PlanStatus.EFFECTIVE
     rows = []
     for row in classified:
         if row["is_plan_type"]:
-            status = row.get("plan_status", "undated_not_verified")
+            status = row.get("plan_status", PlanStatus.UNDATED)
             issued = row["is_draft"] is False
             limitations = (
                 "NGÚP public listing provides plan metadata and effective dates; "
@@ -648,11 +646,11 @@ def classify_ngup_documents(raw_documents, *, code, municipality_name, as_of):
             )
             if row["is_draft"]:
                 limitations += " Proposed/draft document; not an effective plan."
-            elif status == "superseded":
+            elif status == PlanStatus.SUPERSEDED:
                 limitations += " Superseded by a later effective full plan."
-            elif status == "undated_not_verified":
+            elif status == PlanStatus.UNDATED:
                 limitations += " Effective date missing in the public listing."
-            elif status == "not_yet_effective":
+            elif status == PlanStatus.NOT_YET_EFFECTIVE:
                 limitations += " Effective date is after the as-of date."
         else:
             if row["is_draft"]:
@@ -685,7 +683,7 @@ def classify_ngup_documents(raw_documents, *, code, municipality_name, as_of):
                 "amendment_number": row["amendment_number"] or "",
                 "issued_or_proposed": "issued" if issued else "proposed",
                 "plan_status": status,
-                "applicable_as_of": status == "effective",
+                "applicable_as_of": status == PlanStatus.EFFECTIVE,
                 "effective_date": row["effective_date"],
                 "valid_from": row["effective_date"],
                 "valid_to": None,

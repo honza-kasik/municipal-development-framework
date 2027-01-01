@@ -29,6 +29,7 @@ from municipal_framework.cz.domestic_migration import (
 )
 from municipal_framework.cz.projection_inputs import AGE_CODES, SEX_CODES
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.domain_statuses import Reconciliation
 from municipal_framework.migration_evidence import build_migration_findings
 from municipal_framework.status_rules import RunState, Value
 from municipal_framework.workflow import annual_rows
@@ -318,7 +319,7 @@ def summary(annual, projections, municipality):
             balance["annual_residual_sum"] = (
                 sum(annual_residuals) if None not in annual_residuals else None
             )
-            balance["status"] = "reconciled"
+            balance["status"] = Reconciliation.RECONCILED
             balance["census_years"] = [y for y in balance_years if by_year[y].get("census_break")]
             for field, value in totals.items():
                 result.append(
@@ -402,7 +403,7 @@ def report(destination, evidence, status, missing, notes, parameters, validation
         "",
     ]
     balance = evidence["long_term_balance"]
-    if balance["status"] == "reconciled":
+    if balance["status"] == Reconciliation.RECONCILED:
         years = balance["years"]
         lines += [f"### Rozklad změny mezi koncem let {years[0] - 1} a {years[-1]}", ""]
         for field, label in (

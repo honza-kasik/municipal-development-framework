@@ -6,7 +6,7 @@ from municipal_framework.domains.base import Domain, Scope
 from municipal_framework.evidence_policy import gate_rows, row_key
 from municipal_framework.run_candidates import same_inventory
 from municipal_framework.run_values import display_path, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check
 
 INTERPRETATION_BOUNDARY = (
     "registered places are not physicians, opening hours or free capacity; "
@@ -71,7 +71,7 @@ class Services(Domain):
                 "required_upstream_spatial_fingerprint": required,
                 "actual_upstream_spatial_fingerprint": actual,
                 "purpose": "municipality_part_and_building_point_dependency",
-                "status": "satisfied" if satisfied else "not_satisfied",
+                "status": Check.SATISFIED if satisfied else Check.NOT_SATISFIED,
             }
         )
 

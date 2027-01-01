@@ -39,6 +39,7 @@ from municipal_framework import finance_peers, run_store
 from municipal_framework.cz import normalize
 from municipal_framework.cz.demography_sources import acquire, catalogue, identify
 from municipal_framework.demography import INDICATORS, MOS_UNITS
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.services import _acquire_dated, _month_end_candidates
 from municipal_framework.status_rules import RunState, Value
 
@@ -82,10 +83,7 @@ METRICS = {
     "population_index": "Index počtu obyvatel (první rok = 100)",
     **{key: label for key, (label, _fields) in RATE_METRICS.items()},
 }
-METRIC_UNITS = {
-    "population_index": "index",
-    **{key: "per_1000_midyear" for key in RATE_METRICS},
-}
+METRIC_UNITS = {"population_index": "index", **{key: "per_1000_midyear" for key in RATE_METRICS}}
 
 ANALYTICAL_OUTPUT_FILES = (
     "parameters.json",
@@ -316,9 +314,7 @@ def territory_history(code, territories, values, first, last, area_break_pct):
 def select_peers(focus, territories, values, points, first, last, options):
     """Fixed peer membership by population band and adaptive straight-line radius."""
     baseline = _number(values.get((focus, first), {}).get("population"))
-    base = {
-        "baseline_year": first,
-        "baseline_reference_date": f"{first}-12-31",
+    base = {"baseline_year": first, "baseline_reference_date": f"{first}-12-31",
         "focus_baseline_population": None if baseline is None else int(baseline),
         "requested_radius_km": options["radius_km"],
         "radius_step_km": options["radius_step_km"],
@@ -328,7 +324,7 @@ def select_peers(focus, territories, values, points, first, last, options):
         "distance_method": "euclidean_epsg_5514_definition_points",
     }
     if baseline is None:
-        return {**base, "status": "unavailable_missing_focus_population"}, []
+        return {**base, "status": PeerSelection.MISSING_POPULATION}, []
     if points.get(focus) is None:
         return {**base, "status": "unavailable_missing_focus_definition_point"}, []
     band = finance_peers.adaptive_population_band(int(baseline))
@@ -346,9 +342,7 @@ def select_peers(focus, territories, values, points, first, last, options):
         if population is None or not low <= population <= high:
             continue
         record = last_names.get(code) or first_names[code]
-        row = {
-            "municipality_code": code,
-            "municipality_name": record[0],
+        row = {"municipality_code": code, "municipality_name": record[0],
             "district": record[1],
             "baseline_population": int(population),
             "distance_km": None,
@@ -394,7 +388,10 @@ def select_peers(focus, territories, values, points, first, last, options):
     members = [row for row in eligible if row["membership"] == "member"]
     selection = {
         **base,
-        "status": "ok" if len(members) >= options["min_peers"] else "below_minimum_peers",
+        "status": (
+            PeerSelection.OK if len(members) >= options["min_peers"]
+            else PeerSelection.BELOW_MINIMUM
+        ),
         "population_band": [low, high],
         "band_rule": rule,
         "effective_radius_km": radius,
@@ -534,7 +531,7 @@ def build_evidence(municipality, selection, rows, series, source_ids, state):
             "field": "peer_count",
             "value": selection.get("peer_count"),
             "unit": "municipalities",
-            "status": Value.VALIDATED if selection.get("status") == "ok"
+            "status": Value.VALIDATED if selection.get("status") == PeerSelection.OK
             else Value.VALIDATED_WITH_LIMITATIONS,
             "source_ids": sorted(source_ids),
             "kind": "derived",
@@ -745,13 +742,10 @@ def run(
     rows, focus_series, peer_series = comparison(code, members, values, first, last, options)
     series = series_rows(code, municipality["name"], focus_series, members, peer_series)
 
-    issues = [
-        limitation("mos_indicator_mapping", issue)
-        for issue in mapping_issues
-    ]
+    issues = [limitation("mos_indicator_mapping", issue) for issue in mapping_issues]
     if unavailable_years:
         issues.append(limitation("mos_years", f"MOS unavailable for {unavailable_years}"))
-    if selection["status"] != "ok":
+    if selection["status"] != PeerSelection.OK:
         issues.append(limitation("peer_selection", selection["status"]))
     focus_reason, focus_year, _revision, _administrative = territory_history(
         code, territories, values, first, last, options["area_break_pct"]

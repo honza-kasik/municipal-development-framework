@@ -13,6 +13,7 @@ from municipal_framework import (
     services_publication,
 )
 from municipal_framework.cz.spatial_planning_sources import _bpej_epoch_date
+from municipal_framework.domain_statuses import LayerCoverage
 from municipal_framework.profile import sha256
 from municipal_framework.publication_common import (
     RESIDENTIAL_ACCEPTED_STATUSES,
@@ -724,13 +725,7 @@ def _constraint_group_identity(props):
             "family": "flood",
             "source_id": source_id or "flood_other",
         }
-    base_key = (
-        layer_id
-        or descriptor.split(":", 1)[0]
-        or source_id
-        or layer_name
-        or "constraint"
-    )
+    base_key = (layer_id or descriptor.split(":", 1)[0] or source_id or layer_name or "constraint")
     base_key = re.sub(r"[^A-Za-z0-9_-]+", "_", base_key).strip("_") or "constraint"
     key = "other:" + base_key
     title = (
@@ -859,7 +854,7 @@ def _constraint_coverage_note_text(
         if legal and legal != "neuvedeno":
             text += " Právní stav podle ověřených dat: " + legal + "."
     statuses = [str(item) for item in coverage_statuses if str(item)]
-    if statuses and any(item != "available_with_overlap" for item in statuses):
+    if statuses and any(item != LayerCoverage.OVERLAP for item in statuses):
         text += " Stav ověřeného pokrytí: " + "; ".join(
             sorted({_constraint_catalog_status({"coverage_status": item})[1] for item in statuses})
         ) + "."

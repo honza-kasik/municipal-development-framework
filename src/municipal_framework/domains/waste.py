@@ -7,7 +7,7 @@ from municipal_framework.domains.base import Domain, Scope
 from municipal_framework.domains.observed_years import year_coverage
 from municipal_framework.evidence_policy import gate_finding_fields, row_key
 from municipal_framework.run_values import display_path, run_directory, years_between
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check
 
 YEARS_OUTSIDE_DATA = "requested_years_outside_waste_data"
 QUANTITY_FIELDS = (
@@ -141,7 +141,7 @@ class Waste(Domain):
             issues=issues,
             dependency_minimum={
                 "purpose": "independent_municipal_waste_domain",
-                "status": "not_applicable",
+                "status": Check.NOT_APPLICABLE,
             },
         )
 

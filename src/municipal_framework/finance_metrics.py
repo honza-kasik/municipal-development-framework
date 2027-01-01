@@ -8,6 +8,7 @@ from math import gcd
 from statistics import mean, pstdev
 
 from municipal_framework.cz.finance_ingest import AMOUNTS
+from municipal_framework.domain_statuses import Reconciliation
 from municipal_framework.status_rules import Coverage, Value
 from municipal_framework.validate import records
 
@@ -393,9 +394,7 @@ def audit_checks(db, year, recap, financing, detail, codes=None, quantization_by
 
 def financial_local_errors(db, year, codes):
     codes = sorted(set(codes))
-    local_errors = {
-        code: {"financial": [], "balance_sheet": []} for code in codes
-    }
+    local_errors = {code: {"financial": [], "balance_sheet": []} for code in codes}
     duplicate_keys = {
         "FINM201": "municipality_code, part, item_type, paragraph, item",
         "FINM202": "municipality_code, item",
@@ -730,7 +729,7 @@ def fiscal_metrics(data, stage):
             )
         else:
             summary["debt_balance"] = None
-            summary["debt_balance_status"] = "incomplete"
+            summary["debt_balance_status"] = Reconciliation.INCOMPLETE
     summary["debt_selected_accounts_partial"] = partial
     summary["debt_accounts_observed"] = ";".join(observed) or None
     summary["debt_accounts_missing"] = ";".join(missing) or None
@@ -981,13 +980,13 @@ def _codes_for_stage(bucket_rows, status):
 
 def _combined_reconciliation_status(internal_status, published_status, child_statuses=()):
     statuses = [internal_status, published_status, *child_statuses]
-    if "not_reconciled" in statuses:
-        return "not_reconciled"
-    if "incomplete" in statuses:
-        return "incomplete"
-    if "not_checked" in statuses:
-        return "not_checked"
-    return "reconciled"
+    if Reconciliation.NOT_RECONCILED in statuses:
+        return Reconciliation.NOT_RECONCILED
+    if Reconciliation.INCOMPLETE in statuses:
+        return Reconciliation.INCOMPLETE
+    if Reconciliation.NOT_CHECKED in statuses:
+        return Reconciliation.NOT_CHECKED
+    return Reconciliation.RECONCILED
 
 
 def functional_reconciliation(
@@ -1094,11 +1093,11 @@ def functional_reconciliation(
                     else None
                 )
                 internal_status = (
-                    "incomplete"
+                    Reconciliation.INCOMPLETE
                     if not statement_complete
-                    else "reconciled"
+                    else Reconciliation.RECONCILED
                     if difference == ZERO
-                    else "not_reconciled"
+                    else Reconciliation.NOT_RECONCILED
                 )
                 unmapped_paragraphs, unmapped_items = _codes_for_stage(subset, "unmapped")
                 excluded_paragraphs, excluded_items = _codes_for_stage(
@@ -1117,13 +1116,13 @@ def functional_reconciliation(
                     gross_difference == ZERO if gross_difference is not None else None
                 )
                 published_status = (
-                    "incomplete"
+                    Reconciliation.INCOMPLETE
                     if not statement_complete
-                    else "not_checked"
+                    else Reconciliation.NOT_CHECKED
                     if published_gross is None
-                    else "reconciled"
+                    else Reconciliation.RECONCILED
                     if gross_difference == ZERO
-                    else "not_reconciled"
+                    else Reconciliation.NOT_RECONCILED
                 )
                 status = _combined_reconciliation_status(internal_status, published_status)
                 summary = {
@@ -1190,11 +1189,11 @@ def functional_reconciliation(
                 reconstructed_total - total_source if statement_complete else None
             )
             internal_status = (
-                "incomplete"
+                Reconciliation.INCOMPLETE
                 if not statement_complete
-                else "reconciled"
+                else Reconciliation.RECONCILED
                 if reconstruction_difference == ZERO
-                else "not_reconciled"
+                else Reconciliation.NOT_RECONCILED
             )
             published_gross = published_stage.get("total_expenditure_gross")
             published_consolidation = published_stage.get("expenditure_consolidation")
@@ -1219,20 +1218,20 @@ def functional_reconciliation(
                 else None
             )
             published_status = (
-                "incomplete"
+                Reconciliation.INCOMPLETE
                 if not statement_complete
-                else "not_checked"
+                else Reconciliation.NOT_CHECKED
                 if (
                     published_gross is None
                     or published_consolidation is None
                     or published_consolidated is None
                 )
-                else "reconciled"
+                else Reconciliation.RECONCILED
                 if (
                     gross_difference == ZERO
                     and consolidation_difference == published_consolidation
                 )
-                else "not_reconciled"
+                else Reconciliation.NOT_RECONCILED
             )
             child_statuses = [
                 per_type_totals["current"]["status"],

@@ -88,14 +88,13 @@ CHECKS_OF_INPUT_RUNS = (
     "housing_summary.py",
     "regulation_review.py",
     "run_values.py",
-    "status_rules.py",
 )
 
 
 def code_hashes(*names):
     """Hashes of the modules that decide the result, with those that write and check any run."""
     root = Path(__file__).resolve().parent
-    shared = ["run_store.py", "run_candidates.py", "status_rules.py"]
+    shared = ["run_store.py", "run_candidates.py", "status_rules.py", "domain_statuses.py"]
     if "dependencies.py" in names:
         shared += CHECKS_OF_INPUT_RUNS
         shared += sorted(f"domains/{path.name}" for path in root.glob("domains/*.py"))

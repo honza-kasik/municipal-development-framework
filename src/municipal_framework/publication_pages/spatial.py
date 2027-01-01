@@ -24,7 +24,7 @@ from municipal_framework.publication_parts import domain_page, render_body
 from municipal_framework.publication_release import cz_date
 from municipal_framework.publication_render import cz_number, cz_share
 from municipal_framework.publication_values import claim_cell, usable_number
-from municipal_framework.status_rules import Coverage, Value
+from municipal_framework.status_rules import Check, Coverage, Value
 from municipal_framework.territorial_stock_publication import (
     BUILDING_TYPES as TERRITORIAL_BUILDING_TYPES,
 )
@@ -170,7 +170,7 @@ def _stock_rows(context, slug, data, units):
 def _stock_checks(reconciliation):
     """Whether the parts add up to the municipality, and what does not."""
     buildings, dwellings = reconciliation["buildings"], reconciliation["dwellings"]
-    if buildings["status"] == dwellings["status"] == "consistent":
+    if buildings["status"] == dwellings["status"] == Check.CONSISTENT:
         return {
             "consistent": True, "problems": [],
             "buildings": cz_number(buildings["total"], 0),

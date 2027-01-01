@@ -15,9 +15,9 @@ from municipal_framework.composition_summary import integrated_indicators
 from municipal_framework.domains import DOMAINS, demography_findings
 from municipal_framework.evidence_policy import build_policy
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
-from municipal_framework.status_rules import Consumption, RunState, Value
+from municipal_framework.status_rules import Check, Consumption, RunState, Value
 
-LIMITING = frozenset({"limited", "legitimate_methodological_difference"})
+LIMITING = frozenset({"limited", Check.METHOD_DIFFERENCE})
 WITHOUT_LIMITS = frozenset(
     {Consumption.VALIDATED, Consumption.CONDITIONAL, Consumption.CONTEXTUAL}
 )

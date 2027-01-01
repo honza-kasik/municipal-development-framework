@@ -7,21 +7,22 @@ measures.  Checks between two domains belong to the composition, not to a domain
 from dataclasses import dataclass, field
 from importlib import import_module
 
+from municipal_framework.evidence_policy import BEYOND_HORIZON
 from municipal_framework.run_candidates import (
     fallback_dependencies,
     read_csv_optional,
     validate_standalone,
 )
 from municipal_framework.run_values import as_int
-from municipal_framework.status_rules import RunState
+from municipal_framework.status_rules import Check, RunState
 
 NOT_A_DEPENDENCY = {
     "purpose": "not_a_dependency_of_another_requested_domain",
-    "status": "not_applicable",
+    "status": Check.NOT_APPLICABLE,
 }
 
 BEYOND_TARGET_YEAR = (
-    "excluded_upstream_beyond_effective_horizon",
+    BEYOND_HORIZON,
     "Upstream scenario finding refers to a horizon beyond the effective composition horizon; "
     "retained only as labelled upstream source scope diagnostic and not usable in composition "
     "evidence.",
@@ -116,7 +117,7 @@ class Scope:
     @classmethod
     def of_independent_domain(cls, purpose):
         """The scope of a domain that no request narrows and no other domain needs."""
-        return cls(dependency_minimum={"purpose": purpose, "status": "not_applicable"})
+        return cls(dependency_minimum={"purpose": purpose, "status": Check.NOT_APPLICABLE})
 
 
 class Domain:

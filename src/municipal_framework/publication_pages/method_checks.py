@@ -8,11 +8,12 @@ The text is in ``templates/method_checks.html``.
 from __future__ import annotations
 
 from municipal_framework.publication_common import _domain_label
+from municipal_framework.status_rules import Check
 
 CHECK_STATUS_CS = {
-    "consistent": "v pořádku",
+    Check.CONSISTENT: "v pořádku",
     "limited": "omezeno s vysvětlením",
-    "mismatch": "rozpor",
+    Check.MISMATCH: "rozpor",
     "contradiction": "rozpor",
     "skipped": "nezkoumáno",
 }

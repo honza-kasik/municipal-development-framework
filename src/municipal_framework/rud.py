@@ -21,8 +21,9 @@ from municipal_framework.cz import (
 )
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.domain_statuses import TaxBaseComparison
 from municipal_framework.profile import sha256
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Metric, RunState, Value
 
 LOG = logging.getLogger(__name__)
 PARAMETERS_PATH = files("municipal_framework").joinpath("config/rud_parameters.yaml")
@@ -181,9 +182,7 @@ def _normalize_regime(regime, act_ids):
     annex_year = int(regime["allocation_year"])
     valid_from = _parse_date(regime["valid_from"], "valid_from")
     raw_valid_to = regime.get("valid_to")
-    valid_to = (
-        None if raw_valid_to is None else _parse_date(raw_valid_to, "valid_to")
-    )
+    valid_to = (None if raw_valid_to is None else _parse_date(raw_valid_to, "valid_to"))
     terminated_by = regime.get("terminated_by")
     if valid_to is None:
         if terminated_by is not None:
@@ -747,14 +746,14 @@ def _termination_check(regime, parsed_by_number):
         }
     if term_decree.get("predpis_cislo") != terminator:
         return {
-            "status": "failed",
+            "status": Check.FAILED,
             "terminating_decree": terminator,
             "detail": "Terminating decree metadata differs",
         }
     expected_effective = (regime["valid_to"] + timedelta(days=1)).isoformat()
     if term_decree.get("effective_from") != expected_effective:
         return {
-            "status": "failed",
+            "status": Check.FAILED,
             "terminating_decree": terminator,
             "detail": "Terminating decree effective date does not end regime validity",
         }
@@ -762,7 +761,7 @@ def _termination_check(regime, parsed_by_number):
         "repealed_decrees", []
     ):
         return {
-            "status": "failed",
+            "status": Check.FAILED,
             "terminating_decree": terminator,
             "detail": "Terminating decree does not explicitly repeal this regime",
         }
@@ -1806,13 +1805,13 @@ def _comparison_report_text(validation):
     status = comparison.get("status")
     compared = comparison.get("years_compared") or []
     missing = comparison.get("missing_statutory_years") or []
-    if status == "resolved_documented_scope_differences":
+    if status == TaxBaseComparison.RESOLVED:
         return (
             "Porovnání se starším souborem Inkasa daní je v [tax_base_comparison.csv]"
             "(tax_base_comparison.csv) a ve validaci; statutární hrubý výnos je autoritativní "
             "základ a zjištěné rozdíly vymezení jsou dokumentované. "
         )
-    if status == "partial_documented_scope_differences":
+    if status == TaxBaseComparison.PARTIAL:
         return (
             "Porovnání se starším souborem Inkasa daní je částečné: porovnané roky "
             f"{', '.join(str(year) for year in compared) or 'žádné'}, chybějící roky "
@@ -1820,7 +1819,7 @@ def _comparison_report_text(validation):
             "[tax_base_comparison.csv](tax_base_comparison.csv). Monetární nálezy jsou "
             "použitelné pouze při pokrytí všech modelových základních let. "
         )
-    if status == "unresolved_mismatch":
+    if status == TaxBaseComparison.UNRESOLVED:
         return (
             "Porovnání daňového základu obsahuje nevyřešené rozdíly vymezení; "
             "monetární nálezy jsou odmítnuty, podrobnosti jsou v "
@@ -2401,7 +2400,7 @@ def run(
             legacy_tax_data, fa_data
         )
         comparison_status = tax_base_comparison["status"]
-        if comparison_status == "unresolved_mismatch":
+        if comparison_status == TaxBaseComparison.UNRESOLVED:
             material_failure = True
             issues.append(
                 {
@@ -2410,9 +2409,9 @@ def run(
                 }
             )
             limitations.add("tax_base_scope_mismatch_unresolved")
-        elif comparison_status == "resolved_documented_scope_differences":
+        elif comparison_status == TaxBaseComparison.RESOLVED:
             limitations.add("legacy_tax_base_scope_differences_documented")
-        elif comparison_status == "partial_documented_scope_differences":
+        elif comparison_status == TaxBaseComparison.PARTIAL:
             issues.append(
                 {
                     "check": "legacy_tax_base_comparison_partial",
@@ -2930,7 +2929,7 @@ def run(
                 "statutory_input_validation_status": Value.VALIDATED,
             },
             "focus_published_share": {
-                "status": Value.VALIDATED if focus_share_ok else "failed",
+                "status": Value.VALIDATED if focus_share_ok else Check.FAILED,
                 "published_share_main_pct": row.share_pct,
                 "recomputed_share_main_pct": components["main_pct"],
                 "difference_pct_points": main_difference,
@@ -2939,7 +2938,7 @@ def run(
             "focus_employment_share": {
                 "status": Value.VALIDATED
                 if employment_ok
-                else ("not_checked" if employment_difference is None else "failed"),
+                else ("not_checked" if employment_difference is None else Check.FAILED),
                 "published_share_employment_pct": row.employment_share_pct,
                 "recomputed_share_employment_pct": components["employment_pct"],
                 "difference_pct_points": employment_difference,
@@ -3022,7 +3021,7 @@ def run(
         bool(model_base_years)
         and not uncovered_model_years
         and comparison_status
-        in {"resolved_documented_scope_differences", "partial_documented_scope_differences"}
+        in {TaxBaseComparison.RESOLVED, TaxBaseComparison.PARTIAL}
     )
     if model_base_years and not comparison_covers_model_years:
         issues.append(

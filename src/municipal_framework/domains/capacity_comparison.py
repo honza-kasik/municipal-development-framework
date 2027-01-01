@@ -5,7 +5,7 @@ run, up to its target year and for its baseline assumptions.
 """
 
 from municipal_framework.domains import spatial_runs
-from municipal_framework.evidence_policy import gate_value, has_usable_status
+from municipal_framework.evidence_policy import BEYOND_HORIZON, gate_value, has_usable_status
 from municipal_framework.run_candidates import same_inventory
 from municipal_framework.run_values import as_float, as_int, is_true
 from municipal_framework.status_rules import Consumption, RunState, Value
@@ -243,7 +243,7 @@ def _explained(reason):
     """The status and the explanation of a comparison that cannot be used."""
     if reason == BEYOND_TARGET_YEAR:
         return (
-            "excluded_upstream_beyond_effective_horizon",
+            BEYOND_HORIZON,
             "Upstream capacity-demand comparison refers to a demand horizon beyond the effective "
             "composition horizon; retained only as labelled upstream source scope diagnostic and "
             "not usable in composition evidence.",

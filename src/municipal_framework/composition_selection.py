@@ -11,7 +11,7 @@ from municipal_framework import dependencies
 from municipal_framework.composition_scope import domain_scope
 from municipal_framework.domains import DOMAINS
 from municipal_framework.run_values import display_path
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Check, Value
 
 LOG = logging.getLogger(__name__)
 UNREADABLE = (ValueError, KeyError, OSError, json.JSONDecodeError)
@@ -160,8 +160,8 @@ def _coverage_order(scope):
         "unavailable_inputs",
     )
     return (
-        coverage["status"] == "consistent",
-        minimum.get("status") in {"satisfied", "not_applicable"},
+        coverage["status"] == Check.CONSISTENT,
+        minimum.get("status") in {Check.SATISFIED, Check.NOT_APPLICABLE},
         bool((coverage.get("peers") or {}).get("satisfied", True)),
         *(-len(coverage.get(name) or []) for name in missing),
     )

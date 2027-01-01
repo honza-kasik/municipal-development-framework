@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from municipal_framework.domains.base import effective_horizon
 from municipal_framework.evidence_policy import build_policy
 from municipal_framework.run_values import is_close
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Check, Value
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ def check(
 
 def verdict(mismatches, limited=False):
     """The result of a check that lists what does not agree."""
-    status = "mismatch" if mismatches else Value.LIMITED if limited else "consistent"
+    status = Check.MISMATCH if mismatches else Value.LIMITED if limited else Check.CONSISTENT
     return {
         "status": status,
         "is_contradiction": bool(mismatches),

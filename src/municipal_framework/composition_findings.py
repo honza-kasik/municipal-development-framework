@@ -4,7 +4,7 @@ import re
 
 from municipal_framework.composition_evidence import usage_scope
 from municipal_framework.domains.spatial_runs import SPATIAL_DOMAINS
-from municipal_framework.status_rules import Consumption, Value, is_usable
+from municipal_framework.status_rules import Check, Consumption, Value, is_usable
 
 DOMAIN = "cross-domain"
 # Checks whose result is also a finding.
@@ -29,7 +29,7 @@ REPORTED_CHECKS = {
 CHECK_STATUSES = {
     "unavailable": (Value.UNAVAILABLE, Consumption.UNAVAILABLE),
     "limited": (Value.VALIDATED_WITH_LIMITATIONS, Consumption.LIMITED),
-    "legitimate_methodological_difference": (Value.VALIDATED_WITH_LIMITATIONS, Consumption.LIMITED),
+    Check.METHOD_DIFFERENCE: (Value.VALIDATED_WITH_LIMITATIONS, Consumption.LIMITED),
 }
 LINKED_FIELDS = {
     "demography_opening_population",

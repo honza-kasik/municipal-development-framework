@@ -17,6 +17,7 @@ from municipal_framework import demography, finance, finance_peers, housing_qual
 from municipal_framework.analyze import make_panel
 from municipal_framework.cz import housing_sources, normalize
 from municipal_framework.cz.demography_sources import acquire, identify, write_json
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.profile import sha256
 from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, Metric, RunState, Value
 
@@ -1031,7 +1032,7 @@ def run(
             census_selection["peer_codes"] = census_members[1:]
             census_selection["band"] = [low, high]
             census_selection["population_reference_date"] = "2021-03-26"
-            census_selection["selection_status"] = "ok"
+            census_selection["selection_status"] = PeerSelection.OK
         else:
             census_members = [code]
             census_selection["selection_status"] = "unavailable_missing_census_population_or_band"
@@ -1072,10 +1073,7 @@ def run(
             "offline": bool(offline),
         },
         "demography_result": demo_checkpoint.get("result_directory"),
-        "source_acquisition": {
-            "manifest": manifest,
-            "missing": missing_sources,
-        },
+        "source_acquisition": {"manifest": manifest, "missing": missing_sources},
         "source_state": source_state,
     }
     execution = _json_ready(execution)
@@ -3441,7 +3439,7 @@ def run(
             elif (
                 finding_state == Value.VALIDATED
                 and peer_option["mode"] == "auto"
-                and census_selection.get("selection_status") != "ok"
+                and census_selection.get("selection_status") != PeerSelection.OK
             ):
                 finding_state = Value.VALIDATED_WITH_LIMITATIONS
                 reason = "census_peer_selection_unavailable"

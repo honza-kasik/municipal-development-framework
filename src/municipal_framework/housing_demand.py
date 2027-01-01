@@ -29,7 +29,14 @@ from municipal_framework import (
 )
 from municipal_framework.domains import demography_runs
 from municipal_framework.run_values import stable_slug
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, Metric, RunState, Value
+from municipal_framework.status_rules import (
+    ACCEPTED_RUN_STATES,
+    Check,
+    Coverage,
+    Metric,
+    RunState,
+    Value,
+)
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -648,9 +655,9 @@ def _housing_demography_compatibility(candidate, demography, code, opening_year)
                 }
             )
     if mismatches:
-        status = "mismatch"
+        status = Check.MISMATCH
     elif comparable:
-        status = "consistent"
+        status = Check.CONSISTENT
     else:
         status = Value.UNAVAILABLE
     return {
@@ -882,7 +889,7 @@ def resolve_dependencies(
                 "missing or rejected required opening-bridge completion years: "
                 + ",".join(map(str, compatibility["bridge_missing_years"]))
             )
-        if compatibility["status"] == "mismatch":
+        if compatibility["status"] == Check.MISMATCH:
             reasons.append(
                 "same-date annual population differs from selected demography run: "
                 + "; ".join(
@@ -937,7 +944,7 @@ def resolve_dependencies(
                 compatibility["bridge_method_break_years"]
             )
             return (
-                1 if compatibility["status"] == "consistent" else 0,
+                1 if compatibility["status"] == Check.CONSISTENT else 0,
                 1 if item["state"] == RunState.COMPLETE else 0,
                 -breaks,
                 item["last_year"],
@@ -1016,10 +1023,7 @@ def _candidate_summary(candidate):
             end_year=candidate["end_year"],
         )
     else:
-        summary.update(
-            first_year=candidate["first_year"],
-            last_year=candidate["last_year"],
-        )
+        summary.update(first_year=candidate["first_year"], last_year=candidate["last_year"])
     return summary
 
 
@@ -2636,9 +2640,7 @@ def _simulate_path(
             opening,
         )
     )
-    opening_model = housing_model.formation(
-        base_age, rates, anchor, profile_options, opening_year
-    )
+    opening_model = housing_model.formation(base_age, rates, anchor, profile_options, opening_year)
     for row in rows:
         for key, value in row.items():
             if isinstance(value, float) and not isfinite(value):
@@ -4090,7 +4092,7 @@ def run(
         "core_dependency_compatibility_same_date_annual_population"
     )
     cross_domain_population.setdefault("status", Value.UNAVAILABLE)
-    if cross_domain_population["status"] != "consistent":
+    if cross_domain_population["status"] != Check.CONSISTENT:
         baseline["issues"].append(
             {
                 "check": "cross_domain_population_overlap_unavailable",
@@ -4101,7 +4103,7 @@ def run(
         )
     issues = list(baseline["issues"])
     limitations = set()
-    if cross_domain_population["status"] != "consistent":
+    if cross_domain_population["status"] != Check.CONSISTENT:
         limitations.add("cross_domain_population_overlap_unavailable")
     core_failure = False
     real_scenario_names = [name for name in demo_data["scenarios"] if name != "constant_population"]
@@ -5552,10 +5554,10 @@ def run(
             "checked_rows": stock_flow_checked,
             "failed_rows": stock_flow_failed,
             "tolerance": 1e-5,
-            "status": "passed" if stock_flow_failed == 0 else "failed",
+            "status": Check.PASSED if stock_flow_failed == 0 else Check.FAILED,
         },
         "parameter_validation": {
-            "status": "passed",
+            "status": Check.PASSED,
             "flat_singleton_rate_only": True,
             "age_specific_household_rates_applied": False,
             "zero_replacement_and_activation_are_explicit_assumptions": True,
@@ -5771,10 +5773,7 @@ def _fmt(value, decimals=0):
 
 
 def _md_table(columns, rows):
-    result = [
-        "| " + " | ".join(columns) + " |",
-        "| " + " | ".join(["---"] * len(columns)) + " |",
-    ]
+    result = ["| " + " | ".join(columns) + " |", "| " + " | ".join(["---"] * len(columns)) + " |"]
     for row in rows:
         result.append("| " + " | ".join(str(value).replace("|", "\\|") for value in row) + " |")
     return result

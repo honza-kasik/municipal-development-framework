@@ -4,7 +4,7 @@ import copy
 
 from municipal_framework.composition_sources import in_order
 from municipal_framework.domains import DOMAINS
-from municipal_framework.status_rules import Value
+from municipal_framework.status_rules import Check, Value
 
 
 def domain_scope(kind, candidate, role, request):
@@ -26,7 +26,7 @@ def domain_scope(kind, candidate, role, request):
         "coverage": {
             **answer.coverage,
             "issues": issues,
-            "status": Value.LIMITED if issues else "consistent",
+            "status": Value.LIMITED if issues else Check.CONSISTENT,
         },
     }
     if answer.composition is not None:
@@ -70,4 +70,4 @@ def overall_status(plans, selection):
     if selection.failures:
         return "unavailable"
     limited = any(plan["coverage"]["status"] == Value.LIMITED for plan in plans.values())
-    return "limited" if limited else "consistent"
+    return "limited" if limited else Check.CONSISTENT

@@ -139,7 +139,8 @@ A value that holds only under the assumptions of a scenario goes through
 ## Statuses
 
 A status that several modules decide by is a member of a `StrEnum`, such as `Consumption` in
-`status_rules.py`. Compare and assign the member, never its text, so that a typo fails at once.
+`status_rules.py`. Kinds that only one area needs, such as `PlanStatus`, are in
+`domain_statuses.py`. A status used in one module only stays text. Compare and assign the member, never its text, so that a typo fails at once.
 
 - Write below each member what the status means and how to treat a value that has it.
 - Give each kind of status its own class. The same word can be a member of two kinds.
@@ -148,7 +149,9 @@ A status that several modules decide by is a member of a `StrEnum`, such as `Con
   `Consumption.UNAVAILABLE`.
 - A member is written to JSON and CSV files as its text.
 
-`tests/test_status_constants.py` checks the kinds listed in its `KINDS`; add a new kind there.
+`tests/test_status_constants.py` checks that shared statuses are not written as text and that every
+status in a condition is written somewhere. Add a new general kind to its `KINDS`; kinds in
+`domain_statuses.py` are found automatically.
 
 ## Reuse
 

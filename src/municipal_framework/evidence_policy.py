@@ -4,6 +4,9 @@ from municipal_framework import status_rules
 from municipal_framework.run_values import as_float, as_int
 from municipal_framework.status_rules import Consumption, RunState, Value
 
+# The result of an input run describes a year after the last year of the composition.
+BEYOND_HORIZON = "excluded_upstream_beyond_effective_horizon"
+
 # From the strictest; a value without a reservation is not listed.
 STRICTNESS = (
     Consumption.BOUNDED, Consumption.CONDITIONAL, Consumption.LIMITED, Consumption.CONTEXTUAL,
@@ -210,7 +213,7 @@ def scoped_finding_id(policy, domain, original_id, effective_horizon):
     finding = policy.get("by_key", {}).get((domain, original_id))
     if finding is None:
         return original_id
-    if finding.get("composition_scope_status") == "excluded_upstream_beyond_effective_horizon":
+    if finding.get("composition_scope_status") == BEYOND_HORIZON:
         return None
     year = as_int(finding.get("year"))
     if effective_horizon is not None and year is not None and year > effective_horizon:

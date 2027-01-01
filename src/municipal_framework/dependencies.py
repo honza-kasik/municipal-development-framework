@@ -20,6 +20,7 @@ from municipal_framework.run_candidates import (
     normalized,
     read_json,
 )
+from municipal_framework.status_rules import Check
 
 ANALYTICAL_CONTRACT_VERSION = "1.0.0"
 DOMAIN_ORDER = (
@@ -152,7 +153,7 @@ def validate_dependency_graph(contracts=None):
         visit(node)
     if cycle is not None:
         errors.append({"check": "dependency_graph_cycle", "cycle": cycle})
-    return {"status": "passed" if not errors else "failed", "errors": errors, "cycle": cycle}
+    return {"status": Check.PASSED if not errors else Check.FAILED, "errors": errors, "cycle": cycle}
 
 
 def dependency_closure(requested, *, contracts=None):
@@ -160,7 +161,7 @@ def dependency_closure(requested, *, contracts=None):
     contracts = contracts or DOMAIN_CONTRACTS
     requested = normalize_domains(requested) if contracts is DOMAIN_CONTRACTS else tuple(requested)
     graph_check = validate_dependency_graph(contracts)
-    if graph_check["status"] != "passed":
+    if graph_check["status"] != Check.PASSED:
         raise ValueError(f"Dependency graph is invalid: {graph_check['errors']}")
     selected = set()
 
@@ -186,7 +187,7 @@ def topological_order(domains, *, contracts=None):
     """Return dependencies before dependents with deterministic tie-breaking."""
     contracts = contracts or DOMAIN_CONTRACTS
     graph_check = validate_dependency_graph(contracts)
-    if graph_check["status"] != "passed":
+    if graph_check["status"] != Check.PASSED:
         raise ValueError(f"Dependency graph is invalid: {graph_check['errors']}")
     remaining = set(domains)
     ordered = []

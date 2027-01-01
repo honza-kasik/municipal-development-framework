@@ -2,6 +2,7 @@
 
 from municipal_framework import dependencies
 from municipal_framework.composition_checks.base import check, verdict
+from municipal_framework.domain_statuses import PlanStatus
 from municipal_framework.domains import local_inputs
 from municipal_framework.domains.spatial_runs import (
     SPATIAL_DOMAINS,
@@ -158,7 +159,7 @@ def _last_effective_date(inputs):
     dates = [
         str(row["effective_date"])
         for row in inputs.data.get("spatial-planning", {}).get("inventory", [])
-        if row.get("plan_status") == "effective"
+        if row.get("plan_status") == PlanStatus.EFFECTIVE
         and row.get("applicable_as_of") in {"True", "true", "1"}
         and row.get("effective_date")
     ]

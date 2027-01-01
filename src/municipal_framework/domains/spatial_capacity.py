@@ -20,7 +20,7 @@ from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional, same_inventory
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import as_float, as_int, display_path, is_true, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, RunState
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, RunState
 
 NO_GEOMETRY = "unavailable_no_effective_plan_geometry"
 # What the capacity run says about each run it was calculated from.
@@ -182,7 +182,7 @@ def _dependency_minimum(contract, recorded, request):
         "required_dependency_fingerprints": required,
         "actual_dependency_fingerprints": recorded,
         "purpose": "spatial_planning_capacity_dependency",
-        "status": "satisfied" if satisfied else "not_satisfied",
+        "status": Check.SATISFIED if satisfied else Check.NOT_SATISFIED,
     }
 
 

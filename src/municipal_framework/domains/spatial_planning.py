@@ -15,7 +15,7 @@ from municipal_framework.evidence_policy import has_usable_status
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_store import artifact_fingerprint
 from municipal_framework.run_values import as_int, display_path, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Coverage, RunState
 
 INVENTORY = "development_area_inventory.csv"
 NO_GEOMETRY = "no_effective_machine_readable_plan_geometry"
@@ -57,7 +57,7 @@ def _dependency_minimum(candidate, spatial):
         "required_upstream_spatial_fingerprint": required,
         "actual_upstream_spatial_fingerprint": actual,
         "purpose": "spatial_geometry_base_dependency",
-        "status": "satisfied" if satisfied else "not_satisfied",
+        "status": Check.SATISFIED if satisfied else Check.NOT_SATISFIED,
     }
 
 

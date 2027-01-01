@@ -21,6 +21,7 @@ import shapely
 from municipal_framework import housing_quality, run_store, spatial_capacity
 from municipal_framework.cz import normalize, spatial_sources
 from municipal_framework.cz.demography_sources import identify, write_json
+from municipal_framework.domain_statuses import DateMatch
 from municipal_framework.spatial_layers import (
     HECTARE,
     METRIC_CRS,
@@ -34,7 +35,7 @@ from municipal_framework.spatial_layers import (
     ruian_layers,
     settlement_context,
 )
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Coverage, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Coverage, RunState, Value
 
 LOG = logging.getLogger(__name__)
 EXECUTION_METADATA_FILE = "execution.json"
@@ -530,12 +531,7 @@ ANALYTICAL_OUTPUT_FILES = (
     }
 )
 
-MUNICIPALITY_FIELDS = [
-    "code",
-    "name",
-    "district",
-    "orp_name",
-]
+MUNICIPALITY_FIELDS = ["code", "name", "district", "orp_name"]
 
 
 def _json_ready(value):
@@ -666,11 +662,11 @@ def _temporal_summary(dates):
         for key, value in dates.items()
     }
     if any(value is None for value in normalized.values()):
-        status = "unknown_reference_date"
+        status = DateMatch.UNKNOWN_DATE
     elif len(set(normalized.values())) == 1:
-        status = "same_reference_date"
+        status = DateMatch.SAME_DATE
     else:
-        status = "mixed_reference_dates_conditional_cross_vintage"
+        status = DateMatch.MIXED_DATES
     return {
         "status": status,
         "dates": normalized,
@@ -2725,12 +2721,12 @@ def _build_parcel_statistics_rows(
         metadata = metadata_by_district.get(district_code) or {}
         reference_date = metadata.get("updated_date")
         if ruian_reference_date is _UNSPECIFIED:
-            boundary_temporal = {"status": "not_applicable", "text": ""}
+            boundary_temporal = {"status": DateMatch.NOT_APPLICABLE, "text": ""}
         else:
             boundary_temporal = _temporal_summary(
                 {"cadastral": reference_date, "ruian": ruian_reference_date}
             )
-        boundary_derived_allowed = boundary_temporal["status"] != "unknown_reference_date"
+        boundary_derived_allowed = boundary_temporal["status"] != DateMatch.UNKNOWN_DATE
         geometry_area = float(geo["geometry_area_m2"].sum()) if geometry_available else None
         if geometry_available:
             dissolved_area = float(geo.geometry.union_all().area)
@@ -2847,7 +2843,7 @@ def _build_parcel_statistics_rows(
                 or (audit.get("gap_to_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or (audit.get("outside_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or boundary_temporal["status"]
-                in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+                in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
                 or (audit.get("removed_cross_district_duplicates") or 0) > 0
                 or (audit.get("membership_excluded_count") or 0) > 0
             )
@@ -2861,13 +2857,13 @@ def _build_parcel_statistics_rows(
             "source_id": f"cadastre_{district_code}",
             "reference_date": reference_date,
             "source_reference_dates": boundary_temporal["text"]
-            if boundary_temporal["status"] != "not_applicable"
+            if boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
             else f"cadastral={reference_date}",
             "temporal_compatibility": boundary_temporal["status"]
-            if boundary_temporal["status"] != "not_applicable"
-            else "same_reference_date"
+            if boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
+            else DateMatch.SAME_DATE
             if reference_date
-            else "unknown_reference_date",
+            else DateMatch.UNKNOWN_DATE,
             "status": status,
             "ruian_district_area_m2": float(row.geometry.area),
             **metrics,
@@ -2974,8 +2970,8 @@ def _build_parcel_statistics_rows(
             }
         )
     else:
-        municipal_boundary_temporal = {"status": "not_applicable", "text": ""}
-    boundary_known = municipal_boundary_temporal["status"] != "unknown_reference_date"
+        municipal_boundary_temporal = {"status": DateMatch.NOT_APPLICABLE, "text": ""}
+    boundary_known = municipal_boundary_temporal["status"] != DateMatch.UNKNOWN_DATE
     if not boundary_known:
         coverage = gap = outside = None
     metrics = _parcel_size_summary(parcels if not parcels.empty else None)
@@ -2996,11 +2992,11 @@ def _build_parcel_statistics_rows(
         "source_id": "cadastral_union",
         "reference_date": "",
         "source_reference_dates": municipal_boundary_temporal["text"]
-        if municipal_boundary_temporal["status"] != "not_applicable"
+        if municipal_boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
         else "",
         "temporal_compatibility": municipal_boundary_temporal["status"]
-        if municipal_boundary_temporal["status"] != "not_applicable"
-        else "same_reference_date",
+        if municipal_boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
+        else DateMatch.SAME_DATE,
         "status": Value.UNAVAILABLE
         if not global_available
         else Value.VALIDATED_WITH_LIMITATIONS
@@ -3008,7 +3004,7 @@ def _build_parcel_statistics_rows(
         or len(attr_rows) < requested
         or any(item["status"] == Value.VALIDATED_WITH_LIMITATIONS for item in global_available)
         or municipal_boundary_temporal["status"]
-        in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+        in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
         else Value.VALIDATED,
         "ruian_district_area_m2": float(boundary.area) if boundary is not None else None,
         **metrics,
@@ -3355,7 +3351,7 @@ def _prepare_vfr(
             }
         )
     else:
-        temporal = {"status": "not_applicable", "dates": {}, "text": ""}
+        temporal = {"status": DateMatch.NOT_APPLICABLE, "dates": {}, "text": ""}
     if validate_coordinates:
         geometries = []
         for item in vfr_items:
@@ -3486,7 +3482,7 @@ def _prepare_vfr(
         float(item.get("footprint_outside_area_m2") or 0.0) for item in accepted
     )
     all_outside = bool(vfr_items and point_outside == len(vfr_items))
-    reject_family = bool(all_outside and temporal["status"] == "same_reference_date")
+    reject_family = bool(all_outside and temporal["status"] == DateMatch.SAME_DATE)
     if point_outside:
         _add_issue(
             issues,
@@ -3517,7 +3513,7 @@ def _prepare_vfr(
                 + (
                     " (mixed-vintage conditional mapping)"
                     if temporal["status"]
-                    == "mixed_reference_dates_conditional_cross_vintage"
+                    == DateMatch.MIXED_DATES
                     else ""
                 )
             ),
@@ -3637,7 +3633,7 @@ def _prepare_vfr(
             )
         )
         or temporal["status"]
-        in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+        in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
     )
     return {
         "accepted": accepted,
@@ -3779,7 +3775,7 @@ def _build_building_statistics(
             )
             temporal_status = temporal["status"]
             status = row_base_status
-            if base_limited or missing_attributes or temporal_status != "same_reference_date":
+            if base_limited or missing_attributes or temporal_status != DateMatch.SAME_DATE:
                 status = Value.VALIDATED_WITH_LIMITATIONS
             row = {
                 "municipality_code": code,
@@ -3862,8 +3858,8 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                     if prepared["limited"]
                     or temporal["status"]
                     in {
-                        "mixed_reference_dates_conditional_cross_vintage",
-                        "unknown_reference_date",
+                        DateMatch.MIXED_DATES,
+                        DateMatch.UNKNOWN_DATE,
                     }
                     or value != denominator
                     else Value.VALIDATED,
@@ -3900,8 +3896,8 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                     if prepared["limited"]
                     or temporal["status"]
                     in {
-                        "mixed_reference_dates_conditional_cross_vintage",
-                        "unknown_reference_date",
+                        DateMatch.MIXED_DATES,
+                        DateMatch.UNKNOWN_DATE,
                     }
                     or category == "missing_or_unknown"
                     else Value.VALIDATED,
@@ -3948,8 +3944,8 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                 if prepared["limited"]
                 or temporal["status"]
                 in {
-                    "mixed_reference_dates_conditional_cross_vintage",
-                    "unknown_reference_date",
+                    DateMatch.MIXED_DATES,
+                    DateMatch.UNKNOWN_DATE,
                 }
                 or observed != denominator
                 else Value.VALIDATED,
@@ -3986,8 +3982,8 @@ def _attribute_coverage_rows(code, prepared, vfr_items, source_id, reference_dat
                     if prepared["limited"]
                     or temporal["status"]
                     in {
-                        "mixed_reference_dates_conditional_cross_vintage",
-                        "unknown_reference_date",
+                        DateMatch.MIXED_DATES,
+                        DateMatch.UNKNOWN_DATE,
                     }
                     or category == "missing_or_unknown"
                     else Value.VALIDATED,
@@ -4019,7 +4015,7 @@ def _density_metric_row(
     mean_cell_boundary_area_share_pct=None,
     temporal=None,
 ):
-    temporal = temporal or {"status": "not_applicable", "text": ""}
+    temporal = temporal or {"status": DateMatch.NOT_APPLICABLE, "text": ""}
     return {
         "municipality_code": code,
         "geographic_group": group,
@@ -4208,7 +4204,7 @@ def _net_residential_proxy(
         else None
     )
     temporal_status = (temporal or {}).get("status")
-    if temporal_status == "unknown_reference_date":
+    if temporal_status == DateMatch.UNKNOWN_DATE:
         return {
             "proxy_area_m2": None,
             "matched_building_count": None,
@@ -4233,7 +4229,7 @@ def _net_residential_proxy(
         or matched_dwelling_missing
         or total_recorded == 0
         or len(matched_rows) < len(residential)
-        or temporal_status == "mixed_reference_dates_conditional_cross_vintage"
+        or temporal_status == DateMatch.MIXED_DATES
         else Value.VALIDATED
     )
     return {
@@ -4339,13 +4335,13 @@ def _build_density_rows(
     )
     vfr_temporal = _temporal_summary({"vfr": reference_date})
     if ruian_reference_date is _UNSPECIFIED:
-        boundary_temporal = {"status": "not_applicable", "dates": {}, "text": ""}
+        boundary_temporal = {"status": DateMatch.NOT_APPLICABLE, "dates": {}, "text": ""}
     else:
         boundary_temporal = _temporal_summary(
             {"ruian": ruian_reference_date, "vfr": reference_date}
         )
     if cadastral_reference_dates is _UNSPECIFIED:
-        cadastral_temporal = {"status": "not_applicable", "dates": {}, "text": ""}
+        cadastral_temporal = {"status": DateMatch.NOT_APPLICABLE, "dates": {}, "text": ""}
     else:
         cadastral_dates = cadastral_reference_dates or {}
         cadastral_temporal = _temporal_summary(
@@ -4404,13 +4400,13 @@ def _build_density_rows(
         return rows
     accepted = prepared["accepted"]
     base_status = Value.VALIDATED_WITH_LIMITATIONS if prepared["limited"] else Value.VALIDATED
-    if vfr_temporal["status"] == "unknown_reference_date":
+    if vfr_temporal["status"] == DateMatch.UNKNOWN_DATE:
         grid_status = Value.UNAVAILABLE
         grid_values_allowed = False
-    elif boundary_temporal["status"] == "unknown_reference_date":
+    elif boundary_temporal["status"] == DateMatch.UNKNOWN_DATE:
         grid_status = Value.UNAVAILABLE
         grid_values_allowed = False
-    elif boundary_temporal["status"] == "mixed_reference_dates_conditional_cross_vintage":
+    elif boundary_temporal["status"] == DateMatch.MIXED_DATES:
         grid_status = Value.VALIDATED_WITH_LIMITATIONS
         grid_values_allowed = True
     else:
@@ -4488,7 +4484,7 @@ def _build_density_rows(
                 status=grid_status,
                 reference_date=reference_date,
                 temporal=boundary_temporal
-                if boundary_temporal["status"] != "not_applicable"
+                if boundary_temporal["status"] != DateMatch.NOT_APPLICABLE
                 else vfr_temporal,
             )
         )
@@ -4538,14 +4534,14 @@ def _build_density_rows(
     # Explicit gross-cell boundary edge diagnostics without changing the gross denominator.
     all_cell_stats = _cell_boundary_stats(list(cells.keys()), boundary, cell_size)
     edge_temporal = boundary_temporal
-    if edge_temporal["status"] == "not_applicable":
+    if edge_temporal["status"] == DateMatch.NOT_APPLICABLE:
         edge_temporal = vfr_temporal
     edge_status = (
         Value.UNAVAILABLE
-        if edge_temporal["status"] == "unknown_reference_date"
+        if edge_temporal["status"] == DateMatch.UNKNOWN_DATE
         else Value.VALIDATED_WITH_LIMITATIONS
         if edge_temporal["status"]
-        == "mixed_reference_dates_conditional_cross_vintage"
+        == DateMatch.MIXED_DATES
         else base_status
     )
     for metric, value, unit in (
@@ -4591,12 +4587,12 @@ def _build_density_rows(
         item for item in accepted if item.get("residential_type") is not None
     ]
     footprint_temporal = boundary_temporal
-    if footprint_temporal["status"] == "not_applicable":
+    if footprint_temporal["status"] == DateMatch.NOT_APPLICABLE:
         footprint_temporal = vfr_temporal
-    footprint_unknown = footprint_temporal["status"] == "unknown_reference_date"
+    footprint_unknown = footprint_temporal["status"] == DateMatch.UNKNOWN_DATE
     footprint_mixed = (
         footprint_temporal["status"]
-        == "mixed_reference_dates_conditional_cross_vintage"
+        == DateMatch.MIXED_DATES
     )
     footprint_rows_by_class = {}
     for composition, subset in [
@@ -4799,7 +4795,7 @@ def _build_density_rows(
         )
     )
     proxy_temporal = cadastral_temporal
-    if proxy_temporal["status"] == "not_applicable":
+    if proxy_temporal["status"] == DateMatch.NOT_APPLICABLE:
         proxy_temporal = vfr_temporal
     proxy = _net_residential_proxy(
         code, prepared, parcels, issues, temporal=proxy_temporal
@@ -4820,7 +4816,7 @@ def _build_density_rows(
             "status": Value.UNAVAILABLE,
         }
     proxy_status = proxy["status"]
-    if proxy_temporal["status"] == "mixed_reference_dates_conditional_cross_vintage" and proxy_status == Value.VALIDATED:
+    if proxy_temporal["status"] == DateMatch.MIXED_DATES and proxy_status == Value.VALIDATED:
         proxy_status = Value.VALIDATED_WITH_LIMITATIONS
     rows.append(
         _density_metric_row(
@@ -5128,7 +5124,7 @@ def _build_cadastral_rows(
                 or (audit.get("gap_to_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or (audit.get("outside_ruian_district_m2") or 0) > BOUNDARY_TOLERANCE_M2
                 or row_temporal["status"]
-                in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+                in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
                 or any(
                     item.get("status") not in {Value.VALIDATED, None}
                     for item in land_by_district[district_code]
@@ -5268,7 +5264,7 @@ def _build_cadastral_rows(
             None if vfr_reference_date is _UNSPECIFIED else vfr_reference_date
         ),
         "source_reference_dates": "",
-        "temporal_compatibility": "same_reference_date",
+        "temporal_compatibility": DateMatch.SAME_DATE,
         "ruian_area_m2": float(boundary.area),
         "ruian_area_ha": float(boundary.area) / HECTARE,
         "geometry_parcel_count": sum(
@@ -5517,7 +5513,7 @@ def _build_settlement_rows(
             if basis != "address_points_in_zsj"
             or not vfr_available
             or settlement_temporal["status"]
-            in {"mixed_reference_dates_conditional_cross_vintage", "unknown_reference_date"}
+            in {DateMatch.MIXED_DATES, DateMatch.UNKNOWN_DATE}
             else Value.VALIDATED
         )
         rows.append(
@@ -5639,8 +5635,8 @@ def _build_settlement_rows(
                 if not vfr_available
                 or settlement_temporal["status"]
                 in {
-                    "mixed_reference_dates_conditional_cross_vintage",
-                    "unknown_reference_date",
+                    DateMatch.MIXED_DATES,
+                    DateMatch.UNKNOWN_DATE,
                 }
                 else Value.VALIDATED,
             }
@@ -5741,11 +5737,11 @@ def _build_settlement_rows(
 
 
 CHECK_STATUS_MAP = {
-    Value.VALIDATED: "passed",
+    Value.VALIDATED: Check.PASSED,
     Value.VALIDATED_WITH_LIMITATIONS: Value.LIMITED,
     Value.REJECTED: Value.REJECTED,
     Value.UNAVAILABLE: Value.UNAVAILABLE,
-    "passed": "passed",
+    Check.PASSED: Check.PASSED,
     Value.LIMITED: Value.LIMITED,
 }
 
@@ -6033,7 +6029,7 @@ def _build_validation_checks(ctx):
                     "ruian": ctx.get("ruian_reference_date"),
                 }
             )
-            if district_boundary_temporal["status"] == "unknown_reference_date":
+            if district_boundary_temporal["status"] == DateMatch.UNKNOWN_DATE:
                 boundary_status = Value.UNAVAILABLE
                 coverage_value = None
             else:
@@ -6041,7 +6037,7 @@ def _build_validation_checks(ctx):
                     outside or 0.0
                 ) <= BOUNDARY_TOLERANCE_M2
                 if district_boundary_temporal["status"] == (
-                    "mixed_reference_dates_conditional_cross_vintage"
+                    DateMatch.MIXED_DATES
                 ):
                     boundary_status = Value.VALIDATED_WITH_LIMITATIONS
                 else:
@@ -6055,7 +6051,7 @@ def _build_validation_checks(ctx):
                     check="parcel_boundary_coverage",
                     status=boundary_status,
                     observed_value=coverage_value
-                    if district_boundary_temporal["status"] != "unknown_reference_date"
+                    if district_boundary_temporal["status"] != DateMatch.UNKNOWN_DATE
                     else None,
                     expected_or_threshold=f"100 % within {BOUNDARY_TOLERANCE_M2} m2 gap/outside tolerance",
                     unit="percent",
@@ -6402,10 +6398,10 @@ def _build_validation_checks(ctx):
                     "ruian": ctx.get("ruian_reference_date"),
                 }
             )
-            if vfr_ruian_temporal["status"] == "unknown_reference_date":
+            if vfr_ruian_temporal["status"] == DateMatch.UNKNOWN_DATE:
                 match_status = Value.UNAVAILABLE
             elif vfr_ruian_temporal["status"] == (
-                "mixed_reference_dates_conditional_cross_vintage"
+                DateMatch.MIXED_DATES
             ):
                 match_status = Value.VALIDATED_WITH_LIMITATIONS
             elif match["unmatched_vfr"] == 0 and match["unmatched_ruian"] == 0:
@@ -7065,12 +7061,12 @@ def _build_geospatial_frames(
         point_rows = []
         footprint_rows = []
         vfr_temporal = prepared.get(
-            "temporal", {"status": "not_applicable", "text": ""}
+            "temporal", {"status": DateMatch.NOT_APPLICABLE, "text": ""}
         )
         for item in accepted:
             temporal_compatible = vfr_temporal["status"] in {
-                "same_reference_date",
-                "not_applicable",
+                DateMatch.SAME_DATE,
+                DateMatch.NOT_APPLICABLE,
             }
             base = {
                 "municipality_code": code,
@@ -7172,7 +7168,7 @@ def _finding_status(status):
         RunState.COMPLETE: Value.VALIDATED,
         RunState.COMPLETE_WITH_LIMITATIONS: Value.VALIDATED_WITH_LIMITATIONS,
         RunState.VALIDATION_FAILED: Value.REJECTED,
-        "passed": Value.VALIDATED,
+        Check.PASSED: Value.VALIDATED,
         "limited": Value.VALIDATED_WITH_LIMITATIONS,
         "unavailable": Value.UNAVAILABLE,
         "rejected": Value.REJECTED,
@@ -8554,10 +8550,10 @@ def _geospatial_contract_payload(code, municipality):
                 "reference_date",
             ],
             "statuses": [
-                "same_reference_date",
-                "mixed_reference_dates_conditional_cross_vintage",
-                "unknown_reference_date",
-                "not_applicable",
+                DateMatch.SAME_DATE,
+                DateMatch.MIXED_DATES,
+                DateMatch.UNKNOWN_DATE,
+                DateMatch.NOT_APPLICABLE,
             ],
             "rules": "Differing dates must be explicitly labelled conditional cross-vintage and never presented as same-date validated claims; unknown dates are not verified matches; ÚHDP comparison requires identical cadastral/ÚHDP reference dates and complete compatible category domain; VFR-only register counts stay independently usable when historical VFR differs from current boundary/parcels.",
             "evidence_rules": "Each finding cites the source dependency and date(s) for its field, not a substitute RÚIAN date for VFR or parcel fields.",

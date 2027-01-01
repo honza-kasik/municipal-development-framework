@@ -6,7 +6,7 @@ from municipal_framework.composition_checks.base import check, verdict
 from municipal_framework.domains import capacity_comparison, capacity_values
 from municipal_framework.evidence_policy import gate_row_value, has_usable_status
 from municipal_framework.run_values import as_int, is_close
-from municipal_framework.status_rules import RunState
+from municipal_framework.status_rules import Check, RunState
 
 GROSS_NEW = "gross_new_stock_capacity_dwellings"
 CONDITIONAL_GROSS = "conditional_gross_capacity_dwellings"
@@ -314,7 +314,7 @@ def demand_comparison(inputs):
         inputs.present("spatial-capacity", "housing-demand"),
         "capacity-demand comparison scenario ID, profile, stock, opening/effective horizon, units, "
         "annual-slice, evidence status and optional selected housing-demand dependency",
-        "limited" if main_reason else "consistent",
+        "limited" if main_reason else Check.CONSISTENT,
         reference_dates=f"planning cutoff={next((date for date in cutoffs if date), None)}",
         policy="capacity-demand comparisons are consumed only when the selected validated "
         "housing-demand dependency matches the capacity run recorded identity and the exact "

@@ -10,7 +10,7 @@ from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, status_entry
 from municipal_framework.run_candidates import read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, is_true, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Metric, RunState, Value
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check, Metric, RunState, Value
 
 FIRST_YEAR = 2010
 EARLIEST_YEAR = 2000
@@ -167,7 +167,7 @@ class Housing(HistoricalDomain):
         overlap = candidate.get("coverage_compatibility") or {}
         break_lists = ("bridge_territorial_break_years", "bridge_method_break_years")
         return (
-            1 if overlap.get("status") == "consistent" else 0,
+            1 if overlap.get("status") == Check.CONSISTENT else 0,
             1 if candidate["state"] == RunState.COMPLETE else 0,
             -sum(len(overlap.get(name) or []) for name in break_lists),
             candidate["last_year"],
@@ -205,7 +205,7 @@ class Housing(HistoricalDomain):
                 "required_first_year_max": CENSUS_YEAR,
                 "required_last_year_min": opening,
                 "purpose": "housing_demand_census_opening_bridge",
-                "status": "satisfied" if satisfied else "not_satisfied",
+                "status": Check.SATISFIED if satisfied else Check.NOT_SATISFIED,
             }
         return scope
 
@@ -235,7 +235,7 @@ class Housing(HistoricalDomain):
                 "missing or rejected required opening-bridge completion years: "
                 + ",".join(map(str, overlap["bridge_missing_years"]))
             )
-        if overlap["status"] == "mismatch":
+        if overlap["status"] == Check.MISMATCH:
             reasons.append(
                 "same-date annual population differs from selected demography run: "
                 + "; ".join(

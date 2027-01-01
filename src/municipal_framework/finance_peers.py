@@ -4,6 +4,7 @@ import csv
 from math import fsum
 from statistics import quantiles
 
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.periods import peer_members
 
 PEER_MEMBER_FIELDS = (
@@ -263,7 +264,7 @@ def select_peers(
             "focus_reference_date": None,
             "baseline_year": None,
             "baseline_reference_date": None,
-            "selection_status": "disabled",
+            "selection_status": PeerSelection.DISABLED,
             "exclusions": {"focus_municipality_excluded": True},
             "fallback": None,
             "notes": [],
@@ -285,7 +286,7 @@ def select_peers(
             "focus_reference_date": reference_date,
             "baseline_year": None,
             "baseline_reference_date": None,
-            "selection_status": "ok",
+            "selection_status": PeerSelection.OK,
             "exclusions": {"focus_municipality_excluded": True},
             "fallback": None,
             "notes": ["Explicit peer list; population band not applied."],
@@ -308,7 +309,7 @@ def select_peers(
         band_rule = {"id": "user_supplied", "version": "1"}
         method = "user_size_band"
         focus_population = population_table.get(focus_code, {}).get(baseline_year)
-        selection_status = "ok"
+        selection_status = PeerSelection.OK
         notes = []
     else:
         focus_population = population_table.get(focus_code, {}).get(baseline_year)
@@ -326,15 +327,15 @@ def select_peers(
                 "upper_factor": 1.5,
                 "rounding": "floor_lower_ceil_upper",
             }
-            selection_status = "unavailable_missing_focus_population"
+            selection_status = PeerSelection.MISSING_POPULATION
             notes = [
                 "Focus baseline population is unavailable; no fallback band was substituted."
             ]
         else:
             resolved_band, band_rule = adaptive
-            selection_status = "ok"
+            selection_status = PeerSelection.OK
             notes = []
-    if selection_status != "ok":
+    if selection_status != PeerSelection.OK:
         return {
             "mode": "auto",
             "method": method,
@@ -371,9 +372,7 @@ def select_peers(
         }
         if observations:
             annual[code] = observations
-    dynamic, fixed = peer_members(
-        annual, focus_code, resolved_band[0], resolved_band[1], years
-    )
+    dynamic, fixed = peer_members(annual, focus_code, resolved_band[0], resolved_band[1], years)
     memberships = {
         "fixed": {year: set(fixed[year]) for year in years_list},
         "dynamic": {year: set(dynamic[year]) for year in years_list},

@@ -13,6 +13,7 @@ from municipal_framework import dependencies, fiscal_summary, run_store
 from municipal_framework.cz import rud_rules, rud_sources
 from municipal_framework.cz.demography_sources import write_json
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.domain_statuses import TaxBaseComparison
 from municipal_framework.domains import demography_runs
 from municipal_framework.profile import sha256
 from municipal_framework.rud import json_ready
@@ -150,10 +151,7 @@ ACCEPTED_STATES_BY_KIND = {
     "finance": ACCEPTED_RUN_STATES,
     "rud": ACCEPTED_RUN_STATES,
 }
-RUD_VERIFICATION_STATUSES = {
-    "resolved_documented_scope_differences",
-    "partial_documented_scope_differences",
-}
+RUD_VERIFICATION_STATUSES = {TaxBaseComparison.RESOLVED, TaxBaseComparison.PARTIAL}
 FINANCE_CONTRACT_MARKERS = (
     "audit_summary",
     "population_exposure",
@@ -554,9 +552,7 @@ def _demography_rank(candidate, requested_to):
         RunState.COMPLETE_WITH_LIMITATIONS: 1,
         RunState.COMPLETE_WITH_PROJECTION_LIMITATIONS: 0,
     }.get(candidate["state"], 0)
-    horizon_rank = -candidate["end_year"] if requested_to is not None else candidate[
-        "end_year"
-    ]
+    horizon_rank = -candidate["end_year"] if requested_to is not None else candidate["end_year"]
     return (
         candidate["opening_year"],
         horizon_rank,
@@ -602,7 +598,7 @@ def _rud_aligned_period(candidate, desired_population_reference_year):
 def _rud_rank(candidate, baseline_period):
     verification_priority = (
         1
-        if candidate["verification_status"] == "resolved_documented_scope_differences"
+        if candidate["verification_status"] == TaxBaseComparison.RESOLVED
         else 0
     )
     return (
@@ -1722,7 +1718,7 @@ def _report(
         "",
     ]
     comparison = validation.get("tax_base_source_verification") or {}
-    if comparison.get("status") == "resolved_documented_scope_differences":
+    if comparison.get("status") == TaxBaseComparison.RESOLVED:
         lines.append(
             "- Stav porovnání: `resolved_documented_scope_differences`; rozdíly vymezení "
             "jsou dokumentované a statutární hrubý výnos je autoritativní základ. "
@@ -1932,18 +1928,14 @@ def run(
             requested_to = int(to)
         except (TypeError, ValueError) as error:
             raise ValueError(f"Requested horizon --to must be an integer year: {to!r}") from error
-    growth_values = (
-        sorted({float(value) for value in tax_base_growth})
-        if tax_base_growth
+    growth_values = (sorted({float(value) for value in tax_base_growth}) if tax_base_growth
         else sorted({0.0, *DEFAULT_TAX_BASE_GROWTH_SENSITIVITIES})
     )
     if any(not (-100.0 < value < 1000.0) for value in growth_values):
         raise ValueError("Tax-base real growth sensitivity must be between -100 and 1000 %")
     if 0.0 not in growth_values:
         growth_values = sorted({0.0, *growth_values})
-    selected, resolution = resolve_dependencies(
-        query,
-        district=district,
+    selected, resolution = resolve_dependencies(query, district=district,
         runs_root=runs_root,
         demography_run=demography_run,
         finance_run=finance_run,
@@ -2018,7 +2010,7 @@ def run(
             }
         )
         limitations.add("legacy_tax_base_verification_unavailable")
-    elif tax_base_comparison["status"] == "unresolved_mismatch":
+    elif tax_base_comparison["status"] == TaxBaseComparison.UNRESOLVED:
         material_failure = True
         issues.append(
             {
@@ -2040,7 +2032,10 @@ def run(
     tax_base_year = max(base_year_candidates)
     parameters_identity["tax_base_year"] = tax_base_year
     tax_base_comparison_base_year_covered = False
-    if tax_base_comparison is not None and tax_base_comparison["status"] != "unresolved_mismatch":
+    if (
+        tax_base_comparison is not None
+        and tax_base_comparison["status"] != TaxBaseComparison.UNRESOLVED
+    ):
         comparison_status = tax_base_comparison["status"]
         compared_years = set(tax_base_comparison.get("years_compared") or [])
         tax_base_comparison_base_year_covered = tax_base_year in compared_years
@@ -2064,9 +2059,9 @@ def run(
                 }
             )
             limitations.add("tax_base_base_year_not_compared")
-        elif comparison_status == "resolved_documented_scope_differences":
+        elif comparison_status == TaxBaseComparison.RESOLVED:
             limitations.add("legacy_tax_base_scope_differences_documented")
-        elif comparison_status == "partial_documented_scope_differences":
+        elif comparison_status == TaxBaseComparison.PARTIAL:
             issues.append(
                 {
                     "check": "legacy_tax_base_comparison_partial_base_year_covered",

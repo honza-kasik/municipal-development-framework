@@ -7,8 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from municipal_framework import status_rules
-from municipal_framework.status_rules import Consumption, Coverage, Metric, RunState, Value
+from municipal_framework import domain_statuses, status_rules
+from municipal_framework.status_rules import (
+    Check,
+    Consumption,
+    Coverage,
+    Metric,
+    RunState,
+    Value,
+)
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "municipal_framework"
 # Each kind of status, and the names that hold it.
@@ -27,8 +34,23 @@ KINDS = {
 }
 # A check says "passed" or "failed", which is not the status of a value.
 NOT_VALUES = {Value.FAILED}
-# No other kind has these words, so they are checked in every status.
-ONLY_COVERAGE = (Coverage.COMPLETE, Coverage.AVAILABLE)
+DOMAIN_KINDS = [
+    kind for kind in vars(domain_statuses).values()
+    if inspect.isclass(kind) and kind.__module__ == domain_statuses.__name__
+]
+# Words of one kind only are checked in every status.
+COMMON_WORDS = {"ok", "incomplete", "not_checked", "not_applicable", "disabled", "failed"}
+DISTINCT = {
+    Coverage.COMPLETE, Coverage.AVAILABLE, *Check,
+    *(word for kind in DOMAIN_KINDS for word in kind),
+} - COMMON_WORDS
+# Statuses in conditions that no code writes, because they come from elsewhere.
+FROM_ELSEWHERE = {
+    *("OK", "PROBIHA", "CEKA", "WAIT", "PENDING"),  # The state of a request to e-Sbírka.
+    "proposed_for_discussion",  # Written by the author of a strategy.
+    # Kept for eligibility statuses that come with the records of a land-use plan.
+    "limited_regulation_evidence_only",
+}
 # Modules with statuses of their own, which a person gives to claims of a strategy.
 OTHER_STATUSES = {"strategy_audit.py", "strategy_audit_evidence.py"}
 
@@ -37,6 +59,8 @@ def _name(node):
     """The name of a variable, an attribute or the field that is read from a mapping."""
     if isinstance(node, ast.BoolOp):
         return _name(node.values[0])
+    if getattr(getattr(node, "func", None), "id", "") == "str" and node.args:
+        return _name(node.args[0])
     if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "get" and node.args:
         return _name(node.args[0])
     if isinstance(node, ast.Subscript):
@@ -64,6 +88,8 @@ def _pairs(tree):
     for node in ast.walk(tree):
         if isinstance(node, ast.Compare):
             sides = [node.left, *node.comparators]
+            if isinstance(node.ops[0], ast.In) and isinstance(sides[1], ast.Call):
+                continue  # A word inside a longer text.
             yield from ((one, other) for one in sides for other in sides if one is not other)
         elif isinstance(node, ast.Dict):
             yield from ((key, value) for key, value in zip(node.keys, node.values) if key)
@@ -92,7 +118,7 @@ def plain_statuses(source, statuses, names):
 
 
 @pytest.mark.parametrize(
-    ("statuses", "names"), [*KINDS.items(), (ONLY_COVERAGE, r"status(es)?$")]
+    ("statuses", "names"), [*KINDS.items(), (DISTINCT, r"status(es)?$")]
 )
 def test_shared_statuses_are_not_written_as_text(statuses, names):
     found = {
@@ -102,6 +128,60 @@ def test_shared_statuses_are_not_written_as_text(statuses, names):
         if (texts := plain_statuses(path.read_text("utf-8"), statuses, names))
     }
     assert found == {}
+
+
+def _conditions(tree):
+    """Comparisons, each with whether it looks for a part of a longer text."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            sides = [node.left, *node.comparators]
+            names = [name for side in sides for part in ast.walk(side) if (name := _name(part))]
+            is_part = isinstance(node.ops[0], (ast.In, ast.NotIn)) and not isinstance(
+                sides[1], (ast.Set, ast.Tuple, ast.List)
+            )
+            if any(re.search(r"status(es)?$", name) for name in names):
+                yield node, is_part, {text for side in sides for text in _texts(side) if text}
+
+
+def unknown_statuses(sources, written=()):
+    """Statuses that a condition waits for and nothing in the sources writes."""
+    written, waited = set(written), []
+    for source in sources:
+        tree = ast.parse(source)
+        conditions = list(_conditions(tree))
+        waited += [(is_part, text) for _, is_part, texts in conditions for text in texts]
+        in_conditions = {id(part) for node, _, _ in conditions for part in ast.walk(node)}
+        written |= {
+            node.value for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            and id(node) not in in_conditions
+        }
+    return {
+        text for is_part, text in waited
+        if text not in written and not (is_part and any(text in longer for longer in written))
+    }
+
+
+def test_every_status_in_a_condition_is_written_somewhere():
+    sources = [
+        path.read_text("utf-8") for path in PACKAGE.rglob("*.py")
+        if path.name not in OTHER_STATUSES
+    ]
+    settings = {
+        text for path in PACKAGE.rglob("*.json")
+        for text in re.findall(r'"([^"\n]+)"', path.read_text("utf-8"))
+    }
+    assert unknown_statuses(sources, settings) == FROM_ELSEWHERE
+
+
+def test_a_mistyped_status_in_a_condition_is_found():
+    source = "row['plan_status'] = 'effective_plan'\nif row['plan_status'] {}: pass"
+    assert unknown_statuses([source.format("== 'effective_plan'")]) == set()
+    assert unknown_statuses([source.format("in {'efective_plan'}")]) == {"efective_plan"}
+    assert unknown_statuses([source.format("== 'effective'")]) == {"effective"}
+    part = "row = {'plan_status': 'effective_plan'}\nif '%s' in str(row['plan_status']): pass"
+    assert unknown_statuses([part % "effective"]) == set()
+    assert unknown_statuses([part % "efective"]) == {"efective"}
 
 
 @pytest.mark.parametrize("source", [
@@ -119,7 +199,7 @@ def test_a_status_written_as_text_is_found(source):
     assert plain_statuses(other_field, Consumption, "consumption") == []
 
 
-@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("kind", [*KINDS, Check, *DOMAIN_KINDS])
 def test_every_status_has_its_meaning_below_it(kind):
     body = ast.parse(inspect.getsource(kind)).body[0].body[1:]
     members, meanings = body[::2], body[1::2]

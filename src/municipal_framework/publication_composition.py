@@ -37,6 +37,7 @@ from municipal_framework import (
 )
 from municipal_framework.age_composition_publication import age_csv_export
 from municipal_framework.cz.domestic_migration import COVERAGE_FIELDS, FLOW_FIELDS
+from municipal_framework.evidence_policy import BEYOND_HORIZON
 from municipal_framework.fiscal_sensitivity import fiscal_sensitivity_integrity_problems
 from municipal_framework.fiscal_sensitivity_publication import (
     CSV_PATH as FISCAL_SENSITIVITY_CSV_PATH,
@@ -142,7 +143,7 @@ from municipal_framework.publication_pages.waste import (
 from municipal_framework.publication_parts import render_body
 from municipal_framework.publication_readability import page_readability_problems
 from municipal_framework.publication_values import matches_findings
-from municipal_framework.status_rules import Coverage, Value
+from municipal_framework.status_rules import Check, Coverage, Value
 
 ANALYTICAL_FILES = {
     "cross_domain_consistency.csv",
@@ -248,7 +249,7 @@ def _verify_analytical_fingerprints(
     if validation.get("web_publication") != "not_implemented":
         raise ValueError("Composition run unexpectedly claims web publication")
     integrity = validation.get("evidence_integrity") or {}
-    if integrity.get("status") != "passed":
+    if integrity.get("status") != Check.PASSED:
         raise ValueError("Composition evidence integrity did not pass")
     if integrity.get("unresolved_source_references"):
         raise ValueError("Composition evidence contains unresolved source references")
@@ -292,7 +293,7 @@ def _verify_analytical_fingerprints(
     if any(check.get("is_contradiction") for check in validation.get("consistency_checks") or []):
         raise ValueError("Composition contains a hard cross-domain contradiction")
     if any(
-        check.get("status") == "mismatch" for check in validation.get("consistency_checks") or []
+        check.get("status") == Check.MISMATCH for check in validation.get("consistency_checks") or []
     ):
         raise ValueError("Composition contains a mismatched cross-domain consistency check")
 
@@ -677,7 +678,7 @@ def _scenario_series(context):
             and finding.get("consumption_status") in status_rules.SCENARIO_CONSUMPTION
         )
         is_clipped = (
-            finding.get("composition_scope_status") == "excluded_upstream_beyond_effective_horizon"
+            finding.get("composition_scope_status") == BEYOND_HORIZON
             and (finding.get("original_status") in {Value.VALIDATED, Value.VALIDATED_WITH_LIMITATIONS, Value.EXACT}
                  or status_rules.has_only_bounds(finding.get("original_status")))
             and (_year_from_value(finding.get("year")) or 0) > horizon
@@ -1351,9 +1352,7 @@ def _build_distribution_inventory(context, out: Path, base_files: dict):
         note="Raw upstream GeoJSON/Parquet files are not distributed; only simplified local presentation paths and safe descriptive properties.",
     )
     migration = demography_migration_data(context)
-    migration_present = (
-        migration.get("status") == "present" and bool(migration.get("coverage"))
-    )
+    migration_present = (migration.get("status") == "present" and bool(migration.get("coverage")))
     if migration_present:
         add_component(
             "demography-migration-extracts",
@@ -2261,7 +2260,7 @@ def _publication_checks(context, out: Path, forbidden_paths, map_data):
         checks.append(
             {
                 "check_id": check_id,
-                "status": "passed" if not problems else "failed",
+                "status": Check.PASSED if not problems else Check.FAILED,
                 "problems": problems[:50],
                 "problem_count": len(problems),
                 "detail": detail,
@@ -2490,7 +2489,7 @@ def publish_composition(
     )
     checks = _publication_checks(context, out, forbidden_paths, context.map_data)
     validation_payload = {
-        "status": "passed",
+        "status": Check.PASSED,
         "publication_contract_version": PUBLICATION_CONTRACT_VERSION,
         "composition_contract_version": COMPOSITION_CONTRACT_VERSION,
         "analytical_fingerprint": composition["digest"],
@@ -2646,12 +2645,12 @@ def publish_composition(
             else "component_inventory_complete"
         ),
         "validation": {
-            "status": "passed",
+            "status": Check.PASSED,
             "report": "publication-validation.json",
             "sha256": sha256(out / "publication-validation.json"),
             "checks": [check["check_id"] for check in checks],
         },
-        "validation_status": "passed",
+        "validation_status": Check.PASSED,
         "distribution_inventory": "distribution-inventory.json",
         "distribution_inventory_sha256": sha256(out / "distribution-inventory.json"),
         "validation_report": "publication-validation.json",

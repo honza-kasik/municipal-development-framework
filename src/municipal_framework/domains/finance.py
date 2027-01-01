@@ -15,7 +15,7 @@ from municipal_framework.domains.observed_years import HistoricalDomain
 from municipal_framework.evidence_policy import gate_value, set_gated
 from municipal_framework.run_candidates import header_line, read_csv, read_csv_optional
 from municipal_framework.run_values import as_float, as_int, run_directory
-from municipal_framework.status_rules import ACCEPTED_RUN_STATES
+from municipal_framework.status_rules import ACCEPTED_RUN_STATES, Check
 
 FIRST_YEAR = 2010
 REVENUE_COLUMNS = ("tax_revenue_czk_nominal", "total_revenue_czk_nominal")
@@ -142,7 +142,7 @@ class Finance(HistoricalDomain):
                 "required_latest_actual_year": required,
                 "actual_latest_actual_year": candidate.get("latest_actual_year"),
                 "purpose": "fiscal_scenario_baseline",
-                "status": "satisfied" if satisfied else "not_satisfied",
+                "status": Check.SATISFIED if satisfied else Check.NOT_SATISFIED,
             }
         scope.notes = self._scope_notes(is_requested, complete=not scope.every_issue())
         return scope

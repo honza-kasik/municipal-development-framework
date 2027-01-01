@@ -30,6 +30,7 @@ from municipal_framework.cz.finance_sources import (
     municipality_directory,
 )
 from municipal_framework.diagnostics import write_csv
+from municipal_framework.domain_statuses import PeerSelection, Reconciliation
 from municipal_framework.finance_metrics import (
     add_five_year_indicators,
     annual_record,
@@ -58,9 +59,7 @@ REQUIRED_PEER_FILES = {
     "peer_validation.csv",
 }
 CORE_SUMMARY_ITEMS = ("4200", "4430")
-CLASSIFICATION_PATH = files("municipal_framework").joinpath(
-    "config/finance_classification.yaml"
-)
+CLASSIFICATION_PATH = files("municipal_framework").joinpath("config/finance_classification.yaml")
 EVIDENCE_FIELDS = (
     ("REVENUE", "total_revenue_czk_nominal", "observed", "CZK", "monitor_finm_{year}",
      "MONITOR FINM203 item 4200 actual (consolidated total revenue)"),
@@ -354,7 +353,7 @@ def functional_evidence(functional_rows, reconciliations, rows, base_year, label
     for year, items in by_type.items():
         # Current, capital and total must each reconcile, so both columns are complete.
         ok = all(
-            items.get(kind, {}).get("status") == "reconciled"
+            items.get(kind, {}).get("status") == Reconciliation.RECONCILED
             and not items.get(kind, {}).get("unmapped_source_lines")
             for kind in ("current", "capital", "total")
         )
@@ -741,7 +740,7 @@ def report(
         incomplete_debt_years = [
             row["year"]
             for row in actual
-            if row.get("debt_balance_status") == "incomplete"
+            if row.get("debt_balance_status") == Reconciliation.INCOMPLETE
         ]
         if incomplete_debt_years:
             years_text = ", ".join(map(str, incomplete_debt_years))
@@ -828,7 +827,7 @@ def report(
         primary = selection["primary_cohort"]
         lines += ["## Srovnání s vybranými obcemi", ""]
         if selection["mode"] == "auto":
-            if selection["selection_status"] == "unavailable_missing_focus_population":
+            if selection["selection_status"] == PeerSelection.MISSING_POPULATION:
                 lines.append(
                     "**Srovnávací soubor není dostupný:** chybí počet obyvatel zaměřené "
                     f"obce k 31. 12. {selection['focus_reference_date']}; náhradní "
@@ -992,7 +991,7 @@ def report(
             "- Funkční členění: stav kontroly " + ", ".join(statuses) + "."
         )
         for item in reconciliation:
-            if item["status"] == "not_reconciled":
+            if item["status"] == Reconciliation.NOT_RECONCILED:
                 lines.append(
                     f"- Neshoda funkčního členění {item['year']} · {item['budget_stage']} · "
                     f"{item['expenditure_type']} · rozdíl "
@@ -1259,7 +1258,7 @@ def run(
             }
         )
         limitations.add("peer_comparison_unavailable")
-    if peer_enabled and selection["selection_status"] != "ok":
+    if peer_enabled and selection["selection_status"] != PeerSelection.OK:
         issues.append(
             {
                 "check": f"peer_selection_{selection['selection_status']}",
@@ -1574,7 +1573,7 @@ def run(
                             }
                         )
                         limitations.add("functional_unmapped_expenditure")
-                    if summary_item["status"] == "not_reconciled":
+                    if summary_item["status"] == Reconciliation.NOT_RECONCILED:
                         issues.append(
                             {
                                 "check": "functional_reconciliation_mismatch",
@@ -1598,7 +1597,7 @@ def run(
                             }
                         )
                         limitations.add("functional_reconciliation_failed")
-                    elif summary_item["status"] == "not_checked":
+                    elif summary_item["status"] == Reconciliation.NOT_CHECKED:
                         issues.append(
                             {
                                 "check": "functional_reconciliation_not_checked",
@@ -1620,7 +1619,7 @@ def run(
                             }
                         )
                         limitations.add("functional_reconciliation_not_checked")
-                    elif summary_item["status"] == "incomplete":
+                    elif summary_item["status"] == Reconciliation.INCOMPLETE:
                         issues.append(
                             {
                                 "check": "functional_reconciliation_incomplete",

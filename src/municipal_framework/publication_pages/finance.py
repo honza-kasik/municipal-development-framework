@@ -14,6 +14,7 @@ from municipal_framework import (
     chart_components,
     publication_series,
 )
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.publication_common import (
     DOMAIN_PAGES,
     PublicationContext,
@@ -154,7 +155,7 @@ PEER_COHORT_CS = {
     "adaptive": "adaptivní kohorta podle velikosti",
 }
 PEER_SELECTION_CS = {
-    "ok": "výběr vrstevníků je v pořádku",
+    PeerSelection.OK: "výběr vrstevníků je v pořádku",
     "limited": "výběr vrstevníků je omezený",
 }
 

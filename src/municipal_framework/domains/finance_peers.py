@@ -2,12 +2,14 @@
 
 import re
 
+from municipal_framework.domain_statuses import PeerSelection
 from municipal_framework.domains.base import calculation
 from municipal_framework.evidence_policy import gate_value
 from municipal_framework.run_candidates import read_csv_optional
 from municipal_framework.run_values import as_float, as_int
+from municipal_framework.status_rules import Check
 
-UNUSABLE_SELECTIONS = {"disabled", "failed"}
+UNUSABLE_SELECTIONS = {PeerSelection.DISABLED, PeerSelection.FAILED}
 OMITTED = "omitted_requested_peer_coverage"
 NOT_REQUIRED = "not_required_for_dependency_role"
 DISABLED = "satisfied_disabled_by_requested_scope"
@@ -68,7 +70,7 @@ def actual_peers(candidate):
     status = (
         meta.get("selection_status")
         or selection.get("selection_status")
-        or ("disabled" if recorded_mode == "none" else None)
+        or (PeerSelection.DISABLED if recorded_mode == "none" else None)
     )
     mode = recorded_mode or ("unknown" if peer_files else "none")
     return {
@@ -135,7 +137,7 @@ def peer_coverage(requested, actual, is_requested):
     return {
         **detail,
         **({"reason": reason} if reason else {}),
-        "status": OMITTED if reason else "satisfied",
+        "status": OMITTED if reason else Check.SATISFIED,
         "satisfied": reason is None,
         "peer_outputs_in_composition_scope": reason is None,
     }

@@ -339,4 +339,4 @@ def test_capacity_from_another_plan_does_not_fit(tmp_path):
 )
 def test_a_change_of_the_status_rules_starts_a_new_run(name):
     module = importlib.import_module(f"municipal_framework.{name}")
-    assert "status_rules.py" in module._code_hashes()
+    assert {"status_rules.py", "domain_statuses.py"} <= set(module._code_hashes())
